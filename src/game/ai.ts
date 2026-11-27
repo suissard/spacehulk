@@ -1,9 +1,9 @@
 import {
   DIR_DX,
   DIR_DY,
-  getDirBetween,
   getDoorBetween,
   getEdgeKey,
+  getStepDirection,
   isDoorClosedBetween,
   isOccupied,
   isWalkableTile,
@@ -504,7 +504,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
 
       const dist = Math.abs(nearest.x - st.x) + Math.abs(nearest.y - st.y);
       if (dist === 1) {
-        const newDir = getDirBetween(st.x, st.y, nearest.x, nearest.y);
+        const newDir = getStepDirection(st.x, st.y, nearest.x, nearest.y, st.dir);
         const door = getDoorBetween(current, st.x, st.y, nearest.x, nearest.y);
         if (door && !door.open) {
           const edgeKey = getEdgeKey(st.x, st.y, nearest.x, nearest.y);
@@ -568,7 +568,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
       const nextTile = path[1];
       const door = getDoorBetween(current, st.x, st.y, nextTile.x, nextTile.y);
       if (door && !door.open) {
-        const newDir = getDirBetween(st.x, st.y, nextTile.x, nextTile.y);
+        const newDir = getStepDirection(st.x, st.y, nextTile.x, nextTile.y, st.dir);
         const edgeKey = getEdgeKey(st.x, st.y, nextTile.x, nextTile.y);
         current = {
           ...current,
@@ -595,12 +595,16 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
         };
       }
 
-      if (isOccupied(current, nextTile.x, nextTile.y)) {
+      if (
+        !isWalkableTile(current, nextTile.x, nextTile.y) ||
+        isOccupied(current, nextTile.x, nextTile.y) ||
+        (nextTile.x === st.x && nextTile.y === st.y)
+      ) {
         ai.activeStealerId = null;
         continue;
       }
 
-      const newDir = getDirBetween(st.x, st.y, nextTile.x, nextTile.y);
+      const newDir = getStepDirection(st.x, st.y, nextTile.x, nextTile.y, st.dir);
       current = {
         ...current,
         stealers: current.stealers.map((s) =>

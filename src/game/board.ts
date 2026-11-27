@@ -115,6 +115,22 @@ export function getDirBetween(x1: number, y1: number, x2: number, y2: number): D
   return dy >= 0 ? 2 : 0;
 }
 
+/**
+ * Calcule l'orientation cardinale (0=N, 1=E, 2=S, 3=O) associée à un pas
+ * de `(x1, y1)` vers `(x2, y2)`. Conserve `fallbackDir` si aucun déplacement
+ * effectif n'a lieu (`dx === 0 && dy === 0`).
+ */
+export function getStepDirection(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  fallbackDir: Direction,
+): Direction {
+  if (x1 === x2 && y1 === y2) return fallbackDir;
+  return getDirBetween(x1, y1, x2, y2);
+}
+
 export function buildBoardFromMission(mission: MissionDef): {
   grid: TileType[][];
   rows: number;

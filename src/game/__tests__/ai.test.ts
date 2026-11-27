@@ -5,7 +5,7 @@ import {
   runAiTurnToCompletion,
   stepAiTurn,
 } from '../ai';
-import { getEdgeKey } from '../board';
+import { getEdgeKey, getStepDirection } from '../board';
 import { createInitialState, startMission } from '../engine';
 import type { GameState } from '../types';
 
@@ -130,5 +130,130 @@ describe('Genestealer AI & strict Blip revelation rules', () => {
     expect(result.state.turn).toBe(7);
     expect(result.state.phase).toBe('GAMEOVER');
     expect(result.state.gameOver?.victory).toBe(true);
+  });
+});
+
+describe('Genestealer facing orientation on movement', () => {
+  it('computes cardinal step direction and keeps fallback when stationary', () => {
+    expect(getStepDirection(5, 5, 5, 4, 2)).toBe(0); // Nord
+    expect(getStepDirection(5, 5, 6, 5, 2)).toBe(1); // Est
+    expect(getStepDirection(5, 5, 5, 6, 0)).toBe(2); // Sud
+    expect(getStepDirection(5, 5, 4, 5, 2)).toBe(3); // Ouest
+    expect(getStepDirection(5, 5, 5, 5, 3)).toBe(3); // Immobile -> inchangé
+  });
+
+  it('updates stealer dir to East (1) when stepping East and to South (2) when stepping South', () => {
+    const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5, now: 1000 }).state;
+    // Couloir horizontal y=6 (x=11..19) et vertical x=15 (y=3..12) sur Mission I.
+    // 1) Stealer en (11,6) -> Marine isolé en (19,6) : se déplace vers l'Est -> dir === 1
+    const moveEastState: GameState = {
+      ...base,
+      entryPoints: [],
+      blips: [],
+      doors: {
+        ...base.doors,
+        [getEdgeKey(11, 6, 12, 6)]: { ...base.doors[getEdgeKey(11, 6, 12, 6)], open: true },
+      },
+      marines: base.marines.map((m, idx) =>
+        idx === 0 ? { ...m, x: 19, y: 6, dir: 1 } : { ...m, alive: false },
+      ),
+      stealers: [{ id: 's_east', x: 11, y: 6, dir: 2, ap: 6, actedThisTurn: false, alive: true }],
+    };
+
+    const eastRes = runAiTurnToCompletion(moveEastState, { rng: () => 0.5, now: 2000 });
+    const eastStealer = eastRes.state.stealers.find((s) => s.id === 's_east')!;
+    expect(eastStealer.x).toBeGreaterThan(11);
+    expect(eastStealer.y).toBe(6);
+    expect(eastStealer.dir).toBe(1); // Est
+
+    // 2) Stealer en (15,4) -> Marine isolé en (15,12) : se déplace vers le Sud -> dir === 2
+    const moveSouthState: GameState = {
+      ...base,
+      entryPoints: [],
+      blips: [],
+      marines: base.marines.map((m, idx) =>
+        idx === 0 ? { ...m, x: 15, y: 12, dir: 2 } : { ...m, alive: false },
+      ),
+      stealers: [{ id: 's_south', x: 15, y: 4, dir: 0, ap: 6, actedThisTurn: false, alive: true }],
+    };
+
+    const southRes = runAiTurnToCompletion(moveSouthState, { rng: () => 0.5, now: 3000 });
+    const southStealer = southRes.state.stealers.find((s) => s.id === 's_south')!;
+    expect(southStealer.x).toBe(15);
+    expect(southStealer.y).toBeGreaterThan(4);
+    expect(southStealer.dir).toBe(2); // Sud
+  });
+
+  it('keeps the direction of the final step after a multi-step corner turn and preserves dir across turns', () => {
+    const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5, now: 1000 }).state;
+    // Stealer en (12,6) -> Marine en (15,11) :
+    // 3 pas vers l'Est (12->15, y=6) puis 3 pas vers le Sud (x=15, 6->9).
+    // Après le 1er pas vers l'Est : dir=1 ; après les pas vers le Sud : dir=2 (dernier pas).
+    const cornerState: GameState = {
+      ...base,
+      entryPoints: [],
+      blips: [],
+      doors: {
+        ...base.doors,
+        [getEdgeKey(11, 6, 12, 6)]: { ...base.doors[getEdgeKey(11, 6, 12, 6)], open: true },
+      },
+      marines: base.marines.map((m, idx) =>
+        idx === 0 ? { ...m, x: 15, y: 11, dir: 2 } : { ...m, alive: false },
+      ),
+      stealers: [{ id: 's_turn', x: 12, y: 6, dir: 0, ap: 6, actedThisTurn: false, alive: true }],
+    };
+
+    const init = initAiTurn(cornerState);
+    const afterReinforce = stepAiTurn(init, { rng: () => 0.5, now: 2000 }).state;
+    // 1er pas : (12,6) -> (13,6) Est
+    const afterStep1 = stepAiTurn(afterReinforce, { rng: () => 0.5, now: 2100 }).state;
+    expect(afterStep1.stealers[0].x).toBe(13);
+    expect(afterStep1.stealers[0].y).toBe(6);
+    expect(afterStep1.stealers[0].dir).toBe(1);
+
+    // Fin du tour : arrive en (15,9), dernier pas vers le Sud -> dir === 2
+    const finished = runAiTurnToCompletion(afterStep1, { rng: () => 0.5, now: 2200 }).state;
+    expect(finished.stealers[0].x).toBe(15);
+    expect(finished.stealers[0].y).toBe(9);
+    expect(finished.stealers[0].dir).toBe(2);
+    expect(finished.phase).toBe('MARINES');
+
+    // Début du tour suivant : conserve son orientation (2) tant qu'il n'a pas re-bougé
+    const nextAiInit = initAiTurn(finished);
+    expect(nextAiInit.stealers[0].dir).toBe(2);
+  });
+
+  it('preserves dir for an immobile or blocked stealer and uses default dir on blip reveal', () => {
+    const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5, now: 1000 }).state;
+    // Stealer bloqué par le feu sur toutes ses sorties : ne bouge pas, conserve dir === 3 (Ouest)
+    const blockedState: GameState = {
+      ...base,
+      entryPoints: [],
+      blips: [],
+      fireTiles: { '15,4': true, '15,6': true },
+      marines: base.marines.map((m, idx) =>
+        idx === 0 ? { ...m, x: 15, y: 10, dir: 0 } : { ...m, alive: false },
+      ),
+      stealers: [{ id: 's_immobile', x: 15, y: 5, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
+    };
+
+    const res = runAiTurnToCompletion(blockedState, { rng: () => 0.5, now: 3000 });
+    const immobile = res.state.stealers.find((s) => s.id === 's_immobile')!;
+    expect(immobile.x).toBe(15);
+    expect(immobile.y).toBe(5);
+    expect(immobile.dir).toBe(3);
+
+    // Révélation d'un Blip sans déplacement : orientation par défaut (2 = Sud)
+    const d1 = getEdgeKey(4, 8, 5, 8);
+    const revealState: GameState = {
+      ...base,
+      doors: { ...base.doors, [d1]: { ...base.doors[d1], open: true } },
+      blips: [{ id: 'b_rev', x: 6, y: 8, count: 2, alive: true }],
+    };
+    const revealed = checkMarineRevealBlips(revealState, 4000).state;
+    expect(revealed.stealers.length).toBe(2);
+    for (const s of revealed.stealers) {
+      expect(s.dir).toBe(2);
+    }
   });
 });
