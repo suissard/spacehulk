@@ -1,0 +1,116 @@
+import type { Point } from '../game/types';
+
+/**
+ * Plafond du ratio de pixels physiques (devicePixelRatio).
+ * Limité à 2 pour garantir une netteté HiDPI/Retina tout en évitant
+ * le coût mémoire et fill-rate d'un facteur 3 (×9 pixels au lieu de ×4) sur mobile.
+ */
+export const MAX_CANVAS_DPR = 2;
+
+export interface CanvasLayoutMetrics {
+  tileSize: number;
+  dpr: number;
+  cssWidth: number;
+  cssHeight: number;
+  backingWidth: number;
+  backingHeight: number;
+}
+
+export interface CanvasPointerRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  clientLeft?: number;
+  clientTop?: number;
+  clientWidth?: number;
+  clientHeight?: number;
+}
+
+/**
+ * Normalise et plafonne le `devicePixelRatio` dans `[1, MAX_CANVAS_DPR]`.
+ */
+export function clampCanvasDpr(devicePixelRatio: number): number {
+  if (!Number.isFinite(devicePixelRatio) || devicePixelRatio <= 0) {
+    return 1;
+  }
+  return Math.min(MAX_CANVAS_DPR, Math.max(1, devicePixelRatio));
+}
+
+/**
+ * Calcule la taille de case, les dimensions CSS logiques et les dimensions
+ * physiques du backing store du canvas pour un conteneur et un DPR donnés.
+ */
+export function computeCanvasLayout(
+  availWidth: number,
+  availHeight: number,
+  cols: number,
+  rows: number,
+  rawDevicePixelRatio = 1,
+): CanvasLayoutMetrics {
+  const safeCols = Math.max(1, Math.trunc(cols));
+  const safeRows = Math.max(1, Math.trunc(rows));
+  const safeAvailW = Math.max(160, Number.isFinite(availWidth) ? availWidth : 160);
+  const safeAvailH = Math.max(160, Number.isFinite(availHeight) ? availHeight : 160);
+
+  const tileSize = Math.max(12, Math.floor(Math.min(safeAvailW / safeCols, safeAvailH / safeRows)));
+  const dpr = clampCanvasDpr(rawDevicePixelRatio);
+  const cssWidth = safeCols * tileSize;
+  const cssHeight = safeRows * tileSize;
+  const backingWidth = Math.round(cssWidth * dpr);
+  const backingHeight = Math.round(cssHeight * dpr);
+
+  return {
+    tileSize,
+    dpr,
+    cssWidth,
+    cssHeight,
+    backingWidth,
+    backingHeight,
+  };
+}
+
+/**
+ * Convertit une coordonnée pointeur (`clientX`, `clientY`) en coordonnées de case
+ * de la grille, indépendamment du DPR du backing store et d'un éventuel
+ * redimensionnement CSS ou bordure du `<canvas>`.
+ */
+export function pointerToTile(
+  clientX: number,
+  clientY: number,
+  rect: CanvasPointerRect,
+  cssWidth: number,
+  cssHeight: number,
+  tileSize: number,
+): Point | null {
+  if (
+    !Number.isFinite(clientX) ||
+    !Number.isFinite(clientY) ||
+    !Number.isFinite(tileSize) ||
+    tileSize <= 0 ||
+    !Number.isFinite(cssWidth) ||
+    cssWidth <= 0 ||
+    !Number.isFinite(cssHeight) ||
+    cssHeight <= 0
+  ) {
+    return null;
+  }
+
+  const borderLeft = rect.clientLeft ?? 0;
+  const borderTop = rect.clientTop ?? 0;
+  const contentWidth =
+    rect.clientWidth !== undefined && rect.clientWidth > 0
+      ? rect.clientWidth
+      : Math.max(1, rect.width - borderLeft * 2);
+  const contentHeight =
+    rect.clientHeight !== undefined && rect.clientHeight > 0
+      ? rect.clientHeight
+      : Math.max(1, rect.height - borderTop * 2);
+
+  const scaleX = cssWidth / Math.max(1, contentWidth);
+  const scaleY = cssHeight / Math.max(1, contentHeight);
+  const x = Math.floor(((clientX - (rect.left + borderLeft)) * scaleX) / tileSize);
+  const y = Math.floor(((clientY - (rect.top + borderTop)) * scaleY) / tileSize);
+
+  return { x: x === 0 ? 0 : x, y: y === 0 ? 0 : y };
+}

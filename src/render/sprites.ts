@@ -22,13 +22,92 @@ export const MOBILE_TILE_THRESHOLD = 24;
 export const MOBILE_SPRITE_TILE_SCALE = 0.94;
 
 /**
- * Les deux SVG (viewBox 400×400) laissent une marge autour de la figurine
- * (emprise ~250×240 centrée vers y=220). Ce léger recadrage conserve toute
- * l'ombre portée (`feDropShadow`) sans découpe tout en centrant la rotation
- * sur le centre visuel de la silhouette.
+ * Bounding box réelle du contenu SVG visible (en unités du viewBox 400×400,
+ * contours inclus, hors marges vides et hors halo de `feDropShadow`).
  */
-const SVG_CONTENT_FIT_SCALE = 1.18;
-const SVG_VISUAL_CENTER_OFFSET_Y = -0.045;
+export interface SpriteContentBounds {
+  viewBoxSize: number;
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+export interface SpriteFraming {
+  /** Facteur d'échelle appliqué au viewBox complet lors de la pré-rasterisation. */
+  fitScale: number;
+  /** Décalage horizontal normalisé (en fraction de drawDim) centrant la bbox sur le pivot. */
+  offsetXRatio: number;
+  /** Décalage vertical normalisé (en fraction de drawDim) centrant la bbox sur le pivot. */
+  offsetYRatio: number;
+  /** Ratio largeur de la silhouette / taille du cadre pré-rasterisé. */
+  silhouetteWidthRatio: number;
+  /** Ratio hauteur de la silhouette / taille du cadre pré-rasterisé. */
+  silhouetteHeightRatio: number;
+}
+
+/**
+ * Emprises mesurées sur les géométries réelles des SVG sources (viewBox 400×400).
+ * - terminator.svg : chargeur bolter x=77 → gantelet x=319.6 (w=242.6), évent dorsal y=106.7 → canons y=337.8 (h=231.1).
+ * - genestealer.svg : éperons coudes x=67.1 → x=332.9 (w=265.8), carapace y=101 → griffes centrales y=343 (h=242).
+ * Normaliser chaque sprite sur sa propre bbox garantit une taille perçue cohérente entre les deux factions.
+ */
+export const SPRITE_CONTENT_BOUNDS: Readonly<Record<SpriteKind, SpriteContentBounds>> = {
+  terminator: { viewBoxSize: 400, minX: 77, minY: 106.7, maxX: 319.6, maxY: 337.8 },
+  genestealer: { viewBoxSize: 400, minX: 67.1, minY: 101, maxX: 332.9, maxY: 343 },
+};
+
+/**
+ * Part du cadre pré-rasterisé occupée par la plus grande dimension de la silhouette.
+ * 0.92 laisse 4 % de marge périphérique dans le cadre pour préserver l'ombre portée
+ * (`feDropShadow`) et les lueurs (`power-glow`) sans découpe, tout en remplissant
+ * 82,8 % du côté de case sur desktop (0.90 × 0.92) et 86,5 % sur mobile (0.94 × 0.92).
+ */
+export const SPRITE_SILHOUETTE_FRAME_FILL = 0.92;
+
+/**
+ * Calcule l'échelle et le décalage de centrage à partir de la bounding box réelle
+ * du contenu SVG pour qu'elle remplisse `fillRatio` du cadre raster et pivote
+ * autour de son centre géométrique.
+ */
+export function computeSpriteFraming(
+  bounds: SpriteContentBounds,
+  fillRatio: number = SPRITE_SILHOUETTE_FRAME_FILL,
+): SpriteFraming {
+  const width = bounds.maxX - bounds.minX;
+  const height = bounds.maxY - bounds.minY;
+  const maxDim = Math.max(width, height);
+  if (
+    !Number.isFinite(bounds.viewBoxSize) ||
+    bounds.viewBoxSize <= 0 ||
+    !Number.isFinite(maxDim) ||
+    maxDim <= 0 ||
+    !Number.isFinite(fillRatio) ||
+    fillRatio <= 0
+  ) {
+    return {
+      fitScale: 1,
+      offsetXRatio: 0,
+      offsetYRatio: 0,
+      silhouetteWidthRatio: 1,
+      silhouetteHeightRatio: 1,
+    };
+  }
+
+  const centerX = (bounds.minX + bounds.maxX) / 2;
+  const centerY = (bounds.minY + bounds.maxY) / 2;
+  const fitScale = (bounds.viewBoxSize / maxDim) * fillRatio;
+  const rawOffsetX = (bounds.viewBoxSize / 2 - centerX) / bounds.viewBoxSize;
+  const rawOffsetY = (bounds.viewBoxSize / 2 - centerY) / bounds.viewBoxSize;
+
+  return {
+    fitScale,
+    offsetXRatio: rawOffsetX === 0 ? 0 : rawOffsetX,
+    offsetYRatio: rawOffsetY === 0 ? 0 : rawOffsetY,
+    silhouetteWidthRatio: (width / maxDim) * fillRatio,
+    silhouetteHeightRatio: (height / maxDim) * fillRatio,
+  };
+}
 
 export type RasterizedSpriteFrame = OffscreenCanvas | HTMLCanvasElement;
 export type SpriteStatus = 'idle' | 'loading' | 'ready' | 'error';
@@ -179,11 +258,14 @@ function createOffscreenSurface(size: number): RasterizedSpriteFrame | null {
 export function rasterizeSpriteAngles(
   source: CanvasImageSource,
   rasterSize: number,
+  bounds: SpriteContentBounds = SPRITE_CONTENT_BOUNDS.terminator,
 ): (RasterizedSpriteFrame | null)[] | null {
   const frames: (RasterizedSpriteFrame | null)[] = new Array(SPRITE_ANGLE_COUNT).fill(null);
-  const drawDim = rasterSize * SVG_CONTENT_FIT_SCALE;
+  const framing = computeSpriteFraming(bounds);
+  const drawDim = rasterSize * framing.fitScale;
   const halfDraw = drawDim / 2;
-  const offsetY = drawDim * SVG_VISUAL_CENTER_OFFSET_Y;
+  const offsetX = drawDim * framing.offsetXRatio;
+  const offsetY = drawDim * framing.offsetYRatio;
 
   for (let i = 0; i < SPRITE_ANGLE_COUNT; i++) {
     const surface = createOffscreenSurface(rasterSize);
@@ -202,7 +284,7 @@ export function rasterizeSpriteAngles(
     }
     ctx.translate(rasterSize / 2, rasterSize / 2);
     ctx.rotate(angleIndexToSvgRotationRad(i as SpriteAngleIndex));
-    ctx.drawImage(source, -halfDraw, -halfDraw + offsetY, drawDim, drawDim);
+    ctx.drawImage(source, -halfDraw + offsetX, -halfDraw + offsetY, drawDim, drawDim);
     ctx.restore();
 
     frames[i] = surface;
@@ -222,7 +304,7 @@ function rasterizeLoadedEntry(kind: SpriteKind, rasterSize: number): void {
   const entry = entries[kind];
   if (!entry.image) return;
   try {
-    const frames = rasterizeSpriteAngles(entry.image, rasterSize);
+    const frames = rasterizeSpriteAngles(entry.image, rasterSize, SPRITE_CONTENT_BOUNDS[kind]);
     if (!frames) {
       entry.status = 'error';
       entry.frames = [null, null, null, null];

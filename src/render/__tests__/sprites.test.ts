@@ -1,12 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import { dirToAngle } from '../../game/board';
-import type { Marine } from '../../game/types';
+import { DIR_DX, DIR_DY, dirToAngle } from '../../game/board';
+import type { Direction, Marine } from '../../game/types';
 import { drawGenestealer, drawTerminator } from '../drawUnits';
 import {
   angleIndexToSvgRotationRad,
   buildSpriteUrl,
   computeRasterSize,
   computeSpriteDrawRect,
+  computeSpriteFraming,
   DEFAULT_SPRITE_RASTER_SIZE,
   MAX_SPRITE_RASTER_SIZE,
   MIN_SPRITE_RASTER_SIZE,
@@ -14,6 +15,8 @@ import {
   normalizeAngleDelta,
   orientationToAngleIndex,
   SPRITE_ANGLE_COUNT,
+  SPRITE_CONTENT_BOUNDS,
+  SPRITE_SILHOUETTE_FRAME_FILL,
   SPRITE_TILE_SCALE,
   type RasterizedSpriteFrame,
   type UnitSpriteStore,
@@ -103,6 +106,17 @@ describe('sprite orientation mapping and URL resolution', () => {
     expect(angleIndexToSvgRotationRad(3)).toBeCloseTo(Math.PI / 2); // Ouest -> +90°
     expect(angleIndexToSvgRotationRad(0)).toBeCloseTo(-Math.PI); // Nord -> 180°
     expect(angleIndexToSvgRotationRad(1)).toBeCloseTo(-Math.PI / 2); // Est -> -90°
+
+    // Preuve géométrique : tourner le vecteur avant natif Sud (0, 1) aligne exactement sur (DIR_DX, DIR_DY)
+    for (const dir of [0, 1, 2, 3] as Direction[]) {
+      const theta = angleIndexToSvgRotationRad(dir);
+      const vx = -Math.sin(theta);
+      const vy = Math.cos(theta);
+      expect(vx).toBeCloseTo(DIR_DX[dir], 6);
+      expect(vy).toBeCloseTo(DIR_DY[dir], 6);
+      // Cohérence avec dirToAngle (Est=0, Sud=+pi/2) : theta === dirToAngle - pi/2 (mod 2pi)
+      expect(normalizeAngleDelta(theta - (dirToAngle(dir) - Math.PI / 2))).toBeCloseTo(0, 6);
+    }
   });
 
   it('normalizes angle deltas into (-pi, pi] for residual rotation', () => {
@@ -166,6 +180,76 @@ describe('sprite tile scaling, centering and raster resolution', () => {
     expect(computeRasterSize(36, 2)).toBe(96);
     expect(computeRasterSize(200, 3)).toBe(MAX_SPRITE_RASTER_SIZE);
     expect(computeRasterSize(0, 1)).toBe(DEFAULT_SPRITE_RASTER_SIZE);
+  });
+
+  it('frames terminator and genestealer from real SVG bboxes to fill 75-90% of tile consistently', () => {
+    const termBounds = SPRITE_CONTENT_BOUNDS.terminator;
+    const stealerBounds = SPRITE_CONTENT_BOUNDS.genestealer;
+    const termFraming = computeSpriteFraming(termBounds);
+    const stealerFraming = computeSpriteFraming(stealerBounds);
+
+    // Les deux factions atteignent la même emprise normalisée dans le cadre raster
+    expect(Math.max(termFraming.silhouetteWidthRatio, termFraming.silhouetteHeightRatio)).toBeCloseTo(
+      SPRITE_SILHOUETTE_FRAME_FILL,
+    );
+    expect(
+      Math.max(stealerFraming.silhouetteWidthRatio, stealerFraming.silhouetteHeightRatio),
+    ).toBeCloseTo(SPRITE_SILHOUETTE_FRAME_FILL);
+
+    // Occupation réelle de la case : entre 75 % et 90 % (desktop & mobile) sans débordement
+    for (const framing of [termFraming, stealerFraming]) {
+      const desktopW = framing.silhouetteWidthRatio * SPRITE_TILE_SCALE;
+      const desktopH = framing.silhouetteHeightRatio * SPRITE_TILE_SCALE;
+      const mobileMax =
+        Math.max(framing.silhouetteWidthRatio, framing.silhouetteHeightRatio) *
+        MOBILE_SPRITE_TILE_SCALE;
+
+      expect(desktopW).toBeGreaterThanOrEqual(0.75);
+      expect(desktopW).toBeLessThanOrEqual(0.9);
+      expect(desktopH).toBeGreaterThanOrEqual(0.75);
+      expect(desktopH).toBeLessThanOrEqual(0.9);
+      expect(mobileMax).toBeGreaterThanOrEqual(0.75);
+      expect(mobileMax).toBeLessThanOrEqual(0.9);
+    }
+
+    // Le centre géométrique de chaque bbox atterrit exactement sur le pivot (0, 0) de rotation
+    const rasterSize = 128;
+    for (const [bounds, framing] of [
+      [termBounds, termFraming],
+      [stealerBounds, stealerFraming],
+    ] as const) {
+      const drawDim = rasterSize * framing.fitScale;
+      const drawX = -drawDim / 2 + drawDim * framing.offsetXRatio;
+      const drawY = -drawDim / 2 + drawDim * framing.offsetYRatio;
+      const cx = (bounds.minX + bounds.maxX) / 2;
+      const cy = (bounds.minY + bounds.maxY) / 2;
+
+      const mappedCx = drawX + (cx / bounds.viewBoxSize) * drawDim;
+      const mappedCy = drawY + (cy / bounds.viewBoxSize) * drawDim;
+      expect(mappedCx).toBeCloseTo(0, 6);
+      expect(mappedCy).toBeCloseTo(0, 6);
+
+      // Marge positive autour de la silhouette pour conserver l'ombre portée (`feDropShadow`)
+      const mappedMinX = drawX + (bounds.minX / bounds.viewBoxSize) * drawDim;
+      const mappedMaxX = drawX + (bounds.maxX / bounds.viewBoxSize) * drawDim;
+      const mappedMinY = drawY + (bounds.minY / bounds.viewBoxSize) * drawDim;
+      const mappedMaxY = drawY + (bounds.maxY / bounds.viewBoxSize) * drawDim;
+      expect(mappedMinX).toBeGreaterThan(-rasterSize / 2);
+      expect(mappedMaxX).toBeLessThan(rasterSize / 2);
+      expect(mappedMinY).toBeGreaterThan(-rasterSize / 2);
+      expect(mappedMaxY).toBeLessThan(rasterSize / 2);
+    }
+
+    // Garde sur bbox dégénérée
+    expect(
+      computeSpriteFraming({ viewBoxSize: 400, minX: 100, minY: 100, maxX: 100, maxY: 100 }),
+    ).toEqual({
+      fitScale: 1,
+      offsetXRatio: 0,
+      offsetYRatio: 0,
+      silhouetteWidthRatio: 1,
+      silhouetteHeightRatio: 1,
+    });
   });
 });
 

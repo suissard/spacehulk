@@ -2,6 +2,7 @@ import { useEffect, useRef, type MouseEvent } from 'react';
 import type { Point } from '../game/types';
 import { useGame } from '../hooks/useGame';
 import { useReducedMotion } from '../hooks/useReducedMotion';
+import { computeCanvasLayout, pointerToTile } from '../render/canvasMetrics';
 import { renderGameCanvas } from '../render/drawUnits';
 import {
   createRenderAnimState,
@@ -20,6 +21,8 @@ export function Board() {
   const stateRef = useRef(state);
   const reducedMotionRef = useRef(reducedMotion);
   const tileSizeRef = useRef(32);
+  const dprRef = useRef(1);
+  const cssSizeRef = useRef({ width: 0, height: 0 });
   const animRef = useRef(createRenderAnimState());
   const hoverTileRef = useRef<Point | null>(null);
   const clickFeedbackRef = useRef<ClickFeedback | null>(null);
@@ -32,7 +35,7 @@ export function Board() {
     reducedMotionRef.current = reducedMotion;
   }, [reducedMotion]);
 
-  // Dimensionnement responsive du canvas selon la taille de la grille
+  // Dimensionnement responsive HiDPI du canvas selon la taille de la grille
   useEffect(() => {
     const resize = () => {
       const wrapper = wrapperRef.current;
@@ -41,16 +44,27 @@ export function Board() {
       const current = stateRef.current;
       if (current.cols <= 0 || current.rows <= 0) return;
 
-      const availW = Math.max(160, wrapper.clientWidth - 8);
-      const availH = Math.max(160, wrapper.clientHeight - 8);
-      const nextTileSize = Math.max(
-        12,
-        Math.floor(Math.min(availW / current.cols, availH / current.rows)),
+      // 8px de padding conteneur (p-1 × 2) + 2px de bordure du canvas (box-content)
+      const availW = Math.max(160, wrapper.clientWidth - 10);
+      const availH = Math.max(160, wrapper.clientHeight - 10);
+      const layout = computeCanvasLayout(
+        availW,
+        availH,
+        current.cols,
+        current.rows,
+        window.devicePixelRatio || 1,
       );
-      tileSizeRef.current = nextTileSize;
-      canvas.width = current.cols * nextTileSize;
-      canvas.height = current.rows * nextTileSize;
-      preloadUnitSprites(nextTileSize, window.devicePixelRatio || 1);
+
+      tileSizeRef.current = layout.tileSize;
+      dprRef.current = layout.dpr;
+      cssSizeRef.current = { width: layout.cssWidth, height: layout.cssHeight };
+
+      canvas.width = layout.backingWidth;
+      canvas.height = layout.backingHeight;
+      canvas.style.width = `${layout.cssWidth}px`;
+      canvas.style.height = `${layout.cssHeight}px`;
+
+      preloadUnitSprites(layout.tileSize, layout.dpr);
     };
 
     resize();
@@ -80,14 +94,24 @@ export function Board() {
         if (ctx) {
           const now = Date.now();
           const rm = reducedMotionRef.current;
+          const dpr = dprRef.current;
+          const cssW = cssSizeRef.current.width || canvas.width / dpr;
+          const cssH = cssSizeRef.current.height || canvas.height / dpr;
+
           if (clickFeedbackRef.current && clickFeedbackRef.current.expires <= now) {
             clickFeedbackRef.current = null;
           }
           updateRenderAnimations(animRef.current, current, rm);
+
+          // Effacement plein backing store puis passage en coordonnées CSS logiques × DPR
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
           renderGameCanvas(
             ctx,
-            canvas.width,
-            canvas.height,
+            cssW,
+            cssH,
             current,
             animRef.current,
             tileSizeRef.current,
@@ -111,11 +135,26 @@ export function Board() {
     const canvas = canvasRef.current;
     if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / Math.max(1, rect.width);
-    const scaleY = canvas.height / Math.max(1, rect.height);
-    const x = Math.floor(((e.clientX - rect.left) * scaleX) / tileSizeRef.current);
-    const y = Math.floor(((e.clientY - rect.top) * scaleY) / tileSizeRef.current);
-    return { x, y };
+    const dpr = dprRef.current;
+    const cssW = cssSizeRef.current.width || canvas.width / dpr;
+    const cssH = cssSizeRef.current.height || canvas.height / dpr;
+    return pointerToTile(
+      e.clientX,
+      e.clientY,
+      {
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height,
+        clientLeft: canvas.clientLeft,
+        clientTop: canvas.clientTop,
+        clientWidth: canvas.clientWidth,
+        clientHeight: canvas.clientHeight,
+      },
+      cssW,
+      cssH,
+      tileSizeRef.current,
+    );
   };
 
   const handleMouseMove = (e: MouseEvent<HTMLCanvasElement>) => {
@@ -164,7 +203,7 @@ export function Board() {
         onClick={handleClick}
         onMouseMove={handleMouseMove}
         onMouseLeave={handleMouseLeave}
-        className={`rounded-lg shadow-2xl border border-[var(--border-subtle)] ${
+        className={`box-content rounded-lg shadow-2xl border border-[var(--border-subtle)] ${
           state.targetMode === 'FLAMER' ? 'cursor-crosshair' : 'cursor-pointer'
         }`}
       />
