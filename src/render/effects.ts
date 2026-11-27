@@ -1,11 +1,25 @@
 import { dirToAngle } from '../game/board';
-import type { GameState } from '../game/types';
+import type { GameState, Point } from '../game/types';
 
 export interface RenderAnimState {
   positions: Record<string, { x: number; y: number }>;
   angles: Record<string, number>;
   doorProgress: Record<string, number>;
   missionKey: string;
+}
+
+export interface ClickFeedback {
+  x: number;
+  y: number;
+  accepted: boolean;
+  start: number;
+  expires: number;
+}
+
+export interface RenderUiOverlay {
+  hoverTile: Point | null;
+  clickFeedback: ClickFeedback | null;
+  reducedMotion: boolean;
 }
 
 export function createRenderAnimState(): RenderAnimState {
@@ -17,7 +31,11 @@ export function createRenderAnimState(): RenderAnimState {
   };
 }
 
-export function updateRenderAnimations(anim: RenderAnimState, state: GameState): void {
+export function updateRenderAnimations(
+  anim: RenderAnimState,
+  state: GameState,
+  reducedMotion = false,
+): void {
   const missionKey = `${state.mission.id}:${state.started}:${state.marines.length}`;
   if (anim.missionKey !== missionKey) {
     anim.positions = {};
@@ -26,9 +44,9 @@ export function updateRenderAnimations(anim: RenderAnimState, state: GameState):
     anim.missionKey = missionKey;
   }
 
-  const lerpPos = 0.24;
-  const lerpAngle = 0.25;
-  const lerpDoor = 0.18;
+  const lerpPos = reducedMotion ? 1 : 0.24;
+  const lerpAngle = reducedMotion ? 1 : 0.25;
+  const lerpDoor = reducedMotion ? 1 : 0.18;
 
   for (const m of state.marines) {
     if (!m.alive) continue;
@@ -56,7 +74,10 @@ export function updateRenderAnimations(anim: RenderAnimState, state: GameState):
     if (!s.alive) continue;
     let pos = anim.positions[s.id];
     if (!pos) {
-      pos = s.spawnOrigin ? { x: s.spawnOrigin.x, y: s.spawnOrigin.y } : { x: s.x, y: s.y };
+      pos =
+        s.spawnOrigin && !reducedMotion
+          ? { x: s.spawnOrigin.x, y: s.spawnOrigin.y }
+          : { x: s.x, y: s.y };
       anim.positions[s.id] = pos;
       anim.angles[s.id] = dirToAngle(s.dir);
     }
@@ -94,7 +115,9 @@ export function applyShakeTransform(
   ctx: CanvasRenderingContext2D,
   state: GameState,
   now: number,
+  reducedMotion = false,
 ): void {
+  if (reducedMotion) return;
   if (now < state.shakeUntil && state.shakeIntensity > 0) {
     const mag = state.shakeIntensity * ((state.shakeUntil - now) / 260);
     ctx.translate((Math.random() - 0.5) * mag * 2, (Math.random() - 0.5) * mag * 2);
@@ -218,4 +241,46 @@ export function drawEffects(
       ctx.restore();
     }
   }
+}
+
+export function drawClickFeedback(
+  ctx: CanvasRenderingContext2D,
+  feedback: ClickFeedback | null,
+  tileSize: number,
+  now: number,
+  reducedMotion = false,
+): void {
+  if (!feedback || feedback.expires <= now) return;
+  const p = Math.min(
+    1,
+    Math.max(0, (now - feedback.start) / Math.max(1, feedback.expires - feedback.start)),
+  );
+  const alpha = 1 - p;
+  const px = feedback.x * tileSize;
+  const py = feedback.y * tileSize;
+
+  ctx.save();
+  if (feedback.accepted) {
+    const pad = reducedMotion ? 2 : 2 + p * 4;
+    ctx.strokeStyle = `rgba(74, 222, 128, ${alpha * 0.9})`;
+    ctx.fillStyle = `rgba(74, 222, 128, ${alpha * 0.22})`;
+    ctx.lineWidth = 2;
+    ctx.fillRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
+    ctx.strokeRect(px + pad, py + pad, Math.max(4, tileSize - pad * 2), Math.max(4, tileSize - pad * 2));
+  } else {
+    ctx.fillStyle = `rgba(239, 68, 68, ${alpha * 0.28})`;
+    ctx.strokeStyle = `rgba(248, 113, 113, ${alpha * 0.95})`;
+    ctx.lineWidth = 2;
+    ctx.fillRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
+    ctx.strokeRect(px + 2.5, py + 2.5, tileSize - 5, tileSize - 5);
+
+    const inset = tileSize * 0.28;
+    ctx.beginPath();
+    ctx.moveTo(px + inset, py + inset);
+    ctx.lineTo(px + tileSize - inset, py + tileSize - inset);
+    ctx.moveTo(px + tileSize - inset, py + inset);
+    ctx.lineTo(px + inset, py + tileSize - inset);
+    ctx.stroke();
+  }
+  ctx.restore();
 }

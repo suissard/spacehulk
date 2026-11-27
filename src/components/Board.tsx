@@ -1,20 +1,35 @@
 import { useEffect, useRef, type MouseEvent } from 'react';
+import type { Point } from '../game/types';
 import { useGame } from '../hooks/useGame';
+import { useReducedMotion } from '../hooks/useReducedMotion';
 import { renderGameCanvas } from '../render/drawUnits';
-import { createRenderAnimState, updateRenderAnimations } from '../render/effects';
+import {
+  createRenderAnimState,
+  updateRenderAnimations,
+  type ClickFeedback,
+} from '../render/effects';
+import { explainCanvasClick } from '../utils/uxHelpers';
 import { Toasts } from './Toasts';
 
 export function Board() {
-  const { state, dispatch } = useGame();
+  const { state, turnBanner, canReopenEndModal, reopenEndModal, dispatch, notify } = useGame();
+  const reducedMotion = useReducedMotion();
   const wrapperRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stateRef = useRef(state);
+  const reducedMotionRef = useRef(reducedMotion);
   const tileSizeRef = useRef(32);
   const animRef = useRef(createRenderAnimState());
+  const hoverTileRef = useRef<Point | null>(null);
+  const clickFeedbackRef = useRef<ClickFeedback | null>(null);
 
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
+
+  useEffect(() => {
+    reducedMotionRef.current = reducedMotion;
+  }, [reducedMotion]);
 
   // Dimensionnement responsive du canvas selon la taille de la grille
   useEffect(() => {
@@ -61,7 +76,12 @@ export function Board() {
       if (canvas && current.grid.length > 0) {
         const ctx = canvas.getContext('2d');
         if (ctx) {
-          updateRenderAnimations(animRef.current, current);
+          const now = Date.now();
+          const rm = reducedMotionRef.current;
+          if (clickFeedbackRef.current && clickFeedbackRef.current.expires <= now) {
+            clickFeedbackRef.current = null;
+          }
+          updateRenderAnimations(animRef.current, current, rm);
           renderGameCanvas(
             ctx,
             canvas.width,
@@ -69,7 +89,12 @@ export function Board() {
             current,
             animRef.current,
             tileSizeRef.current,
-            Date.now(),
+            now,
+            {
+              hoverTile: hoverTileRef.current,
+              clickFeedback: clickFeedbackRef.current,
+              reducedMotion: rm,
+            },
           );
         }
       }
@@ -80,34 +105,127 @@ export function Board() {
     return () => window.cancelAnimationFrame(rafId);
   }, []);
 
-  const handleClick = (e: MouseEvent<HTMLCanvasElement>) => {
+  const getTileFromPointer = (e: MouseEvent<HTMLCanvasElement>): Point | null => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
     const scaleX = canvas.width / Math.max(1, rect.width);
     const scaleY = canvas.height / Math.max(1, rect.height);
     const x = Math.floor(((e.clientX - rect.left) * scaleX) / tileSizeRef.current);
     const y = Math.floor(((e.clientY - rect.top) * scaleY) / tileSizeRef.current);
-    dispatch({ type: 'CANVAS_CLICK', x, y });
+    return { x, y };
+  };
+
+  const handleMouseMove = (e: MouseEvent<HTMLCanvasElement>) => {
+    const pt = getTileFromPointer(e);
+    hoverTileRef.current = pt;
+  };
+
+  const handleMouseLeave = () => {
+    hoverTileRef.current = null;
+  };
+
+  const handleClick = (e: MouseEvent<HTMLCanvasElement>) => {
+    const pt = getTileFromPointer(e);
+    if (!pt) return;
+    const now = Date.now();
+    const diag = explainCanvasClick(stateRef.current, pt.x, pt.y);
+    clickFeedbackRef.current = {
+      x: pt.x,
+      y: pt.y,
+      accepted: diag.accepted,
+      start: now,
+      expires: now + 380,
+    };
+
+    if (!diag.accepted && diag.reason) {
+      notify(diag.reason, 'warning');
+    }
+
+    dispatch({ type: 'CANVAS_CLICK', x: pt.x, y: pt.y });
   };
 
   return (
     <section
       ref={wrapperRef}
       id="boardWrapper"
-      className="relative flex-1 min-h-0 flex items-center justify-center bg-[#05080f] overflow-hidden p-1"
+      aria-label={`Plateau tactique — ${state.mission.code} : ${state.mission.title}`}
+      className="sh-board-stage relative flex-1 min-h-0 flex items-center justify-center overflow-hidden p-1"
     >
       <canvas
         ref={canvasRef}
         id="gameCanvas"
+        role="img"
+        aria-label={`Carte ${state.mission.title}, tour ${state.turn}, phase ${
+          state.phase === 'STEALERS' ? 'Genestealers' : 'Blood Angels'
+        }`}
         onClick={handleClick}
-        className="rounded-lg shadow-2xl border border-slate-800"
+        onMouseMove={handleMouseMove}
+        onMouseLeave={handleMouseLeave}
+        className={`rounded-lg shadow-2xl border border-[var(--border-subtle)] ${
+          state.targetMode === 'FLAMER' ? 'cursor-crosshair' : 'cursor-pointer'
+        }`}
       />
 
-      {state.phase === 'STEALERS' && (
-        <div className="absolute top-2 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-purple-950/90 border border-purple-400 text-purple-200 font-orbitron text-xs font-bold shadow-lg pointer-events-none">
-          PHASE GENESTEALER...
+      {/* Bandeau persistant du mode ciblage Lance-Flammes */}
+      {state.targetMode === 'FLAMER' && state.phase === 'MARINES' && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="absolute top-2 left-1/2 -translate-x-1/2 max-w-[95%] flex items-center gap-2 px-3 py-1.5 rounded-xl bg-orange-950/95 border border-orange-400 text-orange-100 shadow-xl z-20"
+        >
+          <span className="text-xs sm:text-sm font-bold leading-tight">
+            🔥 Ciblage Lance-Flammes : touchez une case orange (zone 3×3)
+          </span>
+          <button
+            type="button"
+            onClick={() => dispatch({ type: 'FIRE_BUTTON' })}
+            className="min-h-[44px] px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-orange-300/60 text-xs font-orbitron font-bold text-white shrink-0 cursor-pointer"
+          >
+            Annuler
+          </button>
         </div>
+      )}
+
+      {/* Bannière de transition de tour (temporaire) */}
+      {turnBanner && state.targetMode !== 'FLAMER' && (
+        <div
+          key={turnBanner.id}
+          role="status"
+          aria-live="polite"
+          className={`sh-turn-banner absolute top-2 left-1/2 -translate-x-1/2 max-w-[92%] px-4 py-2 rounded-xl border text-center shadow-2xl pointer-events-none z-20 ${
+            turnBanner.tone === 'stealers'
+              ? 'bg-purple-950/95 border-purple-400 text-purple-100'
+              : 'bg-red-950/95 border-amber-400 text-amber-100'
+          }`}
+        >
+          <div className="font-orbitron text-xs sm:text-sm font-black tracking-wider">
+            {turnBanner.title}
+          </div>
+          <div className="text-xs text-slate-200 font-semibold">{turnBanner.subtitle}</div>
+        </div>
+      )}
+
+      {/* Indicateur persistant pendant le tour IA (une fois la bannière passée) */}
+      {state.phase === 'STEALERS' && !turnBanner && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="absolute top-2 left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-full bg-purple-950/95 border border-purple-400 text-purple-100 font-orbitron text-xs font-bold shadow-lg pointer-events-none z-20"
+        >
+          PHASE GENESTEALER…
+        </div>
+      )}
+
+      {/* Bouton pour rouvrir le bilan après inspection du plateau final */}
+      {canReopenEndModal && state.gameOver && (
+        <button
+          type="button"
+          onClick={reopenEndModal}
+          className="absolute top-2 right-2 min-h-[44px] px-3.5 py-2 rounded-lg bg-slate-900/95 hover:bg-slate-800 border border-[var(--amber-400)] font-orbitron text-xs font-bold text-[var(--amber-200)] shadow-xl z-20 cursor-pointer"
+        >
+          {state.gameOver.victory ? '🏆 Voir le bilan' : '☠️ Voir le bilan'}
+        </button>
       )}
 
       <Toasts />

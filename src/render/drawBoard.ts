@@ -1,6 +1,7 @@
 import {
   DIR_DX,
   DIR_DY,
+  getFrontDoorForMarine,
   getSelectedMarine,
   inBounds,
   isDoorClosedBetween,
@@ -8,13 +9,15 @@ import {
 } from '../game/board';
 import { getMarineMoveOptions, getOverwatchTiles, hasLineOfSight } from '../game/pathfinding';
 import type { AllEnemyThreats, Door, GameState } from '../game/types';
-import type { RenderAnimState } from './effects';
+import { getFiringArcTiles, getFlamerBlastTiles } from '../utils/uxHelpers';
+import type { RenderAnimState, RenderUiOverlay } from './effects';
 
 export function drawEdgeDoor(
   ctx: CanvasRenderingContext2D,
   door: Door,
   openProgress: number,
   tileSize: number,
+  highlighted = false,
 ): void {
   const { x1, y1, x2, y2 } = door;
   const prog = openProgress;
@@ -24,11 +27,16 @@ export function drawEdgeDoor(
   const halfLeaf = Math.max(2, closedLen / 2);
 
   ctx.save();
+  if (highlighted) {
+    ctx.shadowColor = '#22d3ee';
+    ctx.shadowBlur = 10;
+  }
+
   if (isVertical) {
     const bx = Math.max(x1, x2) * tileSize;
     const by = y1 * tileSize;
     if (prog > 0.6) {
-      ctx.strokeStyle = 'rgba(34, 197, 94, 0.5)';
+      ctx.strokeStyle = highlighted ? 'rgba(34, 211, 238, 0.9)' : 'rgba(34, 197, 94, 0.5)';
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
       ctx.moveTo(bx, by + tileSize * 0.22);
@@ -37,8 +45,8 @@ export function drawEdgeDoor(
       ctx.setLineDash([]);
     }
     ctx.fillStyle = prog > 0.7 ? '#475569' : '#22d3ee';
-    ctx.strokeStyle = prog > 0.7 ? '#94a3b8' : '#f59e0b';
-    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = highlighted ? '#fde047' : prog > 0.7 ? '#94a3b8' : '#f59e0b';
+    ctx.lineWidth = highlighted ? 2 : 1.2;
     ctx.fillRect(bx - thick / 2, by + 2, thick, halfLeaf);
     ctx.strokeRect(bx - thick / 2, by + 2, thick, halfLeaf);
     ctx.fillRect(bx - thick / 2, by + tileSize - 2 - halfLeaf, thick, halfLeaf);
@@ -47,7 +55,7 @@ export function drawEdgeDoor(
     const bx = x1 * tileSize;
     const by = Math.max(y1, y2) * tileSize;
     if (prog > 0.6) {
-      ctx.strokeStyle = 'rgba(34, 197, 94, 0.5)';
+      ctx.strokeStyle = highlighted ? 'rgba(34, 211, 238, 0.9)' : 'rgba(34, 197, 94, 0.5)';
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
       ctx.moveTo(bx + tileSize * 0.22, by);
@@ -56,8 +64,8 @@ export function drawEdgeDoor(
       ctx.setLineDash([]);
     }
     ctx.fillStyle = prog > 0.7 ? '#475569' : '#22d3ee';
-    ctx.strokeStyle = prog > 0.7 ? '#94a3b8' : '#f59e0b';
-    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = highlighted ? '#fde047' : prog > 0.7 ? '#94a3b8' : '#f59e0b';
+    ctx.lineWidth = highlighted ? 2 : 1.2;
     ctx.fillRect(bx + 2, by - thick / 2, halfLeaf, thick);
     ctx.strokeRect(bx + 2, by - thick / 2, halfLeaf, thick);
     ctx.fillRect(bx + tileSize - 2 - halfLeaf, by - thick / 2, halfLeaf, thick);
@@ -75,15 +83,16 @@ export function drawBoardLayers(
   threats: AllEnemyThreats,
   tileSize: number,
   now: number,
+  overlay?: RenderUiOverlay,
 ): void {
+  const reducedMotion = overlay?.reducedMotion ?? false;
   ctx.fillStyle = '#05080f';
   ctx.fillRect(0, 0, canvasWidth, canvasHeight);
 
   const selMarine = getSelectedMarine(state);
-  const moveOpts =
-    state.phase === 'MARINES' && selMarine && !state.isAnimating
-      ? getMarineMoveOptions(state, selMarine)
-      : [];
+  const isMarineActive = state.phase === 'MARINES' && selMarine !== null && !state.isAnimating;
+  const moveOpts = isMarineActive ? getMarineMoveOptions(state, selMarine) : [];
+  const frontDoor = isMarineActive && selMarine.ap >= 1 ? getFrontDoorForMarine(state, selMarine) : null;
 
   // 1. Tuiles du Space Hulk
   for (let y = 0; y < state.rows; y++) {
@@ -94,7 +103,6 @@ export function drawBoardLayers(
       const px = x * tileSize;
       const py = y * tileSize;
 
-      // Fond métallique selon type de salle
       if (t === 3) {
         ctx.fillStyle = '#2c1810'; // Salle de contrôle (cible)
       } else if (t === 4) {
@@ -129,10 +137,10 @@ export function drawBoardLayers(
 
       // Marqueurs spéciaux
       if (t === 3) {
-        ctx.strokeStyle = 'rgba(245, 158, 11, 0.45)';
+        ctx.strokeStyle = 'rgba(245, 158, 11, 0.52)';
         ctx.strokeRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
       } else if (t === 5) {
-        ctx.fillStyle = 'rgba(192, 132, 252, 0.65)';
+        ctx.fillStyle = 'rgba(192, 132, 252, 0.72)';
         ctx.font = `bold ${Math.floor(tileSize * 0.4)}px Orbitron`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -141,7 +149,7 @@ export function drawBoardLayers(
 
       // Flammes actives
       if (state.fireTiles[`${x},${y}`]) {
-        const fPulse = 0.55 + 0.25 * Math.sin(now / 110 + x + y);
+        const fPulse = reducedMotion ? 0.7 : 0.55 + 0.25 * Math.sin(now / 110 + x + y);
         ctx.fillStyle = `rgba(249, 115, 22, ${fPulse})`;
         ctx.fillRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
         ctx.fillStyle = 'rgba(253, 224, 71, 0.8)';
@@ -167,8 +175,24 @@ export function drawBoardLayers(
     }
   }
 
+  // 1a. Aperçu discret de l'arc de tir frontal 90° du Marine sélectionné
+  if (isMarineActive && !state.targetMode && !selMarine.jammed && !selMarine.overwatch) {
+    const arcTiles = getFiringArcTiles(state, selMarine);
+    ctx.save();
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
+    ctx.lineWidth = 1;
+    for (const pt of arcTiles) {
+      const px = pt.x * tileSize;
+      const py = pt.y * tileSize;
+      ctx.fillRect(px + 1.5, py + 1.5, tileSize - 3, tileSize - 3);
+      ctx.strokeRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
+    }
+    ctx.restore();
+  }
+
   // 1b. Mise en valeur des lignes de feu en État d'Alerte (Overwatch)
-  const owPulse = 0.14 + 0.08 * Math.sin(now / 260);
+  const owPulse = reducedMotion ? 0.18 : 0.14 + 0.08 * Math.sin(now / 260);
   for (const m of state.marines) {
     if (!m.alive || !m.overwatch || m.jammed) continue;
     const owTiles = getOverwatchTiles(state, m);
@@ -182,7 +206,6 @@ export function drawBoardLayers(
       ctx.strokeRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
     }
 
-    // Axe de visée laser central animé
     let rayDist = 0;
     for (let step = 1; step <= 18; step++) {
       const rx = m.x + DIR_DX[m.dir] * step;
@@ -198,7 +221,7 @@ export function drawBoardLayers(
       ctx.strokeStyle = 'rgba(251, 191, 36, 0.72)';
       ctx.lineWidth = 2;
       ctx.setLineDash([6, 5]);
-      ctx.lineDashOffset = -(now / 35);
+      ctx.lineDashOffset = reducedMotion ? 0 : -(now / 35);
       ctx.beginPath();
       ctx.moveTo((pos.x + 0.5) * tileSize, (pos.y + 0.5) * tileSize);
       ctx.lineTo(
@@ -218,9 +241,9 @@ export function drawBoardLayers(
       const [bx, by] = key.split(',').map(Number);
       const px = bx * tileSize;
       const py = by * tileSize;
-      ctx.fillStyle = 'rgba(34, 197, 94, 0.09)';
+      ctx.fillStyle = 'rgba(34, 197, 94, 0.08)';
       ctx.fillRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
-      ctx.strokeStyle = 'rgba(74, 222, 128, 0.35)';
+      ctx.strokeStyle = 'rgba(74, 222, 128, 0.30)';
       ctx.lineWidth = 1;
       ctx.setLineDash([3, 3]);
       ctx.strokeRect(px + 2.5, py + 2.5, tileSize - 5, tileSize - 5);
@@ -240,16 +263,48 @@ export function drawBoardLayers(
     ctx.restore();
   }
 
+  // 1d. Prévisualisation zone 3×3 du Lance-Flammes au survol
+  if (
+    state.targetMode === 'FLAMER' &&
+    selMarine &&
+    overlay?.hoverTile &&
+    inBounds(state, overlay.hoverTile.x, overlay.hoverTile.y) &&
+    state.grid[overlay.hoverTile.y][overlay.hoverTile.x] !== 0 &&
+    hasLineOfSight(
+      state,
+      selMarine.x,
+      selMarine.y,
+      selMarine.dir,
+      overlay.hoverTile.x,
+      overlay.hoverTile.y,
+      12,
+    )
+  ) {
+    const blastTiles = getFlamerBlastTiles(state, overlay.hoverTile.x, overlay.hoverTile.y);
+    ctx.save();
+    for (const bt of blastTiles) {
+      const px = bt.x * tileSize;
+      const py = bt.y * tileSize;
+      ctx.fillStyle = 'rgba(251, 146, 60, 0.46)';
+      ctx.fillRect(px + 1.5, py + 1.5, tileSize - 3, tileSize - 3);
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
+    }
+    ctx.restore();
+  }
+
   // 2. Portes blindées sur les bordures entre deux cases
   for (const key of Object.keys(state.doors)) {
     const door = state.doors[key];
     const prog = anim.doorProgress[key] ?? (door.open ? 1 : 0);
-    drawEdgeDoor(ctx, door, prog, tileSize);
+    const isActionableDoor = frontDoor?.key === key;
+    drawEdgeDoor(ctx, door, prog, tileSize, isActionableDoor);
   }
 
   // 3. Étiquette Salle de Contrôle (Mission I)
   if (state.mission.winType === 'PURGE_ROOM') {
-    ctx.fillStyle = 'rgba(251, 191, 36, 0.85)';
+    ctx.fillStyle = 'rgba(251, 191, 36, 0.9)';
     ctx.font = `bold ${Math.max(8, Math.floor(tileSize * 0.3))}px Orbitron`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -276,18 +331,57 @@ export function drawBoardLayers(
     ctx.restore();
   }
 
-  // 5. Surbrillance des cases de mouvement valides
+  // 5. Surbrillance explicite des cases atteignables + coût en PA
   if (!state.targetMode) {
+    ctx.save();
     for (const opt of moveOpts) {
       const px = opt.x * tileSize;
       const py = opt.y * tileSize;
-      ctx.fillStyle =
-        opt.cost === 1 ? 'rgba(34, 197, 94, 0.22)' : 'rgba(245, 158, 11, 0.20)';
+      const isBack = opt.cost > 1;
+      const isHovered =
+        overlay?.hoverTile !== null &&
+        overlay?.hoverTile !== undefined &&
+        overlay.hoverTile.x === opt.x &&
+        overlay.hoverTile.y === opt.y;
+
+      ctx.fillStyle = isBack
+        ? isHovered
+          ? 'rgba(245, 158, 11, 0.42)'
+          : 'rgba(245, 158, 11, 0.26)'
+        : isHovered
+          ? 'rgba(34, 197, 94, 0.42)'
+          : 'rgba(34, 197, 94, 0.28)';
       ctx.fillRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
-      ctx.strokeStyle =
-        opt.cost === 1 ? 'rgba(34, 197, 94, 0.7)' : 'rgba(245, 158, 11, 0.7)';
-      ctx.lineWidth = 1.5;
+
+      ctx.strokeStyle = isBack ? '#fbbf24' : '#4ade80';
+      ctx.lineWidth = isHovered ? 2.5 : 1.8;
       ctx.strokeRect(px + 2.5, py + 2.5, tileSize - 5, tileSize - 5);
+
+      if (tileSize >= 20) {
+        const fontSize = Math.max(9, Math.floor(tileSize * 0.3));
+        ctx.font = `bold ${fontSize}px Orbitron`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = isBack ? '#fef3c7' : '#dcfce7';
+        ctx.fillText(`${opt.cost}`, px + tileSize / 2, py + tileSize / 2 + 0.5);
+      }
     }
+    ctx.restore();
+  }
+
+  // 5b. Surbrillance discrète de la case survolée (desktop)
+  if (
+    overlay?.hoverTile &&
+    inBounds(state, overlay.hoverTile.x, overlay.hoverTile.y) &&
+    state.grid[overlay.hoverTile.y][overlay.hoverTile.x] !== 0 &&
+    !state.targetMode
+  ) {
+    const px = overlay.hoverTile.x * tileSize;
+    const py = overlay.hoverTile.y * tileSize;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(248, 250, 252, 0.45)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(px + 1.5, py + 1.5, tileSize - 3, tileSize - 3);
+    ctx.restore();
   }
 }

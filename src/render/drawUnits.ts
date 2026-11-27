@@ -6,8 +6,15 @@ import {
   hasLineOfSight,
 } from '../game/pathfinding';
 import type { AllEnemyThreats, GameState, Marine } from '../game/types';
+import { getMarineStatusInfo } from '../utils/uxHelpers';
 import { drawBoardLayers } from './drawBoard';
-import { applyShakeTransform, drawEffects, type RenderAnimState } from './effects';
+import {
+  applyShakeTransform,
+  drawClickFeedback,
+  drawEffects,
+  type RenderAnimState,
+  type RenderUiOverlay,
+} from './effects';
 
 export function drawBlips(
   ctx: CanvasRenderingContext2D,
@@ -15,8 +22,9 @@ export function drawBlips(
   anim: RenderAnimState,
   tileSize: number,
   now: number,
+  reducedMotion = false,
 ): void {
-  const pulse = 0.26 + 0.08 * Math.sin(now / 200);
+  const pulse = reducedMotion ? 0.3 : 0.26 + 0.08 * Math.sin(now / 200);
   for (const b of state.blips) {
     if (!b.alive) continue;
     const pos = anim.positions[b.id] ?? { x: b.x, y: b.y };
@@ -83,6 +91,7 @@ export function drawTerminator(
   isSelected: boolean,
   isThreatened: boolean,
   now: number,
+  reducedMotion = false,
 ): void {
   const cx = (rx + 0.5) * tileSize;
   const cy = (ry + 0.5) * tileSize;
@@ -93,7 +102,7 @@ export function drawTerminator(
 
   // Alerte rouge si le Terminator est à portée d'attaque d'un Genestealer
   if (isThreatened) {
-    const dangerPulse = 0.65 + 0.35 * Math.sin(now / 160);
+    const dangerPulse = reducedMotion ? 0.8 : 0.65 + 0.35 * Math.sin(now / 160);
     ctx.fillStyle = `rgba(239, 68, 68, ${0.22 * dangerPulse})`;
     ctx.fillRect(-tileSize * 0.46, -tileSize * 0.46, tileSize * 0.92, tileSize * 0.92);
 
@@ -109,17 +118,27 @@ export function drawTerminator(
     ctx.shadowBlur = 0;
   }
 
-  // Halo de sélection
+  // Halo de sélection haute lisibilité (lisible à 1 m)
   if (isSelected) {
+    const selPulse = reducedMotion ? 1 : 0.72 + 0.28 * Math.sin(now / 220);
+    ctx.fillStyle = `rgba(251, 191, 36, ${0.16 * selPulse})`;
+    ctx.beginPath();
+    ctx.arc(0, 0, r + Math.max(5, tileSize * 0.16), 0, Math.PI * 2);
+    ctx.fill();
+
     ctx.strokeStyle = '#fbbf24';
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
     ctx.arc(0, 0, r + 3.5, 0, Math.PI * 2);
     ctx.stroke();
   }
 
-  // Cône de vision discret
-  ctx.fillStyle = m.overwatch ? 'rgba(245, 158, 11, 0.25)' : 'rgba(239, 68, 68, 0.10)';
+  // Cône de vision
+  ctx.fillStyle = m.overwatch
+    ? 'rgba(245, 158, 11, 0.26)'
+    : isSelected
+      ? 'rgba(251, 191, 36, 0.18)'
+      : 'rgba(239, 68, 68, 0.10)';
   ctx.beginPath();
   ctx.moveTo(0, 0);
   ctx.arc(0, 0, tileSize * 0.85, angle - Math.PI / 4, angle + Math.PI / 4);
@@ -140,9 +159,9 @@ export function drawTerminator(
   ctx.rotate(angle);
   ctx.fillStyle = '#f8fafc';
   ctx.beginPath();
-  ctx.moveTo(r + 3, 0);
-  ctx.lineTo(r - 4, -4);
-  ctx.lineTo(r - 4, 4);
+  ctx.moveTo(r + 3.5, 0);
+  ctx.lineTo(r - 4, -4.5);
+  ctx.lineTo(r - 4, 4.5);
   ctx.closePath();
   ctx.fill();
   ctx.restore();
@@ -154,18 +173,27 @@ export function drawTerminator(
   ctx.textBaseline = 'middle';
   ctx.fillText(m.code, 0, 1);
 
-  // Pastille d'état (Alerte / Enrayé / Garde / CAT)
-  let badgeBg: string | null = null;
-  if (m.jammed) badgeBg = '#f59e0b';
-  else if (m.overwatch) badgeBg = '#0284c7';
-  else if (m.guard) badgeBg = '#2563eb';
-  else if (m.hasCat) badgeBg = '#06b6d4';
-
-  if (badgeBg) {
-    ctx.fillStyle = badgeBg;
+  // Pastille d'état accessible (couleur + lettre : !, A, G, C)
+  const statusInfo = getMarineStatusInfo(m);
+  if (statusInfo.canvasColor) {
+    const badgeR = Math.max(6, tileSize * 0.2);
+    const bx = r * 0.78;
+    const by = -r * 0.78;
+    ctx.fillStyle = statusInfo.canvasColor;
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.arc(r * 0.75, -r * 0.75, Math.max(5, tileSize * 0.16), 0, Math.PI * 2);
+    ctx.arc(bx, by, badgeR, 0, Math.PI * 2);
     ctx.fill();
+    ctx.stroke();
+
+    if (statusInfo.canvasSymbol && tileSize >= 18) {
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `bold ${Math.max(7, Math.floor(badgeR * 1.25))}px Orbitron`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(statusInfo.canvasSymbol, bx, by + 0.5);
+    }
   }
 
   ctx.restore();
@@ -210,24 +238,36 @@ export function drawTargetBadges(
 
     if (badgeText) {
       const pos = anim.positions[s.id] ?? { x: s.x, y: s.y };
-      const px = (pos.x + 0.5) * tileSize;
-      const py = pos.y * tileSize - 2;
+      const cx = (pos.x + 0.5) * tileSize;
+      const cy = (pos.y + 0.5) * tileSize;
+
+      // Réticule autour de la cible valide
       ctx.save();
+      ctx.strokeStyle = badgeColor;
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, tileSize * 0.44, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Badge de probabilité
+      const py = pos.y * tileSize - 2;
       const fontSize = Math.max(8, Math.floor(tileSize * 0.28));
       ctx.font = `bold ${fontSize}px Orbitron`;
       const tw = ctx.measureText(badgeText).width + 6;
       const th = fontSize + 4;
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
       ctx.strokeStyle = badgeColor;
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.roundRect(px - tw / 2, py - th / 2, tw, th, 4);
+      ctx.roundRect(cx - tw / 2, py - th / 2, tw, th, 4);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(badgeText, px, py + 0.5);
+      ctx.fillText(badgeText, cx, py + 0.5);
       ctx.restore();
     }
   }
@@ -241,12 +281,14 @@ export function renderGameCanvas(
   anim: RenderAnimState,
   tileSize: number,
   now: number,
+  overlay?: RenderUiOverlay,
 ): void {
   if (!state.grid || state.grid.length === 0) return;
 
+  const reducedMotion = overlay?.reducedMotion ?? false;
   ctx.clearRect(0, 0, canvasWidth, canvasHeight);
   ctx.save();
-  applyShakeTransform(ctx, state, now);
+  applyShakeTransform(ctx, state, now, reducedMotion);
 
   const threats: AllEnemyThreats =
     state.showEnemyRange && state.started
@@ -257,10 +299,10 @@ export function renderGameCanvas(
           threatenedMarineIds: new Set<string>(),
         };
 
-  drawBoardLayers(ctx, canvasWidth, canvasHeight, state, anim, threats, tileSize, now);
+  drawBoardLayers(ctx, canvasWidth, canvasHeight, state, anim, threats, tileSize, now, overlay);
 
   // 6. Blips
-  drawBlips(ctx, state, anim, tileSize, now);
+  drawBlips(ctx, state, anim, tileSize, now, reducedMotion);
 
   // 7. Genestealers
   for (const s of state.stealers) {
@@ -286,14 +328,16 @@ export function renderGameCanvas(
       Boolean(selMarine && m.id === selMarine.id),
       isThreatened,
       now,
+      reducedMotion,
     );
   }
 
-  // 8b. Badges de pourcentage au-dessus des cibles valides
+  // 8b. Réticules et badges de pourcentage au-dessus des cibles valides
   drawTargetBadges(ctx, state, anim, tileSize);
 
-  // 9. Effets visuels animés
+  // 9. Effets visuels animés & retour de clic plateau
   drawEffects(ctx, state, tileSize, now);
+  drawClickFeedback(ctx, overlay?.clickFeedback ?? null, tileSize, now, reducedMotion);
 
   ctx.restore();
 }
