@@ -177,7 +177,7 @@ export function killMarine(
     next = triggerGameOver(
       next,
       false,
-      'Frère Zael est tombé ! Sans Lance-Flammes Lourd, la Salle de Contrôle ne peut plus être purgée.',
+      `${marine.name} est tombé ! Sans Lance-Flammes Lourd, la Salle de Contrôle ne peut plus être purgée.`,
     );
     return { state: next, sounds };
   }
@@ -375,7 +375,7 @@ export function fireFlamerAt(
     next = triggerGameOver(
       next,
       true,
-      'La Salle de Contrôle a été entièrement purifiée par le prométhium sacré de Frère Zael !',
+      `La Salle de Contrôle a été entièrement purifiée par le prométhium sacré de ${marine.name} !`,
     );
     return { state: next, sounds, toast: null };
   }

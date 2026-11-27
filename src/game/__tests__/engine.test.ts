@@ -160,4 +160,40 @@ describe('engine: PA/PC management, doors, timer and victory conditions', () => 
     expect(res.state.phase).toBe('GAMEOVER');
     expect(res.state.gameOver?.victory).toBe(true);
   });
+
+  it('applies custom Terminator names on mission start and live mid-game without disrupting state', () => {
+    const started = dispatchGameAction(
+      createInitialState(0),
+      {
+        type: 'START_MISSION',
+        missionIndex: 0,
+        timerEnabled: true,
+        customNames: { L: 'Capitaine Tycho', Z: 'Frère Ignis' },
+      },
+      { rng: fixedRng, now: 1000 },
+    ).state;
+
+    expect(started.marines[0].name).toBe('Capitaine Tycho');
+    expect(started.marines[1].name).toBe('Frère Ignis');
+    expect(started.marines[2].name).toBe('Frère Goriel');
+
+    // Renommage à chaud en cours de partie sans toucher aux PA, positions ni tour
+    const renamed = dispatchGameAction(started, {
+      type: 'APPLY_TERMINATOR_NAMES',
+      namesByCode: { L: 'Sgt. Dante', Z: 'Frère Pyros' },
+    }).state;
+
+    expect(renamed.turn).toBe(started.turn);
+    expect(renamed.phase).toBe(started.phase);
+    expect(renamed.marines[0].name).toBe('Sgt. Dante');
+    expect(renamed.marines[0].x).toBe(started.marines[0].x);
+    expect(renamed.marines[0].ap).toBe(started.marines[0].ap);
+
+    // Les journaux et bilans utilisent le nom personnalisé
+    const guarded = marineGuard(renamed).state;
+    expect(guarded.logs[0].msg).toContain('Sgt. Dante');
+
+    const loss = killMarine(renamed, 'm2', 'tué en test', 2000).state;
+    expect(loss.gameOver?.message).toContain('Frère Pyros');
+  });
 });

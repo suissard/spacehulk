@@ -273,7 +273,14 @@ export interface AllEnemyThreats {
 
 export type GameAction =
   | { type: 'PREVIEW_MISSION'; missionIndex: number; mission?: MissionDef }
-  | { type: 'START_MISSION'; missionIndex: number; timerEnabled: boolean; mission?: MissionDef }
+  | {
+      type: 'START_MISSION';
+      missionIndex: number;
+      timerEnabled: boolean;
+      mission?: MissionDef;
+      customNames?: Record<string, string>;
+    }
+  | { type: 'APPLY_TERMINATOR_NAMES'; namesByCode: Record<string, string> }
   | { type: 'SELECT_MARINE'; marineId: string }
   | { type: 'MOVE_MARINE'; moveType: MoveType }
   | { type: 'TURN_MARINE'; deltaDir: -1 | 1; cost: number }

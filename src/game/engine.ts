@@ -19,6 +19,7 @@ import {
   resolveCloseAssault,
 } from './combat';
 import { SQUAD_TEMPLATES, getMissionByIndex } from './missions';
+import { getDefaultTerminatorName, sanitizeTerminatorName } from '../paint/storage';
 import {
   getMarineMoveOptions,
   getMeleeTargetForMarine,
@@ -109,6 +110,7 @@ export function startMission(
   timerEnabled: boolean,
   deps: EngineDeps = {},
   missionOverride?: MissionDef,
+  customNames?: Record<string, string>,
 ): ActionResult {
   const rng = deps.rng ?? Math.random;
   const now = deps.now ?? Date.now();
@@ -120,6 +122,7 @@ export function startMission(
     const pos = mission.marines[i] ?? mission.marines[0];
     return {
       ...tpl,
+      name: customNames ? sanitizeTerminatorName(customNames[tpl.code], tpl.name) : tpl.name,
       x: pos.x,
       y: pos.y,
       dir: pos.dir,
@@ -191,6 +194,20 @@ export function startMission(
   next = appendLog(next, `=== ${mission.code} : ${mission.title} ===`, 'text-amber-400 font-bold');
   const turnRes = beginMarineTurnCore(next, { rng, now });
   return ok(turnRes.state, ['PING', ...turnRes.sounds]);
+}
+
+export function applyTerminatorNames(
+  state: GameState,
+  namesByCode: Record<string, string>,
+): ActionResult {
+  if (state.marines.length === 0) return ok(state);
+  return ok({
+    ...state,
+    marines: state.marines.map((u) => ({
+      ...u,
+      name: sanitizeTerminatorName(namesByCode[u.code], getDefaultTerminatorName(u.code)),
+    })),
+  });
 }
 
 export function selectMarine(state: GameState, marineId: string): ActionResult {
@@ -557,7 +574,16 @@ export function dispatchGameAction(
     case 'PREVIEW_MISSION':
       return ok(previewMission(state, action.missionIndex, action.mission));
     case 'START_MISSION':
-      return startMission(state, action.missionIndex, action.timerEnabled, deps, action.mission);
+      return startMission(
+        state,
+        action.missionIndex,
+        action.timerEnabled,
+        deps,
+        action.mission,
+        action.customNames,
+      );
+    case 'APPLY_TERMINATOR_NAMES':
+      return applyTerminatorNames(state, action.namesByCode);
     case 'SELECT_MARINE':
       return selectMarine(state, action.marineId);
     case 'MOVE_MARINE':

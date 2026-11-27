@@ -245,7 +245,7 @@ export function explainCanvasClick(
     if (sel.isFlamer) {
       return {
         accepted: false,
-        reason: 'Frère Zael utilise le Lance-Flammes : activez « Flamme » (2 PA) puis visez.',
+        reason: `${sel.name} utilise le Lance-Flammes : activez « Flamme » (2 PA) puis visez.`,
       };
     }
     if (sel.jammed) {
