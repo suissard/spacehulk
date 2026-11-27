@@ -1,0 +1,10 @@
+/* Effet scanlines subtil sur le plateau */
+.auspex-scanlines {
+  background-image: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.22) 50%);
+  background-size: 100% 4px;
+}
+
+canvas {
+  display: block;
+  touch-action: manipulation;
+}

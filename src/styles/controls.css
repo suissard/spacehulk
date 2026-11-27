@@ -1,0 +1,74 @@
+/* Boutons tactiques style console impériale */
+.tac-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.5rem;
+  border: 1px solid #334155;
+  background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+  color: #f1f5f9;
+  font-weight: 700;
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition:
+    transform 0.08s ease,
+    border-color 0.15s ease,
+    background 0.15s ease;
+  cursor: pointer;
+  padding: 0.25rem 0.2rem;
+  line-height: 1.05;
+}
+
+.tac-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.tac-btn:disabled {
+  opacity: 0.28;
+  filter: grayscale(0.85);
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.tac-btn-warn {
+  border-color: #f59e0b !important;
+  background: linear-gradient(180deg, #d97706 0%, #92400e 100%) !important;
+  animation: pulseWarn 1.1s infinite ease-in-out;
+}
+
+@keyframes pulseWarn {
+  0%,
+  100% {
+    box-shadow: 0 0 6px rgba(245, 158, 11, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 15px rgba(245, 158, 11, 0.95);
+  }
+}
+
+.tac-btn-red {
+  border-color: #991b1b;
+  background: linear-gradient(180deg, #b91c1c 0%, #7f1d1d 100%);
+}
+
+.tac-btn-amber {
+  border-color: #b45309;
+  background: linear-gradient(180deg, #d97706 0%, #92400e 100%);
+}
+
+.tac-btn-cyan {
+  border-color: #0e7490;
+  background: linear-gradient(180deg, #0891b2 0%, #155e75 100%);
+}
+
+.tac-btn-green {
+  border-color: #15803d;
+  background: linear-gradient(180deg, #16a34a 0%, #166534 100%);
+}
+
+.tac-btn-active {
+  border-color: #f59e0b !important;
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.65) !important;
+}
