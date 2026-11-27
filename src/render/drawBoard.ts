@@ -10,7 +10,28 @@ import {
 import { getMarineMoveOptions, getOverwatchTiles, hasLineOfSight } from '../game/pathfinding';
 import type { AllEnemyThreats, Door, GameState } from '../game/types';
 import { getFiringArcTiles, getFlamerBlastTiles } from '../utils/uxHelpers';
+import { drawBoardDecal, generateBoardDecals, type BoardDecal } from './boardDecals';
 import type { RenderAnimState, RenderUiOverlay } from './effects';
+
+const decalsCache = new Map<string, BoardDecal[]>();
+
+function getCachedBoardDecals(state: GameState): BoardDecal[] {
+  const key = `${state.mission.id}:${state.missionIndex}:${state.cols}x${state.rows}:${Object.keys(state.doors).length}`;
+  const cached = decalsCache.get(key);
+  if (cached) return cached;
+  const generated = generateBoardDecals({
+    mission: state.mission,
+    missionIndex: state.missionIndex,
+    grid: state.grid,
+    doors: state.doors,
+    catPos: state.mission.catPos,
+  });
+  if (decalsCache.size > 32) {
+    decalsCache.clear();
+  }
+  decalsCache.set(key, generated);
+  return generated;
+}
 
 export function drawEdgeDoor(
   ctx: CanvasRenderingContext2D,
@@ -173,6 +194,16 @@ export function drawBoardLayers(
         ctx.strokeRect(px + 2.5, py + 2.5, tileSize - 5, tileSize - 5);
       }
     }
+  }
+
+  // 1a-0. Habillage esthétique procédural (griffures, impacts, taches de sang discrètes)
+  // Dessiné sous les marqueurs tactiques et jamais sur une case occupée par une unité ou en flammes.
+  const decals = getCachedBoardDecals(state);
+  for (const decal of decals) {
+    if (isOccupied(state, decal.x, decal.y)) continue;
+    if (state.fireTiles[`${decal.x},${decal.y}`]) continue;
+    if (state.catPos && state.catPos.x === decal.x && state.catPos.y === decal.y) continue;
+    drawBoardDecal(ctx, decal, tileSize);
   }
 
   // 1a. Aperçu discret de l'arc de tir frontal 90° du Marine sélectionné
