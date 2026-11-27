@@ -1,20 +1,125 @@
-import { useState } from 'react';
-import { MISSIONS } from '../game/missions';
+import { useMemo, useState, type FormEvent } from 'react';
+import { computeDifficultyProfile } from '../game/generator';
+import { CLASSIC_MISSIONS, getProceduralMission } from '../game/missions';
+import type { MissionDef, WinType } from '../game/types';
 import { useGame } from '../hooks/useGame';
+import {
+  formatCompletionDate,
+  getClassicProgressKey,
+  getProceduralProgressKey,
+  type MissionCompletionRecord,
+} from '../utils/progression';
 import { ModalDialog } from './ModalDialog';
 
+type PickerTab = 'procedural' | 'classic';
+
+const PAGE_SIZE = 20;
+const MAX_MISSION_NUMBER = 999_999;
+
+function getObjectiveIcon(winType: WinType): string {
+  switch (winType) {
+    case 'PURGE_ROOM':
+      return '🔥';
+    case 'KILL_COUNT':
+      return '💀';
+    case 'CAT_RETRIEVAL':
+      return '🤖';
+    case 'SURVIVE_TURNS':
+      return '🛡';
+  }
+}
+
+function clampMissionNumber(value: number): number {
+  if (!Number.isFinite(value)) return 1;
+  return Math.max(1, Math.min(MAX_MISSION_NUMBER, Math.floor(value)));
+}
+
 export function MissionsDialog() {
-  const { state, showMissions, closeMissions, openOnboarding, dispatch, startSelectedMission } =
-    useGame();
-  const [selectedIdx, setSelectedIdx] = useState(state.missionIndex);
+  const {
+    state,
+    progression,
+    showMissions,
+    closeMissions,
+    openOnboarding,
+    dispatch,
+    startSelectedMission,
+  } = useGame();
+
+  const [tab, setTab] = useState<PickerTab>(() =>
+    state.started && !state.mission.isProcedural ? 'classic' : 'procedural',
+  );
+  const [classicIdx, setClassicIdx] = useState(() =>
+    state.missionIndex >= 0 && state.missionIndex < CLASSIC_MISSIONS.length
+      ? state.missionIndex
+      : 0,
+  );
+  const [procNumber, setProcNumber] = useState(() =>
+    state.mission.isProcedural && state.mission.missionNumber ? state.mission.missionNumber : 1,
+  );
+  const [seedInput, setSeedInput] = useState(() => String(procNumber));
+  const [pageStart, setPageStart] = useState(() =>
+    Math.floor((procNumber - 1) / PAGE_SIZE) * PAGE_SIZE + 1,
+  );
   const [timerChecked, setTimerChecked] = useState(state.timerEnabled);
 
-  const cur = MISSIONS[selectedIdx] ?? MISSIONS[0];
+  const selectedProceduralMission = useMemo(
+    () => getProceduralMission(procNumber),
+    [procNumber],
+  );
+  const selectedClassicMission = CLASSIC_MISSIONS[classicIdx] ?? CLASSIC_MISSIONS[0];
+  const cur: MissionDef = tab === 'procedural' ? selectedProceduralMission : selectedClassicMission;
+  const curProfile = useMemo(
+    () => (tab === 'procedural' ? computeDifficultyProfile(procNumber) : null),
+    [tab, procNumber],
+  );
 
-  const handleSelectMission = (idx: number) => {
-    setSelectedIdx(idx);
+  const curRecord: MissionCompletionRecord | undefined =
+    tab === 'procedural'
+      ? progression.completed[getProceduralProgressKey(procNumber)]
+      : progression.completed[getClassicProgressKey(selectedClassicMission.id)];
+
+  const totalCompletedCount = Object.keys(progression.completed).length;
+
+  const gridNumbers = useMemo(
+    () => Array.from({ length: PAGE_SIZE }, (_, i) => pageStart + i),
+    [pageStart],
+  );
+
+  const previewIfNotStarted = (missionIndex: number, mission?: MissionDef) => {
     if (!state.started) {
-      dispatch({ type: 'PREVIEW_MISSION', missionIndex: idx });
+      dispatch({ type: 'PREVIEW_MISSION', missionIndex, mission });
+    }
+  };
+
+  const handleSelectProcedural = (num: number) => {
+    const clamped = clampMissionNumber(num);
+    setTab('procedural');
+    setProcNumber(clamped);
+    setSeedInput(String(clamped));
+    setPageStart(Math.floor((clamped - 1) / PAGE_SIZE) * PAGE_SIZE + 1);
+    const mission = getProceduralMission(clamped);
+    previewIfNotStarted(clamped - 1, mission);
+  };
+
+  const handleSelectClassic = (idx: number) => {
+    setTab('classic');
+    setClassicIdx(idx);
+    previewIfNotStarted(idx);
+  };
+
+  const handleSeedSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    const parsed = Number.parseInt(seedInput, 10);
+    if (!Number.isNaN(parsed)) {
+      handleSelectProcedural(parsed);
+    }
+  };
+
+  const handleDeploy = () => {
+    if (tab === 'procedural') {
+      startSelectedMission(procNumber - 1, timerChecked, selectedProceduralMission);
+    } else {
+      startSelectedMission(classicIdx, timerChecked);
     }
   };
 
@@ -23,21 +128,29 @@ export function MissionsDialog() {
       open={showMissions}
       onClose={state.started ? closeMissions : undefined}
       titleId="missions-dialog-title"
+      maxWidthClass="max-w-xl"
       borderClass="border-[var(--blood-700)]"
     >
       <div className="p-3 sm:p-4 bg-gradient-to-r from-red-950 via-slate-900 to-slate-900 border-b border-red-900/60 flex items-center justify-between gap-2">
-        <div>
-          <h1
-            id="missions-dialog-title"
-            className="font-orbitron text-base sm:text-lg font-black text-[var(--text-primary)] tracking-wider"
-          >
-            SPACE HULK
-          </h1>
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h1
+              id="missions-dialog-title"
+              className="font-orbitron text-base sm:text-lg font-black text-[var(--text-primary)] tracking-wider"
+            >
+              SPACE HULK
+            </h1>
+            {totalCompletedCount > 0 && (
+              <span className="px-2 py-0.5 rounded-full bg-emerald-950/90 border border-emerald-500/70 text-[11px] font-bold text-emerald-200">
+                ✓ {totalCompletedCount} réussie{totalCompletedCount > 1 ? 's' : ''}
+              </span>
+            )}
+          </div>
           <p className="text-xs text-[var(--amber-300)] font-semibold">
-            Édition Tactique Stricte — Blood Angels
+            Secteurs procéduraux infinis &amp; Campagne Blood Angels
           </p>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -62,50 +175,278 @@ export function MissionsDialog() {
       </div>
 
       <div className="p-3 sm:p-4 overflow-y-auto space-y-3">
-        <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Choisir une mission">
-          {MISSIONS.map((mis, idx) => {
-            const active = idx === selectedIdx;
-            return (
-              <button
-                key={mis.id}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                onClick={() => handleSelectMission(idx)}
-                className={`min-h-[56px] p-2.5 rounded-lg border text-left transition cursor-pointer ${
-                  active
-                    ? 'bg-red-950/85 border-[var(--amber-400)] shadow-[var(--shadow-glow-amber)]'
-                    : 'bg-slate-800/85 border-[var(--border-default)] hover:border-[var(--border-strong)]'
-                }`}
-              >
-                <div
-                  className={`font-orbitron text-[11px] font-bold ${
-                    active ? 'text-[var(--amber-300)]' : 'text-[var(--text-muted)]'
-                  }`}
-                >
-                  {mis.code}
-                </div>
-                <div className="text-sm font-bold text-[var(--text-primary)] truncate">
-                  {mis.title}
-                </div>
-              </button>
-            );
-          })}
+        {/* Onglets Procédurales / Classiques */}
+        <div
+          role="tablist"
+          aria-label="Mode de mission"
+          className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-950/90 border border-[var(--border-default)]"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'procedural'}
+            onClick={() => {
+              setTab('procedural');
+              previewIfNotStarted(procNumber - 1, selectedProceduralMission);
+            }}
+            className={`min-h-[44px] px-3 rounded-lg font-orbitron text-xs font-bold transition cursor-pointer ${
+              tab === 'procedural'
+                ? 'bg-red-900/90 text-white border border-amber-400/80 shadow'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            ∞ PROCÉDURALES (1 → ∞)
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'classic'}
+            onClick={() => {
+              setTab('classic');
+              previewIfNotStarted(classicIdx);
+            }}
+            className={`min-h-[44px] px-3 rounded-lg font-orbitron text-xs font-bold transition cursor-pointer ${
+              tab === 'classic'
+                ? 'bg-red-900/90 text-white border border-amber-400/80 shadow'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            ⚔ CLASSIQUES (I – IV)
+          </button>
         </div>
 
-        <div className="p-3 rounded-lg bg-slate-950/90 border border-[var(--border-default)] space-y-1.5">
+        {tab === 'procedural' ? (
+          <div className="space-y-2.5">
+            {/* Saisie directe de numéro de mission + raccourcis de palier */}
+            <form
+              onSubmit={handleSeedSubmit}
+              className="flex flex-wrap items-center gap-2"
+              aria-label="Accès direct par numéro de mission"
+            >
+              <label
+                htmlFor="mission-seed-input"
+                className="text-xs font-semibold text-[var(--text-secondary)] shrink-0"
+              >
+                Mission n°
+              </label>
+              <input
+                id="mission-seed-input"
+                type="number"
+                min={1}
+                max={MAX_MISSION_NUMBER}
+                inputMode="numeric"
+                value={seedInput}
+                onChange={(e) => {
+                  setSeedInput(e.target.value);
+                  const parsed = Number.parseInt(e.target.value, 10);
+                  if (!Number.isNaN(parsed) && parsed >= 1) {
+                    const clamped = clampMissionNumber(parsed);
+                    setProcNumber(clamped);
+                    setPageStart(Math.floor((clamped - 1) / PAGE_SIZE) * PAGE_SIZE + 1);
+                    previewIfNotStarted(clamped - 1, getProceduralMission(clamped));
+                  }
+                }}
+                className="w-24 min-h-[44px] px-2.5 rounded-lg bg-slate-950 border border-[var(--border-strong)] font-orbitron text-sm font-bold text-[var(--text-primary)]"
+              />
+              <button
+                type="submit"
+                className="min-h-[44px] px-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-[var(--border-default)] text-xs font-orbitron font-bold text-[var(--text-primary)] cursor-pointer"
+              >
+                Aller
+              </button>
+
+              <div className="flex items-center gap-1 ml-auto">
+                {[1, 5, 20, 50].map((quickNum) => (
+                  <button
+                    key={quickNum}
+                    type="button"
+                    onClick={() => handleSelectProcedural(quickNum)}
+                    className={`min-h-[44px] min-w-[44px] px-2 rounded-lg border text-xs font-orbitron font-bold cursor-pointer transition ${
+                      procNumber === quickNum
+                        ? 'bg-amber-950/80 border-amber-400 text-amber-200'
+                        : 'bg-slate-800/80 border-[var(--border-default)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                    }`}
+                  >
+                    #{quickNum}
+                  </button>
+                ))}
+              </div>
+            </form>
+
+            {/* Pagination de la grille */}
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setPageStart((p) => Math.max(1, p - PAGE_SIZE))}
+                disabled={pageStart <= 1}
+                className="min-h-[44px] px-3 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-[var(--border-default)] text-xs font-orbitron font-bold text-[var(--text-primary)] cursor-pointer disabled:cursor-not-allowed"
+              >
+                ← Préc.
+              </button>
+              <span className="font-orbitron text-xs font-bold text-[var(--text-secondary)]">
+                Secteurs #{pageStart} – #{pageStart + PAGE_SIZE - 1}
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setPageStart((p) =>
+                    Math.min(MAX_MISSION_NUMBER - PAGE_SIZE + 1, p + PAGE_SIZE),
+                  )
+                }
+                className="min-h-[44px] px-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-[var(--border-default)] text-xs font-orbitron font-bold text-[var(--text-primary)] cursor-pointer"
+              >
+                Suiv. →
+              </button>
+            </div>
+
+            {/* Grille défilable des missions (aucun niveau verrouillé) */}
+            <div
+              role="radiogroup"
+              aria-label="Grille des missions procédurales"
+              className="grid grid-cols-4 sm:grid-cols-5 gap-1.5 max-h-[210px] overflow-y-auto pr-1"
+            >
+              {gridNumbers.map((num) => {
+                const active = num === procNumber;
+                const done = Boolean(progression.completed[getProceduralProgressKey(num)]);
+                const mis = getProceduralMission(num);
+                return (
+                  <button
+                    key={num}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    aria-label={`Mission ${num}, ${mis.shortObj}${done ? ', réussie' : ''}`}
+                    onClick={() => handleSelectProcedural(num)}
+                    className={`relative min-h-[48px] px-2 py-1.5 rounded-lg border text-left transition cursor-pointer flex flex-col justify-between ${
+                      active
+                        ? 'bg-red-950/90 border-[var(--amber-400)] shadow-[var(--shadow-glow-amber)]'
+                        : done
+                          ? 'bg-emerald-950/45 border-emerald-600/70 hover:border-emerald-400'
+                          : 'bg-slate-800/85 border-[var(--border-default)] hover:border-[var(--border-strong)]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1 w-full">
+                      <span
+                        className={`font-orbitron text-xs font-bold ${
+                          active ? 'text-[var(--amber-300)]' : 'text-[var(--text-primary)]'
+                        }`}
+                      >
+                        #{num}
+                      </span>
+                      <span className="text-xs" aria-hidden="true">
+                        {getObjectiveIcon(mis.winType)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between w-full">
+                      <span className="text-[11px] text-[var(--text-muted)]">
+                        {mis.map[0]?.length}×{mis.map.length}
+                      </span>
+                      {done && (
+                        <span
+                          className="text-xs font-black text-emerald-400"
+                          title="Mission réussie"
+                        >
+                          ✓
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Missions classiques">
+            {CLASSIC_MISSIONS.map((mis, idx) => {
+              const active = idx === classicIdx;
+              const done = Boolean(progression.completed[getClassicProgressKey(mis.id)]);
+              return (
+                <button
+                  key={mis.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => handleSelectClassic(idx)}
+                  className={`min-h-[58px] p-2.5 rounded-lg border text-left transition cursor-pointer ${
+                    active
+                      ? 'bg-red-950/85 border-[var(--amber-400)] shadow-[var(--shadow-glow-amber)]'
+                      : done
+                        ? 'bg-emerald-950/40 border-emerald-600/70 hover:border-emerald-400'
+                        : 'bg-slate-800/85 border-[var(--border-default)] hover:border-[var(--border-strong)]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span
+                      className={`font-orbitron text-[11px] font-bold ${
+                        active ? 'text-[var(--amber-300)]' : 'text-[var(--text-muted)]'
+                      }`}
+                    >
+                      {mis.code}
+                    </span>
+                    {done && (
+                      <span
+                        className="px-1.5 py-0.5 rounded bg-emerald-900/90 text-[11px] font-bold text-emerald-200"
+                        title="Mission réussie"
+                      >
+                        ✓
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-sm font-bold text-[var(--text-primary)] truncate">
+                    {mis.title}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Fiche briefing détaillée de la mission sélectionnée */}
+        <div className="p-3 rounded-lg bg-slate-950/90 border border-[var(--border-default)] space-y-2">
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <span className="font-orbitron text-xs font-bold text-[var(--amber-300)]">
-              {cur.code}
-            </span>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="font-orbitron text-xs font-bold text-[var(--amber-300)]">
+                {cur.code}
+              </span>
+              {curProfile && (
+                <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 border border-[var(--border-default)] text-[var(--text-secondary)] font-semibold">
+                  Palier {curProfile.tier} · {curProfile.tierLabel} · Budget{' '}
+                  {curProfile.difficultyBudget}/100
+                </span>
+              )}
+            </div>
             <span className="text-xs px-2 py-0.5 rounded bg-red-950 border border-red-700 text-red-100 font-semibold">
-              {cur.shortObj}
+              {getObjectiveIcon(cur.winType)} {cur.shortObj}
             </span>
           </div>
-          <h2 className="font-orbitron text-sm font-bold text-[var(--text-primary)]">
-            {cur.title}
-          </h2>
+
+          <div className="flex items-baseline justify-between gap-2 flex-wrap">
+            <h2 className="font-orbitron text-sm font-bold text-[var(--text-primary)]">
+              {cur.title}
+            </h2>
+            <span className="text-xs text-[var(--text-muted)]">
+              Carte {cur.map[0]?.length}×{cur.map.length} · {cur.doors.length} portes ·{' '}
+              {cur.initialBlips.length} échos initiaux
+              {cur.maxTurns ? ` · max ${cur.maxTurns} tours` : ''}
+            </span>
+          </div>
+
           <p className="text-sm text-[var(--text-secondary)] leading-relaxed">{cur.desc}</p>
+
+          {curRecord && (
+            <div className="pt-1.5 border-t border-emerald-900/60 flex items-center justify-between gap-2 flex-wrap text-xs text-emerald-300 font-semibold">
+              <span>
+                ✓ Mission réussie ({curRecord.completions}×) — Record : {curRecord.bestTurns}{' '}
+                tour{curRecord.bestTurns > 1 ? 's' : ''} · {curRecord.bestKills} Xenos ·{' '}
+                {curRecord.bestMarinesAlive}/5 Marines
+              </span>
+              {formatCompletionDate(curRecord.lastCompletedAt) && (
+                <span className="text-[11px] text-emerald-400/90">
+                  {formatCompletionDate(curRecord.lastCompletedAt)}
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         <label className="flex items-center justify-between gap-3 min-h-[52px] p-3 rounded-lg bg-slate-800/75 border border-[var(--border-default)] cursor-pointer">
@@ -127,10 +468,10 @@ export function MissionsDialog() {
 
         <button
           type="button"
-          onClick={() => startSelectedMission(selectedIdx, timerChecked)}
+          onClick={handleDeploy}
           className="w-full min-h-[48px] py-3 rounded-xl bg-gradient-to-r from-red-700 to-red-900 hover:from-red-600 hover:to-red-800 border border-red-400/80 font-orbitron text-sm font-bold text-white tracking-wider shadow-lg active:scale-[0.98] transition cursor-pointer"
         >
-          ⚔️ DÉPLOYER L&apos;ESCOUADE
+          ⚔️ DÉPLOYER L&apos;ESCOUADE ({cur.code})
         </button>
       </div>
     </ModalDialog>

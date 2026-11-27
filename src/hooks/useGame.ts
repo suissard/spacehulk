@@ -11,7 +11,15 @@ import {
 } from 'react';
 import { stepAiTurn } from '../game/ai';
 import { createInitialState, dispatchGameAction } from '../game/engine';
-import type { GameAction, GameState, SoundId } from '../game/types';
+import { getProceduralMission } from '../game/missions';
+import type { GameAction, GameState, MissionDef, SoundId } from '../game/types';
+import {
+  getMissionProgressKey,
+  loadProgression,
+  recordMissionVictory,
+  saveProgression,
+  type ProgressionData,
+} from '../utils/progression';
 import { useAudio } from './useAudio';
 import { useReducedMotion } from './useReducedMotion';
 
@@ -84,6 +92,7 @@ function reducer(prev: ReducerState, act: InternalAction): ReducerState {
 
 interface GameContextValue {
   state: GameState;
+  progression: ProgressionData;
   toast: ToastMessage | null;
   turnBanner: TurnBannerInfo | null;
   audioEnabled: boolean;
@@ -106,8 +115,13 @@ interface GameContextValue {
   closeLog: () => void;
   dismissEndModal: () => void;
   reopenEndModal: () => void;
-  startSelectedMission: (missionIndex: number, timerEnabled: boolean) => void;
+  startSelectedMission: (
+    missionIndex: number,
+    timerEnabled: boolean,
+    mission?: MissionDef,
+  ) => void;
   replayMission: () => void;
+  startNextProceduralMission: () => void;
   openMissionsFromEnd: () => void;
 }
 
@@ -124,6 +138,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   const { audioEnabled, initAudio, playSounds, toggleAudio, updateAmbientTension } = useAudio();
   const reducedMotion = useReducedMotion();
+  const [progression, setProgression] = useState<ProgressionData>(() => loadProgression());
+  const victoryRecordedRef = useRef(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const toastSeqRef = useRef(0);
@@ -234,6 +250,31 @@ export function GameProvider({ children }: { children: ReactNode }) {
     updateAmbientTension(visibleStealers, reducedMotion);
   }, [visibleStealers, reducedMotion, updateAmbientTension]);
 
+  // Enregistrement robuste de la progression en localStorage à chaque victoire
+  useEffect(() => {
+    if (store.game.phase !== 'GAMEOVER') {
+      victoryRecordedRef.current = false;
+      return;
+    }
+    if (!store.game.gameOver?.victory || victoryRecordedRef.current) return;
+    victoryRecordedRef.current = true;
+
+    const mission = store.game.mission;
+    const missionKey = getMissionProgressKey(mission);
+    const marinesAlive = store.game.marines.filter((m) => m.alive).length;
+    setProgression((prev) => {
+      const next = recordMissionVictory(prev, {
+        missionKey,
+        missionNumber: mission.isProcedural ? mission.missionNumber : undefined,
+        turns: store.game.turn,
+        kills: store.game.kills,
+        marinesAlive,
+      });
+      saveProgression(next);
+      return next;
+    });
+  }, [store.game]);
+
   // Sablier du tour Marine (3 min)
   useEffect(() => {
     if (store.game.phase !== 'MARINES' || !store.game.timerEnabled) return;
@@ -270,23 +311,37 @@ export function GameProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const startSelectedMission = useCallback(
-    (missionIndex: number, timerEnabled: boolean) => {
+    (missionIndex: number, timerEnabled: boolean, mission?: MissionDef) => {
       initAudio();
       writeOnboardingSeen();
+      victoryRecordedRef.current = false;
       setEndDismissed(false);
       setShowOnboarding(false);
       setShowMissions(false);
       rawDispatch({
         kind: 'GAME',
-        action: { type: 'START_MISSION', missionIndex, timerEnabled },
+        action: { type: 'START_MISSION', missionIndex, timerEnabled, mission },
       });
     },
     [initAudio],
   );
 
   const replayMission = useCallback(() => {
-    startSelectedMission(store.game.missionIndex, store.game.timerEnabled);
-  }, [startSelectedMission, store.game.missionIndex, store.game.timerEnabled]);
+    startSelectedMission(
+      store.game.missionIndex,
+      store.game.timerEnabled,
+      store.game.mission.isProcedural ? store.game.mission : undefined,
+    );
+  }, [startSelectedMission, store.game.missionIndex, store.game.timerEnabled, store.game.mission]);
+
+  const startNextProceduralMission = useCallback(() => {
+    const nextNumber =
+      store.game.mission.isProcedural && typeof store.game.mission.missionNumber === 'number'
+        ? store.game.mission.missionNumber + 1
+        : 1;
+    const nextMission = getProceduralMission(nextNumber);
+    startSelectedMission(nextNumber - 1, store.game.timerEnabled, nextMission);
+  }, [startSelectedMission, store.game.mission, store.game.timerEnabled]);
 
   const openMissionsFromEnd = useCallback(() => {
     setEndDismissed(true);
@@ -302,6 +357,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     {
       value: {
         state: store.game,
+        progression,
         toast,
         turnBanner,
         audioEnabled,
@@ -326,6 +382,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         reopenEndModal: () => setEndDismissed(false),
         startSelectedMission,
         replayMission,
+        startNextProceduralMission,
         openMissionsFromEnd,
       },
     },

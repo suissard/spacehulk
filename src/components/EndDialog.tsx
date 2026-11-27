@@ -2,10 +2,21 @@ import { useGame } from '../hooks/useGame';
 import { ModalDialog } from './ModalDialog';
 
 export function EndDialog() {
-  const { state, showEndModal, dismissEndModal, replayMission, openMissionsFromEnd } = useGame();
+  const {
+    state,
+    showEndModal,
+    dismissEndModal,
+    replayMission,
+    startNextProceduralMission,
+    openMissionsFromEnd,
+  } = useGame();
   const gameOver = state.gameOver;
   const victory = gameOver?.victory ?? false;
   const aliveCount = state.marines.filter((u) => u.alive).length;
+  const nextMissionNum =
+    state.mission.isProcedural && typeof state.mission.missionNumber === 'number'
+      ? state.mission.missionNumber + 1
+      : null;
 
   return (
     <ModalDialog
@@ -55,6 +66,22 @@ export function EndDialog() {
               </div>
             </div>
           </div>
+
+          {victory && (
+            <div className="text-xs font-semibold text-emerald-300">
+              ✓ Victoire enregistrée dans votre progression
+            </div>
+          )}
+
+          {victory && nextMissionNum !== null && (
+            <button
+              type="button"
+              onClick={startNextProceduralMission}
+              className="w-full min-h-[46px] py-2.5 rounded-lg bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 border border-amber-300/80 font-orbitron text-xs font-bold text-slate-950 tracking-wide cursor-pointer"
+            >
+              MISSION #{nextMissionNum} →
+            </button>
+          )}
 
           <div className="grid grid-cols-2 gap-2">
             <button
