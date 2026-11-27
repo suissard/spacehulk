@@ -1,13 +1,28 @@
-/* Barre de défilement discrète pour les modales */
+/* Barre de défilement et surfaces des modales */
+.sh-modal-scrim {
+  background-color: var(--surface-scrim);
+  padding: max(var(--space-3), env(safe-area-inset-top))
+    max(var(--space-3), env(safe-area-inset-right))
+    max(var(--space-3), env(safe-area-inset-bottom))
+    max(var(--space-3), env(safe-area-inset-left));
+}
+
+.sh-modal-surface {
+  background-color: var(--surface-panel);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-modal);
+}
+
 ::-webkit-scrollbar {
-  width: 5px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #0f172a;
+  background: var(--surface-panel);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #475569;
-  border-radius: 4px;
+  background: var(--border-strong);
+  border-radius: var(--radius-sm);
 }

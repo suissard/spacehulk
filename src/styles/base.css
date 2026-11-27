@@ -2,7 +2,6 @@
   * {
     box-sizing: border-box;
     -webkit-tap-highlight-color: transparent;
-    user-select: none;
   }
 
   html,
@@ -13,12 +12,100 @@
     width: 100%;
     height: 100dvh;
     overflow: hidden;
-    background-color: var(--bg-dark);
-    color: #e2e8f0;
-    font-family: 'Rajdhani', sans-serif;
+    background-color: var(--surface-base);
+    color: var(--text-primary);
+    font-family: var(--font-body);
+  }
+
+  button,
+  [role='button'],
+  input,
+  label,
+  select {
+    touch-action: manipulation;
+  }
+
+  button,
+  [role='button'] {
+    user-select: none;
+  }
+
+  :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--border-focus);
+    outline-offset: 2px;
+    box-shadow: var(--shadow-focus);
   }
 }
 
 .font-orbitron {
-  font-family: 'Orbitron', sans-serif;
+  font-family: var(--font-display);
+}
+
+/* Gestion des safe-areas (encoches & barres gestuelles mobiles) */
+.safe-top {
+  padding-top: max(var(--space-1), env(safe-area-inset-top));
+}
+
+.safe-bottom {
+  padding-bottom: max(var(--space-2), env(safe-area-inset-bottom));
+}
+
+.safe-x {
+  padding-left: max(var(--space-2), env(safe-area-inset-left));
+  padding-right: max(var(--space-2), env(safe-area-inset-right));
+}
+
+/* Disposition adaptative : empilée en portrait mobile, côte à côte sur desktop ET mobile paysage */
+.sh-workspace {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+.sh-sidebar {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--surface-panel);
+  border-top: 1px solid var(--border-default);
+  z-index: 10;
+}
+
+@media (min-width: 1024px) {
+  .sh-workspace {
+    flex-direction: row;
+  }
+
+  .sh-sidebar {
+    width: 21rem;
+    border-top: 0;
+    border-left: 1px solid var(--border-default);
+  }
+}
+
+@media (orientation: landscape) and (max-height: 540px) and (max-width: 1023px) {
+  .sh-workspace {
+    flex-direction: row;
+  }
+
+  .sh-sidebar {
+    width: 18.5rem;
+    border-top: 0;
+    border-left: 1px solid var(--border-default);
+    overflow-y: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

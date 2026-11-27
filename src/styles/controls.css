@@ -1,41 +1,60 @@
-/* Boutons tactiques style console impériale */
+/* Boutons tactiques style console impériale (cibles >= 44px) */
 .tac-btn {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  border-radius: 0.5rem;
-  border: 1px solid #334155;
-  background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
-  color: #f1f5f9;
+  gap: 2px;
+  min-height: var(--touch-target);
+  min-width: var(--touch-target);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background: linear-gradient(180deg, var(--surface-elevated) 0%, var(--surface-panel) 100%);
+  color: var(--text-primary);
   font-weight: 700;
-  box-shadow:
-    0 2px 6px rgba(0, 0, 0, 0.55),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow: var(--shadow-btn);
   transition:
-    transform 0.08s ease,
-    border-color 0.15s ease,
-    background 0.15s ease;
+    transform var(--dur-fast) ease,
+    border-color var(--dur-normal) ease,
+    background var(--dur-normal) ease,
+    opacity var(--dur-normal) ease;
   cursor: pointer;
-  padding: 0.25rem 0.2rem;
-  line-height: 1.05;
+  padding: 0.3rem 0.35rem;
+  line-height: 1.1;
+  position: relative;
 }
 
-.tac-btn:active:not(:disabled) {
-  transform: scale(0.95);
+@media (hover: hover) {
+  .tac-btn:hover:not(:disabled):not([aria-disabled='true']) {
+    border-color: var(--border-strong);
+    filter: brightness(1.1);
+  }
 }
 
-.tac-btn:disabled {
-  opacity: 0.28;
-  filter: grayscale(0.85);
-  cursor: not-allowed;
+.tac-btn:active:not(:disabled):not([aria-disabled='true']) {
+  transform: scale(0.96);
+}
+
+.tac-btn:disabled,
+.tac-btn[aria-disabled='true'] {
+  opacity: 0.44;
+  filter: saturate(0.35);
+  border-style: dashed;
   box-shadow: none;
 }
 
+.tac-btn:disabled {
+  cursor: not-allowed;
+}
+
+.tac-btn[aria-disabled='true'] {
+  cursor: help;
+}
+
 .tac-btn-warn {
-  border-color: #f59e0b !important;
-  background: linear-gradient(180deg, #d97706 0%, #92400e 100%) !important;
-  animation: pulseWarn 1.1s infinite ease-in-out;
+  border-color: var(--amber-500) !important;
+  background: linear-gradient(180deg, var(--amber-600) 0%, var(--amber-800) 100%) !important;
+  animation: pulseWarn 1.2s infinite ease-in-out;
 }
 
 @keyframes pulseWarn {
@@ -44,31 +63,100 @@
     box-shadow: 0 0 6px rgba(245, 158, 11, 0.45);
   }
   50% {
-    box-shadow: 0 0 15px rgba(245, 158, 11, 0.95);
+    box-shadow: 0 0 16px rgba(245, 158, 11, 0.95);
   }
 }
 
 .tac-btn-red {
-  border-color: #991b1b;
-  background: linear-gradient(180deg, #b91c1c 0%, #7f1d1d 100%);
+  border-color: var(--blood-700);
+  background: linear-gradient(180deg, var(--blood-600) 0%, var(--blood-800) 100%);
 }
 
 .tac-btn-amber {
-  border-color: #b45309;
-  background: linear-gradient(180deg, #d97706 0%, #92400e 100%);
+  border-color: var(--amber-700);
+  background: linear-gradient(180deg, var(--amber-600) 0%, var(--amber-800) 100%);
 }
 
 .tac-btn-cyan {
-  border-color: #0e7490;
-  background: linear-gradient(180deg, #0891b2 0%, #155e75 100%);
+  border-color: var(--cyan-700);
+  background: linear-gradient(180deg, var(--cyan-600) 0%, var(--cyan-800) 100%);
 }
 
 .tac-btn-green {
-  border-color: #15803d;
-  background: linear-gradient(180deg, #16a34a 0%, #166534 100%);
+  border-color: var(--auspex-700);
+  background: linear-gradient(180deg, var(--auspex-600) 0%, var(--auspex-800) 100%);
 }
 
 .tac-btn-active {
-  border-color: #f59e0b !important;
-  box-shadow: 0 0 12px rgba(245, 158, 11, 0.65) !important;
+  border-color: var(--amber-400) !important;
+  box-shadow: var(--shadow-glow-amber) !important;
+}
+
+/* Boutons icônes du HUD et fermeture modale (cible >= 44px) */
+.hud-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--touch-target);
+  min-height: var(--touch-target);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background-color: var(--surface-elevated);
+  color: var(--text-primary);
+  font-size: 1rem;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-normal) ease,
+    border-color var(--dur-normal) ease,
+    transform var(--dur-fast) ease;
+}
+
+@media (hover: hover) {
+  .hud-icon-btn:hover {
+    background-color: var(--surface-elevated-hover);
+    border-color: var(--border-strong);
+  }
+}
+
+.hud-icon-btn:active {
+  transform: scale(0.95);
+}
+
+.hud-icon-btn[aria-pressed='true'] {
+  background-color: var(--xenos-950);
+  border-color: var(--xenos-400);
+  color: var(--xenos-200);
+}
+
+/* Pastilles d'escouade (hauteur tactile >= 44px) */
+.squad-chip {
+  min-height: var(--touch-target);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background-color: var(--surface-elevated);
+  color: var(--text-secondary);
+  transition:
+    border-color var(--dur-normal) ease,
+    background-color var(--dur-normal) ease,
+    transform var(--dur-fast) ease;
+  cursor: pointer;
+}
+
+.squad-chip:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.squad-chip[aria-pressed='true'] {
+  background-color: var(--blood-950);
+  border-color: var(--amber-400);
+  color: var(--text-primary);
+  box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.35);
+}
+
+.squad-chip:disabled {
+  background-color: var(--surface-base);
+  border-color: var(--border-subtle);
+  color: var(--text-muted);
+  opacity: 0.5;
+  cursor: not-allowed;
 }

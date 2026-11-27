@@ -1,8 +1,102 @@
 :root {
-  --bg-dark: #070b12;
-  --panel-bg: #0f172a;
-  --border-steel: #334155;
-  --blood-red: #b91c1c;
-  --auspex-green: #22c55e;
-  --amber-gold: #f59e0b;
+  /* Surfaces */
+  --surface-canvas: #05080f;
+  --surface-base: #070b12;
+  --surface-panel: #0f172a;
+  --surface-elevated: #1e293b;
+  --surface-elevated-hover: #283548;
+  --surface-scrim: rgba(2, 6, 23, 0.84);
+
+  /* Bordures */
+  --border-subtle: #1e293b;
+  --border-default: #334155;
+  --border-strong: #475569;
+  --border-focus: #fbbf24;
+
+  /* Textes (contraste >= 4.5:1 sur --surface-panel et --surface-elevated) */
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --text-on-accent: #ffffff;
+
+  /* Couleurs sémantiques */
+  --blood-400: #f87171;
+  --blood-500: #dc2626;
+  --blood-600: #b91c1c;
+  --blood-700: #991b1b;
+  --blood-800: #7f1d1d;
+  --blood-950: #450a0a;
+
+  --auspex-300: #86efac;
+  --auspex-400: #4ade80;
+  --auspex-500: #22c55e;
+  --auspex-600: #16a34a;
+  --auspex-700: #15803d;
+  --auspex-800: #166534;
+  --auspex-950: #052e16;
+
+  --amber-200: #fde68a;
+  --amber-300: #fcd34d;
+  --amber-400: #fbbf24;
+  --amber-500: #f59e0b;
+  --amber-600: #d97706;
+  --amber-700: #b45309;
+  --amber-800: #92400e;
+  --amber-950: #451a03;
+
+  --cyan-200: #a5f3fc;
+  --cyan-300: #67e8f9;
+  --cyan-500: #06b6d4;
+  --cyan-600: #0891b2;
+  --cyan-700: #0e7490;
+  --cyan-800: #155e75;
+
+  --xenos-200: #e9d5ff;
+  --xenos-300: #d8b4fe;
+  --xenos-400: #c084fc;
+  --xenos-500: #a855f7;
+  --xenos-900: #581c87;
+  --xenos-950: #2e1065;
+
+  /* Alias historiques conservés pour compatibilité */
+  --bg-dark: var(--surface-base);
+  --panel-bg: var(--surface-panel);
+  --border-steel: var(--border-default);
+  --blood-red: var(--blood-600);
+  --auspex-green: var(--auspex-500);
+  --amber-gold: var(--amber-500);
+
+  /* Espacements & rayons */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-full: 9999px;
+
+  /* Cible tactile minimale (WCAG / Apple HIG) */
+  --touch-target: 44px;
+
+  /* Échelle typographique */
+  --font-display: 'Orbitron', ui-sans-serif, system-ui, sans-serif;
+  --font-body: 'Rajdhani', ui-sans-serif, system-ui, sans-serif;
+  --text-2xs: 0.6875rem; /* 11px minimum lisible */
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+
+  /* Ombres */
+  --shadow-btn: 0 2px 6px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --shadow-panel: 0 10px 28px rgba(0, 0, 0, 0.55);
+  --shadow-modal: 0 24px 48px rgba(0, 0, 0, 0.75);
+  --shadow-glow-amber: 0 0 14px rgba(245, 158, 11, 0.65);
+  --shadow-focus: 0 0 0 2px var(--surface-base), 0 0 0 4px var(--border-focus);
+
+  /* Durées d'animation */
+  --dur-fast: 90ms;
+  --dur-normal: 160ms;
 }
