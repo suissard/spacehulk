@@ -139,14 +139,14 @@ describe('sprite orientation mapping and URL resolution', () => {
 });
 
 describe('sprite tile scaling, centering and raster resolution', () => {
-  it('centers sprites inside desktop tiles with a 0.9 scale and symmetric margin', () => {
+  it('centers sprites inside desktop tiles with SPRITE_TILE_SCALE and symmetric margin', () => {
     const rect = computeSpriteDrawRect(3, 5, 40);
     expect(rect.size).toBeCloseTo(40 * SPRITE_TILE_SCALE);
     expect(rect.centerX).toBeCloseTo(3.5 * 40);
     expect(rect.centerY).toBeCloseTo(5.5 * 40);
     expect(rect.x + rect.size / 2).toBeCloseTo(rect.centerX);
     expect(rect.y + rect.size / 2).toBeCloseTo(rect.centerY);
-    expect(rect.margin).toBeCloseTo(2);
+    expect(rect.margin).toBeCloseTo((40 * (1 - SPRITE_TILE_SCALE)) / 2);
     expect(rect.x).toBeGreaterThan(3 * 40);
     expect(rect.x + rect.size).toBeLessThan(4 * 40);
   });
@@ -250,6 +250,44 @@ describe('sprite tile scaling, centering and raster resolution', () => {
       silhouetteWidthRatio: 1,
       silhouetteHeightRatio: 1,
     });
+  });
+
+  it('keeps visible silhouette width in [0.80, 0.92] of tile across orientations and tile sizes (16, 32, 70px) for both factions', () => {
+    const tileSizes = [16, 32, 70] as const;
+    const termFraming = computeSpriteFraming(SPRITE_CONTENT_BOUNDS.terminator);
+    const stealerFraming = computeSpriteFraming(SPRITE_CONTENT_BOUNDS.genestealer);
+
+    for (const tileSize of tileSizes) {
+      const rect = computeSpriteDrawRect(0, 0, tileSize);
+      const rectTileRatio = rect.size / tileSize;
+
+      // En orientation Nord/Sud (dir 0/2), la largeur horizontale correspond à silhouetteWidthRatio.
+      // En orientation Est/Ouest (dir 1/3, ex. déploiement Mission I), elle correspond à silhouetteHeightRatio.
+      for (const framing of [termFraming, stealerFraming]) {
+        const widthRatioNS = framing.silhouetteWidthRatio * rectTileRatio;
+        const widthRatioEW = framing.silhouetteHeightRatio * rectTileRatio;
+
+        expect(widthRatioNS).toBeGreaterThanOrEqual(0.8);
+        expect(widthRatioNS).toBeLessThanOrEqual(0.92);
+        expect(widthRatioEW).toBeGreaterThanOrEqual(0.8);
+        expect(widthRatioEW).toBeLessThanOrEqual(0.92);
+      }
+
+      // Taille perçue cohérente entre Terminator et Genestealer
+      expect(termFraming.silhouetteWidthRatio * rectTileRatio).toBeCloseTo(
+        stealerFraming.silhouetteWidthRatio * rectTileRatio,
+        6,
+      );
+      expect(
+        Math.abs(
+          (termFraming.silhouetteHeightRatio - stealerFraming.silhouetteHeightRatio) * rectTileRatio,
+        ),
+      ).toBeLessThan(0.05);
+
+      // Aucun débordement sur les cases voisines
+      expect(rect.size).toBeLessThan(tileSize);
+      expect(rect.margin).toBeGreaterThan(0);
+    }
   });
 });
 

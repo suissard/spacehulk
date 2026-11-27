@@ -16,10 +16,15 @@ export const DEFAULT_SPRITE_RASTER_SIZE = 128;
 export const MIN_SPRITE_RASTER_SIZE = 64;
 export const MAX_SPRITE_RASTER_SIZE = 256;
 
-/** Facteur de taille dans la case (desktop vs petites cases mobiles). */
-export const SPRITE_TILE_SCALE = 0.9;
+/**
+ * Facteur de taille du cadre pré-rasterisé dans la case (desktop vs petites cases mobiles).
+ * Le cadre pré-rasterisé intégrant déjà une marge périphérique (`1 - SPRITE_SILHOUETTE_FRAME_FILL`)
+ * pour l'ombre portée (`feDropShadow`), ce facteur évite une double marge excessive tout en
+ * maintenant la destination strictement dans la case (`< 1`, sans débordement).
+ */
+export const SPRITE_TILE_SCALE = 0.96;
 export const MOBILE_TILE_THRESHOLD = 24;
-export const MOBILE_SPRITE_TILE_SCALE = 0.94;
+export const MOBILE_SPRITE_TILE_SCALE = 0.97;
 
 /**
  * Bounding box réelle du contenu SVG visible (en unités du viewBox 400×400,
@@ -60,8 +65,10 @@ export const SPRITE_CONTENT_BOUNDS: Readonly<Record<SpriteKind, SpriteContentBou
 /**
  * Part du cadre pré-rasterisé occupée par la plus grande dimension de la silhouette.
  * 0.92 laisse 4 % de marge périphérique dans le cadre pour préserver l'ombre portée
- * (`feDropShadow`) et les lueurs (`power-glow`) sans découpe, tout en remplissant
- * 82,8 % du côté de case sur desktop (0.90 × 0.92) et 86,5 % sur mobile (0.94 × 0.92).
+ * (`feDropShadow`) et les lueurs (`power-glow`) sans découpe, tout en maintenant
+ * les deux axes visibles dans [80 %, 90 %] de la case (desktop 0.96 × 0.92 = 88,3 %
+ * max / 84,1 % Terminator & 80,4 % Genestealer sur l'axe avant/arrière ; mobile
+ * 0.97 × 0.92 = 89,2 % max / 85,0 % Terminator & 81,2 % Genestealer).
  */
 export const SPRITE_SILHOUETTE_FRAME_FILL = 0.92;
 
