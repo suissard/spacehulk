@@ -1,6 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import REAL_TERMINATOR_SVG from '../../../public/sprites/terminator.svg?raw';
 import {
   CHAPTER_PRESETS,
   createDefaultPalette,
@@ -22,11 +21,6 @@ import {
   saveSquadPaintConfig,
 } from '../storage';
 import { recolorTerminatorSvg } from '../svgRecolor';
-
-const REAL_TERMINATOR_SVG = readFileSync(
-  resolve(process.cwd(), 'public/sprites/terminator.svg'),
-  'utf8',
-);
 
 function countTag(svg: string, tagName: string): number {
   const re = new RegExp(`<${tagName}\\b`, 'g');
