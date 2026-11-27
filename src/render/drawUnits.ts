@@ -5,7 +5,7 @@ import {
   getMeleeTargetForMarine,
   hasLineOfSight,
 } from '../game/pathfinding';
-import type { AllEnemyThreats, GameState, Marine } from '../game/types';
+import type { AllEnemyThreats, Direction, GameState, Marine } from '../game/types';
 import { getMarineStatusInfo } from '../utils/uxHelpers';
 import { drawBoardLayers } from './drawBoard';
 import {
@@ -15,6 +15,12 @@ import {
   type RenderAnimState,
   type RenderUiOverlay,
 } from './effects';
+import {
+  computeSpriteDrawRect,
+  getUnitSpriteStore,
+  normalizeAngleDelta,
+  type UnitSpriteStore,
+} from './sprites';
 
 export function drawBlips(
   ctx: CanvasRenderingContext2D,
@@ -54,7 +60,16 @@ export function drawGenestealer(
   rx: number,
   ry: number,
   tileSize: number,
+  dir: Direction = 2,
+  sprites: UnitSpriteStore = getUnitSpriteStore(),
 ): void {
+  const frame = sprites.getFrame('genestealer', dir);
+  if (frame) {
+    const rect = computeSpriteDrawRect(rx, ry, tileSize);
+    ctx.drawImage(frame, rect.x, rect.y, rect.size, rect.size);
+    return;
+  }
+
   const cx = (rx + 0.5) * tileSize;
   const cy = (ry + 0.5) * tileSize;
   const r = tileSize * 0.34;
@@ -92,6 +107,7 @@ export function drawTerminator(
   isThreatened: boolean,
   now: number,
   reducedMotion = false,
+  sprites: UnitSpriteStore = getUnitSpriteStore(),
 ): void {
   const cx = (rx + 0.5) * tileSize;
   const cy = (ry + 0.5) * tileSize;
@@ -145,33 +161,68 @@ export function drawTerminator(
   ctx.closePath();
   ctx.fill();
 
-  // Armure Terminator Blood Angels
-  ctx.fillStyle = m.isFlamer ? '#c2410c' : '#b91c1c';
-  ctx.strokeStyle = m.role === 'SERGEANT' ? '#fbbf24' : '#fca5a5';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
+  const frame = sprites.getFrame('terminator', m.dir);
+  if (frame) {
+    // Sprite pré-rasterisé (4 orientations en cache) avec rotation résiduelle pendant la transition
+    const rect = computeSpriteDrawRect(rx, ry, tileSize);
+    const half = rect.size / 2;
+    const residual = normalizeAngleDelta(angle - dirToAngle(m.dir));
+    if (Math.abs(residual) >= 0.005) {
+      ctx.save();
+      ctx.rotate(residual);
+      ctx.drawImage(frame, -half, -half, rect.size, rect.size);
+      ctx.restore();
+    } else {
+      ctx.drawImage(frame, -half, -half, rect.size, rect.size);
+    }
 
-  // Flèche directionnelle (arme)
-  ctx.save();
-  ctx.rotate(angle);
-  ctx.fillStyle = '#f8fafc';
-  ctx.beginPath();
-  ctx.moveTo(r + 3.5, 0);
-  ctx.lineTo(r - 4, -4.5);
-  ctx.lineTo(r - 4, 4.5);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
+    // Pastille d'initiale (coin supérieur gauche) pour préserver l'identification sans masquer le sprite
+    const codeBadgeR = Math.max(4, tileSize * 0.14);
+    const codeX = -tileSize * 0.34;
+    const codeY = -tileSize * 0.34;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    ctx.strokeStyle =
+      m.role === 'SERGEANT' ? '#fbbf24' : m.isFlamer ? '#f97316' : '#fca5a5';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(codeX, codeY, codeBadgeR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
 
-  // Initiale du Marine (L, Z, G, D, N)
-  ctx.fillStyle = '#ffffff';
-  ctx.font = `bold ${Math.max(9, Math.floor(tileSize * 0.34))}px Orbitron`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(m.code, 0, 1);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `bold ${Math.max(6, Math.floor(codeBadgeR * 1.3))}px Orbitron`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(m.code, codeX, codeY + 0.5);
+  } else {
+    // Repli procédural : armure Terminator Blood Angels + flèche directionnelle + initiale centrée
+    ctx.fillStyle = m.isFlamer ? '#c2410c' : '#b91c1c';
+    ctx.strokeStyle = m.role === 'SERGEANT' ? '#fbbf24' : '#fca5a5';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Flèche directionnelle (arme)
+    ctx.save();
+    ctx.rotate(angle);
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.moveTo(r + 3.5, 0);
+    ctx.lineTo(r - 4, -4.5);
+    ctx.lineTo(r - 4, 4.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Initiale du Marine (L, Z, G, D, N)
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `bold ${Math.max(9, Math.floor(tileSize * 0.34))}px Orbitron`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(m.code, 0, 1);
+  }
 
   // Pastille d'état accessible (couleur + lettre : !, A, G, C)
   const statusInfo = getMarineStatusInfo(m);
@@ -282,6 +333,7 @@ export function renderGameCanvas(
   tileSize: number,
   now: number,
   overlay?: RenderUiOverlay,
+  sprites: UnitSpriteStore = getUnitSpriteStore(),
 ): void {
   if (!state.grid || state.grid.length === 0) return;
 
@@ -308,7 +360,7 @@ export function renderGameCanvas(
   for (const s of state.stealers) {
     if (!s.alive) continue;
     const pos = anim.positions[s.id] ?? { x: s.x, y: s.y };
-    drawGenestealer(ctx, pos.x, pos.y, tileSize);
+    drawGenestealer(ctx, pos.x, pos.y, tileSize, s.dir, sprites);
   }
 
   // 8. Terminators Blood Angels
@@ -329,6 +381,7 @@ export function renderGameCanvas(
       isThreatened,
       now,
       reducedMotion,
+      sprites,
     );
   }
 
