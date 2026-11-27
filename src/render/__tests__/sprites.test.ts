@@ -9,7 +9,9 @@ import {
   computeSpriteDrawRect,
   computeSpriteFraming,
   DEFAULT_SPRITE_RASTER_SIZE,
+  makeSpriteVariantKey,
   MAX_SPRITE_RASTER_SIZE,
+  MAX_SPRITE_VARIANT_CACHE_ENTRIES,
   MIN_SPRITE_RASTER_SIZE,
   MOBILE_SPRITE_TILE_SCALE,
   normalizeAngleDelta,
@@ -18,6 +20,7 @@ import {
   SPRITE_CONTENT_BOUNDS,
   SPRITE_SILHOUETTE_FRAME_FILL,
   SPRITE_TILE_SCALE,
+  SpriteVariantLruCache,
   type RasterizedSpriteFrame,
   type UnitSpriteStore,
 } from '../sprites';
@@ -408,5 +411,86 @@ describe('procedural fallback when sprites are not loaded vs sprite rendering', 
     );
     expect(ctxTurning.rotate).toHaveBeenCalledTimes(1);
     expect(ctxTurning.rotate.mock.calls[0][0]).toBeCloseTo(-Math.PI / 4);
+  });
+
+  it('passes custom variantKey to UnitSpriteStore when drawing a painted Terminator', () => {
+    const mockFrame = { width: 128, height: 128 } as unknown as RasterizedSpriteFrame;
+    const getFrame = vi.fn(() => mockFrame);
+    const readySprites: UnitSpriteStore = { getFrame, getStatus: () => 'ready' };
+
+    const ctx = makeMockCtx();
+    const marine = makeMarine({ dir: 2 });
+    const variantKey = makeSpriteVariantKey('terminator', 'deadbeef');
+
+    drawTerminator(
+      ctx as unknown as CanvasRenderingContext2D,
+      marine,
+      marine.x,
+      marine.y,
+      dirToAngle(marine.dir),
+      40,
+      false,
+      false,
+      1000,
+      true,
+      readySprites,
+      variantKey,
+    );
+
+    expect(getFrame).toHaveBeenCalledWith('terminator', 2, variantKey);
+    expect(ctx.drawImage).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('bounded LRU sprite variant cache', () => {
+  it('enforces the documented LRU limit (8..12 entries) and evicts least-recently-used entries', () => {
+    expect(MAX_SPRITE_VARIANT_CACHE_ENTRIES).toBeGreaterThanOrEqual(8);
+    expect(MAX_SPRITE_VARIANT_CACHE_ENTRIES).toBeLessThanOrEqual(12);
+
+    const evicted: string[] = [];
+    const cache = new SpriteVariantLruCache<number>(3, (key) => {
+      evicted.push(key);
+    });
+
+    const k1 = makeSpriteVariantKey('terminator', 'pal1');
+    const k2 = makeSpriteVariantKey('terminator', 'pal2');
+    const k3 = makeSpriteVariantKey('terminator', 'pal3');
+    const k4 = makeSpriteVariantKey('terminator', 'pal4');
+
+    cache.set(k1, 1);
+    cache.set(k2, 2);
+    cache.set(k3, 3);
+    expect(cache.size).toBe(3);
+
+    // Consulter k1 le promeut en plus récent -> k2 devient le moins récent
+    expect(cache.get(k1)).toBe(1);
+
+    cache.set(k4, 4);
+    expect(cache.size).toBe(3);
+    expect(cache.has(k2)).toBe(false);
+    expect(cache.has(k1)).toBe(true);
+    expect(cache.has(k3)).toBe(true);
+    expect(cache.has(k4)).toBe(true);
+    expect(evicted).toEqual([k2]);
+  });
+
+  it('evicts oldest entries beyond MAX_SPRITE_VARIANT_CACHE_ENTRIES', () => {
+    const evicted: string[] = [];
+    const cache = new SpriteVariantLruCache<string>(
+      MAX_SPRITE_VARIANT_CACHE_ENTRIES,
+      (key) => evicted.push(key),
+    );
+
+    const total = MAX_SPRITE_VARIANT_CACHE_ENTRIES + 4;
+    for (let i = 0; i < total; i++) {
+      cache.set(makeSpriteVariantKey('terminator', `hash_${i}`), `val_${i}`);
+    }
+
+    expect(cache.size).toBe(MAX_SPRITE_VARIANT_CACHE_ENTRIES);
+    expect(evicted).toHaveLength(4);
+    expect(evicted[0]).toBe(makeSpriteVariantKey('terminator', 'hash_0'));
+    expect(evicted[3]).toBe(makeSpriteVariantKey('terminator', 'hash_3'));
+    expect(cache.has(makeSpriteVariantKey('terminator', 'hash_0'))).toBe(false);
+    expect(cache.has(makeSpriteVariantKey('terminator', `hash_${total - 1}`))).toBe(true);
   });
 });

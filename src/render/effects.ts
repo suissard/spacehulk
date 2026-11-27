@@ -20,6 +20,8 @@ export interface RenderUiOverlay {
   hoverTile: Point | null;
   clickFeedback: ClickFeedback | null;
   reducedMotion: boolean;
+  /** Clés précalculées `(kind, hashPalette)` par code Terminator (null = palette par défaut). */
+  terminatorVariantKeys?: Readonly<Record<string, string | null>>;
 }
 
 export function createRenderAnimState(): RenderAnimState {

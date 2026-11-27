@@ -1,4 +1,6 @@
 import type { Direction } from '../game/types';
+import { hashPalette, isDefaultPalette, type PaintPalette } from '../paint/palette';
+import { recolorTerminatorSvg } from '../paint/svgRecolor';
 
 export type SpriteKind = 'terminator' | 'genestealer';
 
@@ -6,6 +8,14 @@ export type SpriteKind = 'terminator' | 'genestealer';
 export type SpriteAngleIndex = Direction;
 
 export const SPRITE_ANGLE_COUNT = 4;
+
+/**
+ * Taille maximale du cache LRU de variantes de sprites recolorés (`(kind, hashPalette)`).
+ * Chaque entrée détient 4 surfaces `OffscreenCanvas` (jusqu'à 256×256 px chacune).
+ * Une borne fixe de 10 entrées couvre largement une escouade de 5 Terminators + les
+ * essais en cours dans l'Atelier de peinture tout en plafonnant la mémoire GPU.
+ */
+export const MAX_SPRITE_VARIANT_CACHE_ENTRIES = 10;
 
 export const SPRITE_FILES: Readonly<Record<SpriteKind, string>> = {
   terminator: 'sprites/terminator.svg',
@@ -129,8 +139,88 @@ export interface SpriteDrawRect {
 }
 
 export interface UnitSpriteStore {
-  getFrame(kind: SpriteKind, dir: number): RasterizedSpriteFrame | null;
+  getFrame(
+    kind: SpriteKind,
+    dir: number,
+    variantKey?: string | null,
+  ): RasterizedSpriteFrame | null;
   getStatus(kind: SpriteKind): SpriteStatus;
+}
+
+/** Construit la clé de cache `(kind, paletteHash)` utilisée par le cache LRU. */
+export function makeSpriteVariantKey(kind: SpriteKind, paletteHash: string): string {
+  return `${kind}:${paletteHash}`;
+}
+
+/**
+ * Cache LRU borné basé sur l'ordre d'insertion de `Map`.
+ * - `get` promeut l'entrée consultée en tête (plus récemment utilisée) sans allouer d'objet.
+ * - `set` évince l'entrée la moins récemment utilisée lorsque la capacité est dépassée.
+ */
+export class SpriteVariantLruCache<T> {
+  private readonly map = new Map<string, T>();
+  readonly maxEntries: number;
+  private readonly onEvict?: (key: string, value: T) => void;
+
+  constructor(
+    maxEntries: number = MAX_SPRITE_VARIANT_CACHE_ENTRIES,
+    onEvict?: (key: string, value: T) => void,
+  ) {
+    this.maxEntries = Math.max(1, Math.floor(maxEntries));
+    this.onEvict = onEvict;
+  }
+
+  get size(): number {
+    return this.map.size;
+  }
+
+  has(key: string): boolean {
+    return this.map.has(key);
+  }
+
+  peek(key: string): T | undefined {
+    return this.map.get(key);
+  }
+
+  get(key: string): T | undefined {
+    const value = this.map.get(key);
+    if (value === undefined) return undefined;
+    this.map.delete(key);
+    this.map.set(key, value);
+    return value;
+  }
+
+  set(key: string, value: T): void {
+    if (this.map.has(key)) {
+      this.map.delete(key);
+    }
+    this.map.set(key, value);
+    while (this.map.size > this.maxEntries) {
+      const oldestKey = this.map.keys().next().value;
+      if (oldestKey === undefined) break;
+      const oldestVal = this.map.get(oldestKey);
+      this.map.delete(oldestKey);
+      if (oldestVal !== undefined && this.onEvict) {
+        this.onEvict(oldestKey, oldestVal);
+      }
+    }
+  }
+
+  delete(key: string): boolean {
+    return this.map.delete(key);
+  }
+
+  clear(): void {
+    this.map.clear();
+  }
+
+  keys(): string[] {
+    return Array.from(this.map.keys());
+  }
+
+  values(): IterableIterator<T> {
+    return this.map.values();
+  }
 }
 
 /**
@@ -300,12 +390,83 @@ export function rasterizeSpriteAngles(
   return frames;
 }
 
+interface InternalVariantEntry extends InternalSpriteEntry {
+  kind: SpriteKind;
+  palette: PaintPalette;
+}
+
 const entries: Record<SpriteKind, InternalSpriteEntry> = {
   terminator: createEmptyEntry(),
   genestealer: createEmptyEntry(),
 };
 
+const variantCache = new SpriteVariantLruCache<InternalVariantEntry>(
+  MAX_SPRITE_VARIANT_CACHE_ENTRIES,
+  (_evictedKey, evicted) => {
+    evicted.frames = [null, null, null, null];
+    evicted.image = null;
+  },
+);
+
 let desiredRasterSize = DEFAULT_SPRITE_RASTER_SIZE;
+let terminatorSvgSourceCache: string | null = null;
+let terminatorSvgSourcePromise: Promise<string | null> | null = null;
+const spriteListeners = new Set<() => void>();
+
+function notifySpriteListeners(): void {
+  for (const listener of spriteListeners) {
+    try {
+      listener();
+    } catch {
+      // Ignore listener errors
+    }
+  }
+}
+
+export function subscribeUnitSprites(listener: () => void): () => void {
+  spriteListeners.add(listener);
+  return () => {
+    spriteListeners.delete(listener);
+  };
+}
+
+/**
+ * Charge le texte source de `sprites/terminator.svg` **une seule fois** et le garde
+ * en mémoire pour générer les variantes recolorées sans requêtes réseau répétées.
+ * Retourne `null` sans lever d'exception si `fetch` est indisponible ou échoue.
+ */
+export function loadTerminatorSvgSource(): Promise<string | null> {
+  if (terminatorSvgSourceCache !== null) {
+    return Promise.resolve(terminatorSvgSourceCache);
+  }
+  if (terminatorSvgSourcePromise) {
+    return terminatorSvgSourcePromise;
+  }
+  if (typeof fetch !== 'function') {
+    return Promise.resolve(null);
+  }
+
+  const url = buildSpriteUrl(SPRITE_FILES.terminator);
+  terminatorSvgSourcePromise = fetch(url)
+    .then((res) => {
+      if (!res.ok) return null;
+      return res.text();
+    })
+    .then((text) => {
+      if (text && text.includes('<svg')) {
+        terminatorSvgSourceCache = text;
+        return text;
+      }
+      return null;
+    })
+    .catch(() => null);
+
+  return terminatorSvgSourcePromise;
+}
+
+export function getCachedTerminatorSvgSource(): string | null {
+  return terminatorSvgSourceCache;
+}
 
 function rasterizeLoadedEntry(kind: SpriteKind, rasterSize: number): void {
   const entry = entries[kind];
@@ -320,9 +481,149 @@ function rasterizeLoadedEntry(kind: SpriteKind, rasterSize: number): void {
     entry.frames = frames;
     entry.rasterSize = rasterSize;
     entry.status = 'ready';
+    notifySpriteListeners();
   } catch {
     entry.status = 'error';
     entry.frames = [null, null, null, null];
+  }
+}
+
+function rasterizeVariantEntry(entry: InternalVariantEntry, rasterSize: number): boolean {
+  if (!entry.image) return false;
+  try {
+    const frames = rasterizeSpriteAngles(
+      entry.image,
+      rasterSize,
+      SPRITE_CONTENT_BOUNDS[entry.kind],
+    );
+    if (!frames) {
+      entry.status = 'error';
+      entry.frames = [null, null, null, null];
+      return false;
+    }
+    entry.frames = frames;
+    entry.rasterSize = rasterSize;
+    entry.status = 'ready';
+    notifySpriteListeners();
+    return true;
+  } catch {
+    entry.status = 'error';
+    entry.frames = [null, null, null, null];
+    return false;
+  }
+}
+
+/**
+ * Précharge et pré-rasterise une variante recolorée du Terminator via
+ * `Blob` + `URL.createObjectURL`, puis libère immédiatement l'objectURL après rastérisation.
+ * Si le fetch ou le chargement échoue, le jeu conserve le sprite par défaut / repli procédural.
+ */
+export function preloadTerminatorVariant(
+  palette: PaintPalette,
+  tileSize?: number,
+  devicePixelRatio = 1,
+): string | null {
+  if (isDefaultPalette(palette)) return null;
+
+  const paletteHash = hashPalette(palette);
+  const key = makeSpriteVariantKey('terminator', paletteHash);
+
+  if (tileSize !== undefined) {
+    desiredRasterSize = computeRasterSize(tileSize, devicePixelRatio);
+  }
+
+  if (
+    typeof Image === 'undefined' ||
+    typeof Blob === 'undefined' ||
+    typeof URL === 'undefined' ||
+    typeof URL.createObjectURL !== 'function'
+  ) {
+    return key;
+  }
+
+  const existing = variantCache.get(key);
+  if (existing) {
+    if (existing.status === 'ready') {
+      if (existing.rasterSize !== desiredRasterSize) {
+        rasterizeVariantEntry(existing, desiredRasterSize);
+      }
+      return key;
+    }
+    if (existing.status === 'loading') {
+      return key;
+    }
+  }
+
+  const entry: InternalVariantEntry = {
+    kind: 'terminator',
+    palette: { ...palette },
+    status: 'loading',
+    image: null,
+    rasterSize: 0,
+    frames: [null, null, null, null],
+  };
+  variantCache.set(key, entry);
+
+  void loadTerminatorSvgSource().then((svgSource) => {
+    // Si l'entrée a été évincée entre-temps, ne pas gaspiller de travail
+    if (variantCache.peek(key) !== entry) return;
+    if (!svgSource) {
+      entry.status = 'error';
+      return;
+    }
+
+    let objectUrl: string | null = null;
+    try {
+      const recoloredSvg = recolorTerminatorSvg(svgSource, entry.palette);
+      const blob = new Blob([recoloredSvg], { type: 'image/svg+xml;charset=utf-8' });
+      objectUrl = URL.createObjectURL(blob);
+    } catch {
+      entry.status = 'error';
+      return;
+    }
+
+    const urlToRevoke = objectUrl;
+    const img = new Image();
+    img.decoding = 'async';
+
+    img.onload = () => {
+      try {
+        if (variantCache.peek(key) !== entry) return;
+        if (img.naturalWidth <= 0 || img.naturalHeight <= 0) {
+          entry.status = 'error';
+          return;
+        }
+        entry.image = img;
+        rasterizeVariantEntry(entry, desiredRasterSize);
+      } finally {
+        URL.revokeObjectURL(urlToRevoke);
+      }
+    };
+
+    img.onerror = () => {
+      URL.revokeObjectURL(urlToRevoke);
+      if (variantCache.peek(key) !== entry) return;
+      entry.status = 'error';
+      entry.image = null;
+      entry.frames = [null, null, null, null];
+    };
+
+    img.src = urlToRevoke;
+  });
+
+  return key;
+}
+
+export function preloadTerminatorVariants(
+  palettes: readonly PaintPalette[],
+  tileSize?: number,
+  devicePixelRatio = 1,
+): void {
+  if (tileSize !== undefined) {
+    desiredRasterSize = computeRasterSize(tileSize, devicePixelRatio);
+  }
+  for (const palette of palettes) {
+    preloadTerminatorVariant(palette);
   }
 }
 
@@ -374,12 +675,31 @@ export function preloadUnitSprites(tileSize?: number, devicePixelRatio = 1): voi
 
     img.src = buildSpriteUrl(SPRITE_FILES[kind]);
   }
+
+  // Re-rasteriser les variantes personnalisées en cache si la résolution cible a changé
+  for (const variant of variantCache.values()) {
+    if (variant.status === 'ready' && variant.image && variant.rasterSize !== desiredRasterSize) {
+      rasterizeVariantEntry(variant, desiredRasterSize);
+    }
+  }
 }
 
-export function getUnitSpriteFrame(kind: SpriteKind, dir: number): RasterizedSpriteFrame | null {
+export function getUnitSpriteFrame(
+  kind: SpriteKind,
+  dir: number,
+  variantKey?: string | null,
+): RasterizedSpriteFrame | null {
+  const angleIndex = orientationToAngleIndex(dir);
+  if (variantKey) {
+    const variant = variantCache.get(variantKey);
+    if (variant && variant.status === 'ready') {
+      const frame = variant.frames[angleIndex];
+      if (frame) return frame;
+    }
+  }
   const entry = entries[kind];
   if (entry.status !== 'ready') return null;
-  return entry.frames[orientationToAngleIndex(dir)] ?? null;
+  return entry.frames[angleIndex] ?? null;
 }
 
 export function getUnitSpriteStatus(kind: SpriteKind): SpriteStatus {

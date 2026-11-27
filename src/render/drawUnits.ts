@@ -108,6 +108,7 @@ export function drawTerminator(
   now: number,
   reducedMotion = false,
   sprites: UnitSpriteStore = getUnitSpriteStore(),
+  variantKey?: string | null,
 ): void {
   const cx = (rx + 0.5) * tileSize;
   const cy = (ry + 0.5) * tileSize;
@@ -161,7 +162,9 @@ export function drawTerminator(
   ctx.closePath();
   ctx.fill();
 
-  const frame = sprites.getFrame('terminator', m.dir);
+  const frame = variantKey
+    ? sprites.getFrame('terminator', m.dir, variantKey)
+    : sprites.getFrame('terminator', m.dir);
   if (frame) {
     // Sprite pré-rasterisé (4 orientations en cache) avec rotation résiduelle pendant la transition
     const rect = computeSpriteDrawRect(rx, ry, tileSize);
@@ -363,13 +366,15 @@ export function renderGameCanvas(
     drawGenestealer(ctx, pos.x, pos.y, tileSize, s.dir, sprites);
   }
 
-  // 8. Terminators Blood Angels
+  // 8. Terminators Blood Angels (ou personnalisés via l'Atelier de peinture)
   const selMarine = getSelectedMarine(state);
+  const variantKeys = overlay?.terminatorVariantKeys;
   for (const m of state.marines) {
     if (!m.alive) continue;
     const pos = anim.positions[m.id] ?? { x: m.x, y: m.y };
     const angle = anim.angles[m.id] ?? dirToAngle(m.dir);
     const isThreatened = threats.threatenedMarineIds.has(m.id);
+    const variantKey = variantKeys ? variantKeys[m.code] : null;
     drawTerminator(
       ctx,
       m,
@@ -382,6 +387,7 @@ export function renderGameCanvas(
       now,
       reducedMotion,
       sprites,
+      variantKey,
     );
   }
 
