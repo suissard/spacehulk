@@ -1,0 +1,293 @@
+import {
+  DIR_DX,
+  DIR_DY,
+  getSelectedMarine,
+  inBounds,
+  isDoorClosedBetween,
+  isOccupied,
+} from '../game/board';
+import { getMarineMoveOptions, getOverwatchTiles, hasLineOfSight } from '../game/pathfinding';
+import type { AllEnemyThreats, Door, GameState } from '../game/types';
+import type { RenderAnimState } from './effects';
+
+export function drawEdgeDoor(
+  ctx: CanvasRenderingContext2D,
+  door: Door,
+  openProgress: number,
+  tileSize: number,
+): void {
+  const { x1, y1, x2, y2 } = door;
+  const prog = openProgress;
+  const isVertical = x1 !== x2;
+  const thick = Math.max(5, Math.floor(tileSize * 0.18));
+  const closedLen = (tileSize - 4) * (1 - prog * 0.72);
+  const halfLeaf = Math.max(2, closedLen / 2);
+
+  ctx.save();
+  if (isVertical) {
+    const bx = Math.max(x1, x2) * tileSize;
+    const by = y1 * tileSize;
+    if (prog > 0.6) {
+      ctx.strokeStyle = 'rgba(34, 197, 94, 0.5)';
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(bx, by + tileSize * 0.22);
+      ctx.lineTo(bx, by + tileSize * 0.78);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.fillStyle = prog > 0.7 ? '#475569' : '#22d3ee';
+    ctx.strokeStyle = prog > 0.7 ? '#94a3b8' : '#f59e0b';
+    ctx.lineWidth = 1.2;
+    ctx.fillRect(bx - thick / 2, by + 2, thick, halfLeaf);
+    ctx.strokeRect(bx - thick / 2, by + 2, thick, halfLeaf);
+    ctx.fillRect(bx - thick / 2, by + tileSize - 2 - halfLeaf, thick, halfLeaf);
+    ctx.strokeRect(bx - thick / 2, by + tileSize - 2 - halfLeaf, thick, halfLeaf);
+  } else {
+    const bx = x1 * tileSize;
+    const by = Math.max(y1, y2) * tileSize;
+    if (prog > 0.6) {
+      ctx.strokeStyle = 'rgba(34, 197, 94, 0.5)';
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(bx + tileSize * 0.22, by);
+      ctx.lineTo(bx + tileSize * 0.78, by);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.fillStyle = prog > 0.7 ? '#475569' : '#22d3ee';
+    ctx.strokeStyle = prog > 0.7 ? '#94a3b8' : '#f59e0b';
+    ctx.lineWidth = 1.2;
+    ctx.fillRect(bx + 2, by - thick / 2, halfLeaf, thick);
+    ctx.strokeRect(bx + 2, by - thick / 2, halfLeaf, thick);
+    ctx.fillRect(bx + tileSize - 2 - halfLeaf, by - thick / 2, halfLeaf, thick);
+    ctx.strokeRect(bx + tileSize - 2 - halfLeaf, by - thick / 2, halfLeaf, thick);
+  }
+  ctx.restore();
+}
+
+export function drawBoardLayers(
+  ctx: CanvasRenderingContext2D,
+  canvasWidth: number,
+  canvasHeight: number,
+  state: GameState,
+  anim: RenderAnimState,
+  threats: AllEnemyThreats,
+  tileSize: number,
+  now: number,
+): void {
+  ctx.fillStyle = '#05080f';
+  ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+
+  const selMarine = getSelectedMarine(state);
+  const moveOpts =
+    state.phase === 'MARINES' && selMarine && !state.isAnimating
+      ? getMarineMoveOptions(state, selMarine)
+      : [];
+
+  // 1. Tuiles du Space Hulk
+  for (let y = 0; y < state.rows; y++) {
+    for (let x = 0; x < state.cols; x++) {
+      const t = state.grid[y][x];
+      if (t === 0) continue;
+
+      const px = x * tileSize;
+      const py = y * tileSize;
+
+      // Fond métallique selon type de salle
+      if (t === 3) {
+        ctx.fillStyle = '#2c1810'; // Salle de contrôle (cible)
+      } else if (t === 4) {
+        ctx.fillStyle = '#112233'; // Déploiement / Extraction
+      } else if (t === 5) {
+        ctx.fillStyle = '#1f122b'; // Entrée Genestealer
+      } else {
+        ctx.fillStyle = (x + y) % 2 === 0 ? '#172030' : '#131b29';
+      }
+      ctx.fillRect(px, py, tileSize, tileSize);
+
+      // Grille industrielle
+      ctx.strokeStyle = 'rgba(100, 116, 139, 0.25)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(px + 0.5, py + 0.5, tileSize - 1, tileSize - 1);
+
+      // Bordures de murs épais
+      ctx.fillStyle = '#334155';
+      const wallT = Math.max(2, Math.floor(tileSize * 0.1));
+      if (!inBounds(state, x, y - 1) || state.grid[y - 1][x] === 0) {
+        ctx.fillRect(px, py, tileSize, wallT);
+      }
+      if (!inBounds(state, x, y + 1) || state.grid[y + 1][x] === 0) {
+        ctx.fillRect(px, py + tileSize - wallT, tileSize, wallT);
+      }
+      if (!inBounds(state, x - 1, y) || state.grid[y][x - 1] === 0) {
+        ctx.fillRect(px, py, wallT, tileSize);
+      }
+      if (!inBounds(state, x + 1, y) || state.grid[y][x + 1] === 0) {
+        ctx.fillRect(px + tileSize - wallT, py, wallT, tileSize);
+      }
+
+      // Marqueurs spéciaux
+      if (t === 3) {
+        ctx.strokeStyle = 'rgba(245, 158, 11, 0.45)';
+        ctx.strokeRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
+      } else if (t === 5) {
+        ctx.fillStyle = 'rgba(192, 132, 252, 0.65)';
+        ctx.font = `bold ${Math.floor(tileSize * 0.4)}px Orbitron`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('▲', px + tileSize / 2, py + tileSize / 2);
+      }
+
+      // Flammes actives
+      if (state.fireTiles[`${x},${y}`]) {
+        const fPulse = 0.55 + 0.25 * Math.sin(now / 110 + x + y);
+        ctx.fillStyle = `rgba(249, 115, 22, ${fPulse})`;
+        ctx.fillRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
+        ctx.fillStyle = 'rgba(253, 224, 71, 0.8)';
+        ctx.fillRect(
+          px + tileSize * 0.26,
+          py + tileSize * 0.26,
+          tileSize * 0.48,
+          tileSize * 0.48,
+        );
+      }
+
+      // Surbrillance ciblage Lance-Flammes
+      if (
+        state.targetMode === 'FLAMER' &&
+        selMarine &&
+        hasLineOfSight(state, selMarine.x, selMarine.y, selMarine.dir, x, y, 12)
+      ) {
+        ctx.fillStyle = 'rgba(249, 115, 22, 0.24)';
+        ctx.fillRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
+        ctx.strokeStyle = 'rgba(251, 146, 60, 0.8)';
+        ctx.strokeRect(px + 2.5, py + 2.5, tileSize - 5, tileSize - 5);
+      }
+    }
+  }
+
+  // 1b. Mise en valeur des lignes de feu en État d'Alerte (Overwatch)
+  const owPulse = 0.14 + 0.08 * Math.sin(now / 260);
+  for (const m of state.marines) {
+    if (!m.alive || !m.overwatch || m.jammed) continue;
+    const owTiles = getOverwatchTiles(state, m);
+    for (const t of owTiles) {
+      const px = t.x * tileSize;
+      const py = t.y * tileSize;
+      ctx.fillStyle = `rgba(245, 158, 11, ${owPulse})`;
+      ctx.fillRect(px + 1, py + 1, tileSize - 2, tileSize - 2);
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.42)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
+    }
+
+    // Axe de visée laser central animé
+    let rayDist = 0;
+    for (let step = 1; step <= 18; step++) {
+      const rx = m.x + DIR_DX[m.dir] * step;
+      const ry = m.y + DIR_DY[m.dir] * step;
+      if (!inBounds(state, rx, ry) || state.grid[ry][rx] === 0) break;
+      if (isDoorClosedBetween(state, rx - DIR_DX[m.dir], ry - DIR_DY[m.dir], rx, ry)) break;
+      rayDist = step;
+      if (state.fireTiles[`${rx},${ry}`] || isOccupied(state, rx, ry)) break;
+    }
+    if (rayDist > 0) {
+      const pos = anim.positions[m.id] ?? { x: m.x, y: m.y };
+      ctx.save();
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.72)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 5]);
+      ctx.lineDashOffset = -(now / 35);
+      ctx.beginPath();
+      ctx.moveTo((pos.x + 0.5) * tileSize, (pos.y + 0.5) * tileSize);
+      ctx.lineTo(
+        (m.x + DIR_DX[m.dir] * rayDist + 0.5) * tileSize,
+        (m.y + DIR_DY[m.dir] * rayDist + 0.5) * tileSize,
+      );
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // 1c. Portées d'action des Blips et des Genestealers
+  if (state.showEnemyRange && state.started) {
+    ctx.save();
+    for (const key of threats.blipTiles) {
+      if (threats.stealerTiles.has(key)) continue;
+      const [bx, by] = key.split(',').map(Number);
+      const px = bx * tileSize;
+      const py = by * tileSize;
+      ctx.fillStyle = 'rgba(34, 197, 94, 0.09)';
+      ctx.fillRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
+      ctx.strokeStyle = 'rgba(74, 222, 128, 0.35)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.strokeRect(px + 2.5, py + 2.5, tileSize - 5, tileSize - 5);
+      ctx.setLineDash([]);
+    }
+
+    for (const key of threats.stealerTiles) {
+      const [sx, sy] = key.split(',').map(Number);
+      const px = sx * tileSize;
+      const py = sy * tileSize;
+      ctx.fillStyle = 'rgba(168, 85, 247, 0.16)';
+      ctx.fillRect(px + 1.5, py + 1.5, tileSize - 3, tileSize - 3);
+      ctx.strokeStyle = 'rgba(192, 132, 252, 0.42)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
+    }
+    ctx.restore();
+  }
+
+  // 2. Portes blindées sur les bordures entre deux cases
+  for (const key of Object.keys(state.doors)) {
+    const door = state.doors[key];
+    const prog = anim.doorProgress[key] ?? (door.open ? 1 : 0);
+    drawEdgeDoor(ctx, door, prog, tileSize);
+  }
+
+  // 3. Étiquette Salle de Contrôle (Mission I)
+  if (state.mission.winType === 'PURGE_ROOM') {
+    ctx.fillStyle = 'rgba(251, 191, 36, 0.85)';
+    ctx.font = `bold ${Math.max(8, Math.floor(tileSize * 0.3))}px Orbitron`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('PURGE', 15.5 * tileSize, 1.5 * tileSize);
+  }
+
+  // 4. Unité C.A.T. au sol (Mission III)
+  if (state.catPos) {
+    const cx = (state.catPos.x + 0.5) * tileSize;
+    const cy = (state.catPos.y + 0.5) * tileSize;
+    ctx.save();
+    ctx.fillStyle = '#06b6d4';
+    ctx.strokeStyle = '#cffafe';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, tileSize * 0.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#083344';
+    ctx.font = `bold ${Math.max(8, Math.floor(tileSize * 0.26))}px Orbitron`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('CAT', cx, cy);
+    ctx.restore();
+  }
+
+  // 5. Surbrillance des cases de mouvement valides
+  if (!state.targetMode) {
+    for (const opt of moveOpts) {
+      const px = opt.x * tileSize;
+      const py = opt.y * tileSize;
+      ctx.fillStyle =
+        opt.cost === 1 ? 'rgba(34, 197, 94, 0.22)' : 'rgba(245, 158, 11, 0.20)';
+      ctx.fillRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
+      ctx.strokeStyle =
+        opt.cost === 1 ? 'rgba(34, 197, 94, 0.7)' : 'rgba(245, 158, 11, 0.7)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(px + 2.5, py + 2.5, tileSize - 5, tileSize - 5);
+    }
+  }
+}

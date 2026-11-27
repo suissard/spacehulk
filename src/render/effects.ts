@@ -1,0 +1,221 @@
+import { dirToAngle } from '../game/board';
+import type { GameState } from '../game/types';
+
+export interface RenderAnimState {
+  positions: Record<string, { x: number; y: number }>;
+  angles: Record<string, number>;
+  doorProgress: Record<string, number>;
+  missionKey: string;
+}
+
+export function createRenderAnimState(): RenderAnimState {
+  return {
+    positions: {},
+    angles: {},
+    doorProgress: {},
+    missionKey: '',
+  };
+}
+
+export function updateRenderAnimations(anim: RenderAnimState, state: GameState): void {
+  const missionKey = `${state.mission.id}:${state.started}:${state.marines.length}`;
+  if (anim.missionKey !== missionKey) {
+    anim.positions = {};
+    anim.angles = {};
+    anim.doorProgress = {};
+    anim.missionKey = missionKey;
+  }
+
+  const lerpPos = 0.24;
+  const lerpAngle = 0.25;
+  const lerpDoor = 0.18;
+
+  for (const m of state.marines) {
+    if (!m.alive) continue;
+    let pos = anim.positions[m.id];
+    if (!pos) {
+      pos = { x: m.x, y: m.y };
+      anim.positions[m.id] = pos;
+      anim.angles[m.id] = dirToAngle(m.dir);
+    }
+    pos.x += (m.x - pos.x) * lerpPos;
+    pos.y += (m.y - pos.y) * lerpPos;
+    if (Math.abs(m.x - pos.x) < 0.005) pos.x = m.x;
+    if (Math.abs(m.y - pos.y) < 0.005) pos.y = m.y;
+
+    const targetAngle = dirToAngle(m.dir);
+    let currentAngle = anim.angles[m.id] ?? targetAngle;
+    let diff = targetAngle - currentAngle;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    currentAngle += diff * lerpAngle;
+    anim.angles[m.id] = currentAngle;
+  }
+
+  for (const s of state.stealers) {
+    if (!s.alive) continue;
+    let pos = anim.positions[s.id];
+    if (!pos) {
+      pos = s.spawnOrigin ? { x: s.spawnOrigin.x, y: s.spawnOrigin.y } : { x: s.x, y: s.y };
+      anim.positions[s.id] = pos;
+      anim.angles[s.id] = dirToAngle(s.dir);
+    }
+    pos.x += (s.x - pos.x) * lerpPos;
+    pos.y += (s.y - pos.y) * lerpPos;
+    if (Math.abs(s.x - pos.x) < 0.005) pos.x = s.x;
+    if (Math.abs(s.y - pos.y) < 0.005) pos.y = s.y;
+  }
+
+  for (const b of state.blips) {
+    if (!b.alive) continue;
+    let pos = anim.positions[b.id];
+    if (!pos) {
+      pos = { x: b.x, y: b.y };
+      anim.positions[b.id] = pos;
+    }
+    pos.x += (b.x - pos.x) * lerpPos;
+    pos.y += (b.y - pos.y) * lerpPos;
+    if (Math.abs(b.x - pos.x) < 0.005) pos.x = b.x;
+    if (Math.abs(b.y - pos.y) < 0.005) pos.y = b.y;
+  }
+
+  for (const key of Object.keys(state.doors)) {
+    const d = state.doors[key];
+    const target = d.open ? 1 : 0;
+    let prog = anim.doorProgress[key];
+    if (prog === undefined) prog = target;
+    prog += (target - prog) * lerpDoor;
+    if (Math.abs(target - prog) < 0.01) prog = target;
+    anim.doorProgress[key] = prog;
+  }
+}
+
+export function applyShakeTransform(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  now: number,
+): void {
+  if (now < state.shakeUntil && state.shakeIntensity > 0) {
+    const mag = state.shakeIntensity * ((state.shakeUntil - now) / 260);
+    ctx.translate((Math.random() - 0.5) * mag * 2, (Math.random() - 0.5) * mag * 2);
+  }
+}
+
+export function drawEffects(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  tileSize: number,
+  now: number,
+): void {
+  for (const ef of state.effects) {
+    if (ef.expires <= now) continue;
+    const p = Math.min(
+      1,
+      Math.max(0, (now - (ef.start || now)) / Math.max(1, ef.expires - (ef.start || now - 1))),
+    );
+
+    if (ef.type === 'LASER') {
+      const sx = (ef.x1 + 0.5) * tileSize;
+      const sy = (ef.y1 + 0.5) * tileSize;
+      const ex = (ef.x2 + 0.5) * tileSize;
+      const ey = (ef.y2 + 0.5) * tileSize;
+      ctx.save();
+      ctx.globalAlpha = 1 - p;
+      ctx.strokeStyle = ef.color;
+      ctx.lineWidth = 3.5 * (1 - p * 0.5);
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
+
+      // Flash de bouche
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.arc(
+        sx + (ex - sx) * 0.12,
+        sy + (ey - sy) * 0.12,
+        tileSize * 0.24 * (1 - p),
+        0,
+        Math.PI * 2,
+      );
+      ctx.fill();
+
+      // Impact / Étincelles
+      if (ef.hit) {
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 1.8;
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2 + p;
+          const r1 = tileSize * 0.15 * p;
+          const r2 = tileSize * 0.45 * p;
+          ctx.beginPath();
+          ctx.moveTo(ex + Math.cos(a) * r1, ey + Math.sin(a) * r1);
+          ctx.lineTo(ex + Math.cos(a) * r2, ey + Math.sin(a) * r2);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    } else if (ef.type === 'FLAME_BURST') {
+      const sx = (ef.x1 + 0.5) * tileSize;
+      const sy = (ef.y1 + 0.5) * tileSize;
+      const ex = (ef.x2 + 0.5) * tileSize;
+      const ey = (ef.y2 + 0.5) * tileSize;
+      ctx.save();
+      ctx.globalAlpha = 1 - p;
+      const grad = ctx.createLinearGradient(sx, sy, ex, ey);
+      grad.addColorStop(0, '#fef08a');
+      grad.addColorStop(0.5, '#f97316');
+      grad.addColorStop(1, '#dc2626');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = tileSize * (0.4 + p * 0.5);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(
+        sx + (ex - sx) * Math.min(1, p * 1.6),
+        sy + (ey - sy) * Math.min(1, p * 1.6),
+      );
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(251, 146, 60, 0.55)';
+      ctx.beginPath();
+      ctx.arc(ex, ey, tileSize * 1.3 * p, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else if (ef.type === 'MELEE_SLASH') {
+      const cx = (ef.x + 0.5) * tileSize;
+      const cy = (ef.y + 0.5) * tileSize;
+      ctx.save();
+      ctx.globalAlpha = 1 - p;
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 3;
+      const r = tileSize * (0.28 + p * 0.35);
+      ctx.beginPath();
+      ctx.moveTo(cx - r, cy - r);
+      ctx.lineTo(cx + r, cy + r);
+      ctx.moveTo(cx + r, cy - r);
+      ctx.lineTo(cx - r, cy + r);
+      ctx.stroke();
+      ctx.restore();
+    } else if (ef.type === 'RADAR_PING') {
+      const cx = (ef.x + 0.5) * tileSize;
+      const cy = (ef.y + 0.5) * tileSize;
+      ctx.save();
+      ctx.globalAlpha = 1 - p;
+      ctx.strokeStyle = ef.color;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(cx, cy, tileSize * (0.3 + p * 1.1), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    } else if (ef.type === 'TEXT') {
+      ctx.save();
+      ctx.globalAlpha = 1 - p;
+      ctx.fillStyle = ef.color;
+      ctx.font = `bold ${Math.max(10, Math.floor(tileSize * 0.38))}px Orbitron`;
+      ctx.textAlign = 'center';
+      ctx.fillText(ef.text, (ef.x + 0.5) * tileSize, (ef.y + 0.2 - p * 0.6) * tileSize);
+      ctx.restore();
+    }
+  }
+}
