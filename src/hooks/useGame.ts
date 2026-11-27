@@ -13,6 +13,7 @@ import { stepAiTurn } from '../game/ai';
 import { createInitialState, dispatchGameAction } from '../game/engine';
 import type { GameAction, GameState, SoundId } from '../game/types';
 import { useAudio } from './useAudio';
+import { useReducedMotion } from './useReducedMotion';
 
 export type ToastTone = 'info' | 'warning' | 'error' | 'success';
 
@@ -121,7 +122,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
     aiDelayMs: 0,
   }));
 
-  const { audioEnabled, initAudio, playSounds, toggleAudio } = useAudio();
+  const { audioEnabled, initAudio, playSounds, toggleAudio, updateAmbientTension } = useAudio();
+  const reducedMotion = useReducedMotion();
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const toastSeqRef = useRef(0);
@@ -222,6 +224,15 @@ export function GameProvider({ children }: { children: ReactNode }) {
       flashBanner('PHASE GENESTEALER', 'Les Xenos progressent dans les coursives…', 'stealers');
     }
   }, [store.game, flashBanner]);
+
+  // Synchronisation de la musique d'ambiance 8-bit avec le nombre de Genestealers actifs
+  const visibleStealers =
+    store.game.started && store.game.phase !== 'GAMEOVER'
+      ? store.game.stealers.filter((s) => s.alive).length
+      : 0;
+  useEffect(() => {
+    updateAmbientTension(visibleStealers, reducedMotion);
+  }, [visibleStealers, reducedMotion, updateAmbientTension]);
 
   // Sablier du tour Marine (3 min)
   useEffect(() => {

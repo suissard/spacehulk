@@ -1,4 +1,5 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AmbientMusicEngine } from '../audio/ambientEngine';
 import type { SoundId } from '../game/types';
 
 type ToneModule = typeof import('tone');
@@ -8,6 +9,23 @@ export function useAudio() {
   const enabledRef = useRef(true);
   const toneRef = useRef<ToneModule | null>(null);
   const loadingRef = useRef<Promise<ToneModule | null> | null>(null);
+  const ambientRef = useRef<AmbientMusicEngine | null>(null);
+  const tensionRef = useRef<{ stealers: number; reducedMotion: boolean }>({
+    stealers: 0,
+    reducedMotion: false,
+  });
+
+  const ensureAmbientStarted = useCallback((Tone: ToneModule) => {
+    if (!ambientRef.current) {
+      ambientRef.current = new AmbientMusicEngine(
+        Tone,
+        tensionRef.current.stealers,
+        tensionRef.current.reducedMotion,
+      );
+      ambientRef.current.setMuted(!enabledRef.current);
+      ambientRef.current.start();
+    }
+  }, []);
 
   const ensureTone = useCallback(async (): Promise<ToneModule | null> => {
     if (toneRef.current) return toneRef.current;
@@ -31,10 +49,28 @@ export function useAudio() {
     if (!enabledRef.current) return;
     void ensureTone().then((Tone) => {
       if (Tone) {
-        Tone.start().catch(() => {});
+        Tone.start()
+          .then(() => {
+            if (enabledRef.current) {
+              ensureAmbientStarted(Tone);
+            }
+          })
+          .catch(() => {});
       }
     });
-  }, [ensureTone]);
+  }, [ensureTone, ensureAmbientStarted]);
+
+  const updateAmbientTension = useCallback((stealers: number, reducedMotion: boolean) => {
+    tensionRef.current = { stealers, reducedMotion };
+    ambientRef.current?.updateTension(stealers, reducedMotion);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      ambientRef.current?.dispose();
+      ambientRef.current = null;
+    };
+  }, []);
 
   const playSound = useCallback(
     (sound: SoundId) => {
@@ -153,9 +189,24 @@ export function useAudio() {
     setEnabled((prev) => {
       const next = !prev;
       enabledRef.current = next;
+      if (ambientRef.current) {
+        ambientRef.current.setMuted(!next);
+      } else if (next) {
+        void ensureTone().then((Tone) => {
+          if (Tone && enabledRef.current) {
+            Tone.start()
+              .then(() => {
+                if (enabledRef.current) {
+                  ensureAmbientStarted(Tone);
+                }
+              })
+              .catch(() => {});
+          }
+        });
+      }
       return next;
     });
-  }, []);
+  }, [ensureTone, ensureAmbientStarted]);
 
   return {
     audioEnabled: enabled,
@@ -163,5 +214,6 @@ export function useAudio() {
     playSound,
     playSounds,
     toggleAudio,
+    updateAmbientTension,
   };
 }
