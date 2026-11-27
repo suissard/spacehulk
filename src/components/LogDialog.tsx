@@ -1,32 +1,44 @@
 import { useGame } from '../hooks/useGame';
+import { ModalDialog } from './ModalDialog';
 
 export function LogDialog() {
   const { state, showLog, closeLog } = useGame();
-  if (!showLog) return null;
 
   return (
-    <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 z-50">
-      <div className="w-full max-w-md max-h-[80dvh] flex flex-col bg-slate-900 border border-emerald-700/70 rounded-xl shadow-2xl overflow-hidden">
-        <div className="p-3 bg-slate-950 border-b border-slate-800 flex items-center justify-between">
-          <span className="font-orbitron text-xs font-bold text-emerald-400">
-            HISTORIQUE AUSPEX
-          </span>
-          <button
-            type="button"
-            onClick={closeLog}
-            className="w-7 h-7 rounded bg-slate-800 text-white text-xs font-bold cursor-pointer"
-          >
-            ✕
-          </button>
-        </div>
-        <div className="p-3 overflow-y-auto space-y-1.5 text-xs flex-1">
-          {state.logs.map((l) => (
-            <div key={l.id} className={l.colorClass}>
+    <ModalDialog
+      open={showLog}
+      onClose={closeLog}
+      titleId="log-dialog-title"
+      maxWidthClass="max-w-md"
+      borderClass="border-emerald-700/80"
+    >
+      <div className="p-3 bg-slate-950 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
+        <h2
+          id="log-dialog-title"
+          className="font-orbitron text-xs sm:text-sm font-bold text-[var(--auspex-400)] tracking-wider"
+        >
+          HISTORIQUE AUSPEX ({state.logs.length})
+        </h2>
+        <button
+          type="button"
+          onClick={closeLog}
+          aria-label="Fermer le journal Auspex"
+          className="hud-icon-btn text-sm font-bold"
+        >
+          ✕
+        </button>
+      </div>
+      <div className="p-3.5 overflow-y-auto space-y-2 text-sm flex-1">
+        {state.logs.length === 0 ? (
+          <p className="text-[var(--text-muted)]">Aucun événement enregistré pour l&apos;instant.</p>
+        ) : (
+          state.logs.map((l) => (
+            <div key={l.id} className={`${l.colorClass} leading-snug`}>
               {l.msg}
             </div>
-          ))}
-        </div>
+          ))
+        )}
       </div>
-    </div>
+    </ModalDialog>
   );
 }

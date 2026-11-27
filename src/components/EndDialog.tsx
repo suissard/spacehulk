@@ -1,45 +1,87 @@
 import { useGame } from '../hooks/useGame';
+import { ModalDialog } from './ModalDialog';
 
 export function EndDialog() {
-  const { state, showEndModal, replayMission, openMissionsFromEnd } = useGame();
-  if (!showEndModal || !state.gameOver) return null;
-
-  const { victory, message } = state.gameOver;
+  const { state, showEndModal, dismissEndModal, replayMission, openMissionsFromEnd } = useGame();
+  const gameOver = state.gameOver;
+  const victory = gameOver?.victory ?? false;
   const aliveCount = state.marines.filter((u) => u.alive).length;
 
   return (
-    <div className="fixed inset-0 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 z-50">
-      <div className="w-full max-w-sm bg-slate-900 border-2 border-amber-500 rounded-xl p-5 text-center shadow-2xl space-y-3">
-        <div className="text-4xl">{victory ? '🏆' : '☠️'}</div>
-        <h2
-          className={`font-orbitron text-lg font-black ${
-            victory ? 'text-amber-400' : 'text-red-500'
-          }`}
-        >
-          {victory ? 'VICTOIRE IMPÉRIALE' : 'ESCOUADE ANÉANTIE'}
-        </h2>
-        <p className="text-xs text-slate-300 leading-relaxed">{message}</p>
-        <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-300">
-          Tours : {state.turn} &nbsp;|&nbsp; Xenos éliminés : {state.kills} &nbsp;|&nbsp; Marines
-          survivants : {aliveCount}/5
-        </div>
-        <div className="grid grid-cols-2 gap-2 pt-1">
+    <ModalDialog
+      open={Boolean(showEndModal && gameOver)}
+      onClose={dismissEndModal}
+      titleId="end-dialog-title"
+      descriptionId="end-dialog-desc"
+      maxWidthClass="max-w-sm"
+      borderClass={victory ? 'border-2 border-[var(--amber-400)]' : 'border-2 border-[var(--blood-500)]'}
+    >
+      {gameOver && (
+        <div className="p-5 text-center space-y-4">
+          <div className="text-4xl" aria-hidden="true">
+            {victory ? '🏆' : '☠️'}
+          </div>
+          <div className="space-y-1.5">
+            <h2
+              id="end-dialog-title"
+              className={`font-orbitron text-lg font-black tracking-wide ${
+                victory ? 'text-[var(--amber-300)]' : 'text-[var(--blood-400)]'
+              }`}
+            >
+              {victory ? 'VICTOIRE IMPÉRIALE' : 'ESCOUADE ANÉANTIE'}
+            </h2>
+            <p id="end-dialog-desc" className="text-sm text-[var(--text-secondary)] leading-relaxed">
+              {gameOver.message}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            <div className="p-2.5 rounded-lg bg-slate-950 border border-[var(--border-subtle)]">
+              <div className="text-[11px] uppercase text-[var(--text-muted)]">Tours</div>
+              <div className="font-orbitron text-base font-bold text-[var(--text-primary)]">
+                {state.turn}
+              </div>
+            </div>
+            <div className="p-2.5 rounded-lg bg-slate-950 border border-[var(--border-subtle)]">
+              <div className="text-[11px] uppercase text-[var(--text-muted)]">Xenos</div>
+              <div className="font-orbitron text-base font-bold text-[var(--xenos-300)]">
+                {state.kills}
+              </div>
+            </div>
+            <div className="p-2.5 rounded-lg bg-slate-950 border border-[var(--border-subtle)]">
+              <div className="text-[11px] uppercase text-[var(--text-muted)]">Marines</div>
+              <div className="font-orbitron text-base font-bold text-[var(--auspex-400)]">
+                {aliveCount}/5
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={replayMission}
+              className="min-h-[46px] py-2.5 rounded-lg bg-red-700 hover:bg-red-600 border border-red-500/80 font-orbitron text-xs font-bold text-white cursor-pointer"
+            >
+              REJOUER
+            </button>
+            <button
+              type="button"
+              onClick={openMissionsFromEnd}
+              className="min-h-[46px] py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-[var(--border-default)] font-orbitron text-xs font-bold text-white cursor-pointer"
+            >
+              MISSIONS
+            </button>
+          </div>
+
           <button
             type="button"
-            onClick={replayMission}
-            className="py-2.5 rounded-lg bg-red-700 hover:bg-red-600 font-orbitron text-xs font-bold text-white cursor-pointer"
+            onClick={dismissEndModal}
+            className="w-full min-h-[44px] py-2 rounded-lg text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-slate-800/60 transition cursor-pointer"
           >
-            REJOUER
-          </button>
-          <button
-            type="button"
-            onClick={openMissionsFromEnd}
-            className="py-2.5 rounded-lg bg-slate-700 hover:bg-slate-600 font-orbitron text-xs font-bold text-white cursor-pointer"
-          >
-            MISSIONS
+            Inspecter le plateau final
           </button>
         </div>
-      </div>
-    </div>
+      )}
+    </ModalDialog>
   );
 }

@@ -1,68 +1,97 @@
 import { useGame } from '../hooks/useGame';
+import { ModalDialog } from './ModalDialog';
 
 export function RulesDialog() {
-  const { showRules, closeRules } = useGame();
-  if (!showRules) return null;
+  const { showRules, closeRules, openOnboarding } = useGame();
 
   return (
-    <div className="fixed inset-0 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 z-50">
-      <div className="w-full max-w-lg max-h-[88dvh] flex flex-col bg-slate-900 border border-slate-700 rounded-xl shadow-2xl overflow-hidden">
-        <div className="p-3 bg-slate-800 border-b border-slate-700 flex items-center justify-between">
-          <h2 className="font-orbitron text-sm font-bold text-amber-400">
-            CODEX — RÈGLES STRICTES
-          </h2>
+    <ModalDialog
+      open={showRules}
+      onClose={closeRules}
+      titleId="rules-dialog-title"
+      borderClass="border-[var(--border-default)]"
+    >
+      <div className="p-3 bg-slate-800 border-b border-[var(--border-default)] flex items-center justify-between gap-2">
+        <h2
+          id="rules-dialog-title"
+          className="font-orbitron text-sm font-bold text-[var(--amber-300)]"
+        >
+          CODEX — RÈGLES STRICTES
+        </h2>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              closeRules();
+              openOnboarding();
+            }}
+            className="min-h-[44px] px-3 rounded-lg bg-slate-900 hover:bg-slate-700 border border-[var(--border-default)] text-xs font-semibold text-[var(--text-secondary)] cursor-pointer"
+          >
+            Guide rapide
+          </button>
           <button
             type="button"
             onClick={closeRules}
-            className="w-8 h-8 rounded-lg bg-slate-700 text-white font-bold cursor-pointer"
+            aria-label="Fermer le Codex des règles"
+            className="hud-icon-btn text-sm font-bold"
           >
             ✕
           </button>
         </div>
-        <div className="p-3 overflow-y-auto space-y-2.5 text-xs text-slate-300 leading-relaxed">
-          <p>
-            <strong className="text-white">PA &amp; Commandement :</strong> Chaque Terminator
-            dispose de <strong>4 PA</strong> par tour. Vous tirez <strong>1D6 PC</strong> (Points de
-            Commandement) au début du tour pour octroyer des PA bonus.
-          </p>
-          <p>
-            <strong className="text-white">Déplacements &amp; Portes :</strong> Avancer (ou diag.
-            avant) = <strong>1 PA</strong>, Pivot 90° = <strong>1 PA</strong>, Reculer ={' '}
-            <strong>2 PA</strong>. Les portes blindées sont situées <em>entre deux cases</em> et
-            coûtent <strong>1 PA</strong> à ouvrir/fermer.
-          </p>
-          <p>
-            <strong className="text-white">Fulgurant &amp; Tir Soutenu :</strong>{' '}
-            <strong>1 PA</strong>, 2D6 dans l&apos;arc frontal 90° (touche sur <strong>6</strong>).
-            Tirer de nouveau sur la même cible active le <strong>Tir Soutenu</strong> (touche sur{' '}
-            <strong>5+</strong>).
-          </p>
-          <p>
-            <strong className="text-white">État d&apos;Alerte (Overwatch) :</strong> Coûte{' '}
-            <strong>2 PA</strong>. Le Marine tire automatiquement à chaque action ennemie dans sa
-            ligne de vue, mais son Fulgurant <strong>s&apos;enraye sur tout double</strong> (1 PA
-            pour désenrayer).
-          </p>
-          <p>
-            <strong className="text-white">Lance-Flammes Lourd (Frère Zael) :</strong>{' '}
-            <strong>2 PA</strong> (6 charges), portée 12 cases. Embrase une zone 3×3 (tue sur 2+)
-            qui bloque les déplacements et la ligne de vue jusqu&apos;à la fin du tour suivant.
-          </p>
-          <p>
-            <strong className="text-white">Corps-à-Corps &amp; Garde :</strong> Un Genestealer lance{' '}
-            <strong>3D6</strong> contre <strong>1D6</strong> pour un Marine (+1 pour le Sergent
-            Lorenzo). De flanc ou de dos, le Marine meurt instantanément sauf s&apos;il est en{' '}
-            <strong>Garde (2 PA)</strong>.
-          </p>
-          <p>
-            <strong className="text-white">Échos Radar (Blips) :</strong> Chaque Blip cache{' '}
-            <strong>1 à 3 Genestealers</strong>. S&apos;il est <strong>révélé volontairement</strong>{' '}
-            avant de dépenser le moindre PA, les Genestealers reçoivent <strong>6 PA</strong>.
-            S&apos;il est révélé <strong>après avoir bougé ou ouvert une porte</strong>, les
-            Genestealers apparaissent avec <strong>0 PA</strong> pour le reste du tour.
-          </p>
+      </div>
+
+      <div className="p-4 overflow-y-auto space-y-3 text-sm text-[var(--text-secondary)] leading-relaxed">
+        <p>
+          <strong className="text-[var(--text-primary)]">PA &amp; Commandement :</strong> Chaque
+          Terminator dispose de <strong>4 PA</strong> par tour. Vous tirez <strong>1D6 PC</strong>{' '}
+          (Points de Commandement) au début du tour pour octroyer des PA bonus.
+        </p>
+        <p>
+          <strong className="text-[var(--text-primary)]">Déplacements &amp; Portes :</strong>{' '}
+          Avancer (ou diag. avant) = <strong>1 PA</strong>, Pivot 90° = <strong>1 PA</strong>,
+          Reculer = <strong>2 PA</strong>. Les portes blindées sont situées{' '}
+          <em>entre deux cases</em> et coûtent <strong>1 PA</strong> à ouvrir/fermer.
+        </p>
+        <p>
+          <strong className="text-[var(--text-primary)]">Fulgurant &amp; Tir Soutenu :</strong>{' '}
+          <strong>1 PA</strong>, 2D6 dans l&apos;arc frontal 90° (touche sur <strong>6</strong>).
+          Tirer de nouveau sur la même cible active le <strong>Tir Soutenu</strong> (touche sur{' '}
+          <strong>5+</strong>).
+        </p>
+        <p>
+          <strong className="text-[var(--text-primary)]">État d&apos;Alerte (Overwatch) :</strong>{' '}
+          Coûte <strong>2 PA</strong>. Le Marine tire automatiquement à chaque action ennemie dans
+          sa ligne de vue, mais son Fulgurant <strong>s&apos;enraye sur tout double</strong> (1 PA
+          pour désenrayer).
+        </p>
+        <p>
+          <strong className="text-[var(--text-primary)]">
+            Lance-Flammes Lourd (Frère Zael) :
+          </strong>{' '}
+          <strong>2 PA</strong> (6 charges), portée 12 cases. Embrase une zone 3×3 (tue sur 2+) qui
+          bloque les déplacements et la ligne de vue jusqu&apos;à la fin du tour suivant.
+        </p>
+        <p>
+          <strong className="text-[var(--text-primary)]">Corps-à-Corps &amp; Garde :</strong> Un
+          Genestealer lance <strong>3D6</strong> contre <strong>1D6</strong> pour un Marine (+1 pour
+          le Sergent Lorenzo). De flanc ou de dos, le Marine meurt instantanément sauf s&apos;il est
+          en <strong>Garde (2 PA)</strong>.
+        </p>
+        <p>
+          <strong className="text-[var(--text-primary)]">Échos Radar (Blips) :</strong> Chaque Blip
+          cache <strong>1 à 3 Genestealers</strong>. S&apos;il est{' '}
+          <strong>révélé volontairement</strong> avant de dépenser le moindre PA, les Genestealers
+          reçoivent <strong>6 PA</strong>. S&apos;il est révélé{' '}
+          <strong>après avoir bougé ou ouvert une porte</strong>, les Genestealers apparaissent avec{' '}
+          <strong>0 PA</strong> pour le reste du tour.
+        </p>
+        <div className="pt-2 border-t border-[var(--border-subtle)] text-xs text-[var(--text-muted)]">
+          <strong className="text-[var(--text-secondary)]">Raccourcis clavier :</strong>{' '}
+          <code>Z/S/Q/D</code> ou Flèches (mouvement/pivot), <code>1–5</code> (Marine),{' '}
+          <code>F</code> (tir/CàC), <code>O</code> (Alerte), <code>E</code> (porte), <code>G</code>{' '}
+          (Garde), <code>Espace</code> (fin du tour), <code>Échap</code> (annuler ciblage / fermer).
         </div>
       </div>
-    </div>
+    </ModalDialog>
   );
 }

@@ -14,6 +14,39 @@ import { createInitialState, dispatchGameAction } from '../game/engine';
 import type { GameAction, GameState, SoundId } from '../game/types';
 import { useAudio } from './useAudio';
 
+export type ToastTone = 'info' | 'warning' | 'error' | 'success';
+
+export interface ToastMessage {
+  id: number;
+  text: string;
+  tone: ToastTone;
+}
+
+export interface TurnBannerInfo {
+  id: number;
+  title: string;
+  subtitle: string;
+  tone: 'marines' | 'stealers';
+}
+
+const ONBOARDING_STORAGE_KEY = 'spacehulk_onboarding_seen_v1';
+
+function readOnboardingSeen(): boolean {
+  try {
+    return window.localStorage.getItem(ONBOARDING_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeOnboardingSeen(): void {
+  try {
+    window.localStorage.setItem(ONBOARDING_STORAGE_KEY, '1');
+  } catch {
+    // Ignore storage errors (private mode / quota)
+  }
+}
+
 interface ReducerState {
   game: GameState;
   lastSounds: SoundId[];
@@ -50,20 +83,28 @@ function reducer(prev: ReducerState, act: InternalAction): ReducerState {
 
 interface GameContextValue {
   state: GameState;
-  toast: string | null;
+  toast: ToastMessage | null;
+  turnBanner: TurnBannerInfo | null;
   audioEnabled: boolean;
+  showOnboarding: boolean;
   showMissions: boolean;
   showRules: boolean;
   showLog: boolean;
   showEndModal: boolean;
+  canReopenEndModal: boolean;
   dispatch: (action: GameAction) => void;
+  notify: (text: string, tone?: ToastTone) => void;
   toggleAudio: () => void;
+  openOnboarding: () => void;
+  completeOnboarding: (openMissionPicker?: boolean) => void;
   openMissions: () => void;
   closeMissions: () => void;
   openRules: () => void;
   closeRules: () => void;
   openLog: () => void;
   closeLog: () => void;
+  dismissEndModal: () => void;
+  reopenEndModal: () => void;
   startSelectedMission: (missionIndex: number, timerEnabled: boolean) => void;
   replayMission: () => void;
   openMissionsFromEnd: () => void;
@@ -81,29 +122,57 @@ export function GameProvider({ children }: { children: ReactNode }) {
   }));
 
   const { audioEnabled, initAudio, playSounds, toggleAudio } = useAudio();
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const toastSeqRef = useRef(0);
 
-  const [showMissions, setShowMissions] = useState(true);
+  const [turnBanner, setTurnBanner] = useState<TurnBannerInfo | null>(null);
+  const bannerTimerRef = useRef<number | null>(null);
+  const bannerSeqRef = useRef(0);
+  const prevPhaseRef = useRef<string>(store.game.phase);
+  const prevTurnRef = useRef<number>(store.game.turn);
+
+  const initialSeen = readOnboardingSeen();
+  const [showOnboarding, setShowOnboarding] = useState(!initialSeen);
+  const [showMissions, setShowMissions] = useState(initialSeen);
   const [showRules, setShowRules] = useState(false);
   const [showLog, setShowLog] = useState(false);
   const [endDismissed, setEndDismissed] = useState(false);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
+  const notify = useCallback((text: string, tone: ToastTone = 'info') => {
+    toastSeqRef.current += 1;
+    setToast({ id: toastSeqRef.current, text, tone });
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current);
     }
     toastTimerRef.current = window.setTimeout(() => {
       setToast(null);
       toastTimerRef.current = null;
-    }, 2300);
+    }, 2600);
   }, []);
+
+  const flashBanner = useCallback(
+    (title: string, subtitle: string, tone: 'marines' | 'stealers') => {
+      bannerSeqRef.current += 1;
+      setTurnBanner({ id: bannerSeqRef.current, title, subtitle, tone });
+      if (bannerTimerRef.current !== null) {
+        window.clearTimeout(bannerTimerRef.current);
+      }
+      bannerTimerRef.current = window.setTimeout(() => {
+        setTurnBanner(null);
+        bannerTimerRef.current = null;
+      }, 2100);
+    },
+    [],
+  );
 
   useEffect(() => {
     return () => {
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
+      }
+      if (bannerTimerRef.current !== null) {
+        window.clearTimeout(bannerTimerRef.current);
       }
     };
   }, []);
@@ -115,9 +184,44 @@ export function GameProvider({ children }: { children: ReactNode }) {
       playSounds(store.lastSounds);
     }
     if (store.lastToast) {
-      showToast(store.lastToast);
+      const lower = store.lastToast.toLowerCase();
+      const tone: ToastTone =
+        lower.includes('requis') ||
+        lower.includes('bloqué') ||
+        lower.includes('aucun') ||
+        lower.includes('impossible') ||
+        lower.includes('enrayée') ||
+        lower.includes('plus de') ||
+        lower.includes('ne peut pas') ||
+        lower.includes('hors')
+          ? 'warning'
+          : lower.includes('récupéré')
+            ? 'success'
+            : 'info';
+      notify(store.lastToast, tone);
     }
-  }, [store.eventSeq, store.lastSounds, store.lastToast, playSounds, showToast]);
+  }, [store.eventSeq, store.lastSounds, store.lastToast, playSounds, notify]);
+
+  // Bannière explicite lors des transitions de phase / tour
+  useEffect(() => {
+    const prevPhase = prevPhaseRef.current;
+    const prevTurn = prevTurnRef.current;
+    const { phase, turn, cp, started } = store.game;
+    prevPhaseRef.current = phase;
+    prevTurnRef.current = turn;
+
+    if (!started) return;
+
+    if (phase === 'MARINES' && (prevPhase !== 'MARINES' || prevTurn !== turn)) {
+      flashBanner(
+        `TOUR ${turn} — BLOOD ANGELS`,
+        `4 PA par Terminator · +${cp} PC de Commandement`,
+        'marines',
+      );
+    } else if (phase === 'STEALERS' && prevPhase !== 'STEALERS') {
+      flashBanner('PHASE GENESTEALER', 'Les Xenos progressent dans les coursives…', 'stealers');
+    }
+  }, [store.game, flashBanner]);
 
   // Sablier du tour Marine (3 min)
   useEffect(() => {
@@ -146,10 +250,20 @@ export function GameProvider({ children }: { children: ReactNode }) {
     [initAudio],
   );
 
+  const completeOnboarding = useCallback((openMissionPicker = false) => {
+    writeOnboardingSeen();
+    setShowOnboarding(false);
+    if (openMissionPicker) {
+      setShowMissions(true);
+    }
+  }, []);
+
   const startSelectedMission = useCallback(
     (missionIndex: number, timerEnabled: boolean) => {
       initAudio();
+      writeOnboardingSeen();
       setEndDismissed(false);
+      setShowOnboarding(false);
       setShowMissions(false);
       rawDispatch({
         kind: 'GAME',
@@ -168,7 +282,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
     setShowMissions(true);
   }, []);
 
-  const showEndModal = store.game.phase === 'GAMEOVER' && store.game.gameOver !== null && !endDismissed;
+  const isGameOver = store.game.phase === 'GAMEOVER' && store.game.gameOver !== null;
+  const showEndModal = isGameOver && !endDismissed;
+  const canReopenEndModal = isGameOver && endDismissed;
 
   return createElement(
     GameContext.Provider,
@@ -176,19 +292,27 @@ export function GameProvider({ children }: { children: ReactNode }) {
       value: {
         state: store.game,
         toast,
+        turnBanner,
         audioEnabled,
+        showOnboarding,
         showMissions,
         showRules,
         showLog,
         showEndModal,
+        canReopenEndModal,
         dispatch,
+        notify,
         toggleAudio,
+        openOnboarding: () => setShowOnboarding(true),
+        completeOnboarding,
         openMissions: () => setShowMissions(true),
         closeMissions: () => setShowMissions(false),
         openRules: () => setShowRules(true),
         closeRules: () => setShowRules(false),
         openLog: () => setShowLog(true),
         closeLog: () => setShowLog(false),
+        dismissEndModal: () => setEndDismissed(true),
+        reopenEndModal: () => setEndDismissed(false),
         startSelectedMission,
         replayMission,
         openMissionsFromEnd,

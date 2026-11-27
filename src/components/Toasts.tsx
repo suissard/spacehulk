@@ -1,15 +1,31 @@
-import { useGame } from '../hooks/useGame';
+import { useGame, type ToastTone } from '../hooks/useGame';
+
+const TONE_CLASSES: Record<ToastTone, string> = {
+  info: 'bg-slate-900/95 border-[var(--amber-400)] text-[var(--amber-200)]',
+  warning: 'bg-amber-950/95 border-[var(--amber-400)] text-amber-100',
+  error: 'bg-red-950/95 border-[var(--blood-400)] text-red-100',
+  success: 'bg-emerald-950/95 border-[var(--auspex-400)] text-emerald-100',
+};
 
 export function Toasts() {
   const { toast } = useGame();
-  if (!toast) return null;
 
   return (
     <div
       id="toastBox"
-      className="absolute bottom-2 left-1/2 -translate-x-1/2 max-w-[92%] px-3 py-1.5 rounded-lg bg-slate-900/95 border border-amber-500/80 text-amber-200 text-xs font-semibold text-center shadow-xl pointer-events-none z-30"
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 max-w-[92%] z-30"
     >
-      {toast}
+      {toast && (
+        <div
+          key={toast.id}
+          className={`px-3.5 py-2 rounded-lg border text-xs sm:text-sm font-semibold text-center shadow-xl ${TONE_CLASSES[toast.tone]}`}
+        >
+          {toast.text}
+        </div>
+      )}
     </div>
   );
 }
