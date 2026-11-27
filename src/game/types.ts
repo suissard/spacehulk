@@ -1,0 +1,262 @@
+export type Direction = 0 | 1 | 2 | 3; // 0=Nord, 1=Est, 2=Sud, 3=Ouest
+
+export type TileType = 0 | 1 | 3 | 4 | 5;
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+export interface Door {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  open: boolean;
+}
+
+export type MarineRole = 'SERGEANT' | 'FLAMER' | 'MARINE';
+
+export interface MarineTemplate {
+  id: string;
+  code: string;
+  name: string;
+  role: MarineRole;
+  weapon: string;
+  isFlamer: boolean;
+  meleeBonus: number;
+}
+
+export interface Marine extends MarineTemplate {
+  x: number;
+  y: number;
+  dir: Direction;
+  ap: number;
+  alive: boolean;
+  overwatch: boolean;
+  jammed: boolean;
+  guard: boolean;
+  hasCat: boolean;
+  ammo: number;
+  sustainedTarget: string | null;
+}
+
+export interface Stealer {
+  id: string;
+  x: number;
+  y: number;
+  spawnOrigin?: Point;
+  dir: Direction;
+  ap: number;
+  actedThisTurn: boolean;
+  alive: boolean;
+}
+
+export interface Blip {
+  id: string;
+  x: number;
+  y: number;
+  count: number;
+  alive: boolean;
+}
+
+export type UnitRef =
+  | { type: 'MARINE'; unit: Marine }
+  | { type: 'STEALER'; unit: Stealer }
+  | { type: 'BLIP'; unit: Blip };
+
+export type WinType = 'PURGE_ROOM' | 'KILL_COUNT' | 'CAT_RETRIEVAL' | 'SURVIVE_TURNS';
+
+export interface MissionMarineSpawn {
+  x: number;
+  y: number;
+  dir: Direction;
+}
+
+export interface MissionDef {
+  id: string;
+  code: string;
+  title: string;
+  shortObj: string;
+  desc: string;
+  winType: WinType;
+  winTarget: number;
+  catPos: Point | null;
+  map: TileType[][];
+  doors: [number, number, number, number][];
+  marines: MissionMarineSpawn[];
+  initialBlips: Point[];
+}
+
+export type GamePhase = 'MENU' | 'MARINES' | 'STEALERS' | 'GAMEOVER';
+
+export type TargetMode = null | 'FLAMER';
+
+export type MoveType = 'FWD' | 'DIAG_L' | 'DIAG_R' | 'BACK';
+
+export interface MoveOption {
+  type: MoveType;
+  x: number;
+  y: number;
+  cost: number;
+}
+
+export type SoundId =
+  | 'PING'
+  | 'STEP'
+  | 'DOOR'
+  | 'BOLTER'
+  | 'FLAMER'
+  | 'JAM'
+  | 'MELEE'
+  | 'SCREECH';
+
+export type VisualEffect =
+  | {
+      type: 'LASER';
+      x1: number;
+      y1: number;
+      x2: number;
+      y2: number;
+      color: string;
+      hit: boolean;
+      start: number;
+      expires: number;
+    }
+  | {
+      type: 'FLAME_BURST';
+      x1: number;
+      y1: number;
+      x2: number;
+      y2: number;
+      start: number;
+      expires: number;
+    }
+  | {
+      type: 'MELEE_SLASH';
+      x: number;
+      y: number;
+      start: number;
+      expires: number;
+    }
+  | {
+      type: 'RADAR_PING';
+      x: number;
+      y: number;
+      color: string;
+      start: number;
+      expires: number;
+    }
+  | {
+      type: 'TEXT';
+      x: number;
+      y: number;
+      text: string;
+      color: string;
+      start: number;
+      expires: number;
+    };
+
+export interface LogEntry {
+  id: number;
+  msg: string;
+  colorClass: string;
+}
+
+export interface GameOverInfo {
+  victory: boolean;
+  message: string;
+}
+
+export interface AiTurnState {
+  stage: 'REINFORCE' | 'BLIPS' | 'STEALERS' | 'FINISH_TURN';
+  blipQueue: string[];
+  activeBlipId: string | null;
+  activeBlipAp: number;
+  stealerQueue: string[];
+  activeStealerId: string | null;
+  overwatchQueue: string[];
+  overwatchTargetId: string | null;
+  pendingMeleeMarineId: string | null;
+}
+
+export interface GameState {
+  started: boolean;
+  missionIndex: number;
+  mission: MissionDef;
+  phase: GamePhase;
+  turn: number;
+  cp: number;
+  timerEnabled: boolean;
+  timeLeft: number;
+  kills: number;
+  isAnimating: boolean;
+  targetMode: TargetMode;
+  selectedMarineId: string;
+  cols: number;
+  rows: number;
+  grid: TileType[][];
+  doors: Record<string, Door>;
+  entryPoints: Point[];
+  fireTiles: Record<string, boolean>;
+  catPos: Point | null;
+  marines: Marine[];
+  stealers: Stealer[];
+  blips: Blip[];
+  showEnemyRange: boolean;
+  effects: VisualEffect[];
+  shakeUntil: number;
+  shakeIntensity: number;
+  logs: LogEntry[];
+  nextEntityId: number;
+  nextLogId: number;
+  gameOver: GameOverInfo | null;
+  ai: AiTurnState | null;
+}
+
+export interface EngineDeps {
+  rng?: () => number;
+  now?: number;
+}
+
+export interface ActionResult {
+  state: GameState;
+  sounds: SoundId[];
+  toast: string | null;
+}
+
+export interface AiStepResult {
+  state: GameState;
+  sounds: SoundId[];
+  delayMs: number;
+  done: boolean;
+}
+
+export interface EnemyReach {
+  reachableTiles: Set<string>;
+  threatenedMarineIds: Set<string>;
+}
+
+export interface AllEnemyThreats {
+  stealerTiles: Set<string>;
+  blipTiles: Set<string>;
+  threatenedMarineIds: Set<string>;
+}
+
+export type GameAction =
+  | { type: 'PREVIEW_MISSION'; missionIndex: number }
+  | { type: 'START_MISSION'; missionIndex: number; timerEnabled: boolean }
+  | { type: 'SELECT_MARINE'; marineId: string }
+  | { type: 'MOVE_MARINE'; moveType: MoveType }
+  | { type: 'TURN_MARINE'; deltaDir: -1 | 1; cost: number }
+  | { type: 'TOGGLE_DOOR'; doorKey?: string | null }
+  | { type: 'OVERWATCH' }
+  | { type: 'GUARD' }
+  | { type: 'UNJAM' }
+  | { type: 'SPEND_CP' }
+  | { type: 'FIRE_BUTTON' }
+  | { type: 'CANVAS_CLICK'; x: number; y: number }
+  | { type: 'END_MARINE_TURN' }
+  | { type: 'TICK_TIMER' }
+  | { type: 'TOGGLE_ENEMY_RANGE' }
+  | { type: 'SET_TIMER_ENABLED'; enabled: boolean };
