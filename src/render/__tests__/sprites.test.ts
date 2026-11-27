@@ -1,0 +1,290 @@
+import { describe, expect, it, vi } from 'vitest';
+import { dirToAngle } from '../../game/board';
+import type { Marine } from '../../game/types';
+import { drawGenestealer, drawTerminator } from '../drawUnits';
+import {
+  angleIndexToSvgRotationRad,
+  buildSpriteUrl,
+  computeRasterSize,
+  computeSpriteDrawRect,
+  DEFAULT_SPRITE_RASTER_SIZE,
+  MAX_SPRITE_RASTER_SIZE,
+  MIN_SPRITE_RASTER_SIZE,
+  MOBILE_SPRITE_TILE_SCALE,
+  normalizeAngleDelta,
+  orientationToAngleIndex,
+  SPRITE_ANGLE_COUNT,
+  SPRITE_TILE_SCALE,
+  type RasterizedSpriteFrame,
+  type UnitSpriteStore,
+} from '../sprites';
+
+function makeMockCtx() {
+  return {
+    save: vi.fn(),
+    restore: vi.fn(),
+    translate: vi.fn(),
+    rotate: vi.fn(),
+    beginPath: vi.fn(),
+    closePath: vi.fn(),
+    arc: vi.fn(),
+    moveTo: vi.fn(),
+    lineTo: vi.fn(),
+    fill: vi.fn(),
+    stroke: vi.fn(),
+    fillRect: vi.fn(),
+    fillText: vi.fn(),
+    drawImage: vi.fn(),
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    font: '',
+    textAlign: 'start',
+    textBaseline: 'alphabetic',
+    shadowColor: '',
+    shadowBlur: 0,
+  };
+}
+
+function makeMarine(overrides: Partial<Marine> = {}): Marine {
+  return {
+    id: 'm1',
+    code: 'L',
+    name: 'Sgt. Lorenzo',
+    role: 'SERGEANT',
+    weapon: 'Storm Bolter',
+    isFlamer: false,
+    meleeBonus: 1,
+    x: 2,
+    y: 3,
+    dir: 1,
+    ap: 4,
+    alive: true,
+    overwatch: false,
+    jammed: false,
+    guard: false,
+    hasCat: false,
+    ammo: 0,
+    sustainedTarget: null,
+    ...overrides,
+  };
+}
+
+describe('sprite orientation mapping and URL resolution', () => {
+  it('maps nominal Direction bounds [0..3] to identical angle indices', () => {
+    expect(SPRITE_ANGLE_COUNT).toBe(4);
+    expect(orientationToAngleIndex(0)).toBe(0);
+    expect(orientationToAngleIndex(1)).toBe(1);
+    expect(orientationToAngleIndex(2)).toBe(2);
+    expect(orientationToAngleIndex(3)).toBe(3);
+  });
+
+  it('wraps out-of-bounds positive, negative, fractional and non-finite orientations safely', () => {
+    expect(orientationToAngleIndex(4)).toBe(0);
+    expect(orientationToAngleIndex(5)).toBe(1);
+    expect(orientationToAngleIndex(7)).toBe(3);
+    expect(orientationToAngleIndex(10)).toBe(2);
+
+    expect(orientationToAngleIndex(-1)).toBe(3);
+    expect(orientationToAngleIndex(-2)).toBe(2);
+    expect(orientationToAngleIndex(-3)).toBe(1);
+    expect(Object.is(orientationToAngleIndex(-4), 0)).toBe(true);
+    expect(orientationToAngleIndex(-5)).toBe(3);
+
+    expect(orientationToAngleIndex(1.9)).toBe(1);
+    expect(orientationToAngleIndex(-1.7)).toBe(3);
+    expect(orientationToAngleIndex(Number.NaN)).toBe(0);
+    expect(orientationToAngleIndex(Number.POSITIVE_INFINITY)).toBe(0);
+    expect(orientationToAngleIndex(Number.NEGATIVE_INFINITY)).toBe(0);
+  });
+
+  it('converts each discrete orientation to the exact SVG rotation from a South-facing source', () => {
+    expect(angleIndexToSvgRotationRad(2)).toBe(0); // Sud -> 0°
+    expect(angleIndexToSvgRotationRad(3)).toBeCloseTo(Math.PI / 2); // Ouest -> +90°
+    expect(angleIndexToSvgRotationRad(0)).toBeCloseTo(-Math.PI); // Nord -> 180°
+    expect(angleIndexToSvgRotationRad(1)).toBeCloseTo(-Math.PI / 2); // Est -> -90°
+  });
+
+  it('normalizes angle deltas into (-pi, pi] for residual rotation', () => {
+    expect(normalizeAngleDelta(0)).toBe(0);
+    expect(normalizeAngleDelta(2 * Math.PI)).toBeCloseTo(0);
+    expect(normalizeAngleDelta((3 * Math.PI) / 2)).toBeCloseTo(-Math.PI / 2);
+    expect(normalizeAngleDelta((-3 * Math.PI) / 2)).toBeCloseTo(Math.PI / 2);
+    expect(normalizeAngleDelta(Number.NaN)).toBe(0);
+  });
+
+  it('builds sprite URLs from BASE_URL without hardcoding /sprites/', () => {
+    expect(buildSpriteUrl('sprites/terminator.svg', '/spacehulk/')).toBe(
+      '/spacehulk/sprites/terminator.svg',
+    );
+    expect(buildSpriteUrl('sprites/genestealer.svg', '/')).toBe('/sprites/genestealer.svg');
+    expect(buildSpriteUrl('/sprites/terminator.svg', '/spacehulk')).toBe(
+      '/spacehulk/sprites/terminator.svg',
+    );
+  });
+});
+
+describe('sprite tile scaling, centering and raster resolution', () => {
+  it('centers sprites inside desktop tiles with a 0.9 scale and symmetric margin', () => {
+    const rect = computeSpriteDrawRect(3, 5, 40);
+    expect(rect.size).toBeCloseTo(40 * SPRITE_TILE_SCALE);
+    expect(rect.centerX).toBeCloseTo(3.5 * 40);
+    expect(rect.centerY).toBeCloseTo(5.5 * 40);
+    expect(rect.x + rect.size / 2).toBeCloseTo(rect.centerX);
+    expect(rect.y + rect.size / 2).toBeCloseTo(rect.centerY);
+    expect(rect.margin).toBeCloseTo(2);
+    expect(rect.x).toBeGreaterThan(3 * 40);
+    expect(rect.x + rect.size).toBeLessThan(4 * 40);
+  });
+
+  it('keeps small mobile tiles legible while preserving centering and positive margin', () => {
+    for (const tileSize of [12, 16, 20, 24]) {
+      const rect = computeSpriteDrawRect(1, 2, tileSize);
+      expect(rect.size).toBeCloseTo(tileSize * MOBILE_SPRITE_TILE_SCALE);
+      expect(rect.size).toBeLessThan(tileSize);
+      expect(rect.margin).toBeGreaterThan(0);
+      expect(rect.x + rect.size / 2).toBeCloseTo((1 + 0.5) * tileSize);
+      expect(rect.y + rect.size / 2).toBeCloseTo((2 + 0.5) * tileSize);
+    }
+  });
+
+  it('handles fractional animated coordinates and degenerate tile sizes safely', () => {
+    const animRect = computeSpriteDrawRect(2.25, 4.75, 32);
+    expect(animRect.centerX).toBeCloseTo(2.75 * 32);
+    expect(animRect.centerY).toBeCloseTo(5.25 * 32);
+
+    const zeroRect = computeSpriteDrawRect(1, 1, 0);
+    expect(zeroRect.size).toBe(0);
+    expect(zeroRect.margin).toBe(0);
+
+    const nanRect = computeSpriteDrawRect(1, 1, Number.NaN);
+    expect(nanRect.size).toBe(0);
+  });
+
+  it('clamps pre-rasterization sizes into [64..256]px buckets', () => {
+    expect(computeRasterSize(14, 1)).toBe(MIN_SPRITE_RASTER_SIZE);
+    expect(computeRasterSize(36, 2)).toBe(96);
+    expect(computeRasterSize(200, 3)).toBe(MAX_SPRITE_RASTER_SIZE);
+    expect(computeRasterSize(0, 1)).toBe(DEFAULT_SPRITE_RASTER_SIZE);
+  });
+});
+
+describe('procedural fallback when sprites are not loaded vs sprite rendering', () => {
+  const unloadedSprites: UnitSpriteStore = {
+    getFrame: () => null,
+    getStatus: () => 'loading',
+  };
+
+  it('uses the procedural Genestealer drawing when sprite is not yet loaded', () => {
+    const ctx = makeMockCtx();
+    drawGenestealer(ctx as unknown as CanvasRenderingContext2D, 2, 4, 32, 2, unloadedSprites);
+
+    expect(ctx.drawImage).not.toHaveBeenCalled();
+    expect(ctx.arc).toHaveBeenCalledTimes(1);
+    expect(ctx.fill).toHaveBeenCalledTimes(1);
+    expect(ctx.stroke).toHaveBeenCalledTimes(2); // contour + griffes
+    expect(ctx.moveTo).toHaveBeenCalledTimes(2);
+    expect(ctx.lineTo).toHaveBeenCalledTimes(2);
+  });
+
+  it('uses the procedural Terminator drawing when sprite is not loaded and keeps overlays', () => {
+    const ctx = makeMockCtx();
+    const marine = makeMarine({ overwatch: true, dir: 1 });
+    drawTerminator(
+      ctx as unknown as CanvasRenderingContext2D,
+      marine,
+      marine.x,
+      marine.y,
+      dirToAngle(marine.dir),
+      36,
+      true,
+      true,
+      1000,
+      true,
+      unloadedSprites,
+    );
+
+    expect(ctx.drawImage).not.toHaveBeenCalled();
+    // Alerte menace + halo sélection + cône de vision + cercle armure + flèche + initiale + pastille A
+    expect(ctx.fillRect).toHaveBeenCalledTimes(2);
+    expect(ctx.arc).toHaveBeenCalledTimes(5);
+    expect(ctx.fillText).toHaveBeenCalledWith('L', 0, 1);
+    expect(ctx.fillText).toHaveBeenCalledWith('A', expect.any(Number), expect.any(Number));
+  });
+
+  it('draws Genestealer from the pre-rasterized sprite cache when ready', () => {
+    const mockFrame = { width: 128, height: 128 } as unknown as RasterizedSpriteFrame;
+    const getFrame = vi.fn(() => mockFrame);
+    const readySprites: UnitSpriteStore = { getFrame, getStatus: () => 'ready' };
+
+    const ctx = makeMockCtx();
+    drawGenestealer(ctx as unknown as CanvasRenderingContext2D, 3, 2, 40, 3, readySprites);
+
+    expect(getFrame).toHaveBeenCalledWith('genestealer', 3);
+    const expected = computeSpriteDrawRect(3, 2, 40);
+    expect(ctx.drawImage).toHaveBeenCalledTimes(1);
+    expect(ctx.drawImage).toHaveBeenCalledWith(
+      mockFrame,
+      expected.x,
+      expected.y,
+      expected.size,
+      expected.size,
+    );
+    expect(ctx.arc).not.toHaveBeenCalled();
+  });
+
+  it('draws Terminator from the sprite cache while preserving overlays and residual rotation', () => {
+    const mockFrame = { width: 128, height: 128 } as unknown as RasterizedSpriteFrame;
+    const getFrame = vi.fn(() => mockFrame);
+    const readySprites: UnitSpriteStore = { getFrame, getStatus: () => 'ready' };
+
+    const ctx = makeMockCtx();
+    const marine = makeMarine({ dir: 1, overwatch: true });
+    // Angle aligné avec la direction : aucune rotation résiduelle nécessaire
+    drawTerminator(
+      ctx as unknown as CanvasRenderingContext2D,
+      marine,
+      marine.x,
+      marine.y,
+      dirToAngle(marine.dir),
+      40,
+      true,
+      false,
+      1000,
+      true,
+      readySprites,
+    );
+
+    const expected = computeSpriteDrawRect(marine.x, marine.y, 40);
+    expect(getFrame).toHaveBeenCalledWith('terminator', 1);
+    expect(ctx.drawImage).toHaveBeenCalledWith(
+      mockFrame,
+      -expected.size / 2,
+      -expected.size / 2,
+      expected.size,
+      expected.size,
+    );
+    expect(ctx.rotate).not.toHaveBeenCalled();
+    // Initiale en pastille + pastille d'état A toujours présentes
+    expect(ctx.fillText).toHaveBeenCalledWith('L', expect.any(Number), expect.any(Number));
+    expect(ctx.fillText).toHaveBeenCalledWith('A', expect.any(Number), expect.any(Number));
+
+    // En cours de rotation animée : applique uniquement la rotation résiduelle
+    const ctxTurning = makeMockCtx();
+    drawTerminator(
+      ctxTurning as unknown as CanvasRenderingContext2D,
+      marine,
+      marine.x,
+      marine.y,
+      dirToAngle(marine.dir) - Math.PI / 4,
+      40,
+      false,
+      false,
+      1000,
+      false,
+      readySprites,
+    );
+    expect(ctxTurning.rotate).toHaveBeenCalledTimes(1);
+    expect(ctxTurning.rotate.mock.calls[0][0]).toBeCloseTo(-Math.PI / 4);
+  });
+});
