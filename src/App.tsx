@@ -19,7 +19,6 @@ function SpaceHulkShell() {
     showRules,
     showLog,
     showEndModal,
-    openLog,
   } = useGame();
 
   useKeyboard({
@@ -31,8 +30,6 @@ function SpaceHulkShell() {
     dispatch,
   });
 
-  const lastLogMsg = state.logs[0]?.msg ?? 'Prêt au déploiement.';
-
   return (
     <div className="flex flex-col h-[100dvh] w-full overflow-hidden bg-[var(--surface-base)] text-[var(--text-primary)]">
       <Hud />
@@ -40,29 +37,7 @@ function SpaceHulkShell() {
       <main className="sh-workspace">
         <Board />
 
-        <aside
-          aria-label="Commandes tactiques"
-          className="sh-sidebar safe-bottom"
-        >
-          <button
-            type="button"
-            onClick={openLog}
-            aria-label={`Ouvrir l'historique Auspex. Dernier message : ${lastLogMsg}`}
-            className="lg:hidden w-full min-h-[44px] flex items-center justify-between gap-2 px-3 py-1.5 bg-slate-950/90 hover:bg-slate-900 border-b border-[var(--border-subtle)] text-left cursor-pointer"
-          >
-            <span className="text-[11px] font-orbitron font-bold text-[var(--auspex-400)] shrink-0">
-              AUSPEX ▸
-            </span>
-            <span className="text-xs text-[var(--text-secondary)] truncate flex-1">
-              {lastLogMsg}
-            </span>
-            <span
-              className="text-xs text-[var(--text-muted)] shrink-0 font-semibold"
-              aria-hidden="true"
-            >
-              📜
-            </span>
-          </button>
+        <aside aria-label="Commandes tactiques" className="sh-sidebar safe-bottom">
           <SquadBar />
           <MobileControls />
         </aside>

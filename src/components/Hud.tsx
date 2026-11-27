@@ -1,4 +1,5 @@
 import { useGame } from '../hooks/useGame';
+import { getObjectiveSummary } from '../utils/uxHelpers';
 
 export function Hud() {
   const {
@@ -8,99 +9,168 @@ export function Hud() {
     toggleAudio,
     openMissions,
     openRules,
+    openLog,
   } = useGame();
 
-  let objText = state.mission.shortObj;
-  if (state.mission.winType === 'KILL_COUNT') {
-    objText = `Xenos : ${state.kills}/${state.mission.winTarget}`;
-  } else if (state.mission.winType === 'SURVIVE_TURNS') {
-    objText = `Tour : ${state.turn}/${state.mission.winTarget}`;
-  }
+  const objText = getObjectiveSummary(state);
 
   const mins = Math.floor(state.timeLeft / 60);
   const secs = state.timeLeft % 60;
   const timerLabel = state.timerEnabled
     ? `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
     : '∞';
-  const timerColor =
-    state.timerEnabled && state.timeLeft <= 30
-      ? 'text-red-400 animate-pulse'
-      : 'text-emerald-400';
+  const timerUrgent = state.timerEnabled && state.timeLeft <= 30 && state.phase === 'MARINES';
+
+  const phaseMeta =
+    state.phase === 'STEALERS'
+      ? {
+          label: 'TOUR XENOS',
+          shortLabel: 'XENOS',
+          cls: 'bg-purple-950/90 border-purple-400 text-purple-100',
+        }
+      : state.phase === 'GAMEOVER'
+        ? {
+            label: state.gameOver?.victory ? 'VICTOIRE' : 'DÉFAITE',
+            shortLabel: state.gameOver?.victory ? 'VICTOIRE' : 'DÉFAITE',
+            cls: state.gameOver?.victory
+              ? 'bg-amber-950/90 border-amber-400 text-amber-100'
+              : 'bg-red-950/90 border-red-400 text-red-100',
+          }
+        : {
+            label: 'VOTRE TOUR',
+            shortLabel: 'MARINES',
+            cls: 'bg-red-950/90 border-red-500/80 text-red-100',
+          };
 
   return (
-    <header className="shrink-0 flex items-center justify-between gap-1.5 px-2 py-1.5 bg-slate-900/95 border-b border-slate-700/80 z-20">
-      <div className="flex items-center gap-1.5 min-w-0">
-        <span className="px-1.5 py-0.5 rounded bg-red-900/80 border border-red-600/70 font-orbitron text-[10px] sm:text-xs font-bold text-red-100 tracking-wider shrink-0">
-          SH
-        </span>
-        <div className="truncate">
-          <div className="font-orbitron text-[10px] sm:text-xs font-bold text-amber-400 leading-tight truncate">
-            {state.mission.code}
-          </div>
-          <div className="text-[10px] sm:text-xs text-slate-300 leading-tight truncate">
-            {objText}
-          </div>
-        </div>
-      </div>
+    <header className="shrink-0 bg-[var(--surface-panel)] border-b border-[var(--border-default)] z-20 safe-top safe-x py-1.5">
+      <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-2 gap-y-1.5">
+        {/* Identité mission + phase active */}
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <span
+            className={`px-2 py-1 rounded-md border font-orbitron text-[11px] font-bold tracking-wide shrink-0 ${phaseMeta.cls}`}
+          >
+            <span className="hidden md:inline">{phaseMeta.label}</span>
+            <span className="md:hidden">{phaseMeta.shortLabel}</span>
+          </span>
 
-      <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-        <div className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 text-center">
-          <div className="text-[9px] text-slate-400 uppercase leading-none">Tour</div>
-          <div className="font-orbitron text-xs font-bold text-white leading-tight">
-            {state.turn}
-          </div>
-        </div>
-
-        <div className="px-1.5 py-0.5 rounded bg-amber-950/60 border border-amber-600/60 text-center">
-          <div className="text-[9px] text-amber-300 uppercase leading-none">PC</div>
-          <div className="font-orbitron text-xs font-bold text-amber-400 leading-tight">
-            {state.cp}
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="font-orbitron text-xs font-bold text-[var(--amber-300)] shrink-0">
+                {state.mission.code}
+              </span>
+              <span className="hidden xl:inline text-xs text-[var(--text-muted)] truncate">
+                — {state.mission.title}
+              </span>
+            </div>
+            <div className="text-xs sm:text-sm font-semibold text-[var(--text-primary)] leading-tight truncate">
+              {objText}
+            </div>
           </div>
         </div>
 
-        <div className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 text-center">
-          <div className="text-[9px] text-slate-400 uppercase leading-none">⏱</div>
-          <div className={`font-orbitron text-xs font-bold leading-tight ${timerColor}`}>
-            {timerLabel}
-          </div>
-        </div>
+        {/* Compteurs critiques (lisibles à 1 m) + actions utilitaires >= 44px */}
+        <div className="flex items-center justify-between sm:justify-end gap-1.5 w-full sm:w-auto shrink-0">
+          <div
+            className="flex items-center gap-1.5"
+            aria-label={`Tour ${state.turn}, ${state.cp} points de commandement, sablier ${timerLabel}`}
+          >
+            <div className="px-2 py-1 rounded-md bg-slate-800 border border-[var(--border-default)] text-center min-w-[46px]">
+              <div className="text-[11px] font-semibold text-[var(--text-muted)] uppercase leading-none">
+                Tour
+              </div>
+              <div className="font-orbitron text-sm font-bold text-[var(--text-primary)] leading-tight">
+                {state.turn}
+              </div>
+            </div>
 
-        <button
-          type="button"
-          onClick={() => dispatch({ type: 'TOGGLE_ENEMY_RANGE' })}
-          title="Afficher/Masquer portées Xenos"
-          className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg border flex items-center justify-center text-sm ${
-            state.showEnemyRange
-              ? 'bg-purple-950/80 hover:bg-purple-900 border-purple-500'
-              : 'bg-slate-800 hover:bg-slate-700 border-slate-600'
-          }`}
-        >
-          📡
-        </button>
-        <button
-          type="button"
-          onClick={openMissions}
-          title="Missions"
-          className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 flex items-center justify-center text-sm"
-        >
-          🗺️
-        </button>
-        <button
-          type="button"
-          onClick={toggleAudio}
-          title="Audio"
-          className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 flex items-center justify-center text-sm"
-        >
-          {audioEnabled ? '🔊' : '🔇'}
-        </button>
-        <button
-          type="button"
-          onClick={openRules}
-          title="Règles"
-          className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 flex items-center justify-center text-sm"
-        >
-          📖
-        </button>
+            <div className="px-2 py-1 rounded-md bg-amber-950/75 border border-amber-500/70 text-center min-w-[46px]">
+              <div className="text-[11px] font-semibold text-[var(--amber-200)] uppercase leading-none">
+                PC
+              </div>
+              <div className="font-orbitron text-sm font-bold text-[var(--amber-300)] leading-tight">
+                {state.cp}
+              </div>
+            </div>
+
+            <div
+              className={`px-2 py-1 rounded-md border text-center min-w-[54px] ${
+                timerUrgent
+                  ? 'bg-red-950/85 border-red-400'
+                  : 'bg-slate-800 border-[var(--border-default)]'
+              }`}
+            >
+              <div className="text-[11px] font-semibold text-[var(--text-muted)] uppercase leading-none">
+                Temps
+              </div>
+              <div
+                className={`font-orbitron text-sm font-bold leading-tight ${
+                  timerUrgent ? 'text-red-300 animate-pulse' : 'text-[var(--auspex-400)]'
+                }`}
+              >
+                {timerLabel}
+              </div>
+            </div>
+          </div>
+
+          <nav aria-label="Outils de mission" className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => dispatch({ type: 'TOGGLE_ENEMY_RANGE' })}
+              aria-label={
+                state.showEnemyRange
+                  ? 'Masquer les portées ennemies Xenos'
+                  : 'Afficher les portées ennemies Xenos'
+              }
+              aria-pressed={state.showEnemyRange}
+              title="Portées Xenos"
+              className="hud-icon-btn"
+            >
+              <span aria-hidden="true">📡</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={openLog}
+              aria-label="Ouvrir le journal Auspex"
+              title="Journal Auspex"
+              className="hud-icon-btn lg:hidden"
+            >
+              <span aria-hidden="true">📜</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={openMissions}
+              aria-label="Choisir une mission"
+              title="Missions"
+              className="hud-icon-btn"
+            >
+              <span aria-hidden="true">🗺️</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleAudio}
+              aria-label={audioEnabled ? 'Couper les effets sonores' : 'Activer les effets sonores'}
+              aria-pressed={audioEnabled}
+              title={audioEnabled ? 'Audio activé' : 'Audio coupé'}
+              className="hud-icon-btn"
+            >
+              <span aria-hidden="true">{audioEnabled ? '🔊' : '🔇'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={openRules}
+              aria-label="Ouvrir le Codex des règles"
+              title="Règles"
+              className="hud-icon-btn"
+            >
+              <span aria-hidden="true">📖</span>
+            </button>
+          </nav>
+        </div>
       </div>
     </header>
   );
