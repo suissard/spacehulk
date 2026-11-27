@@ -8,6 +8,7 @@ import {
   updateRenderAnimations,
   type ClickFeedback,
 } from '../render/effects';
+import { preloadUnitSprites } from '../render/sprites';
 import { explainCanvasClick } from '../utils/uxHelpers';
 import { Toasts } from './Toasts';
 
@@ -49,6 +50,7 @@ export function Board() {
       tileSizeRef.current = nextTileSize;
       canvas.width = current.cols * nextTileSize;
       canvas.height = current.rows * nextTileSize;
+      preloadUnitSprites(nextTileSize, window.devicePixelRatio || 1);
     };
 
     resize();
