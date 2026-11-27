@@ -3,6 +3,7 @@ import { computeDifficultyProfile } from '../game/generator';
 import { CLASSIC_MISSIONS, getProceduralMission } from '../game/missions';
 import type { MissionDef, WinType } from '../game/types';
 import { useGame } from '../hooks/useGame';
+import { formatTextWithTerminatorNames } from '../paint/storage';
 import {
   formatCompletionDate,
   getClassicProgressKey,
@@ -38,9 +39,11 @@ export function MissionsDialog() {
   const {
     state,
     progression,
+    paintConfig,
     showMissions,
     closeMissions,
     openOnboarding,
+    openPaint,
     dispatch,
     startSelectedMission,
   } = useGame();
@@ -151,6 +154,18 @@ export function MissionsDialog() {
           </p>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => openPaint('missions')}
+            aria-label="Ouvrir l'Atelier de peinture des Terminators"
+            title="Atelier de peinture"
+            className="min-h-[44px] min-w-[44px] px-2.5 rounded-lg bg-amber-950/75 hover:bg-amber-900/80 border border-amber-500/70 text-xs font-orbitron font-bold text-amber-200 flex items-center justify-center gap-1 cursor-pointer transition"
+          >
+            <span aria-hidden="true" className="text-base leading-none">
+              🎨
+            </span>
+            <span className="hidden sm:inline">Peinture</span>
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -431,7 +446,9 @@ export function MissionsDialog() {
             </span>
           </div>
 
-          <p className="text-sm text-[var(--text-secondary)] leading-relaxed">{cur.desc}</p>
+          <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+            {formatTextWithTerminatorNames(cur.desc, paintConfig)}
+          </p>
 
           {curRecord && (
             <div className="pt-1.5 border-t border-emerald-900/60 flex items-center justify-between gap-2 flex-wrap text-xs text-emerald-300 font-semibold">

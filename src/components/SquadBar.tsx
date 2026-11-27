@@ -1,5 +1,6 @@
 import { getSelectedMarine } from '../game/board';
 import { useGame } from '../hooks/useGame';
+import { getTerminatorConfig } from '../paint/storage';
 import { formatMarineWeapon, getMarineStatusInfo, type MarineStatusTone } from '../utils/uxHelpers';
 
 const STATUS_BADGE_CLASSES: Record<MarineStatusTone, string> = {
@@ -12,9 +13,10 @@ const STATUS_BADGE_CLASSES: Record<MarineStatusTone, string> = {
 };
 
 export function SquadBar() {
-  const { state, dispatch } = useGame();
+  const { state, paintConfig, dispatch } = useGame();
   const sel = getSelectedMarine(state);
   const statusInfo = getMarineStatusInfo(sel);
+  const activePaint = getTerminatorConfig(paintConfig, sel?.code ?? 'L');
 
   const apCount = sel ? sel.ap : 4;
   const pipSlots = Math.max(4, apCount);
@@ -29,13 +31,17 @@ export function SquadBar() {
         <div className="flex items-center gap-2 min-w-0">
           <span
             aria-hidden="true"
-            className="w-7 h-7 rounded-md bg-red-800 border border-[var(--amber-400)] font-orbitron text-xs font-bold text-white flex items-center justify-center shrink-0"
+            className="w-7 h-7 rounded-md border-2 font-orbitron text-xs font-bold text-white flex items-center justify-center shrink-0"
+            style={{
+              backgroundColor: activePaint.palette.tronc,
+              borderColor: activePaint.palette.bordureEpauliereGauche,
+            }}
           >
             {sel?.code ?? 'L'}
           </span>
           <div className="min-w-0">
             <div className="font-orbitron text-xs sm:text-sm font-bold text-[var(--text-primary)] leading-tight truncate">
-              {sel?.name ?? 'Sgt. Lorenzo'}
+              {sel?.name ?? activePaint.name}
             </div>
             <div className="text-xs font-semibold text-[var(--amber-300)] leading-tight truncate">
               {sel ? formatMarineWeapon(sel) : 'Fulgurant'}
@@ -90,6 +96,7 @@ export function SquadBar() {
               disabled={!u.alive}
               aria-pressed={active}
               aria-label={ariaLabel}
+              title={u.name}
               onClick={() => dispatch({ type: 'SELECT_MARINE', marineId: u.id })}
               className="squad-chip px-1.5 py-1 flex flex-col items-center justify-center gap-0.5"
             >

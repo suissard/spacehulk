@@ -8,6 +8,7 @@ export function Hud() {
     dispatch,
     toggleAudio,
     openMissions,
+    openPaint,
     openRules,
     openLog,
   } = useGame();
@@ -137,6 +138,16 @@ export function Hud() {
               className="hud-icon-btn lg:hidden"
             >
               <span aria-hidden="true">📜</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openPaint(null)}
+              aria-label="Ouvrir l'Atelier de peinture des Terminators"
+              title="Atelier de peinture"
+              className="hud-icon-btn"
+            >
+              <span aria-hidden="true">🎨</span>
             </button>
 
             <button

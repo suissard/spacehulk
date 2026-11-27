@@ -5,6 +5,7 @@ import { LogDialog } from './components/LogDialog';
 import { MissionsDialog } from './components/MissionsDialog';
 import { MobileControls } from './components/MobileControls';
 import { OnboardingDialog } from './components/OnboardingDialog';
+import { PaintWorkshopDialog } from './components/PaintWorkshopDialog';
 import { RulesDialog } from './components/RulesDialog';
 import { SquadBar } from './components/SquadBar';
 import { GameProvider, useGame } from './hooks/useGame';
@@ -16,6 +17,7 @@ function SpaceHulkShell() {
     dispatch,
     showOnboarding,
     showMissions,
+    showPaint,
     showRules,
     showLog,
     showEndModal,
@@ -24,7 +26,7 @@ function SpaceHulkShell() {
   useKeyboard({
     phase: state.phase,
     isAnimating: state.isAnimating,
-    disabled: showOnboarding || showMissions || showRules || showLog || showEndModal,
+    disabled: showOnboarding || showMissions || showPaint || showRules || showLog || showEndModal,
     targetMode: state.targetMode,
     marines: state.marines,
     dispatch,
@@ -45,6 +47,7 @@ function SpaceHulkShell() {
 
       <OnboardingDialog />
       <MissionsDialog />
+      <PaintWorkshopDialog />
       <RulesDialog />
       <LogDialog />
       <EndDialog />

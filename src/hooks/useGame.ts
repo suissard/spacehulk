@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useReducer,
   useRef,
   useState,
@@ -13,6 +14,14 @@ import { stepAiTurn } from '../game/ai';
 import { createInitialState, dispatchGameAction } from '../game/engine';
 import { getProceduralMission } from '../game/missions';
 import type { GameAction, GameState, MissionDef, SoundId } from '../game/types';
+import {
+  buildTerminatorPaletteHashes,
+  getTerminatorNamesByCode,
+  loadSquadPaintConfig,
+  saveSquadPaintConfig,
+  type SquadPaintConfig,
+} from '../paint/storage';
+import { makeSpriteVariantKey, preloadTerminatorVariants } from '../render/sprites';
 import {
   getMissionProgressKey,
   loadProgression,
@@ -93,11 +102,14 @@ function reducer(prev: ReducerState, act: InternalAction): ReducerState {
 interface GameContextValue {
   state: GameState;
   progression: ProgressionData;
+  paintConfig: SquadPaintConfig;
+  terminatorVariantKeys: Readonly<Record<string, string | null>>;
   toast: ToastMessage | null;
   turnBanner: TurnBannerInfo | null;
   audioEnabled: boolean;
   showOnboarding: boolean;
   showMissions: boolean;
+  showPaint: boolean;
   showRules: boolean;
   showLog: boolean;
   showEndModal: boolean;
@@ -109,6 +121,9 @@ interface GameContextValue {
   completeOnboarding: (openMissionPicker?: boolean) => void;
   openMissions: () => void;
   closeMissions: () => void;
+  openPaint: (returnTo?: 'missions' | 'onboarding' | null) => void;
+  closePaint: () => void;
+  applyPaintConfig: (next: SquadPaintConfig) => void;
   openRules: () => void;
   closeRules: () => void;
   openLog: () => void;
@@ -139,6 +154,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const { audioEnabled, initAudio, playSounds, toggleAudio, updateAmbientTension } = useAudio();
   const reducedMotion = useReducedMotion();
   const [progression, setProgression] = useState<ProgressionData>(() => loadProgression());
+  const [paintConfig, setPaintConfig] = useState<SquadPaintConfig>(() => loadSquadPaintConfig());
   const victoryRecordedRef = useRef(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -153,9 +169,27 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const initialSeen = readOnboardingSeen();
   const [showOnboarding, setShowOnboarding] = useState(!initialSeen);
   const [showMissions, setShowMissions] = useState(initialSeen);
+  const [showPaint, setShowPaint] = useState(false);
+  const paintReturnToRef = useRef<'missions' | 'onboarding' | null>(null);
   const [showRules, setShowRules] = useState(false);
   const [showLog, setShowLog] = useState(false);
   const [endDismissed, setEndDismissed] = useState(false);
+
+  // Clés de cache précalculées (hors boucle rAF) et préchargement des variantes peintes
+  const terminatorVariantKeys = useMemo<Readonly<Record<string, string | null>>>(() => {
+    const hashes = buildTerminatorPaletteHashes(paintConfig);
+    const keys: Record<string, string | null> = {};
+    for (const [code, hash] of Object.entries(hashes)) {
+      keys[code] = hash ? makeSpriteVariantKey('terminator', hash) : null;
+    }
+    return keys;
+  }, [paintConfig]);
+
+  useEffect(() => {
+    preloadTerminatorVariants(
+      Object.values(paintConfig.terminators).map((t) => t.palette),
+    );
+  }, [paintConfig]);
 
   const notify = useCallback((text: string, tone: ToastTone = 'info') => {
     toastSeqRef.current += 1;
@@ -310,6 +344,38 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const openPaint = useCallback((returnTo: 'missions' | 'onboarding' | null = null) => {
+    paintReturnToRef.current = returnTo;
+    if (returnTo === 'missions') setShowMissions(false);
+    if (returnTo === 'onboarding') setShowOnboarding(false);
+    setShowPaint(true);
+  }, []);
+
+  const closePaint = useCallback(() => {
+    setShowPaint(false);
+    const target = paintReturnToRef.current;
+    paintReturnToRef.current = null;
+    if (target === 'missions') setShowMissions(true);
+    if (target === 'onboarding') setShowOnboarding(true);
+  }, []);
+
+  const applyPaintConfig = useCallback(
+    (next: SquadPaintConfig) => {
+      setPaintConfig(next);
+      saveSquadPaintConfig(next);
+      preloadTerminatorVariants(Object.values(next.terminators).map((t) => t.palette));
+      rawDispatch({
+        kind: 'GAME',
+        action: {
+          type: 'APPLY_TERMINATOR_NAMES',
+          namesByCode: getTerminatorNamesByCode(next),
+        },
+      });
+      notify('🎨 Personnalisation de l’escouade appliquée.', 'success');
+    },
+    [notify],
+  );
+
   const startSelectedMission = useCallback(
     (missionIndex: number, timerEnabled: boolean, mission?: MissionDef) => {
       initAudio();
@@ -318,12 +384,20 @@ export function GameProvider({ children }: { children: ReactNode }) {
       setEndDismissed(false);
       setShowOnboarding(false);
       setShowMissions(false);
+      setShowPaint(false);
+      paintReturnToRef.current = null;
       rawDispatch({
         kind: 'GAME',
-        action: { type: 'START_MISSION', missionIndex, timerEnabled, mission },
+        action: {
+          type: 'START_MISSION',
+          missionIndex,
+          timerEnabled,
+          mission,
+          customNames: getTerminatorNamesByCode(paintConfig),
+        },
       });
     },
-    [initAudio],
+    [initAudio, paintConfig],
   );
 
   const replayMission = useCallback(() => {
@@ -358,11 +432,14 @@ export function GameProvider({ children }: { children: ReactNode }) {
       value: {
         state: store.game,
         progression,
+        paintConfig,
+        terminatorVariantKeys,
         toast,
         turnBanner,
         audioEnabled,
         showOnboarding,
         showMissions,
+        showPaint,
         showRules,
         showLog,
         showEndModal,
@@ -374,6 +451,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
         completeOnboarding,
         openMissions: () => setShowMissions(true),
         closeMissions: () => setShowMissions(false),
+        openPaint,
+        closePaint,
+        applyPaintConfig,
         openRules: () => setShowRules(true),
         closeRules: () => setShowRules(false),
         openLog: () => setShowLog(true),

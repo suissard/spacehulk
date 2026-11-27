@@ -8,17 +8,29 @@ import {
   createRenderAnimState,
   updateRenderAnimations,
   type ClickFeedback,
+  type RenderUiOverlay,
 } from '../render/effects';
-import { preloadUnitSprites } from '../render/sprites';
+import { preloadTerminatorVariants, preloadUnitSprites } from '../render/sprites';
 import { explainCanvasClick } from '../utils/uxHelpers';
 import { Toasts } from './Toasts';
 
 export function Board() {
-  const { state, turnBanner, canReopenEndModal, reopenEndModal, dispatch, notify } = useGame();
+  const {
+    state,
+    paintConfig,
+    terminatorVariantKeys,
+    turnBanner,
+    canReopenEndModal,
+    reopenEndModal,
+    dispatch,
+    notify,
+  } = useGame();
   const reducedMotion = useReducedMotion();
   const wrapperRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stateRef = useRef(state);
+  const paintConfigRef = useRef(paintConfig);
+  const variantKeysRef = useRef(terminatorVariantKeys);
   const reducedMotionRef = useRef(reducedMotion);
   const tileSizeRef = useRef(32);
   const dprRef = useRef(1);
@@ -26,10 +38,26 @@ export function Board() {
   const animRef = useRef(createRenderAnimState());
   const hoverTileRef = useRef<Point | null>(null);
   const clickFeedbackRef = useRef<ClickFeedback | null>(null);
+  const overlayRef = useRef<RenderUiOverlay>({
+    hoverTile: null,
+    clickFeedback: null,
+    reducedMotion: false,
+    terminatorVariantKeys: undefined,
+  });
 
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
+
+  useEffect(() => {
+    paintConfigRef.current = paintConfig;
+    variantKeysRef.current = terminatorVariantKeys;
+    preloadTerminatorVariants(
+      Object.values(paintConfig.terminators).map((t) => t.palette),
+      tileSizeRef.current,
+      dprRef.current,
+    );
+  }, [paintConfig, terminatorVariantKeys]);
 
   useEffect(() => {
     reducedMotionRef.current = reducedMotion;
@@ -65,6 +93,11 @@ export function Board() {
       canvas.style.height = `${layout.cssHeight}px`;
 
       preloadUnitSprites(layout.tileSize, layout.dpr);
+      preloadTerminatorVariants(
+        Object.values(paintConfigRef.current.terminators).map((t) => t.palette),
+        layout.tileSize,
+        layout.dpr,
+      );
     };
 
     resize();
@@ -108,6 +141,12 @@ export function Board() {
           ctx.clearRect(0, 0, canvas.width, canvas.height);
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
+          const overlay = overlayRef.current;
+          overlay.hoverTile = hoverTileRef.current;
+          overlay.clickFeedback = clickFeedbackRef.current;
+          overlay.reducedMotion = rm;
+          overlay.terminatorVariantKeys = variantKeysRef.current;
+
           renderGameCanvas(
             ctx,
             cssW,
@@ -116,11 +155,7 @@ export function Board() {
             animRef.current,
             tileSizeRef.current,
             now,
-            {
-              hoverTile: hoverTileRef.current,
-              clickFeedback: clickFeedbackRef.current,
-              reducedMotion: rm,
-            },
+            overlay,
           );
         }
       }

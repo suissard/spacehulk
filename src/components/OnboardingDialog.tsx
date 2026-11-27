@@ -1,8 +1,11 @@
 import { useGame } from '../hooks/useGame';
+import { getTerminatorConfig } from '../paint/storage';
 import { ModalDialog } from './ModalDialog';
 
 export function OnboardingDialog() {
-  const { state, showOnboarding, completeOnboarding, startSelectedMission } = useGame();
+  const { state, paintConfig, showOnboarding, completeOnboarding, openPaint, startSelectedMission } =
+    useGame();
+  const flamerName = getTerminatorConfig(paintConfig, 'Z').name;
 
   const handleClose = () => {
     completeOnboarding(!state.started);
@@ -28,23 +31,37 @@ export function OnboardingDialog() {
             BIENVENUE SUR LE SPACE HULK
           </h1>
         </div>
-        {state.started && (
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={handleClose}
-            aria-label="Fermer le guide rapide"
-            className="hud-icon-btn text-sm font-bold"
+            onClick={() => openPaint('onboarding')}
+            aria-label="Ouvrir l'Atelier de peinture des Terminators"
+            title="Atelier de peinture"
+            className="min-h-[44px] min-w-[44px] px-2.5 rounded-lg bg-amber-950/75 hover:bg-amber-900/80 border border-amber-500/70 text-xs font-orbitron font-bold text-amber-200 flex items-center justify-center gap-1 cursor-pointer transition"
           >
-            ✕
+            <span aria-hidden="true" className="text-base leading-none">
+              🎨
+            </span>
+            <span className="hidden sm:inline">Peinture</span>
           </button>
-        )}
+          {state.started && (
+            <button
+              type="button"
+              onClick={handleClose}
+              aria-label="Fermer le guide rapide"
+              className="hud-icon-btn text-sm font-bold"
+            >
+              ✕
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="p-4 overflow-y-auto space-y-3.5">
         <p id="onboarding-dialog-desc" className="text-sm text-[var(--text-secondary)] leading-relaxed">
           Vous commandez <strong>5 Terminators Blood Angels</strong> au tour par tour face aux{' '}
           <strong className="text-[var(--xenos-300)]">Genestealers</strong>. Remplissez l&apos;objectif
-          de mission (ex. amener <strong>Frère Zael</strong> embraser la Salle de Contrôle) avant
+          de mission (ex. amener <strong>{flamerName}</strong> embraser la Salle de Contrôle) avant
           que votre escouade ne soit submergée.
         </p>
 

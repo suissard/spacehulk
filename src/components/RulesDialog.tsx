@@ -1,8 +1,11 @@
 import { useGame } from '../hooks/useGame';
+import { getTerminatorConfig } from '../paint/storage';
 import { ModalDialog } from './ModalDialog';
 
 export function RulesDialog() {
-  const { showRules, closeRules, openOnboarding } = useGame();
+  const { paintConfig, showRules, closeRules, openOnboarding } = useGame();
+  const flamerName = getTerminatorConfig(paintConfig, 'Z').name;
+  const sergeantName = getTerminatorConfig(paintConfig, 'L').name;
 
   return (
     <ModalDialog
@@ -66,15 +69,15 @@ export function RulesDialog() {
         </p>
         <p>
           <strong className="text-[var(--text-primary)]">
-            Lance-Flammes Lourd (Frère Zael) :
+            Lance-Flammes Lourd ({flamerName}) :
           </strong>{' '}
           <strong>2 PA</strong> (6 charges), portée 12 cases. Embrase une zone 3×3 (tue sur 2+) qui
           bloque les déplacements et la ligne de vue jusqu&apos;à la fin du tour suivant.
         </p>
         <p>
           <strong className="text-[var(--text-primary)]">Corps-à-Corps &amp; Garde :</strong> Un
-          Genestealer lance <strong>3D6</strong> contre <strong>1D6</strong> pour un Marine (+1 pour
-          le Sergent Lorenzo). De flanc ou de dos, le Marine meurt instantanément sauf s&apos;il est
+          Genestealer lance <strong>3D6</strong> contre <strong>1D6</strong> pour un Marine (+1 pour{' '}
+          {sergeantName}). De flanc ou de dos, le Marine meurt instantanément sauf s&apos;il est
           en <strong>Garde (2 PA)</strong>.
         </p>
         <p>
