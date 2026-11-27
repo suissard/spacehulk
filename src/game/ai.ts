@@ -156,7 +156,8 @@ export function beginMarineTurnCore(
 ): { state: GameState; sounds: SoundId[] } {
   const rng = deps.rng ?? Math.random;
   const now = deps.now ?? Date.now();
-  const cp = rollD6(rng);
+  const cpBonus = state.mission.balance?.cpBonus ?? 0;
+  const cp = Math.min(8, rollD6(rng) + cpBonus);
 
   let next: GameState = {
     ...state,
@@ -268,7 +269,28 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
   // 1. Renforts Genestealers
   if (ai.stage === 'REINFORCE') {
     const freeEntries = current.entryPoints.filter((p) => !isOccupied(current, p.x, p.y));
-    const reinforceCount = Math.min(freeEntries.length, current.turn >= 3 ? 2 : 1);
+    const balance = current.mission.balance;
+    let desiredReinforce: number;
+    let maxBlipSize = 3;
+
+    if (balance) {
+      maxBlipSize = balance.maxBlipSize;
+      const activeEnemies =
+        current.stealers.filter((s) => s.alive).length +
+        current.blips.filter((b) => b.alive).reduce((acc, b) => acc + b.count, 0);
+      if (activeEnemies >= balance.maxActiveStealers) {
+        desiredReinforce = 0;
+      } else {
+        desiredReinforce =
+          current.turn >= balance.reinforceRampTurn
+            ? Math.min(2, balance.reinforcePerTurn + 1)
+            : balance.reinforcePerTurn;
+      }
+    } else {
+      desiredReinforce = current.turn >= 3 ? 2 : 1;
+    }
+
+    const reinforceCount = Math.min(freeEntries.length, desiredReinforce);
     const pool = [...freeEntries];
     const sounds: SoundId[] = [];
     let nextEntityId = current.nextEntityId;
@@ -281,7 +303,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
         id: 'b' + nextEntityId++,
         x: pos.x,
         y: pos.y,
-        count: Math.floor(rng() * 3) + 1,
+        count: Math.floor(rng() * maxBlipSize) + 1,
         alive: true,
       });
       current = appendEffect(current, {
@@ -621,6 +643,19 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
       current,
       true,
       `Votre escouade a tenu ${current.mission.winTarget} tours complets ! Téléportation d'extraction réussie.`,
+    );
+    return { state: current, sounds: [], delayMs: 0, done: true };
+  }
+
+  if (
+    current.mission.winType !== 'SURVIVE_TURNS' &&
+    typeof current.mission.maxTurns === 'number' &&
+    current.turn > current.mission.maxTurns
+  ) {
+    current = triggerGameOver(
+      current,
+      false,
+      `Délai tactique dépassé (${current.mission.maxTurns} tours) : le secteur s'effondre avant l'accomplissement de la mission.`,
     );
     return { state: current, sounds: [], delayMs: 0, done: true };
   }

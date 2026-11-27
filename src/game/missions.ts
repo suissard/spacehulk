@@ -1,3 +1,4 @@
+import { generateMission } from './generator';
 import type { MarineTemplate, MissionDef } from './types';
 
 // Tuiles : 0=Vide/Mur, 1=Couloir/Salle, 3=Salle de Contrôle, 4=Déploiement/Extraction, 5=Entrée Xenos
@@ -187,6 +188,35 @@ export const MISSIONS: MissionDef[] = [
     ],
   },
 ];
+
+export const CLASSIC_MISSIONS: readonly MissionDef[] = MISSIONS;
+
+const proceduralCache = new Map<number, MissionDef>();
+
+/**
+ * Retourne la mission procédurale déterministe pour un numéro de mission (>= 1),
+ * avec mise en cache en mémoire pour éviter toute régénération répétée en UI.
+ */
+export function getProceduralMission(missionNumber: number): MissionDef {
+  const n = Math.max(1, Math.floor(missionNumber));
+  const cached = proceduralCache.get(n);
+  if (cached) return cached;
+  const generated = generateMission(n);
+  proceduralCache.set(n, generated);
+  return generated;
+}
+
+/**
+ * Résout une mission par index 0-based :
+ * - 0..3 : les 4 missions historiques officielles (compatibilité stricte conservée)
+ * - >= 4 : missions procédurales générées pour seed = index + 1
+ */
+export function getMissionByIndex(missionIndex: number): MissionDef {
+  if (missionIndex >= 0 && missionIndex < MISSIONS.length) {
+    return MISSIONS[missionIndex];
+  }
+  return getProceduralMission(Math.max(1, missionIndex + 1));
+}
 
 export const SQUAD_TEMPLATES: MarineTemplate[] = [
   {

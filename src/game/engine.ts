@@ -18,7 +18,7 @@ import {
   fireFlamerAt,
   resolveCloseAssault,
 } from './combat';
-import { MISSIONS, SQUAD_TEMPLATES } from './missions';
+import { SQUAD_TEMPLATES, getMissionByIndex } from './missions';
 import {
   getMarineMoveOptions,
   getMeleeTargetForMarine,
@@ -32,6 +32,7 @@ import type {
   GameAction,
   GameState,
   Marine,
+  MissionDef,
   MoveType,
   SoundId,
 } from './types';
@@ -40,8 +41,11 @@ function ok(state: GameState, sounds: SoundId[] = [], toast: string | null = nul
   return { state, sounds, toast };
 }
 
-export function createInitialState(missionIndex = 0): GameState {
-  const mission = MISSIONS[missionIndex] ?? MISSIONS[0];
+export function createInitialState(
+  missionIndex = 0,
+  missionOverride?: MissionDef,
+): GameState {
+  const mission = missionOverride ?? getMissionByIndex(missionIndex);
   const board = buildBoardFromMission(mission);
 
   return {
@@ -79,8 +83,12 @@ export function createInitialState(missionIndex = 0): GameState {
   };
 }
 
-export function previewMission(state: GameState, missionIndex: number): GameState {
-  const mission = MISSIONS[missionIndex] ?? MISSIONS[0];
+export function previewMission(
+  state: GameState,
+  missionIndex: number,
+  missionOverride?: MissionDef,
+): GameState {
+  const mission = missionOverride ?? getMissionByIndex(missionIndex);
   const board = buildBoardFromMission(mission);
   return {
     ...state,
@@ -100,11 +108,13 @@ export function startMission(
   missionIndex: number,
   timerEnabled: boolean,
   deps: EngineDeps = {},
+  missionOverride?: MissionDef,
 ): ActionResult {
   const rng = deps.rng ?? Math.random;
   const now = deps.now ?? Date.now();
-  const mission = MISSIONS[missionIndex] ?? MISSIONS[0];
+  const mission = missionOverride ?? getMissionByIndex(missionIndex);
   const board = buildBoardFromMission(mission);
+  const maxBlipSize = mission.balance?.maxBlipSize ?? 3;
 
   const marines: Marine[] = SQUAD_TEMPLATES.map((tpl, i) => {
     const pos = mission.marines[i] ?? mission.marines[0];
@@ -169,7 +179,7 @@ export function startMission(
             id: 'b' + nextEntityId++,
             x: bp.x,
             y: bp.y,
-            count: Math.floor(rng() * 3) + 1,
+            count: Math.floor(rng() * maxBlipSize) + 1,
             alive: true,
           },
         ],
@@ -545,9 +555,9 @@ export function dispatchGameAction(
 ): ActionResult {
   switch (action.type) {
     case 'PREVIEW_MISSION':
-      return ok(previewMission(state, action.missionIndex));
+      return ok(previewMission(state, action.missionIndex, action.mission));
     case 'START_MISSION':
-      return startMission(state, action.missionIndex, action.timerEnabled, deps);
+      return startMission(state, action.missionIndex, action.timerEnabled, deps, action.mission);
     case 'SELECT_MARINE':
       return selectMarine(state, action.marineId);
     case 'MOVE_MARINE':

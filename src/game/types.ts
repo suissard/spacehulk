@@ -73,6 +73,27 @@ export interface MissionMarineSpawn {
   dir: Direction;
 }
 
+export interface MissionBalanceConfig {
+  /** Budget de difficulté total alloué pour cette mission (borné [18..100]). */
+  difficultyBudget: number;
+  /** Palier de difficulté (1..5). */
+  tier: number;
+  /** Limite de tours optionnelle (null pour les missions de survie ou classiques). */
+  maxTurns: number | null;
+  /** Bonus de Points de Commandement par tour (0..2, total plafonné). */
+  cpBonus: number;
+  /** Nombre de blips de renfort par tour en début de partie. */
+  reinforcePerTurn: number;
+  /** Tour à partir duquel les renforts augmentent (+1 blip/tour, max 2). */
+  reinforceRampTurn: number;
+  /** Taille maximale d'un blip (1..3 Genestealers). */
+  maxBlipSize: number;
+  /** Plafond souple d'ennemis actifs simultanés pour garantir la jouabilité. */
+  maxActiveStealers: number;
+  /** Distance BFS minimale garantie entre le déploiement et tout spawn/blip initial. */
+  minSpawnDistance: number;
+}
+
 export interface MissionDef {
   id: string;
   code: string;
@@ -86,6 +107,13 @@ export interface MissionDef {
   doors: [number, number, number, number][];
   marines: MissionMarineSpawn[];
   initialBlips: Point[];
+  /** Métadonnées optionnelles (renseignées sur les missions procédurales). */
+  seed?: number;
+  missionNumber?: number;
+  isProcedural?: boolean;
+  maxTurns?: number | null;
+  balance?: MissionBalanceConfig;
+  purgeRoomCenter?: Point | null;
 }
 
 export type GamePhase = 'MENU' | 'MARINES' | 'STEALERS' | 'GAMEOVER';
@@ -244,8 +272,8 @@ export interface AllEnemyThreats {
 }
 
 export type GameAction =
-  | { type: 'PREVIEW_MISSION'; missionIndex: number }
-  | { type: 'START_MISSION'; missionIndex: number; timerEnabled: boolean }
+  | { type: 'PREVIEW_MISSION'; missionIndex: number; mission?: MissionDef }
+  | { type: 'START_MISSION'; missionIndex: number; timerEnabled: boolean; mission?: MissionDef }
   | { type: 'SELECT_MARINE'; marineId: string }
   | { type: 'MOVE_MARINE'; moveType: MoveType }
   | { type: 'TURN_MARINE'; deltaDir: -1 | 1; cost: number }

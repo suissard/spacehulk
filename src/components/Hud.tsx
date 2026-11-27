@@ -80,7 +80,7 @@ export function Hud() {
                 Tour
               </div>
               <div className="font-orbitron text-sm font-bold text-[var(--text-primary)] leading-tight">
-                {state.turn}
+                {state.mission.maxTurns ? `${state.turn}/${state.mission.maxTurns}` : state.turn}
               </div>
             </div>
 

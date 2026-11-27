@@ -302,13 +302,36 @@ export function drawBoardLayers(
     drawEdgeDoor(ctx, door, prog, tileSize, isActionableDoor);
   }
 
-  // 3. Étiquette Salle de Contrôle (Mission I)
+  // 3. Étiquette Salle de Contrôle (Mission I & missions procédurales PURGE_ROOM)
   if (state.mission.winType === 'PURGE_ROOM') {
+    let labelX = 15;
+    let labelY = 1;
+    if (state.mission.purgeRoomCenter) {
+      labelX = state.mission.purgeRoomCenter.x;
+      labelY = state.mission.purgeRoomCenter.y;
+    } else {
+      let sumX = 0;
+      let sumY = 0;
+      let count = 0;
+      for (let y = 0; y < state.rows; y++) {
+        for (let x = 0; x < state.cols; x++) {
+          if (state.grid[y][x] === 3) {
+            sumX += x;
+            sumY += y;
+            count++;
+          }
+        }
+      }
+      if (count > 0) {
+        labelX = sumX / count;
+        labelY = sumY / count;
+      }
+    }
     ctx.fillStyle = 'rgba(251, 191, 36, 0.9)';
     ctx.font = `bold ${Math.max(8, Math.floor(tileSize * 0.3))}px Orbitron`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('PURGE', 15.5 * tileSize, 1.5 * tileSize);
+    ctx.fillText('PURGE', (labelX + 0.5) * tileSize, (labelY + 0.5) * tileSize);
   }
 
   // 4. Unité C.A.T. au sol (Mission III)
