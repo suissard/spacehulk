@@ -241,10 +241,14 @@ export interface EngineDeps {
   rng?: () => number;
 }
 
+export type ToastTone = 'info' | 'warning' | 'error' | 'success';
+
 export interface ActionResult {
   state: GameState;
   sounds: SoundId[];
   toast: string | null;
+  /** Ton du toast, décidé par le moteur (défaut : 'warning' pour un refus). */
+  toastTone?: ToastTone;
 }
 
 export interface AiStepResult {

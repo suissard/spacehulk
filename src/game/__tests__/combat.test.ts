@@ -93,7 +93,8 @@ describe('combat resolution (bolter, flamer, close assault)', () => {
     expect(res.toast).toBeNull();
     expect(zael.ap).toBe(2);
     expect(zael.ammo).toBe(5);
-    expect(zael.weapon).toBe('Lance-Flammes (5)');
+    // L'arme affichée est dérivée des munitions par l'UI (formatMarineWeapon), pas stockée.
+    expect(zael.weapon).toBe('Lance-Flammes Lourd');
     expect(res.state.fireTiles['6,8']).toBe(true);
     expect(res.state.fireTiles['7,7']).toBe(true);
     expect(res.state.stealers.find((s) => s.id === 's1')!.alive).toBe(false);

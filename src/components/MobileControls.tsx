@@ -5,6 +5,7 @@ import {
   getMeleeTargetForMarine,
   getVisibleStealersForMarine,
 } from '../game/pathfinding';
+import { RULES } from '../game/rules';
 import type { MoveType } from '../game/types';
 import { useGame } from '../hooks/useGame';
 import { logToneClass } from '../utils/logTones';
@@ -46,7 +47,7 @@ export function MobileControls() {
   } else if (m && m.isFlamer) {
     fireUnavailable = !(canAct && m.ammo > 0 && m.ap >= 2);
     fireTitle = state.targetMode === 'FLAMER' ? '✕ Annuler' : '🔥 Flamme';
-    fireCost = m.ammo > 0 ? `2 PA · ${m.ammo}/6` : 'Vide (0/6)';
+    fireCost = m.ammo > 0 ? `2 PA · ${m.ammo}/${RULES.flamerAmmo}` : `Vide (0/${RULES.flamerAmmo})`;
   } else {
     const closest = visibleStealers[0] ?? null;
     const isSustained = Boolean(closest && m && m.sustainedTarget === closest.id);

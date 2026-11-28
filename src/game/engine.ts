@@ -27,6 +27,7 @@ import {
   getVisibleStealersForMarine,
   hasLineOfSight,
 } from './pathfinding';
+import { RULES } from './rules';
 import type {
   ActionResult,
   AiStepResult,
@@ -39,14 +40,24 @@ import type {
   MissionDef,
   MoveType,
   SoundId,
+  ToastTone,
 } from './types';
 
-function ok(state: GameState, sounds: SoundId[] = [], toast: string | null = null): ActionResult {
-  return { state, sounds, toast };
+/**
+ * Résultat d'action. Un toast sans ton explicite est un refus (`'warning'`) :
+ * c'est le cas de la grande majorité des messages renvoyés par le moteur.
+ */
+function ok(
+  state: GameState,
+  sounds: SoundId[] = [],
+  toast: string | null = null,
+  toastTone: ToastTone = 'warning',
+): ActionResult {
+  return toast ? { state, sounds, toast, toastTone } : { state, sounds, toast };
 }
 
 /** Coût en PA d'un pivot de 90° d'un Terminator. */
-export const TURN_COST = 1;
+export const TURN_COST = RULES.turnCost;
 
 export function createInitialState(
   missionIndex = 0,
@@ -64,7 +75,7 @@ export function createInitialState(
     turn: 1,
     cp: 0,
     timerEnabled: true,
-    timeLeft: 180,
+    timeLeft: RULES.turnTimerSeconds,
     kills: 0,
     isAnimating: false,
     targetMode: null,
@@ -131,13 +142,13 @@ export function startMission(
       x: pos.x,
       y: pos.y,
       dir: pos.dir,
-      ap: 4,
+      ap: RULES.marineAp,
       alive: true,
       overwatch: false,
       jammed: false,
       guard: false,
       hasCat: false,
-      ammo: tpl.isFlamer ? 6 : 99,
+      ammo: tpl.isFlamer ? RULES.flamerAmmo : RULES.bolterAmmo,
       sustainedTarget: null,
     };
   });
@@ -152,7 +163,7 @@ export function startMission(
     turn: 1,
     cp: 0,
     timerEnabled,
-    timeLeft: 180,
+    timeLeft: RULES.turnTimerSeconds,
     kills: 0,
     isAnimating: false,
     targetMode: null,
@@ -239,6 +250,7 @@ export function marineMove(
 
   const sounds: SoundId[] = ['STEP'];
   let toast: string | null = null;
+  let toastTone: ToastTone = 'info';
   let pickedCat = false;
   let catPos = cleared.catPos;
 
@@ -247,6 +259,7 @@ export function marineMove(
     catPos = null;
     sounds.push('PING');
     toast = '🤖 C.A.T. récupéré ! Ramenez-le à la zone ouest.';
+    toastTone = 'success';
   }
 
   let next: GameState = {
@@ -275,11 +288,11 @@ export function marineMove(
   const movedMarine = next.marines.find((u) => u.id === m.id)!;
   if (next.mission.winType === 'CAT_RETRIEVAL' && movedMarine.hasCat && next.grid[movedMarine.y][movedMarine.x] === 4) {
     next = checkVictory(next);
-    return ok(next, sounds, toast);
+    return ok(next, sounds, toast, toastTone);
   }
 
   const reveal = checkMarineRevealBlips(next);
-  return ok(reveal.state, [...sounds, ...reveal.sounds], toast);
+  return ok(reveal.state, [...sounds, ...reveal.sounds], toast, toastTone);
 }
 
 export function marineTurn(
@@ -467,6 +480,7 @@ export function marineFireButton(state: GameState, deps: EngineDeps = {}): Actio
       nextMode === 'FLAMER'
         ? '🔥 Touchez une case en ligne de vue pour embraser la zone 3×3 (83%).'
         : null,
+      'info',
     );
   }
 
@@ -483,74 +497,94 @@ export function marineFireButton(state: GameState, deps: EngineDeps = {}): Actio
   return finalizeMarineCombat(res);
 }
 
+/**
+ * Ce que ferait un clic sur la case (x, y), sans l'exécuter. Source unique de vérité
+ * partagée par `handleCanvasClick` (exécution) et `explainCanvasClick` (retour visuel UX).
+ */
+export type ClickIntent =
+  | { kind: 'NONE' }
+  | { kind: 'FLAMER'; marineId: string }
+  | { kind: 'SELECT'; marineId: string }
+  | { kind: 'MELEE'; marineId: string; stealerId: string }
+  | { kind: 'SHOOT'; marineId: string; stealerId: string }
+  | { kind: 'DOOR'; doorKey: string }
+  | { kind: 'MOVE'; moveType: MoveType };
+
+export function resolveClickIntent(state: GameState, x: number, y: number): ClickIntent {
+  if (state.phase !== 'MARINES' || state.isAnimating) return { kind: 'NONE' };
+  if (!inBounds(state, x, y)) return { kind: 'NONE' };
+
+  const sel = getSelectedMarine(state);
+  if (!sel) return { kind: 'NONE' };
+
+  if (state.targetMode === 'FLAMER') return { kind: 'FLAMER', marineId: sel.id };
+
+  const clickedMarine = state.marines.find((u) => u.alive && u.x === x && u.y === y);
+  if (clickedMarine) return { kind: 'SELECT', marineId: clickedMarine.id };
+
+  const isFront = sel.x + DIR_DX[sel.dir] === x && sel.y + DIR_DY[sel.dir] === y;
+
+  const clickedStealer = state.stealers.find((s) => s.alive && s.x === x && s.y === y);
+  if (clickedStealer) {
+    if (isFront && !isDoorClosedBetween(state, sel.x, sel.y, x, y)) {
+      return { kind: 'MELEE', marineId: sel.id, stealerId: clickedStealer.id };
+    }
+    if (
+      !sel.isFlamer &&
+      !sel.jammed &&
+      sel.ap >= 1 &&
+      hasLineOfSight(state, sel.x, sel.y, sel.dir, x, y, RULES.bolterRange)
+    ) {
+      return { kind: 'SHOOT', marineId: sel.id, stealerId: clickedStealer.id };
+    }
+  }
+
+  const frontDoor = getDoorBetween(state, sel.x, sel.y, x, y);
+  if (frontDoor && isFront && !frontDoor.open) {
+    return { kind: 'DOOR', doorKey: getEdgeKey(sel.x, sel.y, x, y) };
+  }
+
+  const moveOpt = getMarineMoveOptions(state, sel).find((o) => o.x === x && o.y === y);
+  if (moveOpt) return { kind: 'MOVE', moveType: moveOpt.type };
+
+  return { kind: 'NONE' };
+}
+
 export function handleCanvasClick(
   state: GameState,
   x: number,
   y: number,
   deps: EngineDeps = {},
 ): ActionResult {
-  if (state.phase !== 'MARINES' || state.isAnimating) return ok(state);
-  if (!inBounds(state, x, y)) return ok(state);
-
-  const sel = getSelectedMarine(state);
-  if (!sel) return ok(state);
-
-  if (state.targetMode === 'FLAMER') {
-    const res = fireFlamerAt(state, sel.id, x, y, deps);
-    return ok(res.state, res.sounds, res.toast);
-  }
-
-  const clickedMarine = state.marines.find((u) => u.alive && u.x === x && u.y === y);
-  if (clickedMarine) {
-    return ok({ ...state, selectedMarineId: clickedMarine.id });
-  }
-
-  const clickedStealer = state.stealers.find((s) => s.alive && s.x === x && s.y === y);
-  if (clickedStealer) {
-    const dist = Math.abs(sel.x - x) + Math.abs(sel.y - y);
-    if (
-      dist === 1 &&
-      !isDoorClosedBetween(state, sel.x, sel.y, x, y) &&
-      sel.x + DIR_DX[sel.dir] === x &&
-      sel.y + DIR_DY[sel.dir] === y
-    ) {
-      if (sel.ap >= 1) {
-        const spent: GameState = {
-          ...state,
-          marines: state.marines.map((u) => (u.id === sel.id ? { ...u, ap: u.ap - 1 } : u)),
-        };
-        const res = resolveCloseAssault(spent, sel.id, clickedStealer.id, true, deps);
-        return finalizeMarineCombat(res);
-      }
-      return ok(state, [], "1 PA requis pour l'assaut.");
+  const intent = resolveClickIntent(state, x, y);
+  switch (intent.kind) {
+    case 'NONE':
+      return ok(state);
+    case 'FLAMER': {
+      const res = fireFlamerAt(state, intent.marineId, x, y, deps);
+      return ok(res.state, res.sounds, res.toast);
     }
-    if (
-      !sel.isFlamer &&
-      !sel.jammed &&
-      sel.ap >= 1 &&
-      hasLineOfSight(state, sel.x, sel.y, sel.dir, x, y, 18)
-    ) {
-      const res = fireBolterAt(state, sel.id, clickedStealer.id, false, deps);
+    case 'SELECT':
+      return ok({ ...state, selectedMarineId: intent.marineId });
+    case 'MELEE': {
+      const sel = state.marines.find((u) => u.id === intent.marineId)!;
+      if (sel.ap < 1) return ok(state, [], "1 PA requis pour l'assaut.");
+      const spent: GameState = {
+        ...state,
+        marines: state.marines.map((u) => (u.id === sel.id ? { ...u, ap: u.ap - 1 } : u)),
+      };
+      const res = resolveCloseAssault(spent, sel.id, intent.stealerId, true, deps);
       return finalizeMarineCombat(res);
     }
+    case 'SHOOT': {
+      const res = fireBolterAt(state, intent.marineId, intent.stealerId, false, deps);
+      return finalizeMarineCombat(res);
+    }
+    case 'DOOR':
+      return marineToggleDoor(state, intent.doorKey);
+    case 'MOVE':
+      return marineMove(state, intent.moveType);
   }
-
-  const frontDoor = getDoorBetween(state, sel.x, sel.y, x, y);
-  if (
-    frontDoor &&
-    sel.x + DIR_DX[sel.dir] === x &&
-    sel.y + DIR_DY[sel.dir] === y &&
-    !frontDoor.open
-  ) {
-    return marineToggleDoor(state, getEdgeKey(sel.x, sel.y, x, y));
-  }
-
-  const moveOpt = getMarineMoveOptions(state, sel).find((o) => o.x === x && o.y === y);
-  if (moveOpt) {
-    return marineMove(state, moveOpt.type);
-  }
-
-  return ok(state);
 }
 
 export function endMarineTurn(state: GameState): ActionResult {
@@ -568,7 +602,7 @@ export function tickTimer(state: GameState): ActionResult {
       'danger',
     );
     next = initAiTurn(next);
-    return ok(next, [], '⏱ Sablier écoulé ! Fin automatique du tour Marine.');
+    return ok(next, [], '⏱ Sablier écoulé ! Fin automatique du tour Marine.', 'info');
   }
   return ok({ ...state, timeLeft });
 }
@@ -622,6 +656,7 @@ export function dispatchGameAction(
         { ...state, showEnemyRange },
         [],
         showEnemyRange ? '📡 Portées Xenos affichées.' : '📡 Portées Xenos masquées.',
+        'info',
       );
     }
     case 'SET_TIMER_ENABLED':

@@ -12,7 +12,7 @@ import {
 } from 'react';
 import { applyAiStep, applyGameAction, createInitialState } from '../game/engine';
 import { getProceduralMission } from '../game/missions';
-import type { GameAction, GameState, MissionDef, SoundId } from '../game/types';
+import type { GameAction, GameState, MissionDef, SoundId, ToastTone } from '../game/types';
 import {
   buildTerminatorPaletteHashes,
   getTerminatorNamesByCode,
@@ -32,7 +32,7 @@ import {
 import { useAudio } from './useAudio';
 import { useReducedMotion } from './useReducedMotion';
 
-export type ToastTone = 'info' | 'warning' | 'error' | 'success';
+export type { ToastTone } from '../game/types';
 
 export interface ToastMessage {
   id: number;
@@ -71,6 +71,7 @@ interface ReducerState {
   visuals: VisualTimeline;
   lastSounds: SoundId[];
   lastToast: string | null;
+  lastToastTone: ToastTone;
   eventSeq: number;
   aiDelayMs: number;
 }
@@ -110,6 +111,7 @@ function reducer(prev: ReducerState, act: InternalAction): ReducerState {
     visuals: pushFxEvents(prev.visuals, res.fx, act.now),
     lastSounds: res.sounds,
     lastToast: res.toast,
+    lastToastTone: res.toastTone ?? 'warning',
     eventSeq: prev.eventSeq + 1,
     aiDelayMs: act.action.type === 'END_MARINE_TURN' ? 50 : 0,
   };
@@ -161,11 +163,12 @@ interface GameContextValue {
 const GameContext = createContext<GameContextValue | null>(null);
 
 export function GameProvider({ children }: { children: ReactNode }) {
-  const [store, rawDispatch] = useReducer(reducer, undefined, () => ({
+  const [store, rawDispatch] = useReducer(reducer, undefined, (): ReducerState => ({
     game: createInitialState(0),
     visuals: createVisualTimeline(),
     lastSounds: [],
     lastToast: null,
+    lastToastTone: 'info',
     eventSeq: 0,
     aiDelayMs: 0,
   }));
@@ -255,23 +258,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
       playSounds(store.lastSounds);
     }
     if (store.lastToast) {
-      const lower = store.lastToast.toLowerCase();
-      const tone: ToastTone =
-        lower.includes('requis') ||
-        lower.includes('bloqué') ||
-        lower.includes('aucun') ||
-        lower.includes('impossible') ||
-        lower.includes('enrayée') ||
-        lower.includes('plus de') ||
-        lower.includes('ne peut pas') ||
-        lower.includes('hors')
-          ? 'warning'
-          : lower.includes('récupéré')
-            ? 'success'
-            : 'info';
-      notify(store.lastToast, tone);
+      notify(store.lastToast, store.lastToastTone);
     }
-  }, [store.eventSeq, store.lastSounds, store.lastToast, playSounds, notify]);
+  }, [store.eventSeq, store.lastSounds, store.lastToast, store.lastToastTone, playSounds, notify]);
 
   // Bannière explicite lors des transitions de phase / tour
   useEffect(() => {

@@ -17,6 +17,7 @@ import {
   triggerGameOver,
 } from './combat';
 import { bfsPath, findNearestMarine, hasLineOfSight } from './pathfinding';
+import { RULES } from './rules';
 import type {
   AiStepResult,
   Blip,
@@ -35,7 +36,7 @@ export function isTileWatchedByMarine(
   tile: Point,
 ): boolean {
   return state.marines.some(
-    (m) => m.alive && hasLineOfSight(state, m.x, m.y, m.dir, tile.x, tile.y, 18),
+    (m) => m.alive && hasLineOfSight(state, m.x, m.y, m.dir, tile.x, tile.y, RULES.bolterRange),
   );
 }
 
@@ -94,7 +95,7 @@ export function convertBlipToStealers(
         y: pos.y,
         spawnOrigin: { x: blip.x, y: blip.y },
         dir: 2,
-        ap: canActThisTurn ? 6 : 0,
+        ap: canActThisTurn ? RULES.stealerAp : 0,
         actedThisTurn: !canActThisTurn,
         alive: true,
       });
@@ -166,7 +167,7 @@ function getEligibleOverwatchMarines(state: GameState, stealer: Stealer): string
         m.alive &&
         m.overwatch &&
         !m.jammed &&
-        hasLineOfSight(state, m.x, m.y, m.dir, stealer.x, stealer.y, 18),
+        hasLineOfSight(state, m.x, m.y, m.dir, stealer.x, stealer.y, RULES.bolterRange),
     )
     .map((m) => m.id);
 }
@@ -177,7 +178,7 @@ export function beginMarineTurnCore(
 ): { state: GameState; sounds: SoundId[] } {
   const rng = deps.rng ?? Math.random;
   const cpBonus = state.mission.balance?.cpBonus ?? 0;
-  const cp = Math.min(8, rollD6(rng) + cpBonus);
+  const cp = Math.min(RULES.maxCommandPoints, rollD6(rng) + cpBonus);
 
   let next: GameState = {
     ...state,
@@ -185,13 +186,13 @@ export function beginMarineTurnCore(
     isAnimating: false,
     targetMode: null,
     cp,
-    timeLeft: 180,
+    timeLeft: RULES.turnTimerSeconds,
     ai: null,
     marines: state.marines.map((m) =>
       m.alive
         ? {
             ...m,
-            ap: 4,
+            ap: RULES.marineAp,
             overwatch: false,
             guard: false,
             sustainedTarget: null,
@@ -258,7 +259,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
       const marine = current.marines.find(
         (m) => m.id === marineId && m.alive && m.overwatch && !m.jammed,
       );
-      if (marine && hasLineOfSight(current, marine.x, marine.y, marine.dir, target.x, target.y, 18)) {
+      if (marine && hasLineOfSight(current, marine.x, marine.y, marine.dir, target.x, target.y, RULES.bolterRange)) {
         const res = fireBolterAt(current, marine.id, target.id, true, { rng });
         const nextState: GameState =
           res.state.phase === 'GAMEOVER' ? res.state : { ...res.state, ai };
@@ -401,7 +402,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
 
         // Cas 1 : Révélation volontaire AVANT de dépenser le moindre PA
         const initPath = bfsPath(current, blip.x, blip.y, nearestInit.x, nearestInit.y, true);
-        if (isBlipSpotted(current, blip) || (initPath && initPath.length - 1 <= 6)) {
+        if (isBlipSpotted(current, blip) || (initPath && initPath.length - 1 <= RULES.stealerAp)) {
           const res = convertBlipToStealers(current, blip.id, true, 'VOLUNTARY');
           return {
             state: { ...res.state, ai },
@@ -412,7 +413,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
         }
 
         ai.activeBlipId = blip.id;
-        ai.activeBlipAp = 6;
+        ai.activeBlipAp = RULES.stealerAp;
       }
 
       const blip = current.blips.find((b) => b.id === ai.activeBlipId && b.alive);
@@ -476,7 +477,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
       // Interdiction d'approche : un Blip ne peut pas entrer sur une case visible par un Marine.
       // Il doit se convertir hors de vue avant d'avancer.
       if (isTileWatchedByMarine(current, nextTile)) {
-        const canAct = ai.activeBlipAp === 6;
+        const canAct = ai.activeBlipAp === RULES.stealerAp;
         const res = convertBlipToStealers(
           current,
           blip.id,
@@ -538,7 +539,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
         current = {
           ...current,
           stealers: current.stealers.map((s) =>
-            s.id === st.id ? { ...s, ap: 6, actedThisTurn: true } : s,
+            s.id === st.id ? { ...s, ap: RULES.stealerAp, actedThisTurn: true } : s,
           ),
         };
         ai.activeStealerId = st.id;

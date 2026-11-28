@@ -233,7 +233,7 @@ export const SQUAD_TEMPLATES: MarineTemplate[] = [
     code: 'Z',
     name: 'Frère Zael',
     role: 'FLAMER',
-    weapon: 'Lance-Flammes (6)',
+    weapon: 'Lance-Flammes Lourd',
     isFlamer: true,
     meleeBonus: 0,
   },

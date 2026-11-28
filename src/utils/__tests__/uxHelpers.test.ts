@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getEdgeKey } from '../../game/board';
-import { createInitialState, startMission } from '../../game/engine';
+import { createInitialState, handleCanvasClick, startMission } from '../../game/engine';
 import type { GameState } from '../../game/types';
 import {
   explainActionUnavailable,
@@ -144,5 +144,27 @@ describe('uxHelpers: presentation and feedback diagnostics', () => {
     expect(
       explainActionUnavailable('FIRE', base, { ...lorenzo, jammed: true, ap: 0 }),
     ).toContain('désenrayer');
+  });
+});
+
+describe('explainCanvasClick ↔ handleCanvasClick', () => {
+  it('accepte un clic seulement quand le moteur exécute une action', () => {
+    const base = makeMissionState(0);
+    // Genestealer juste devant Lorenzo, derrière la porte fermée : le clic ouvre la porte.
+    const behindDoor: GameState = {
+      ...base,
+      stealers: [{ id: 's1', x: 5, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
+    };
+    expect(explainCanvasClick(behindDoor, 5, 8).accepted).toBe(true);
+    const res = handleCanvasClick(behindDoor, 5, 8, { rng: fixedRng });
+    expect(res.state.doors[getEdgeKey(4, 8, 5, 8)].open).toBe(true);
+
+    for (let y = 0; y < base.rows; y++) {
+      for (let x = 0; x < base.cols; x++) {
+        const diag = explainCanvasClick(behindDoor, x, y);
+        const changed = handleCanvasClick(behindDoor, x, y, { rng: fixedRng }).state !== behindDoor;
+        if (diag.accepted) expect(changed).toBe(true);
+      }
+    }
   });
 });

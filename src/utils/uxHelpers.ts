@@ -5,15 +5,15 @@ import {
   getFrontDoorForMarine,
   getSelectedMarine,
   inBounds,
-  isDoorClosedBetween,
 } from '../game/board';
+import { resolveClickIntent } from '../game/engine';
 import {
-  getMarineMoveOptions,
   getMeleeTargetForMarine,
   getVisibleStealersForMarine,
   hasLineOfSight,
   isInFrontArc,
 } from '../game/pathfinding';
+import { RULES } from '../game/rules';
 import type { GameState, Marine, MoveType, Point } from '../game/types';
 
 export type MarineStatusTone = 'ready' | 'jammed' | 'overwatch' | 'guard' | 'cat' | 'spent';
@@ -48,7 +48,7 @@ export type TacticalActionKind =
 
 export function formatMarineWeapon(marine: Pick<Marine, 'weapon' | 'isFlamer' | 'ammo'>): string {
   if (marine.isFlamer) {
-    return `Lance-Flammes (${marine.ammo}/6)`;
+    return `Lance-Flammes (${marine.ammo}/${RULES.flamerAmmo})`;
   }
   return marine.weapon;
 }
@@ -206,19 +206,29 @@ export function explainCanvasClick(
     return { accepted: false, reason: 'Aucun Terminator actif.' };
   }
 
-  if (state.targetMode === 'FLAMER') {
-    const validFlamerTarget =
-      state.grid[y][x] !== 0 &&
-      hasLineOfSight(state, sel.x, sel.y, sel.dir, x, y, 12);
-    // En mode FLAMER, fireFlamerAt émet déjà son propre toast si invalide.
-    return { accepted: validFlamerTarget, reason: null };
+  // Même décision que le moteur : si le clic déclenche une action, il est « accepté ».
+  // Les refus déjà signalés par un toast moteur (PA manquants…) gardent `reason: null`.
+  const intent = resolveClickIntent(state, x, y);
+  switch (intent.kind) {
+    case 'FLAMER':
+      return {
+        accepted:
+          state.grid[y][x] !== 0 &&
+          hasLineOfSight(state, sel.x, sel.y, sel.dir, x, y, RULES.flamerRange),
+        reason: null,
+      };
+    case 'MELEE':
+    case 'DOOR':
+      return { accepted: sel.ap >= 1, reason: null };
+    case 'SELECT':
+    case 'SHOOT':
+    case 'MOVE':
+      return { accepted: true, reason: null };
+    case 'NONE':
+      break;
   }
 
-  const clickedMarine = state.marines.find((u) => u.alive && u.x === x && u.y === y);
-  if (clickedMarine) {
-    return { accepted: true, reason: null };
-  }
-
+  // Aucun effet : on explique pourquoi.
   const clickedStealer = state.stealers.find((s) => s.alive && s.x === x && s.y === y);
   if (clickedStealer) {
     const dist = Math.abs(sel.x - x) + Math.abs(sel.y - y);
@@ -228,11 +238,7 @@ export function explainCanvasClick(
       sel.y + DIR_DY[sel.dir] === y;
 
     if (isFrontAdj) {
-      if (isDoorClosedBetween(state, sel.x, sel.y, x, y)) {
-        return { accepted: false, reason: 'Porte fermée devant ce Genestealer (1 PA pour ouvrir).' };
-      }
-      // Si ap < 1, le moteur émet déjà "1 PA requis pour l'assaut."
-      return { accepted: sel.ap >= 1, reason: null };
+      return { accepted: false, reason: 'Porte fermée devant ce Genestealer (1 PA pour ouvrir).' };
     }
 
     if (dist === 1) {
@@ -266,16 +272,16 @@ export function explainCanvasClick(
         reason: 'Cible hors arc frontal 90° — pivotez votre Terminator (1 PA).',
       };
     }
-    if (Math.max(Math.abs(x - sel.x), Math.abs(y - sel.y)) > 18) {
-      return { accepted: false, reason: 'Genestealer hors portée (max 18 cases).' };
-    }
-    if (!hasLineOfSight(state, sel.x, sel.y, sel.dir, x, y, 18)) {
+    if (Math.max(Math.abs(x - sel.x), Math.abs(y - sel.y)) > RULES.bolterRange) {
       return {
         accepted: false,
-        reason: 'Ligne de vue bloquée (mur, porte fermée, flammes ou unité).',
+        reason: `Genestealer hors portée (max ${RULES.bolterRange} cases).`,
       };
     }
-    return { accepted: true, reason: null };
+    return {
+      accepted: false,
+      reason: 'Ligne de vue bloquée (mur, porte fermée, flammes ou unité).',
+    };
   }
 
   const clickedBlip = state.blips.find((b) => b.alive && b.x === x && b.y === y);
@@ -287,20 +293,6 @@ export function explainCanvasClick(
   }
 
   const frontDoor = getDoorBetween(state, sel.x, sel.y, x, y);
-  if (
-    frontDoor &&
-    sel.x + DIR_DX[sel.dir] === x &&
-    sel.y + DIR_DY[sel.dir] === y &&
-    !frontDoor.open
-  ) {
-    // Si ap < 1, le moteur émet déjà "1 PA requis pour actionner une porte."
-    return { accepted: sel.ap >= 1, reason: null };
-  }
-
-  const moveOpt = getMarineMoveOptions(state, sel).find((o) => o.x === x && o.y === y);
-  if (moveOpt) {
-    return { accepted: true, reason: null };
-  }
 
   if (state.grid[y][x] === 0) {
     return { accepted: false, reason: 'Cloison blindée : case impraticable.' };
@@ -385,7 +377,7 @@ export function explainActionUnavailable(
       return `1 PA requis pour l'assaut au corps-à-corps (${marine.ap} PA).`;
     }
     if (marine.isFlamer) {
-      if (marine.ammo <= 0) return 'Plus de prométhium dans le Lance-Flammes (0/6).';
+      if (marine.ammo <= 0) return `Plus de prométhium dans le Lance-Flammes (0/${RULES.flamerAmmo}).`;
       return `2 PA requis pour le Lance-Flammes (${marine.name} : ${marine.ap} PA).`;
     }
     if (marine.ap < 1) {

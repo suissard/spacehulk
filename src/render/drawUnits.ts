@@ -5,6 +5,7 @@ import {
   getMeleeTargetForMarine,
   hasLineOfSight,
 } from '../game/pathfinding';
+import { RULES } from '../game/rules';
 import type { AllEnemyThreats, Direction, GameState, Marine } from '../game/types';
 import { getMarineStatusInfo } from '../utils/uxHelpers';
 import { drawBoardLayers } from './drawBoard';
@@ -276,7 +277,7 @@ export function drawTargetBadges(
       badgeColor = '#f59e0b';
     } else if (
       state.targetMode === 'FLAMER' &&
-      hasLineOfSight(state, selMarine.x, selMarine.y, selMarine.dir, s.x, s.y, 12)
+      hasLineOfSight(state, selMarine.x, selMarine.y, selMarine.dir, s.x, s.y, RULES.flamerRange)
     ) {
       badgeText = '🔥83%';
       badgeColor = '#f97316';
@@ -284,7 +285,7 @@ export function drawTargetBadges(
       !selMarine.isFlamer &&
       !selMarine.jammed &&
       selMarine.ap >= 1 &&
-      hasLineOfSight(state, selMarine.x, selMarine.y, selMarine.dir, s.x, s.y, 18)
+      hasLineOfSight(state, selMarine.x, selMarine.y, selMarine.dir, s.x, s.y, RULES.bolterRange)
     ) {
       const isSustained = selMarine.sustainedTarget === s.id;
       badgeText = isSustained ? '56%' : '31%';

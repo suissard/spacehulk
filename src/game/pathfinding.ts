@@ -7,6 +7,7 @@ import {
   isOccupied,
   isWalkableTile,
 } from './board';
+import { RULES } from './rules';
 import type {
   AllEnemyThreats,
   Direction,
@@ -238,7 +239,7 @@ export function getMeleeTargetForMarine(state: GameState, m: Marine | null): Ste
 export function getVisibleStealersForMarine(state: GameState, m: Marine | null): Stealer[] {
   if (!m || !m.alive) return [];
   return state.stealers
-    .filter((s) => s.alive && hasLineOfSight(state, m.x, m.y, m.dir, s.x, s.y, 18))
+    .filter((s) => s.alive && hasLineOfSight(state, m.x, m.y, m.dir, s.x, s.y, RULES.bolterRange))
     .sort(
       (a, b) =>
         Math.abs(a.x - m.x) + Math.abs(a.y - m.y) - (Math.abs(b.x - m.x) + Math.abs(b.y - m.y)),
@@ -251,7 +252,7 @@ export function getOverwatchTiles(state: GameState, m: Marine): Point[] {
     for (let x = 0; x < state.cols; x++) {
       if (state.grid[y][x] === 0) continue;
       if (x === m.x && y === m.y) continue;
-      if (hasLineOfSight(state, m.x, m.y, m.dir, x, y, 18)) {
+      if (hasLineOfSight(state, m.x, m.y, m.dir, x, y, RULES.bolterRange)) {
         tiles.push({ x, y });
       }
     }

@@ -1,5 +1,6 @@
 import { getDirBetween, inBounds } from './board';
 import { canPassBetween, hasLineOfSight } from './pathfinding';
+import { RULES } from './rules';
 import type { EngineDeps, GameState, LogTone, Marine, SoundId, VisualEffectSpec } from './types';
 
 export function rollD6(rng: () => number = Math.random): number {
@@ -277,11 +278,11 @@ export function fireFlamerAt(
   const marine = state.marines.find((u) => u.id === marineId && u.alive);
   if (!marine) return { state, sounds: [], toast: null };
 
-  if (!hasLineOfSight(state, marine.x, marine.y, marine.dir, tx, ty, 12)) {
+  if (!hasLineOfSight(state, marine.x, marine.y, marine.dir, tx, ty, RULES.flamerRange)) {
     return {
       state,
       sounds: [],
-      toast: 'Cible hors ligne de vue ou trop lointaine (max 12 cases).',
+      toast: `Cible hors ligne de vue ou trop lointaine (max ${RULES.flamerRange} cases).`,
     };
   }
 
@@ -329,7 +330,6 @@ export function fireFlamerAt(
             ...u,
             ap: u.ap - 2,
             ammo: newAmmo,
-            weapon: `Lance-Flammes (${newAmmo})`,
           }
         : u,
     ),
