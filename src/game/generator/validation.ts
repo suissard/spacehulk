@@ -1,0 +1,304 @@
+import { DIR_DX, DIR_DY, getEdgeKey } from '../board';
+import { hasLineOfSight } from '../pathfinding';
+import type { Door, MissionDef, Point } from '../types';
+import {
+  computeDifficultyProfile,
+  CORRIDOR_BOUNDS,
+  MAP_BOUNDS,
+  type DifficultyProfile,
+  type MissionValidationResult,
+} from './difficulty';
+import {
+  computeBfsDistances,
+  findLongestUnbrokenRun,
+  getDoorBounds,
+  getWalkableNeighbors,
+  isRoomTile,
+} from './gridAnalysis';
+
+/**
+ * Valide rigoureusement toutes les invariants post-génération d'une mission :
+ * bornes de taille, zone de déploiement sûre, connectivité BFS totale, distance
+ * minimale BFS des spawns/blips initiaux, géométrie des couloirs et portes, objectif.
+ */
+export function validateGeneratedMission(
+  mission: MissionDef,
+  profile: DifficultyProfile = computeDifficultyProfile(mission.missionNumber ?? 1),
+): MissionValidationResult {
+  const violations: string[] = [];
+  const grid = mission.map;
+  const rows = grid.length;
+  const cols = grid[0]?.length ?? 0;
+
+  // 1. Bornes de dimensions
+  if (cols < MAP_BOUNDS.MIN_COLS || cols > MAP_BOUNDS.MAX_COLS) {
+    violations.push(`cols=${cols} hors bornes [${MAP_BOUNDS.MIN_COLS}..${MAP_BOUNDS.MAX_COLS}]`);
+  }
+  if (rows < MAP_BOUNDS.MIN_ROWS || rows > MAP_BOUNDS.MAX_ROWS) {
+    violations.push(`rows=${rows} hors bornes [${MAP_BOUNDS.MIN_ROWS}..${MAP_BOUNDS.MAX_ROWS}]`);
+  }
+  if (cols < profile.colsRange[0] || cols > profile.colsRange[1]) {
+    violations.push(`cols=${cols} hors palier [${profile.colsRange[0]}..${profile.colsRange[1]}]`);
+  }
+  if (rows < profile.rowsRange[0] || rows > profile.rowsRange[1]) {
+    violations.push(`rows=${rows} hors palier [${profile.rowsRange[0]}..${profile.rowsRange[1]}]`);
+  }
+
+  // Inventaire des tuiles et portes
+  let walkableTiles = 0;
+  const entryPoints: Point[] = [];
+  const controlRoomTiles: Point[] = [];
+  const deployTiles: Point[] = [];
+
+  for (let y = 0; y < rows; y++) {
+    if (grid[y].length !== cols) {
+      violations.push(`ligne ${y} non rectangulaire`);
+      continue;
+    }
+    for (let x = 0; x < cols; x++) {
+      const t = grid[y][x];
+      if (t !== 0) walkableTiles++;
+      if (t === 5) entryPoints.push({ x, y });
+      if (t === 3) controlRoomTiles.push({ x, y });
+      if (t === 4) deployTiles.push({ x, y });
+    }
+  }
+
+  const doorSet = new Set<string>();
+  const doorMap: Record<string, Door> = {};
+  for (const [x1, y1, x2, y2] of mission.doors) {
+    if (Math.abs(x1 - x2) + Math.abs(y1 - y2) !== 1) {
+      violations.push(`porte non adjacente (${x1},${y1})-(${x2},${y2})`);
+      continue;
+    }
+    if (
+      x1 < 0 ||
+      x1 >= cols ||
+      y1 < 0 ||
+      y1 >= rows ||
+      x2 < 0 ||
+      x2 >= cols ||
+      y2 < 0 ||
+      y2 >= rows ||
+      grid[y1][x1] === 0 ||
+      grid[y2][x2] === 0
+    ) {
+      violations.push(`porte sur mur ou hors-grille (${x1},${y1})-(${x2},${y2})`);
+      continue;
+    }
+    const key = getEdgeKey(x1, y1, x2, y2);
+    doorSet.add(key);
+    doorMap[key] = { x1, y1, x2, y2, open: false };
+  }
+
+  // 2. Marines et zone de déploiement sûre
+  if (mission.marines.length !== 5) {
+    violations.push(`escouade invalide (${mission.marines.length} marines au lieu de 5)`);
+  }
+  const marineKeySet = new Set<string>();
+  for (const m of mission.marines) {
+    const key = `${m.x},${m.y}`;
+    if (marineKeySet.has(key)) {
+      violations.push(`superposition de Marines en (${m.x},${m.y})`);
+    }
+    marineKeySet.add(key);
+    if (m.y < 0 || m.y >= rows || m.x < 0 || m.x >= cols || grid[m.y][m.x] !== 4) {
+      violations.push(`Marine hors zone de déploiement en (${m.x},${m.y})`);
+      continue;
+    }
+    // Vérifier qu'aucune porte ne donne sur un couloir ouvert dans le dos d'un Marine
+    const bx = m.x - DIR_DX[m.dir];
+    const by = m.y - DIR_DY[m.dir];
+    if (bx >= 0 && bx < cols && by >= 0 && by < rows) {
+      const backTile = grid[by][bx];
+      if (backTile !== 0 && backTile !== 4) {
+        violations.push(`accès ouvert ou porte dans le dos du Marine en (${m.x},${m.y})`);
+      }
+    }
+  }
+
+  // Vérifier que toute sortie de la zone de déploiement (4 -> non-4) est protégée par une porte
+  // et qu'aucune entrée Genestealer (5) n'est adjacente à la zone de déploiement.
+  for (const dt of deployTiles) {
+    for (let d = 0; d < 4; d++) {
+      const nx = dt.x + DIR_DX[d];
+      const ny = dt.y + DIR_DY[d];
+      if (nx < 0 || nx >= cols || ny < 0 || ny >= rows) continue;
+      const nt = grid[ny][nx];
+      if (nt === 5) {
+        violations.push(`entrée Genestealer adjacente au déploiement en (${nx},${ny})`);
+      }
+      if (nt !== 0 && nt !== 4 && !doorSet.has(getEdgeKey(dt.x, dt.y, nx, ny))) {
+        violations.push(`sortie de déploiement sans porte blindée (${dt.x},${dt.y})-(${nx},${ny})`);
+      }
+    }
+  }
+
+  // 3. Connectivité BFS complète depuis les Marines
+  const marineSources = mission.marines.map((m) => ({ x: m.x, y: m.y }));
+  const bfs = computeBfsDistances(grid, marineSources);
+  if (bfs.size !== walkableTiles) {
+    violations.push(
+      `zones inaccessibles détectées (${bfs.size}/${walkableTiles} cases atteignables)`,
+    );
+  }
+
+  // 4. Distance BFS minimale des entrées Genestealers (tuile 5) et Blips initiaux
+  if (entryPoints.length < 2) {
+    violations.push(`trop peu d'entrées Xenos (${entryPoints.length})`);
+  }
+  let minEntryBfsDist = Infinity;
+  for (const ep of entryPoints) {
+    const d = bfs.get(`${ep.x},${ep.y}`);
+    if (d === undefined) {
+      violations.push(`entrée Xenos (${ep.x},${ep.y}) inaccessible`);
+    } else {
+      minEntryBfsDist = Math.min(minEntryBfsDist, d);
+      if (d < profile.minSpawnDistance) {
+        violations.push(
+          `entrée Xenos (${ep.x},${ep.y}) trop proche (BFS=${d} < min=${profile.minSpawnDistance})`,
+        );
+      }
+    }
+  }
+
+  if (mission.initialBlips.length < 1) {
+    violations.push('aucun Blip initial');
+  }
+  let minBlipBfsDist = Infinity;
+  const losState = {
+    cols,
+    rows,
+    grid,
+    fireTiles: {},
+    doors: doorMap,
+    marines: mission.marines.map((m, idx) => ({
+      id: `m${idx + 1}`,
+      code: 'M',
+      name: 'M',
+      role: 'MARINE' as const,
+      weapon: 'Fulgurant',
+      isFlamer: false,
+      meleeBonus: 0,
+      x: m.x,
+      y: m.y,
+      dir: m.dir,
+      ap: 4,
+      alive: true,
+      overwatch: false,
+      jammed: false,
+      guard: false,
+      hasCat: false,
+      ammo: 99,
+      sustainedTarget: null,
+    })),
+    stealers: [],
+    blips: [],
+  };
+
+  for (const bp of mission.initialBlips) {
+    const d = bfs.get(`${bp.x},${bp.y}`);
+    if (d === undefined) {
+      violations.push(`blip initial (${bp.x},${bp.y}) inaccessible`);
+    } else {
+      minBlipBfsDist = Math.min(minBlipBfsDist, d);
+      if (d < profile.minSpawnDistance) {
+        violations.push(
+          `blip initial (${bp.x},${bp.y}) trop proche (BFS=${d} < min=${profile.minSpawnDistance})`,
+        );
+      }
+    }
+    const spotted = losState.marines.some((m) =>
+      hasLineOfSight(losState, m.x, m.y, m.dir, bp.x, bp.y, 18),
+    );
+    if (spotted) {
+      violations.push(`blip initial (${bp.x},${bp.y}) visible au tour 1`);
+    }
+  }
+
+  // 5. Géométrie des couloirs : pas de couloir infini sans porte, pas de moignon de 1 case, variété
+  const longestRun = findLongestUnbrokenRun(grid, doorSet);
+  if (longestRun.length > CORRIDOR_BOUNDS.MAX_UNBROKEN_STRAIGHT) {
+    violations.push(
+      `couloir droit sans porte trop long (${longestRun.length} > ${CORRIDOR_BOUNDS.MAX_UNBROKEN_STRAIGHT})`,
+    );
+  }
+
+  let stubCount = 0;
+  let elbowCount = 0;
+  let tJunctionCount = 0;
+  let crossroadCount = 0;
+
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const t = grid[y][x];
+      if (t === 0) continue;
+      const nbs = getWalkableNeighbors(grid, x, y);
+      if (t === 1 && nbs.length <= 1) {
+        stubCount++;
+      }
+      if (t === 1 && !isRoomTile(grid, x, y)) {
+        if (nbs.length === 2) {
+          const isStraight = nbs[0].x === nbs[1].x || nbs[0].y === nbs[1].y;
+          if (!isStraight) elbowCount++;
+        } else if (nbs.length === 3) {
+          tJunctionCount++;
+        } else if (nbs.length === 4) {
+          crossroadCount++;
+        }
+      }
+    }
+  }
+
+  if (stubCount > 0) {
+    violations.push(`${stubCount} couloir(s) dégénéré(s) en cul-de-sac d'1 case`);
+  }
+  if (elbowCount + tJunctionCount + crossroadCount < 2) {
+    violations.push('topologie trop linéaire (manque de coudes / T / croisements)');
+  }
+
+  // 6. Nombre de portes proportionnel
+  const { minDoors, maxDoors } = getDoorBounds(walkableTiles);
+  if (doorSet.size < minDoors || doorSet.size > maxDoors) {
+    violations.push(`nombre de portes ${doorSet.size} hors bornes [${minDoors}..${maxDoors}]`);
+  }
+
+  // 7. Cohérence de l'objectif
+  if (mission.winType === 'PURGE_ROOM') {
+    if (controlRoomTiles.length < 4) {
+      violations.push('Salle de Contrôle (tuiles 3) absente ou trop petite');
+    } else if (!controlRoomTiles.every((p) => bfs.has(`${p.x},${p.y}`))) {
+      violations.push('Salle de Contrôle inaccessible');
+    }
+  }
+  if (mission.winType === 'CAT_RETRIEVAL') {
+    if (!mission.catPos) {
+      violations.push('position C.A.T. manquante');
+    } else {
+      const catDist = bfs.get(`${mission.catPos.x},${mission.catPos.y}`);
+      if (catDist === undefined || catDist < 7) {
+        violations.push(`C.A.T. inaccessible ou trop proche (BFS=${catDist ?? '∞'})`);
+      }
+    }
+  }
+
+  return {
+    valid: violations.length === 0,
+    violations,
+    metrics: {
+      cols,
+      rows,
+      walkableTiles,
+      doorCount: doorSet.size,
+      entryCount: entryPoints.length,
+      initialBlipCount: mission.initialBlips.length,
+      minEntryBfsDist,
+      minBlipBfsDist,
+      maxUnbrokenStraight: longestRun.length,
+      stubCount,
+      elbowCount,
+      tJunctionCount,
+      crossroadCount,
+    },
+  };
+}

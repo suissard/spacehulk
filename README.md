@@ -30,16 +30,22 @@ spacehulk/
     │   ├── pathfinding.ts      # bfsPath, canPassBetween, canStepTo, ligne de vue, portées Xenos
     │   ├── combat.ts           # Fulgurant, Tir Soutenu, Enrayement, Lance-Flammes, CàC, victoires
     │   ├── ai.ts               # Révélation des Blips (volontaire 6 PA vs mouvement 0 PA) & IA pas-à-pas
-    │   ├── engine.ts           # Machine à états de tour, PA/PC, sablier, dispatchGameAction
-    │   └── __tests__/          # Suite Vitest (24 tests sur la logique pure)
+    │   ├── engine.ts           # Machine à états de tour, PA/PC, sablier, intention de clic,
+    │   │                       # applyGameAction / applyAiStep (points d'entrée purs, dés seedés)
+    │   ├── rules.ts            # Constantes de règles (PA, portées, munitions, sablier, PC)
+    │   ├── rng.ts              # PRNG Mulberry32 : génération de cartes et flux de dés de partie
+    │   ├── derived.ts          # Sélecteurs mémoïsés (visibilité, menaces, Alerte, déplacements)
+    │   ├── generator/          # Génération procédurale (difficulté, synthèse, validation, secours)
+    │   └── __tests__/          # Suite Vitest (pureté, déterminisme, règles)
     ├── render/                 # Rendu Canvas 2D découplé de React
     │   ├── drawBoard.ts        # Tuiles, murs, portes blindées, flammes, lignes d'Alerte, portées Xenos
     │   ├── drawUnits.ts        # Terminators, Genestealers, Blips, badges de probabilité, orchestration
-    │   └── effects.ts          # Interpolation fluide (positions/angles/portes), secousse, tirs & textes
+    │   └── effects.ts          # Interpolation, chronologie des effets visuels (horodatés côté UI)
     ├── hooks/
-    │   ├── useGame.ts          # Pont React ↔ moteur (useReducer + contexte, sablier, cadence IA)
+    │   ├── gameStore.ts        # Reducer pur : annulation, effets visuels, restauration de sauvegarde
+    │   ├── useGame.ts          # Pont React ↔ store (contexte, sablier, cadence IA, pause, sauvegarde)
     │   ├── useAudio.ts         # Synthèse procédurale Tone.js chargée paresseusement
-    │   └── useKeyboard.ts      # Raccourcis clavier desktop (ZQSD / flèches, F, O, E, G, Espace)
+    │   └── useKeyboard.ts      # Raccourcis clavier (voir le Codex des règles en jeu)
     ├── components/
     │   ├── Board.tsx           # <canvas> responsive + boucle requestAnimationFrame
     │   ├── Hud.tsx             # Mission, objectif dynamique, tour, PC, sablier, boutons utilitaires

@@ -1,6 +1,6 @@
-import { DIR_DX, DIR_DY, getEdgeKey } from './board';
-import { hasLineOfSight } from './pathfinding';
-import { createRng, deriveSeed, type SeededRng } from './rng';
+import { DIR_DX, DIR_DY, getEdgeKey } from '../board';
+import { hasLineOfSight } from '../pathfinding';
+import type { SeededRng } from '../rng';
 import type {
   Direction,
   Door,
@@ -9,431 +9,19 @@ import type {
   MissionMarineSpawn,
   Point,
   TileType,
-  WinType,
-} from './types';
-
-/** Bornes documentées de la taille de carte (plafond mobile lisible). */
-export const MAP_BOUNDS = {
-  MIN_COLS: 13,
-  MAX_COLS: 20,
-  MIN_ROWS: 10,
-  MAX_ROWS: 15,
-} as const;
-
-/** Bornes documentées de géométrie des couloirs. */
-export const CORRIDOR_BOUNDS = {
-  /** Aucun couloir dégénéré d'une case (embranchement cul-de-sac de longueur 1). */
-  MIN_BRANCH_LEN: 2,
-  /** Aucune ligne droite ininterrompue sans porte dépassant 8 cases. */
-  MAX_UNBROKEN_STRAIGHT: 8,
-} as const;
-
-/** Bornes du budget de difficulté (croissance asymptotique plafonnée). */
-export const DIFFICULTY_BOUNDS = {
-  MIN_BUDGET: 18,
-  MAX_BUDGET: 100,
-  MAX_INITIAL_BLIPS: 5,
-  MAX_ENTRY_POINTS: 6,
-  MAX_ACTIVE_STEALERS: 16,
-  MAX_REINFORCE_PER_TURN: 2,
-  MAX_KILL_TARGET: 18,
-  MAX_SURVIVE_TURNS: 9,
-} as const;
-
-export const MAX_GEN_ATTEMPTS = 40;
-
-export interface DifficultyProfile extends MissionBalanceConfig {
-  colsRange: readonly [number, number];
-  rowsRange: readonly [number, number];
-  initialBlipCount: number;
-  entryPointCount: number;
-  extraLoops: number;
-  roomBudget: number;
-  killTarget: number;
-  surviveTarget: number;
-  tierLabel: string;
-}
-
-export interface MissionValidationResult {
-  valid: boolean;
-  violations: string[];
-  metrics: {
-    cols: number;
-    rows: number;
-    walkableTiles: number;
-    doorCount: number;
-    entryCount: number;
-    initialBlipCount: number;
-    minEntryBfsDist: number;
-    minBlipBfsDist: number;
-    maxUnbrokenStraight: number;
-    stubCount: number;
-    elbowCount: number;
-    tJunctionCount: number;
-    crossroadCount: number;
-  };
-}
-
-const SECTOR_PREFIXES = [
-  'Pont',
-  'Coursive',
-  'Réacteur',
-  'Reliquaire',
-  'Soute',
-  'Baie',
-  'Conduit',
-  'Secteur',
-  'Bastion',
-  'Nef',
-  'Sas',
-  'Forge',
-] as const;
-
-const SECTOR_SUFFIXES = [
-  'Omega',
-  'Sanguinius',
-  'Cramoisi',
-  'Sin of Damnation',
-  'Obsidienne',
-  'Calixis',
-  'Ténébreux',
-  'Nocturne',
-  'Auspex',
-  'Ferrovia',
-  'Mortis',
-  'Vesper',
-  'Hyperion',
-  'Khorne-Bane',
-  'Terminus',
-  'Valkyrie',
-] as const;
-
-/**
- * Calcule le profil d'équilibrage déterministe et monotone par paliers pour un
- * numéro de mission (>= 1). La courbe est asymptotiquement bornée afin que le
- * niveau 50 ou 500 reste tactiquement exigeant mais mathématiquement jouable.
- */
-export function computeDifficultyProfile(missionNumber: number): DifficultyProfile {
-  const n = Math.max(1, Math.floor(missionNumber));
-
-  // Budget monotone borné [18..100] : croissance progressive puis saturation douce
-  const rawBudget = 18 + 82 * (1 - Math.exp(-(n - 1) / 22));
-  const difficultyBudget = Math.min(
-    DIFFICULTY_BOUNDS.MAX_BUDGET,
-    Math.max(DIFFICULTY_BOUNDS.MIN_BUDGET, Math.round(rawBudget)),
-  );
-
-  // 5 paliers lisibles
-  let tier: number;
-  let tierLabel: string;
-  let colsRange: readonly [number, number];
-  let rowsRange: readonly [number, number];
-  let entryPointCount: number;
-  let extraLoops: number;
-  let roomBudget: number;
-
-  if (n <= 3) {
-    tier = 1;
-    tierLabel = 'Initiation';
-    colsRange = [13, 15];
-    rowsRange = [10, 11];
-    entryPointCount = 3;
-    extraLoops = 1;
-    roomBudget = 1;
-  } else if (n <= 8) {
-    tier = 2;
-    tierLabel = 'Escarmouche';
-    colsRange = [15, 17];
-    rowsRange = [11, 13];
-    entryPointCount = 4;
-    extraLoops = 2;
-    roomBudget = 2;
-  } else if (n <= 18) {
-    tier = 3;
-    tierLabel = 'Incursion';
-    colsRange = [17, 19];
-    rowsRange = [12, 14];
-    entryPointCount = 4;
-    extraLoops = 2;
-    roomBudget = 2;
-  } else if (n <= 34) {
-    tier = 4;
-    tierLabel = 'Assaut';
-    colsRange = [18, 20];
-    rowsRange = [13, 15];
-    entryPointCount = 5;
-    extraLoops = 3;
-    roomBudget = 3;
-  } else {
-    tier = 5;
-    tierLabel = 'Cauchemar';
-    colsRange = [19, 20];
-    rowsRange = [14, 15];
-    entryPointCount = 6;
-    extraLoops = 3;
-    roomBudget = 3;
-  }
-
-  // Distance minimale BFS (cases à travers murs) entre déploiement et tout spawn/blip :
-  // croît au début pour laisser de la marge de manœuvre, puis se stabilise à 11 cases.
-  const minSpawnDistance = n <= 2 ? 8 : n <= 5 ? 9 : n <= 12 ? 10 : 11;
-
-  // Nombre de blips initiaux (2..5)
-  const initialBlipCount =
-    difficultyBudget < 30 ? 2 : difficultyBudget < 55 ? 3 : difficultyBudget < 80 ? 4 : 5;
-
-  // Taille max d'un blip (2 aux premiers niveaux, 3 ensuite selon les règles Space Hulk)
-  const maxBlipSize = difficultyBudget < 28 ? 2 : 3;
-
-  // Renforts bornés (jamais plus de 2 blips/tour)
-  const reinforcePerTurn = difficultyBudget >= 85 ? 2 : 1;
-  const reinforceRampTurn =
-    difficultyBudget < 30 ? 4 : difficultyBudget < 55 ? 3 : difficultyBudget < 85 ? 2 : 1;
-
-  // Plafond souple d'ennemis actifs pour empêcher l'impossibilité mathématique
-  const maxActiveStealers = Math.min(
-    DIFFICULTY_BOUNDS.MAX_ACTIVE_STEALERS,
-    Math.round(8 + ((difficultyBudget - 18) / 82) * 8),
-  );
-
-  // Points de Commandement : 1D6 standard au début, +1/+2 aux paliers élevés
-  const cpBonus = tier >= 5 ? 2 : tier >= 3 ? 1 : 0;
-
-  // Objectifs progressifs et bornés
-  const killTarget = Math.min(
-    DIFFICULTY_BOUNDS.MAX_KILL_TARGET,
-    Math.round(6 + ((difficultyBudget - 18) / 82) * 11),
-  );
-  const surviveTarget = Math.min(
-    DIFFICULTY_BOUNDS.MAX_SURVIVE_TURNS,
-    Math.round(5 + ((difficultyBudget - 18) / 82) * 4),
-  );
-
-  return {
-    difficultyBudget,
-    tier,
-    tierLabel,
-    maxTurns: null,
-    cpBonus,
-    reinforcePerTurn,
-    reinforceRampTurn,
-    maxBlipSize,
-    maxActiveStealers,
-    minSpawnDistance,
-    colsRange,
-    rowsRange,
-    initialBlipCount,
-    entryPointCount,
-    extraLoops,
-    roomBudget,
-    killTarget,
-    surviveTarget,
-  };
-}
-
-/** Calcule la distance BFS exacte (en cases, à travers murs) depuis un ensemble de sources. */
-export function computeBfsDistances(grid: TileType[][], sources: Point[]): Map<string, number> {
-  const rows = grid.length;
-  const cols = grid[0]?.length ?? 0;
-  const dist = new Map<string, number>();
-  const queue: Point[] = [];
-
-  for (const s of sources) {
-    if (s.y < 0 || s.y >= rows || s.x < 0 || s.x >= cols) continue;
-    if (grid[s.y][s.x] === 0) continue;
-    const key = `${s.x},${s.y}`;
-    if (!dist.has(key)) {
-      dist.set(key, 0);
-      queue.push({ x: s.x, y: s.y });
-    }
-  }
-
-  let head = 0;
-  while (head < queue.length) {
-    const curr = queue[head++];
-    const curDist = dist.get(`${curr.x},${curr.y}`)!;
-    for (let d = 0; d < 4; d++) {
-      const nx = curr.x + DIR_DX[d];
-      const ny = curr.y + DIR_DY[d];
-      if (nx < 0 || nx >= cols || ny < 0 || ny >= rows) continue;
-      if (grid[ny][nx] === 0) continue;
-      const nKey = `${nx},${ny}`;
-      if (!dist.has(nKey)) {
-        dist.set(nKey, curDist + 1);
-        queue.push({ x: nx, y: ny });
-      }
-    }
-  }
-
-  return dist;
-}
-
-/** Compte les voisins orthogonaux praticables d'une case. */
-function getWalkableNeighbors(grid: TileType[][], x: number, y: number): Point[] {
-  const rows = grid.length;
-  const cols = grid[0]?.length ?? 0;
-  const out: Point[] = [];
-  for (let d = 0; d < 4; d++) {
-    const nx = x + DIR_DX[d];
-    const ny = y + DIR_DY[d];
-    if (nx >= 0 && nx < cols && ny >= 0 && ny < rows && grid[ny][nx] !== 0) {
-      out.push({ x: nx, y: ny });
-    }
-  }
-  return out;
-}
-
-/** Retourne vrai si la case appartient à un bloc 2×2 praticable (salle). */
-function isRoomTile(grid: TileType[][], x: number, y: number): boolean {
-  const rows = grid.length;
-  const cols = grid[0]?.length ?? 0;
-  if (grid[y]?.[x] === 0) return false;
-  const offsets: readonly [number, number][] = [
-    [-1, -1],
-    [0, -1],
-    [-1, 0],
-    [0, 0],
-  ];
-  for (const [ox, oy] of offsets) {
-    const bx = x + ox;
-    const by = y + oy;
-    if (bx < 0 || by < 0 || bx + 1 >= cols || by + 1 >= rows) continue;
-    if (
-      grid[by][bx] !== 0 &&
-      grid[by][bx + 1] !== 0 &&
-      grid[by + 1][bx] !== 0 &&
-      grid[by + 1][bx + 1] !== 0
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/** Calcule la plus longue ligne droite praticable sans porte (horizontale ou verticale). */
-export function findLongestUnbrokenRun(
-  grid: TileType[][],
-  doorSet: Set<string>,
-): { length: number; cells: Point[] } {
-  const rows = grid.length;
-  const cols = grid[0]?.length ?? 0;
-  let bestLen = 0;
-  let bestCells: Point[] = [];
-
-  // Scans horizontaux
-  for (let y = 0; y < rows; y++) {
-    let run: Point[] = [];
-    for (let x = 0; x < cols; x++) {
-      if (grid[y][x] === 0) {
-        if (run.length > bestLen) {
-          bestLen = run.length;
-          bestCells = run;
-        }
-        run = [];
-        continue;
-      }
-      if (run.length > 0 && doorSet.has(getEdgeKey(x - 1, y, x, y))) {
-        if (run.length > bestLen) {
-          bestLen = run.length;
-          bestCells = run;
-        }
-        run = [{ x, y }];
-      } else {
-        run.push({ x, y });
-      }
-    }
-    if (run.length > bestLen) {
-      bestLen = run.length;
-      bestCells = run;
-    }
-  }
-
-  // Scans verticaux
-  for (let x = 0; x < cols; x++) {
-    let run: Point[] = [];
-    for (let y = 0; y < rows; y++) {
-      if (grid[y][x] === 0) {
-        if (run.length > bestLen) {
-          bestLen = run.length;
-          bestCells = run;
-        }
-        run = [];
-        continue;
-      }
-      if (run.length > 0 && doorSet.has(getEdgeKey(x, y - 1, x, y))) {
-        if (run.length > bestLen) {
-          bestLen = run.length;
-          bestCells = run;
-        }
-        run = [{ x, y }];
-      } else {
-        run.push({ x, y });
-      }
-    }
-    if (run.length > bestLen) {
-      bestLen = run.length;
-      bestCells = run;
-    }
-  }
-
-  return { length: bestLen, cells: bestCells };
-}
-
-/** Bornes proportionnelles du nombre de portes selon la surface praticable. */
-export function getDoorBounds(walkableTiles: number): { minDoors: number; maxDoors: number } {
-  const minDoors = Math.max(3, Math.floor(walkableTiles / 22));
-  const maxDoors = Math.max(minDoors + 5, Math.ceil(walkableTiles / 6));
-  return { minDoors, maxDoors };
-}
-
-function chooseWinType(missionNumber: number, rng: SeededRng): WinType {
-  const types: readonly WinType[] = ['PURGE_ROOM', 'KILL_COUNT', 'CAT_RETRIEVAL', 'SURVIVE_TURNS'];
-  // Garantit que les 4 types apparaissent dès les 4 premières missions tout en restant piloté par la seed
-  if (missionNumber <= 4) {
-    return types[(missionNumber - 1) % types.length];
-  }
-  return rng.pick(types);
-}
-
-function makeMissionTitle(missionNumber: number, winType: WinType, rng: SeededRng): {
-  title: string;
-  shortObj: string;
-  desc: string;
-} {
-  const prefix = rng.pick(SECTOR_PREFIXES);
-  const suffix = rng.pick(SECTOR_SUFFIXES);
-  const title = `${prefix} ${suffix}`;
-
-  if (winType === 'PURGE_ROOM') {
-    return {
-      title,
-      shortObj: 'Purger la Salle (Flamme)',
-      desc: `Secteur #${missionNumber} (${title}) : escortez Frère Zael (Lance-Flammes Lourd) jusqu'à la Salle de Contrôle verrouillée et embrasez-la pour purifier le nid Xenos.`,
-    };
-  }
-  if (winType === 'CAT_RETRIEVAL') {
-    return {
-      title,
-      shortObj: 'Extraire le C.A.T.',
-      desc: `Secteur #${missionNumber} (${title}) : localisez et récupérez l'artefact robotique C.A.T. (icône cyan), puis ramenez-le dans votre sas de déploiement.`,
-    };
-  }
-  if (winType === 'SURVIVE_TURNS') {
-    return {
-      title,
-      shortObj: 'Tenir le secteur',
-      desc: `Secteur #${missionNumber} (${title}) : verrouillez les coursives en État d'Alerte et tenez la position face aux vagues Genestealers jusqu'à la téléportation d'extraction.`,
-    };
-  }
-  return {
-    title,
-    shortObj: 'Purge Xenos',
-    desc: `Secteur #${missionNumber} (${title}) : sécurisez les carrefours du Space Hulk et éliminez le quota de Genestealers par tirs croisés.`,
-  };
-}
+} from '../types';
+import { CORRIDOR_BOUNDS, type DifficultyProfile } from './difficulty';
+import {
+  computeBfsDistances,
+  findLongestUnbrokenRun,
+  getDoorBounds,
+  getWalkableNeighbors,
+  isRoomTile,
+} from './gridAnalysis';
+import { chooseWinType, makeMissionTitle } from './naming';
 
 /** Construit une carte candidate en coordonnées canoniques (déploiement Ouest -> objectif Est). */
-function synthesizeCandidate(
+export function synthesizeCandidate(
   missionNumber: number,
   profile: DifficultyProfile,
   rng: SeededRng,
@@ -523,9 +111,7 @@ function synthesizeCandidate(
     }
 
     // Porte d'accès unique vers le réseau de couloirs (soit par le Sud/Nord vers yMid, soit par l'Ouest vers vLanes[last-1])
-    const verticalEntry = placeNorth
-      ? ry + 3 <= yMid
-      : ry - 1 >= yMid;
+    const verticalEntry = placeNorth ? ry + 3 <= yMid : ry - 1 >= yMid;
     if (verticalEntry && rng.chance(0.55)) {
       const doorX = rx + 1;
       const insideY = placeNorth ? ry + 2 : ry;
@@ -733,7 +319,9 @@ function synthesizeCandidate(
       for (let x = rx - 1; x <= rx + 3 && !overlaps; x++) {
         if (y < 0 || y >= rows || x < 0 || x >= cols) continue;
         if (grid[y][x] === 3 || grid[y][x] === 4) overlaps = true;
-        if (roomRects.some((r) => x >= r.x - 1 && x <= r.x + r.w && y >= r.y - 1 && y <= r.y + r.h)) {
+        if (
+          roomRects.some((r) => x >= r.x - 1 && x <= r.x + r.w && y >= r.y - 1 && y <= r.y + r.h)
+        ) {
           overlaps = true;
         }
       }
@@ -832,7 +420,11 @@ function synthesizeCandidate(
             const ny = tp.y + DIR_DY[d];
             if (nx < 0 || nx >= cols || ny < 0 || ny >= rows) continue;
             if (nx === expectedParent.x && ny === expectedParent.y) continue;
-            if (idx + 1 < testTiles.length && nx === testTiles[idx + 1].x && ny === testTiles[idx + 1].y) {
+            if (
+              idx + 1 < testTiles.length &&
+              nx === testTiles[idx + 1].x &&
+              ny === testTiles[idx + 1].y
+            ) {
               continue;
             }
             if (grid[ny][nx] !== 0) {
@@ -879,7 +471,10 @@ function synthesizeCandidate(
             const nx = tp.x + DIR_DX[dd];
             const ny = tp.y + DIR_DY[dd];
             if (nx < 0 || nx >= cols || ny < 0 || ny >= rows) continue;
-            if ((nx === allowedA.x && ny === allowedA.y) || (nx === allowedB.x && ny === allowedB.y)) {
+            if (
+              (nx === allowedA.x && ny === allowedA.y) ||
+              (nx === allowedB.x && ny === allowedB.y)
+            ) {
               continue;
             }
             if (grid[ny][nx] !== 0) {
@@ -960,7 +555,14 @@ function synthesizeCandidate(
       for (let d = 0; d < 4; d++) {
         const nx = x + DIR_DX[d];
         const ny = y + DIR_DY[d];
-        if (nx >= 0 && nx < cols && ny >= 0 && ny < rows && grid[ny][nx] !== 0 && grid[ny][nx] !== 4) {
+        if (
+          nx >= 0 &&
+          nx < cols &&
+          ny >= 0 &&
+          ny < rows &&
+          grid[ny][nx] !== 0 &&
+          grid[ny][nx] !== 4
+        ) {
           addDoor(x, y, nx, ny);
         }
       }
@@ -974,19 +576,21 @@ function synthesizeCandidate(
       for (let d = 0; d < 4; d++) {
         const nx = x + DIR_DX[d];
         const ny = y + DIR_DY[d];
-        if (nx >= 0 && nx < cols && ny >= 0 && ny < rows && grid[ny][nx] !== 0 && grid[ny][nx] !== 3) {
+        if (
+          nx >= 0 &&
+          nx < cols &&
+          ny >= 0 &&
+          ny < rows &&
+          grid[ny][nx] !== 0 &&
+          grid[ny][nx] !== 3
+        ) {
           addDoor(x, y, nx, ny);
         }
       }
     }
   }
   if (objRoomDoorway) {
-    addDoor(
-      objRoomDoorway.from.x,
-      objRoomDoorway.from.y,
-      objRoomDoorway.to.x,
-      objRoomDoorway.to.y,
-    );
+    addDoor(objRoomDoorway.from.x, objRoomDoorway.from.y, objRoomDoorway.to.x, objRoomDoorway.to.y);
   }
 
   // 8c. Seuils des autres salles (tuile de salle <-> couloir 1-case)
@@ -996,7 +600,14 @@ function synthesizeCandidate(
       for (let d = 0; d < 4; d++) {
         const nx = x + DIR_DX[d];
         const ny = y + DIR_DY[d];
-        if (nx >= 0 && nx < cols && ny >= 0 && ny < rows && grid[ny][nx] === 1 && !isRoomTile(grid, nx, ny)) {
+        if (
+          nx >= 0 &&
+          nx < cols &&
+          ny >= 0 &&
+          ny < rows &&
+          grid[ny][nx] === 1 &&
+          !isRoomTile(grid, nx, ny)
+        ) {
           if (rng.chance(0.75)) {
             addDoor(x, y, nx, ny);
           }
@@ -1130,11 +741,7 @@ function synthesizeCandidate(
   const initialBlips: Point[] = [];
   for (const cand of orderedBlipCands) {
     if (initialBlips.length >= profile.initialBlipCount) break;
-    if (
-      initialBlips.some(
-        (b) => Math.abs(b.x - cand.pt.x) + Math.abs(b.y - cand.pt.y) < 3,
-      )
-    ) {
+    if (initialBlips.some((b) => Math.abs(b.x - cand.pt.x) + Math.abs(b.y - cand.pt.y) < 3)) {
       continue;
     }
     initialBlips.push(cand.pt);
@@ -1243,453 +850,4 @@ function synthesizeCandidate(
     balance,
     purgeRoomCenter: finalPurgeCenter,
   };
-}
-
-/**
- * Valide rigoureusement toutes les invariants post-génération d'une mission :
- * bornes de taille, zone de déploiement sûre, connectivité BFS totale, distance
- * minimale BFS des spawns/blips initiaux, géométrie des couloirs et portes, objectif.
- */
-export function validateGeneratedMission(
-  mission: MissionDef,
-  profile: DifficultyProfile = computeDifficultyProfile(mission.missionNumber ?? 1),
-): MissionValidationResult {
-  const violations: string[] = [];
-  const grid = mission.map;
-  const rows = grid.length;
-  const cols = grid[0]?.length ?? 0;
-
-  // 1. Bornes de dimensions
-  if (cols < MAP_BOUNDS.MIN_COLS || cols > MAP_BOUNDS.MAX_COLS) {
-    violations.push(`cols=${cols} hors bornes [${MAP_BOUNDS.MIN_COLS}..${MAP_BOUNDS.MAX_COLS}]`);
-  }
-  if (rows < MAP_BOUNDS.MIN_ROWS || rows > MAP_BOUNDS.MAX_ROWS) {
-    violations.push(`rows=${rows} hors bornes [${MAP_BOUNDS.MIN_ROWS}..${MAP_BOUNDS.MAX_ROWS}]`);
-  }
-  if (cols < profile.colsRange[0] || cols > profile.colsRange[1]) {
-    violations.push(`cols=${cols} hors palier [${profile.colsRange[0]}..${profile.colsRange[1]}]`);
-  }
-  if (rows < profile.rowsRange[0] || rows > profile.rowsRange[1]) {
-    violations.push(`rows=${rows} hors palier [${profile.rowsRange[0]}..${profile.rowsRange[1]}]`);
-  }
-
-  // Inventaire des tuiles et portes
-  let walkableTiles = 0;
-  const entryPoints: Point[] = [];
-  const controlRoomTiles: Point[] = [];
-  const deployTiles: Point[] = [];
-
-  for (let y = 0; y < rows; y++) {
-    if (grid[y].length !== cols) {
-      violations.push(`ligne ${y} non rectangulaire`);
-      continue;
-    }
-    for (let x = 0; x < cols; x++) {
-      const t = grid[y][x];
-      if (t !== 0) walkableTiles++;
-      if (t === 5) entryPoints.push({ x, y });
-      if (t === 3) controlRoomTiles.push({ x, y });
-      if (t === 4) deployTiles.push({ x, y });
-    }
-  }
-
-  const doorSet = new Set<string>();
-  const doorMap: Record<string, Door> = {};
-  for (const [x1, y1, x2, y2] of mission.doors) {
-    if (Math.abs(x1 - x2) + Math.abs(y1 - y2) !== 1) {
-      violations.push(`porte non adjacente (${x1},${y1})-(${x2},${y2})`);
-      continue;
-    }
-    if (
-      x1 < 0 ||
-      x1 >= cols ||
-      y1 < 0 ||
-      y1 >= rows ||
-      x2 < 0 ||
-      x2 >= cols ||
-      y2 < 0 ||
-      y2 >= rows ||
-      grid[y1][x1] === 0 ||
-      grid[y2][x2] === 0
-    ) {
-      violations.push(`porte sur mur ou hors-grille (${x1},${y1})-(${x2},${y2})`);
-      continue;
-    }
-    const key = getEdgeKey(x1, y1, x2, y2);
-    doorSet.add(key);
-    doorMap[key] = { x1, y1, x2, y2, open: false };
-  }
-
-  // 2. Marines et zone de déploiement sûre
-  if (mission.marines.length !== 5) {
-    violations.push(`escouade invalide (${mission.marines.length} marines au lieu de 5)`);
-  }
-  const marineKeySet = new Set<string>();
-  for (const m of mission.marines) {
-    const key = `${m.x},${m.y}`;
-    if (marineKeySet.has(key)) {
-      violations.push(`superposition de Marines en (${m.x},${m.y})`);
-    }
-    marineKeySet.add(key);
-    if (m.y < 0 || m.y >= rows || m.x < 0 || m.x >= cols || grid[m.y][m.x] !== 4) {
-      violations.push(`Marine hors zone de déploiement en (${m.x},${m.y})`);
-      continue;
-    }
-    // Vérifier qu'aucune porte ne donne sur un couloir ouvert dans le dos d'un Marine
-    const bx = m.x - DIR_DX[m.dir];
-    const by = m.y - DIR_DY[m.dir];
-    if (bx >= 0 && bx < cols && by >= 0 && by < rows) {
-      const backTile = grid[by][bx];
-      if (backTile !== 0 && backTile !== 4) {
-        violations.push(`accès ouvert ou porte dans le dos du Marine en (${m.x},${m.y})`);
-      }
-    }
-  }
-
-  // Vérifier que toute sortie de la zone de déploiement (4 -> non-4) est protégée par une porte
-  // et qu'aucune entrée Genestealer (5) n'est adjacente à la zone de déploiement.
-  for (const dt of deployTiles) {
-    for (let d = 0; d < 4; d++) {
-      const nx = dt.x + DIR_DX[d];
-      const ny = dt.y + DIR_DY[d];
-      if (nx < 0 || nx >= cols || ny < 0 || ny >= rows) continue;
-      const nt = grid[ny][nx];
-      if (nt === 5) {
-        violations.push(`entrée Genestealer adjacente au déploiement en (${nx},${ny})`);
-      }
-      if (nt !== 0 && nt !== 4 && !doorSet.has(getEdgeKey(dt.x, dt.y, nx, ny))) {
-        violations.push(`sortie de déploiement sans porte blindée (${dt.x},${dt.y})-(${nx},${ny})`);
-      }
-    }
-  }
-
-  // 3. Connectivité BFS complète depuis les Marines
-  const marineSources = mission.marines.map((m) => ({ x: m.x, y: m.y }));
-  const bfs = computeBfsDistances(grid, marineSources);
-  if (bfs.size !== walkableTiles) {
-    violations.push(`zones inaccessibles détectées (${bfs.size}/${walkableTiles} cases atteignables)`);
-  }
-
-  // 4. Distance BFS minimale des entrées Genestealers (tuile 5) et Blips initiaux
-  if (entryPoints.length < 2) {
-    violations.push(`trop peu d'entrées Xenos (${entryPoints.length})`);
-  }
-  let minEntryBfsDist = Infinity;
-  for (const ep of entryPoints) {
-    const d = bfs.get(`${ep.x},${ep.y}`);
-    if (d === undefined) {
-      violations.push(`entrée Xenos (${ep.x},${ep.y}) inaccessible`);
-    } else {
-      minEntryBfsDist = Math.min(minEntryBfsDist, d);
-      if (d < profile.minSpawnDistance) {
-        violations.push(
-          `entrée Xenos (${ep.x},${ep.y}) trop proche (BFS=${d} < min=${profile.minSpawnDistance})`,
-        );
-      }
-    }
-  }
-
-  if (mission.initialBlips.length < 1) {
-    violations.push('aucun Blip initial');
-  }
-  let minBlipBfsDist = Infinity;
-  const losState = {
-    cols,
-    rows,
-    grid,
-    fireTiles: {},
-    doors: doorMap,
-    marines: mission.marines.map((m, idx) => ({
-      id: `m${idx + 1}`,
-      code: 'M',
-      name: 'M',
-      role: 'MARINE' as const,
-      weapon: 'Fulgurant',
-      isFlamer: false,
-      meleeBonus: 0,
-      x: m.x,
-      y: m.y,
-      dir: m.dir,
-      ap: 4,
-      alive: true,
-      overwatch: false,
-      jammed: false,
-      guard: false,
-      hasCat: false,
-      ammo: 99,
-      sustainedTarget: null,
-    })),
-    stealers: [],
-    blips: [],
-  };
-
-  for (const bp of mission.initialBlips) {
-    const d = bfs.get(`${bp.x},${bp.y}`);
-    if (d === undefined) {
-      violations.push(`blip initial (${bp.x},${bp.y}) inaccessible`);
-    } else {
-      minBlipBfsDist = Math.min(minBlipBfsDist, d);
-      if (d < profile.minSpawnDistance) {
-        violations.push(
-          `blip initial (${bp.x},${bp.y}) trop proche (BFS=${d} < min=${profile.minSpawnDistance})`,
-        );
-      }
-    }
-    const spotted = losState.marines.some((m) =>
-      hasLineOfSight(losState, m.x, m.y, m.dir, bp.x, bp.y, 18),
-    );
-    if (spotted) {
-      violations.push(`blip initial (${bp.x},${bp.y}) visible au tour 1`);
-    }
-  }
-
-  // 5. Géométrie des couloirs : pas de couloir infini sans porte, pas de moignon de 1 case, variété
-  const longestRun = findLongestUnbrokenRun(grid, doorSet);
-  if (longestRun.length > CORRIDOR_BOUNDS.MAX_UNBROKEN_STRAIGHT) {
-    violations.push(
-      `couloir droit sans porte trop long (${longestRun.length} > ${CORRIDOR_BOUNDS.MAX_UNBROKEN_STRAIGHT})`,
-    );
-  }
-
-  let stubCount = 0;
-  let elbowCount = 0;
-  let tJunctionCount = 0;
-  let crossroadCount = 0;
-
-  for (let y = 0; y < rows; y++) {
-    for (let x = 0; x < cols; x++) {
-      const t = grid[y][x];
-      if (t === 0) continue;
-      const nbs = getWalkableNeighbors(grid, x, y);
-      if (t === 1 && nbs.length <= 1) {
-        stubCount++;
-      }
-      if (t === 1 && !isRoomTile(grid, x, y)) {
-        if (nbs.length === 2) {
-          const isStraight = nbs[0].x === nbs[1].x || nbs[0].y === nbs[1].y;
-          if (!isStraight) elbowCount++;
-        } else if (nbs.length === 3) {
-          tJunctionCount++;
-        } else if (nbs.length === 4) {
-          crossroadCount++;
-        }
-      }
-    }
-  }
-
-  if (stubCount > 0) {
-    violations.push(`${stubCount} couloir(s) dégénéré(s) en cul-de-sac d'1 case`);
-  }
-  if (elbowCount + tJunctionCount + crossroadCount < 2) {
-    violations.push('topologie trop linéaire (manque de coudes / T / croisements)');
-  }
-
-  // 6. Nombre de portes proportionnel
-  const { minDoors, maxDoors } = getDoorBounds(walkableTiles);
-  if (doorSet.size < minDoors || doorSet.size > maxDoors) {
-    violations.push(`nombre de portes ${doorSet.size} hors bornes [${minDoors}..${maxDoors}]`);
-  }
-
-  // 7. Cohérence de l'objectif
-  if (mission.winType === 'PURGE_ROOM') {
-    if (controlRoomTiles.length < 4) {
-      violations.push('Salle de Contrôle (tuiles 3) absente ou trop petite');
-    } else if (!controlRoomTiles.every((p) => bfs.has(`${p.x},${p.y}`))) {
-      violations.push('Salle de Contrôle inaccessible');
-    }
-  }
-  if (mission.winType === 'CAT_RETRIEVAL') {
-    if (!mission.catPos) {
-      violations.push('position C.A.T. manquante');
-    } else {
-      const catDist = bfs.get(`${mission.catPos.x},${mission.catPos.y}`);
-      if (catDist === undefined || catDist < 7) {
-        violations.push(`C.A.T. inaccessible ou trop proche (BFS=${catDist ?? '∞'})`);
-      }
-    }
-  }
-
-  return {
-    valid: violations.length === 0,
-    violations,
-    metrics: {
-      cols,
-      rows,
-      walkableTiles,
-      doorCount: doorSet.size,
-      entryCount: entryPoints.length,
-      initialBlipCount: mission.initialBlips.length,
-      minEntryBfsDist,
-      minBlipBfsDist,
-      maxUnbrokenStraight: longestRun.length,
-      stubCount,
-      elbowCount,
-      tJunctionCount,
-      crossroadCount,
-    },
-  };
-}
-
-/**
- * Gabarit paramétrique déterministe garanti valide, utilisé uniquement si toutes
- * les tentatives aléatoires échouent (filet de sécurité borné).
- */
-function buildGuaranteedFallbackMission(
-  missionNumber: number,
-  profile: DifficultyProfile,
-): MissionDef {
-  const rng = createRng(deriveSeed(missionNumber, 9999));
-  const cols = Math.max(profile.colsRange[0], Math.min(profile.colsRange[1], 15));
-  const rows = Math.max(profile.rowsRange[0], Math.min(profile.rowsRange[1], 11));
-  const winType = chooseWinType(missionNumber, rng);
-
-  const grid: TileType[][] = Array.from({ length: rows }, () =>
-    Array.from({ length: cols }, (): TileType => 0),
-  );
-
-  const yTop = 1;
-  const yMid = Math.floor(rows / 2);
-  const yBot = rows - 2;
-  const x1 = 4;
-  const x2 = Math.floor((x1 + cols - 2) / 2);
-  const x3 = cols - 2;
-
-  // Déploiement 2×3 à l'Ouest
-  for (let dy = -1; dy <= 1; dy++) {
-    grid[yMid + dy][1] = 4;
-    grid[yMid + dy][2] = 4;
-  }
-  const marines: MissionMarineSpawn[] = [
-    { x: 2, y: yMid, dir: 1 },
-    { x: 2, y: yMid - 1, dir: 1 },
-    { x: 2, y: yMid + 1, dir: 1 },
-    { x: 1, y: yMid, dir: 1 },
-    { x: 1, y: yMid - 1, dir: 1 },
-  ];
-
-  // Couloirs garantis : 3 horizontaux + 3 verticaux formant coudes, T et croisement
-  for (let x = 3; x <= x3; x++) grid[yMid][x] = 1;
-  for (let x = x1; x <= x3; x++) {
-    grid[yTop][x] = 1;
-    grid[yBot][x] = 1;
-  }
-  for (let y = yTop; y <= yBot; y++) {
-    grid[y][x1] = 1;
-    grid[y][x2] = 1;
-    grid[y][x3] = 1;
-  }
-
-  let purgeRoomCenter: Point | null = null;
-  let catPos: Point | null = null;
-  const doors: [number, number, number, number][] = [
-    [2, yMid, 3, yMid],
-    [x1, yMid, x1 + 1, yMid],
-    [x2, yMid, x2 + 1, yMid],
-    [x2, yTop, x2 + 1, yTop],
-    [x2, yBot, x2 + 1, yBot],
-  ];
-
-  if (winType === 'PURGE_ROOM') {
-    for (let y = 1; y <= 3; y++) {
-      for (let x = cols - 4; x <= cols - 2; x++) {
-        grid[y][x] = 3;
-      }
-    }
-    // Isoler les parois et ne laisser qu'une porte en bas de la salle de contrôle
-    grid[1][cols - 5] = 0;
-    grid[2][cols - 5] = 0;
-    grid[3][cols - 5] = 0;
-    grid[4][cols - 4] = 0;
-    grid[4][cols - 2] = 0;
-    for (let y = 4; y <= yMid; y++) grid[y][cols - 3] = 1;
-    doors.push([cols - 3, 3, cols - 3, 4]);
-    purgeRoomCenter = { x: cols - 3, y: 2 };
-  } else if (winType === 'CAT_RETRIEVAL') {
-    catPos = { x: x3, y: yTop };
-  }
-
-  // Entrées périphériques éloignées
-  const candidateEntries: Point[] = [
-    { x: x2, y: 0 },
-    { x: x2, y: rows - 1 },
-    { x: x3, y: rows - 1 },
-    { x: cols - 1, y: yMid },
-    { x: cols - 1, y: yBot },
-  ];
-  const entries: Point[] = [];
-  for (const ep of candidateEntries) {
-    if (entries.length >= Math.min(profile.entryPointCount, candidateEntries.length)) break;
-    if (grid[ep.y][ep.x] === 0) {
-      grid[ep.y][ep.x] = 5;
-      entries.push(ep);
-    }
-  }
-
-  const initialBlips = entries.slice(0, Math.min(profile.initialBlipCount, entries.length));
-  const textMeta = makeMissionTitle(missionNumber, winType, rng);
-  const winTarget =
-    winType === 'KILL_COUNT'
-      ? profile.killTarget
-      : winType === 'SURVIVE_TURNS'
-        ? profile.surviveTarget
-        : 1;
-  const maxTurns = winType === 'SURVIVE_TURNS' ? null : 18;
-  const shortObj =
-    winType === 'KILL_COUNT'
-      ? `Éliminer ${winTarget} Xenos`
-      : winType === 'SURVIVE_TURNS'
-        ? `Survivre ${winTarget} tours`
-        : textMeta.shortObj;
-
-  return {
-    id: `proc-${missionNumber}`,
-    code: `MISSION #${missionNumber}`,
-    title: textMeta.title,
-    shortObj,
-    desc: textMeta.desc,
-    winType,
-    winTarget,
-    catPos,
-    map: grid,
-    doors,
-    marines,
-    initialBlips,
-    seed: missionNumber,
-    missionNumber,
-    isProcedural: true,
-    maxTurns,
-    balance: {
-      difficultyBudget: profile.difficultyBudget,
-      tier: profile.tier,
-      maxTurns,
-      cpBonus: profile.cpBonus,
-      reinforcePerTurn: profile.reinforcePerTurn,
-      reinforceRampTurn: profile.reinforceRampTurn,
-      maxBlipSize: profile.maxBlipSize,
-      maxActiveStealers: profile.maxActiveStealers,
-      minSpawnDistance: profile.minSpawnDistance,
-    },
-    purgeRoomCenter,
-  };
-}
-
-/**
- * Génère une mission complète, déterministe et validée pour `seed = missionNumber` (>= 1).
- * Rejette et régénère avec une graine dérivée (jusqu'à MAX_GEN_ATTEMPTS) si une
- * invariante est violée.
- */
-export function generateMission(missionNumber: number): MissionDef {
-  const n = Math.max(1, Math.floor(missionNumber));
-  const profile = computeDifficultyProfile(n);
-
-  for (let attempt = 0; attempt < MAX_GEN_ATTEMPTS; attempt++) {
-    const rng = createRng(deriveSeed(n, attempt));
-    const candidate = synthesizeCandidate(n, profile, rng);
-    const check = validateGeneratedMission(candidate, profile);
-    if (check.valid) {
-      return candidate;
-    }
-  }
-
-  return buildGuaranteedFallbackMission(n, profile);
 }
