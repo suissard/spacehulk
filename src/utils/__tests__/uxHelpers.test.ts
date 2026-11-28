@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { getEdgeKey } from '../../game/board';
 import { getFlamerBlastTiles } from '../../game/combat';
 import { createInitialState, handleCanvasClick, startMission } from '../../game/engine';
+import { CLASSIC_MISSIONS, getProceduralMission } from '../../game/missions';
 import type { GameState } from '../../game/types';
 import {
   explainActionUnavailable,
   explainCanvasClick,
   formatMarineWeapon,
+  getCatRetrievalFocus,
   getFiringArcTiles,
   getMarineStatusInfo,
   getObjectiveSummary,
@@ -176,5 +178,66 @@ describe('toggleControlAccordion', () => {
     expect(toggleControlAccordion('combat', 'equipment')).toBe('equipment');
     expect(toggleControlAccordion('equipment', 'combat')).toBe('combat');
     expect(toggleControlAccordion('combat', 'combat')).toBeNull();
+  });
+});
+
+describe('CAT_RETRIEVAL extraction zone and focus transitions', () => {
+  it('defines extractionZone on classic and procedural CAT_RETRIEVAL missions only', () => {
+    for (const m of CLASSIC_MISSIONS) {
+      if (m.winType === 'CAT_RETRIEVAL') {
+        expect(m.extractionZone).toBeDefined();
+        expect(m.extractionZone!.length).toBeGreaterThan(0);
+        for (const p of m.extractionZone!) {
+          expect(m.map[p.y][p.x]).toBe(4);
+        }
+      } else {
+        expect(m.extractionZone).toBeUndefined();
+      }
+    }
+
+    let seenCatProcedural = 0;
+    let seenOtherProcedural = 0;
+    for (let n = 1; n <= 30; n++) {
+      const pm = getProceduralMission(n);
+      if (pm.winType === 'CAT_RETRIEVAL') {
+        seenCatProcedural++;
+        expect(pm.extractionZone).toBeDefined();
+        expect(pm.extractionZone!.length).toBeGreaterThan(0);
+        for (const p of pm.extractionZone!) {
+          expect(pm.map[p.y][p.x]).toBe(4);
+        }
+      } else {
+        seenOtherProcedural++;
+        expect(pm.extractionZone).toBeUndefined();
+      }
+    }
+    expect(seenCatProcedural).toBeGreaterThan(0);
+    expect(seenOtherProcedural).toBeGreaterThan(0);
+  });
+
+  it('switches visual focus from C.A.T. pickup to extraction zone delivery when carried', () => {
+    const m1 = makeMissionState(0);
+    expect(getCatRetrievalFocus(m1)).toEqual({ kind: 'NONE' });
+
+    const m3 = makeMissionState(2);
+    const beforePickup = getCatRetrievalFocus(m3);
+    expect(beforePickup.kind).toBe('PICKUP_CAT');
+    if (beforePickup.kind === 'PICKUP_CAT') {
+      expect(beforePickup.catPos).toEqual(m3.catPos);
+      expect(beforePickup.extractionZone.length).toBe(6);
+    }
+
+    const carrying: GameState = {
+      ...m3,
+      catPos: null,
+      marines: m3.marines.map((m, idx) => (idx === 0 ? { ...m, hasCat: true } : m)),
+    };
+    const afterPickup = getCatRetrievalFocus(carrying);
+    expect(afterPickup.kind).toBe('DELIVER_CAT');
+    if (afterPickup.kind === 'DELIVER_CAT') {
+      expect(afterPickup.carrierId).toBe(m3.marines[0].id);
+      expect(afterPickup.extractionZone.length).toBe(6);
+    }
+    expect(getObjectiveSummary(carrying)).toContain('Porter le C.A.T. vers la zone');
   });
 });

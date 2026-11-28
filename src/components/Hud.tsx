@@ -1,6 +1,6 @@
 import { useGame } from '../hooks/useGame';
 import { usePwa } from '../pwa/usePwa';
-import { getObjectiveSummary } from '../utils/uxHelpers';
+import { getCatRetrievalFocus, getObjectiveSummary } from '../utils/uxHelpers';
 
 export function Hud() {
   const {
@@ -26,6 +26,7 @@ export function Hud() {
   const inPlay = state.started && (state.phase === 'MARINES' || state.phase === 'STEALERS');
 
   const objText = getObjectiveSummary(state);
+  const catDelivering = getCatRetrievalFocus(state).kind === 'DELIVER_CAT';
 
   const mins = Math.floor(state.timeLeft / 60);
   const secs = state.timeLeft % 60;
@@ -88,7 +89,11 @@ export function Hud() {
                 — {state.mission.title}
               </span>
             </div>
-            <div className="text-xs sm:text-sm font-semibold text-[var(--text-primary)] leading-tight truncate">
+            <div
+              className={`text-xs sm:text-sm font-semibold leading-tight truncate ${
+                catDelivering ? 'text-cyan-300' : 'text-[var(--text-primary)]'
+              }`}
+            >
               {objText}
             </div>
           </div>

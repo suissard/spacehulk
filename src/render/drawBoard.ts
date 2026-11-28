@@ -22,8 +22,8 @@ import {
 import { getFlamerBlastTiles } from '../game/combat';
 import { computeEnemyReach, hasLineOfSight } from '../game/pathfinding';
 import { RULES } from '../game/rules';
-import type { AllEnemyThreats, Door, GameState } from '../game/types';
-import { getFiringArcTiles } from '../utils/uxHelpers';
+import type { AllEnemyThreats, Door, GameState, Point } from '../game/types';
+import { getCatRetrievalFocus, getFiringArcTiles } from '../utils/uxHelpers';
 import { drawBoardDecal, generateBoardDecals, type BoardDecal } from './boardDecals';
 import {
   drawEntryInfestationAround,
@@ -509,11 +509,34 @@ export function drawBoardLayers(
     ctx.fillText('PURGE', (labelX + 0.5) * tileSize, (labelY + 0.5) * tileSize);
   }
 
-  // 4. Unité C.A.T. au sol (Mission III)
+  // 4. Objectif C.A.T. : zone d'extraction + colis au sol (Mission III & procédurales CAT_RETRIEVAL)
+  const catFocus = getCatRetrievalFocus(state);
+  if (catFocus.kind !== 'NONE' && catFocus.extractionZone.length > 0) {
+    drawExtractionZone(
+      ctx,
+      catFocus.extractionZone,
+      canvasWidth,
+      canvasHeight,
+      tileSize,
+      now,
+      reducedMotion,
+      catFocus.kind === 'DELIVER_CAT',
+    );
+  }
+
   if (state.catPos) {
     const cx = (state.catPos.x + 0.5) * tileSize;
     const cy = (state.catPos.y + 0.5) * tileSize;
     ctx.save();
+    if (catFocus.kind === 'PICKUP_CAT') {
+      const pulse = reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(now / 260);
+      const ringRadius = tileSize * (0.38 + (reducedMotion ? 0.04 : pulse * 0.1));
+      ctx.strokeStyle = `rgba(34, 211, 238, ${0.45 + pulse * 0.45})`;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, ringRadius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.fillStyle = '#06b6d4';
     ctx.strokeStyle = '#cffafe';
     ctx.lineWidth = 2;
@@ -591,6 +614,115 @@ export function drawBoardLayers(
     ctx.strokeRect(px + 1.5, py + 1.5, tileSize - 3, tileSize - 3);
     ctx.restore();
   }
+}
+
+/**
+ * Met en valeur la zone d'extraction / dépôt d'une mission `CAT_RETRIEVAL` :
+ * remplissage discret, contour extérieur animé (respectant `reducedMotion`)
+ * et libellé ancré hors des cases pour ne jamais masquer les unités.
+ */
+function drawExtractionZone(
+  ctx: CanvasRenderingContext2D,
+  zone: readonly Point[],
+  canvasWidth: number,
+  canvasHeight: number,
+  tileSize: number,
+  now: number,
+  reducedMotion: boolean,
+  active: boolean,
+): void {
+  const zoneSet = new Set(zone.map((p) => `${p.x},${p.y}`));
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+
+  const pulse = reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(now / 260);
+  const fillAlpha = active ? 0.14 + pulse * 0.12 : 0.08;
+
+  ctx.save();
+  // Remplissage discret des cases de la zone
+  ctx.fillStyle = `rgba(34, 211, 238, ${fillAlpha.toFixed(3)})`;
+  for (const p of zone) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+    ctx.fillRect(p.x * tileSize + 1.5, p.y * tileSize + 1.5, tileSize - 3, tileSize - 3);
+  }
+
+  // Contour extérieur uniquement (arêtes dont le voisin n'appartient pas à la zone)
+  const inset = 2;
+  ctx.beginPath();
+  for (const p of zone) {
+    const x0 = p.x * tileSize;
+    const y0 = p.y * tileSize;
+    const x1 = x0 + tileSize;
+    const y1 = y0 + tileSize;
+    if (!zoneSet.has(`${p.x},${p.y - 1}`)) {
+      ctx.moveTo(x0 + inset, y0 + inset);
+      ctx.lineTo(x1 - inset, y0 + inset);
+    }
+    if (!zoneSet.has(`${p.x},${p.y + 1}`)) {
+      ctx.moveTo(x0 + inset, y1 - inset);
+      ctx.lineTo(x1 - inset, y1 - inset);
+    }
+    if (!zoneSet.has(`${p.x - 1},${p.y}`)) {
+      ctx.moveTo(x0 + inset, y0 + inset);
+      ctx.lineTo(x0 + inset, y1 - inset);
+    }
+    if (!zoneSet.has(`${p.x + 1},${p.y}`)) {
+      ctx.moveTo(x1 - inset, y0 + inset);
+      ctx.lineTo(x1 - inset, y1 - inset);
+    }
+  }
+
+  if (active) {
+    ctx.shadowColor = '#22d3ee';
+    ctx.shadowBlur = reducedMotion ? 6 : 8 + pulse * 6;
+    ctx.strokeStyle = '#67e8f9';
+    ctx.lineWidth = 2.6;
+    ctx.setLineDash([7, 5]);
+    ctx.lineDashOffset = reducedMotion ? 0 : -(now / 38);
+  } else {
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([5, 4]);
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.shadowBlur = 0;
+
+  // Libellé compact placé au-dessus (ou au-dessous si près du bord haut) pour ne pas masquer les cases
+  const label = active ? 'DÉPOSER LE C.A.T.' : "ZONE D'EXTRACTION";
+  const fontSize = Math.max(8, Math.min(12, Math.floor(tileSize * 0.28)));
+  ctx.font = `bold ${fontSize}px Orbitron`;
+  const textWidth = ctx.measureText(label).width;
+  const padX = 6;
+  const pillW = textWidth + padX * 2;
+  const pillH = fontSize + 6;
+  const centerX = ((minX + maxX + 1) / 2) * tileSize;
+  const pillX = Math.max(4, Math.min(canvasWidth - pillW - 4, centerX - pillW / 2));
+  const aboveY = minY * tileSize - pillH - 4;
+  const belowY = (maxY + 1) * tileSize + 4;
+  const pillY =
+    aboveY >= 4
+      ? aboveY
+      : belowY + pillH <= canvasHeight - 4
+        ? belowY
+        : Math.max(4, minY * tileSize + 4);
+
+  ctx.fillStyle = active ? 'rgba(8, 47, 73, 0.92)' : 'rgba(15, 23, 42, 0.82)';
+  ctx.strokeStyle = active ? '#22d3ee' : 'rgba(56, 189, 248, 0.55)';
+  ctx.lineWidth = active ? 1.5 : 1;
+  ctx.fillRect(pillX, pillY, pillW, pillH);
+  ctx.strokeRect(pillX, pillY, pillW, pillH);
+
+  ctx.fillStyle = active ? '#a5f3fc' : '#bae6fd';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, pillX + pillW / 2, pillY + pillH / 2 + 0.5);
+  ctx.restore();
 }
 
 /** Contour pointillé d'une case (utilitaire des marqueurs tactiques). */
