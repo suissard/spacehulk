@@ -83,7 +83,7 @@ describe('procedural mission generator (PRNG, invariants 1..200, difficulty curv
     for (const seed of [1, 2, 3, 5, 10, 20, 50, 100]) {
       const mission = generateMission(seed);
       const init = createInitialState(0, mission);
-      const started = startMission(init, 0, true, { rng: () => 0.5, now: 1000 }, mission).state;
+      const started = startMission(init, 0, true, { rng: () => 0.5 }, mission).state;
 
       // Aucun Genestealer révélé au tour 1 (aucun blip en LdV au déploiement)
       expect(started.stealers.filter((s) => s.alive)).toHaveLength(0);
@@ -140,7 +140,7 @@ describe('procedural mission generator (PRNG, invariants 1..200, difficulty curv
         createInitialState(0, mission),
         0,
         true,
-        { rng: () => 0.5, now: 1000 },
+        { rng: () => 0.5 },
         mission,
       ).state;
 

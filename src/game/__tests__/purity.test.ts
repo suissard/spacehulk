@@ -4,8 +4,6 @@ import { getEdgeKey } from '../board';
 import { TURN_COST, applyAiStep, applyGameAction, createInitialState } from '../engine';
 import type { GameAction, GameState } from '../types';
 
-const NOW = 10_000;
-
 /** Gèle récursivement : toute mutation lève une TypeError (modules ESM en mode strict). */
 function deepFreeze<T>(value: T): T {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -16,16 +14,12 @@ function deepFreeze<T>(value: T): T {
 }
 
 function started(seed = 42): GameState {
-  return applyGameAction(
-    createInitialState(0),
-    {
-      type: 'START_MISSION',
-      missionIndex: 0,
-      timerEnabled: true,
-      seed,
-    },
-    NOW,
-  ).state;
+  return applyGameAction(createInitialState(0), {
+    type: 'START_MISSION',
+    missionIndex: 0,
+    timerEnabled: true,
+    seed,
+  }).state;
 }
 
 /** Lorenzo (m1) face à la porte ouverte, un Genestealer en ligne de vue, un autre au contact. */
@@ -69,8 +63,8 @@ describe('reducer purity (applyGameAction / applyAiStep)', () => {
   for (const action of MARINE_ACTIONS) {
     it(`${action.type} ${JSON.stringify(action).slice(0, 60)} ne mute pas l'état et est déterministe`, () => {
       const state = deepFreeze(combatState());
-      const a = applyGameAction(state, action, NOW);
-      const b = applyGameAction(state, action, NOW);
+      const a = applyGameAction(state, action);
+      const b = applyGameAction(state, action);
       expect(b).toEqual(a);
     });
   }
@@ -78,11 +72,8 @@ describe('reducer purity (applyGameAction / applyAiStep)', () => {
   it('START_MISSION est déterministe pour une même graine et varie selon la graine', () => {
     const init = deepFreeze(createInitialState(0));
     const act = (seed: number) =>
-      applyGameAction(
-        init,
-        { type: 'START_MISSION', missionIndex: 0, timerEnabled: true, seed },
-        NOW,
-      ).state;
+      applyGameAction(init, { type: 'START_MISSION', missionIndex: 0, timerEnabled: true, seed })
+        .state;
     expect(act(7)).toEqual(act(7));
     const signature = (s: GameState) => [s.cp, ...s.blips.map((b) => b.count)].join(',');
     const signatures = new Set([1, 2, 3, 4, 5, 6, 7, 8].map((seed) => signature(act(seed))));
@@ -91,9 +82,9 @@ describe('reducer purity (applyGameAction / applyAiStep)', () => {
 
   it('fait avancer rngState quand des dés sont lancés, et pas pour une action sans dé', () => {
     const state = deepFreeze(combatState());
-    const fired = applyGameAction(state, { type: 'FIRE_BUTTON' }, NOW).state;
+    const fired = applyGameAction(state, { type: 'FIRE_BUTTON' }).state;
     expect(fired.rngState).not.toBe(state.rngState);
-    const toggled = applyGameAction(state, { type: 'TOGGLE_ENEMY_RANGE' }, NOW).state;
+    const toggled = applyGameAction(state, { type: 'TOGGLE_ENEMY_RANGE' }).state;
     expect(toggled.rngState).toBe(state.rngState);
   });
 
@@ -103,8 +94,8 @@ describe('reducer purity (applyGameAction / applyAiStep)', () => {
       const trace: GameState[] = [];
       for (let i = 0; i < 500 && s.phase === 'STEALERS'; i++) {
         // Rejouer chaque pas deux fois (comme StrictMode) doit donner le même résultat.
-        const first = applyAiStep(s, NOW);
-        const second = applyAiStep(s, NOW);
+        const first = applyAiStep(s);
+        const second = applyAiStep(s);
         expect(second).toEqual(first);
         s = deepFreeze(first.state);
         trace.push(s);
@@ -117,12 +108,12 @@ describe('reducer purity (applyGameAction / applyAiStep)', () => {
   });
 
   it('chaque Blip de la file est activé exactement une fois même si un pas est rejoué', () => {
-    let s = applyAiStep(initAiTurn(started(99)), NOW).state; // REINFORCE → BLIPS
+    let s = applyAiStep(initAiTurn(started(99))).state; // REINFORCE → BLIPS
     const queued = new Set(s.ai!.blipQueue);
     const touched = new Set<string>();
     for (let i = 0; i < 500 && s.ai?.stage === 'BLIPS'; i++) {
-      applyAiStep(s, NOW); // pas rejoué et jeté (simulation StrictMode)
-      const next = applyAiStep(s, NOW).state;
+      applyAiStep(s); // pas rejoué et jeté (simulation StrictMode)
+      const next = applyAiStep(s).state;
       for (const b of s.blips) {
         const after = next.blips.find((x) => x.id === b.id);
         if (b.alive && (!after?.alive || after.x !== b.x || after.y !== b.y)) touched.add(b.id);
@@ -138,7 +129,7 @@ describe('coût de pivot fixé par le moteur', () => {
   it(`TURN_MARINE coûte toujours ${TURN_COST} PA`, () => {
     const state = started();
     const m = state.marines.find((u) => u.id === state.selectedMarineId)!;
-    const res = applyGameAction(state, { type: 'TURN_MARINE', deltaDir: 1 }, NOW).state;
+    const res = applyGameAction(state, { type: 'TURN_MARINE', deltaDir: 1 }).state;
     const after = res.marines.find((u) => u.id === m.id)!;
     expect(after.ap).toBe(m.ap - TURN_COST);
     expect(after.dir).toBe((m.dir + 1) % 4);

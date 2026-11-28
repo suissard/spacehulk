@@ -58,7 +58,6 @@ export function convertBlipToStealers(
   blipId: string,
   canActThisTurn = true,
   reason: 'REVEAL' | 'VOLUNTARY' | 'MOVED_REVEAL' = 'REVEAL',
-  now = Date.now(),
 ): { state: GameState; sounds: SoundId[] } {
   const blip = state.blips.find((b) => b.id === blipId && b.alive);
   if (!blip) return { state, sounds: [] };
@@ -109,32 +108,34 @@ export function convertBlipToStealers(
     nextEntityId,
   };
 
-  next = appendEffect(next, {
-    type: 'RADAR_PING',
-    x: blip.x,
-    y: blip.y,
-    color: '#c084fc',
-    start: now,
-    expires: now + 520,
-  });
+  next = appendEffect(
+    next,
+    {
+      type: 'RADAR_PING',
+      x: blip.x,
+      y: blip.y,
+      color: '#c084fc',
+    },
+    520,
+  );
 
   if (reason === 'VOLUNTARY') {
     next = appendLog(
       next,
       `📡 Révélation volontaire (0 PA dépensé) : ${spawned} Genestealer(s) prêts à agir (6 PA) !`,
-      'text-purple-400 font-bold',
+      'alien',
     );
   } else if (!canActThisTurn) {
     next = appendLog(
       next,
       `📡 Écho révélé après mouvement : ${spawned} Genestealer(s) déployés (0 PA ce tour).`,
-      'text-purple-300 font-bold',
+      'alienMuted',
     );
   } else {
     next = appendLog(
       next,
       `📡 Écho radar révélé : ${spawned} Genestealer(s) surgissent !`,
-      'text-purple-400 font-bold',
+      'alien',
     );
   }
 
@@ -143,7 +144,6 @@ export function convertBlipToStealers(
 
 export function checkMarineRevealBlips(
   state: GameState,
-  now = Date.now(),
 ): { state: GameState; sounds: SoundId[] } {
   let current = state;
   const sounds: SoundId[] = [];
@@ -151,7 +151,7 @@ export function checkMarineRevealBlips(
     const liveBlip = current.blips.find((b) => b.id === blip.id && b.alive);
     if (!liveBlip) continue;
     if (isBlipSpotted(current, liveBlip)) {
-      const res = convertBlipToStealers(current, liveBlip.id, true, 'REVEAL', now);
+      const res = convertBlipToStealers(current, liveBlip.id, true, 'REVEAL');
       current = res.state;
       sounds.push(...res.sounds);
     }
@@ -176,7 +176,6 @@ export function beginMarineTurnCore(
   deps: EngineDeps = {},
 ): { state: GameState; sounds: SoundId[] } {
   const rng = deps.rng ?? Math.random;
-  const now = deps.now ?? Date.now();
   const cpBonus = state.mission.balance?.cpBonus ?? 0;
   const cp = Math.min(8, rollD6(rng) + cpBonus);
 
@@ -201,8 +200,8 @@ export function beginMarineTurnCore(
     ),
   };
 
-  next = appendLog(next, `Tour ${next.turn} — Commandement : +${cp} PC.`, 'text-emerald-400');
-  return checkMarineRevealBlips(next, now);
+  next = appendLog(next, `Tour ${next.turn} — Commandement : +${cp} PC.`, 'turn');
+  return checkMarineRevealBlips(next);
 }
 
 export function initAiTurn(state: GameState): GameState {
@@ -228,7 +227,6 @@ export function initAiTurn(state: GameState): GameState {
 
 export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResult {
   const rng = deps.rng ?? Math.random;
-  const now = deps.now ?? Date.now();
 
   if (state.phase !== 'STEALERS' || !state.ai) {
     return { state, sounds: [], delayMs: 0, done: true };
@@ -261,7 +259,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
         (m) => m.id === marineId && m.alive && m.overwatch && !m.jammed,
       );
       if (marine && hasLineOfSight(current, marine.x, marine.y, marine.dir, target.x, target.y, 18)) {
-        const res = fireBolterAt(current, marine.id, target.id, true, { rng, now });
+        const res = fireBolterAt(current, marine.id, target.id, true, { rng });
         const nextState: GameState =
           res.state.phase === 'GAMEOVER' ? res.state : { ...res.state, ai };
         return {
@@ -280,7 +278,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
     ai.pendingMeleeMarineId = null;
 
     if (meleeMarineId) {
-      const res = resolveCloseAssault(current, meleeMarineId, stealerId, false, { rng, now });
+      const res = resolveCloseAssault(current, meleeMarineId, stealerId, false, { rng });
       const nextState: GameState =
         res.state.phase === 'GAMEOVER' ? res.state : { ...res.state, ai };
       return {
@@ -335,14 +333,16 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
         count: Math.floor(rng() * maxBlipSize) + 1,
         alive: true,
       });
-      current = appendEffect(current, {
-        type: 'RADAR_PING',
-        x: pos.x,
-        y: pos.y,
-        color: '#22c55e',
-        start: now,
-        expires: now + 600,
-      });
+      current = appendEffect(
+        current,
+        {
+          type: 'RADAR_PING',
+          x: pos.x,
+          y: pos.y,
+          color: '#22c55e',
+        },
+        600,
+      );
       sounds.push('PING');
     }
 
@@ -356,13 +356,13 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
       current = appendLog(
         current,
         `📡 Auspex : ${reinforceCount} nouvel(aux) écho(s) radar détecté(s).`,
-        'text-purple-300',
+        'radar',
       );
     } else if (desiredReinforce > 0 && unoccupiedEntries.length > 0 && freeEntries.length === 0) {
       current = appendLog(
         current,
         `👁️ Entrées Genestealers verrouillées en ligne de vue — aucun Blip ne peut apparaître.`,
-        'text-sky-300',
+        'tactic',
       );
     }
 
@@ -402,7 +402,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
         // Cas 1 : Révélation volontaire AVANT de dépenser le moindre PA
         const initPath = bfsPath(current, blip.x, blip.y, nearestInit.x, nearestInit.y, true);
         if (isBlipSpotted(current, blip) || (initPath && initPath.length - 1 <= 6)) {
-          const res = convertBlipToStealers(current, blip.id, true, 'VOLUNTARY', now);
+          const res = convertBlipToStealers(current, blip.id, true, 'VOLUNTARY');
           return {
             state: { ...res.state, ai },
             sounds: res.sounds,
@@ -448,7 +448,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
         ai.activeBlipAp -= 1;
 
         if (isBlipSpotted(current, blip)) {
-          const res = convertBlipToStealers(current, blip.id, false, 'MOVED_REVEAL', now);
+          const res = convertBlipToStealers(current, blip.id, false, 'MOVED_REVEAL');
           ai.activeBlipId = null;
           ai.activeBlipAp = 0;
           return {
@@ -481,9 +481,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
           current,
           blip.id,
           canAct,
-          canAct ? 'VOLUNTARY' : 'MOVED_REVEAL',
-          now,
-        );
+          canAct ? 'VOLUNTARY' : 'MOVED_REVEAL');
         ai.activeBlipId = null;
         ai.activeBlipAp = 0;
         return {
@@ -502,7 +500,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
       ai.activeBlipAp -= 1;
 
       if (isBlipSpotted(current, movedBlip)) {
-        const res = convertBlipToStealers(current, movedBlip.id, false, 'MOVED_REVEAL', now);
+        const res = convertBlipToStealers(current, movedBlip.id, false, 'MOVED_REVEAL');
         ai.activeBlipId = null;
         ai.activeBlipAp = 0;
         return {
@@ -604,7 +602,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
           return stepAiTurn({ ...current, ai }, deps);
         }
 
-        const res = resolveCloseAssault(current, nearest.id, st.id, false, { rng, now });
+        const res = resolveCloseAssault(current, nearest.id, st.id, false, { rng });
         const nextState: GameState =
           res.state.phase === 'GAMEOVER' ? res.state : { ...res.state, ai };
         return {
@@ -720,7 +718,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
     return { state: current, sounds: [], delayMs: 0, done: true };
   }
 
-  const nextMarineTurn = beginMarineTurnCore(current, { rng, now });
+  const nextMarineTurn = beginMarineTurnCore(current, { rng });
   return {
     state: nextMarineTurn.state,
     sounds: nextMarineTurn.sounds,

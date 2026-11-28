@@ -20,29 +20,29 @@ const fixedRng = () => 0.5; // rollD6 -> 4
 
 describe('engine: PA/PC management, doors, timer and victory conditions', () => {
   it('enforces PA costs for door opening, forward/backward movement, turning, guard, overwatch and CP spending', () => {
-    const init = startMission(createInitialState(0), 0, true, { rng: fixedRng, now: 1000 }).state;
+    const init = startMission(createInitialState(0), 0, true, { rng: fixedRng }).state;
     // Lorenzo (m1) commence en (4,8) face Est, 4 PA, CP = 4
     expect(init.cp).toBe(4);
     expect(init.marines[0].ap).toBe(4);
 
     // Ouvrir la porte devant (4,8)|(5,8) -> 1 PA
-    const s1 = marineToggleDoor(init, null, { now: 1100 }).state;
+    const s1 = marineToggleDoor(init, null).state;
     expect(s1.doors[getEdgeKey(4, 8, 5, 8)].open).toBe(true);
     expect(s1.marines[0].ap).toBe(3);
 
     // Avancer FWD vers (5,8) -> 1 PA
-    const s2 = marineMove(s1, 'FWD', { now: 1200 }).state;
+    const s2 = marineMove(s1, 'FWD').state;
     expect(s2.marines[0].x).toBe(5);
     expect(s2.marines[0].y).toBe(8);
     expect(s2.marines[0].ap).toBe(2);
 
     // Reculer BACK vers (4,8) -> 2 PA
-    const s3 = marineMove(s2, 'BACK', { now: 1300 }).state;
+    const s3 = marineMove(s2, 'BACK').state;
     expect(s3.marines[0].x).toBe(4);
     expect(s3.marines[0].ap).toBe(0);
 
     // À 0 PA, pivoter est refusé
-    const deniedTurn = marineTurn(s3, 1, { now: 1400 });
+    const deniedTurn = marineTurn(s3, 1);
     expect(deniedTurn.toast).toContain('1 PA');
     expect(deniedTurn.state.marines[0].dir).toBe(1);
 
@@ -62,7 +62,7 @@ describe('engine: PA/PC management, doors, timer and victory conditions', () => 
   });
 
   it('unjams a jammed storm bolter for 1 PA', () => {
-    const base = startMission(createInitialState(0), 0, true, { rng: fixedRng, now: 1000 }).state;
+    const base = startMission(createInitialState(0), 0, true, { rng: fixedRng }).state;
     const jammed: GameState = {
       ...base,
       marines: base.marines.map((m) => (m.id === 'm1' ? { ...m, jammed: true, ap: 2 } : m)),
@@ -74,7 +74,7 @@ describe('engine: PA/PC management, doors, timer and victory conditions', () => 
   });
 
   it('triggers Mission I victory when Frère Zael flames the Control Room and defeat if Zael dies', () => {
-    const base = startMission(createInitialState(0), 0, true, { rng: fixedRng, now: 1000 }).state;
+    const base = startMission(createInitialState(0), 0, true, { rng: fixedRng }).state;
     const doorKey = getEdgeKey(15, 2, 15, 3);
     const ready: GameState = {
       ...base,
@@ -85,18 +85,18 @@ describe('engine: PA/PC management, doors, timer and victory conditions', () => 
     };
 
     // Tir de lance-flammes sur (15,2) (Salle de Contrôle, tuile 3) -> Victoire immédiate
-    const win = fireFlamerAt(ready, 'm2', 15, 2, { rng: fixedRng, now: 2000 }).state;
+    const win = fireFlamerAt(ready, 'm2', 15, 2, { rng: fixedRng }).state;
     expect(win.phase).toBe('GAMEOVER');
     expect(win.gameOver?.victory).toBe(true);
 
     // Mort de Frère Zael en Mission I -> Défaite immédiate même si 4 autres Marines vivent
-    const loss = killMarine(base, 'm2', 'tué en test', 2000).state;
+    const loss = killMarine(base, 'm2', 'tué en test').state;
     expect(loss.phase).toBe('GAMEOVER');
     expect(loss.gameOver?.victory).toBe(false);
   });
 
   it('handles Mission III C.A.T. pickup, drop on death, and extraction victory', () => {
-    const base = startMission(createInitialState(2), 2, true, { rng: fixedRng, now: 1000 }).state;
+    const base = startMission(createInitialState(2), 2, true, { rng: fixedRng }).state;
     // Placer Lorenzo (m1) juste à côté du C.A.T. (14,6) -> en (13,6) face Est
     const nearCat: GameState = {
       ...base,
@@ -105,12 +105,12 @@ describe('engine: PA/PC management, doors, timer and victory conditions', () => 
       ),
     };
 
-    const picked = marineMove(nearCat, 'FWD', { now: 1100 });
+    const picked = marineMove(nearCat, 'FWD');
     expect(picked.state.catPos).toBeNull();
     expect(picked.state.marines[0].hasCat).toBe(true);
 
     // Si le porteur meurt, le C.A.T. tombe au sol à sa position
-    const dropped = killMarine(picked.state, 'm1', 'tombé au combat', 1200).state;
+    const dropped = killMarine(picked.state, 'm1', 'tombé au combat').state;
     expect(dropped.catPos).toEqual({ x: 14, y: 6 });
 
     // Si un porteur entre dans la zone d'extraction (tuile 4 en (2,6)), victoire immédiate !
@@ -127,13 +127,13 @@ describe('engine: PA/PC management, doors, timer and victory conditions', () => 
             : m,
       ),
     };
-    const extracted = marineMove(atExitDoor, 'FWD', { now: 1300 }).state;
+    const extracted = marineMove(atExitDoor, 'FWD').state;
     expect(extracted.phase).toBe('GAMEOVER');
     expect(extracted.gameOver?.victory).toBe(true);
   });
 
   it('auto-ends Marine turn when the 3-minute hourglass reaches zero', () => {
-    const base = startMission(createInitialState(0), 0, true, { rng: fixedRng, now: 1000 }).state;
+    const base = startMission(createInitialState(0), 0, true, { rng: fixedRng }).state;
     const almostOut: GameState = { ...base, timeLeft: 1 };
     const res = tickTimer(almostOut);
     expect(res.state.phase).toBe('STEALERS');
@@ -142,7 +142,7 @@ describe('engine: PA/PC management, doors, timer and victory conditions', () => 
   });
 
   it('triggers Mission II victory when reaching 10 Genestealer kills', () => {
-    const base = startMission(createInitialState(1), 1, true, { rng: fixedRng, now: 1000 }).state;
+    const base = startMission(createInitialState(1), 1, true, { rng: fixedRng }).state;
     const doorKey = getEdgeKey(2, 6, 3, 6);
     const state: GameState = {
       ...base,
@@ -154,7 +154,6 @@ describe('engine: PA/PC management, doors, timer and victory conditions', () => 
     // Tir qui touche sur 6 -> 10e kill -> victoire Mission II
     const res = fireBolterAt(state, 'm1', 's_last', false, {
       rng: () => 5.5 / 6,
-      now: 2500,
     });
     expect(res.state.kills).toBe(10);
     expect(res.state.phase).toBe('GAMEOVER');
@@ -170,7 +169,7 @@ describe('engine: PA/PC management, doors, timer and victory conditions', () => 
         timerEnabled: true,
         customNames: { L: 'Capitaine Tycho', Z: 'Frère Ignis' },
       },
-      { rng: fixedRng, now: 1000 },
+      { rng: fixedRng },
     ).state;
 
     expect(started.marines[0].name).toBe('Capitaine Tycho');
@@ -193,7 +192,7 @@ describe('engine: PA/PC management, doors, timer and victory conditions', () => 
     const guarded = marineGuard(renamed).state;
     expect(guarded.logs[0].msg).toContain('Sgt. Dante');
 
-    const loss = killMarine(renamed, 'm2', 'tué en test', 2000).state;
+    const loss = killMarine(renamed, 'm2', 'tué en test').state;
     expect(loss.gameOver?.message).toContain('Frère Pyros');
   });
 });

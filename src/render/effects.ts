@@ -1,5 +1,5 @@
 import { dirToAngle } from '../game/board';
-import type { GameState, Point } from '../game/types';
+import type { FxEvent, GameState, Point, VisualEffect } from '../game/types';
 
 export interface RenderAnimState {
   positions: Record<string, { x: number; y: number }>;
@@ -16,8 +16,46 @@ export interface ClickFeedback {
   expires: number;
 }
 
+/** Effets visuels horodatés et secousse d'écran en cours (état propre à l'UI). */
+export interface VisualTimeline {
+  effects: VisualEffect[];
+  shakeUntil: number;
+  shakeIntensity: number;
+}
+
+export function createVisualTimeline(): VisualTimeline {
+  return { effects: [], shakeUntil: 0, shakeIntensity: 0 };
+}
+
+/**
+ * Horodate les événements émis par le moteur et purge les effets expirés.
+ * Pure : renvoie la même référence si rien ne change.
+ */
+export function pushFxEvents(
+  timeline: VisualTimeline,
+  events: readonly FxEvent[],
+  now: number,
+): VisualTimeline {
+  const alive = timeline.effects.filter((e) => e.expires > now);
+  if (events.length === 0 && alive.length === timeline.effects.length) return timeline;
+  const effects = [...alive];
+  let { shakeUntil, shakeIntensity } = timeline;
+  if (shakeUntil <= now) shakeIntensity = 0;
+  for (const ev of events) {
+    if (ev.kind === 'EFFECT') {
+      effects.push({ ...ev.effect, start: now, expires: now + ev.durationMs });
+    } else {
+      shakeIntensity = Math.max(shakeIntensity, ev.intensity);
+      shakeUntil = Math.max(shakeUntil, now + ev.durationMs);
+    }
+  }
+  return { effects, shakeUntil, shakeIntensity };
+}
+
 export interface RenderUiOverlay {
   hoverTile: Point | null;
+  /** Effets visuels à dessiner (absents = aucun). */
+  visuals?: VisualTimeline;
   clickFeedback: ClickFeedback | null;
   reducedMotion: boolean;
   /** Clés précalculées `(kind, hashPalette)` par code Terminator (null = palette par défaut). */
@@ -115,24 +153,24 @@ export function updateRenderAnimations(
 
 export function applyShakeTransform(
   ctx: CanvasRenderingContext2D,
-  state: GameState,
+  visuals: Pick<VisualTimeline, 'shakeUntil' | 'shakeIntensity'>,
   now: number,
   reducedMotion = false,
 ): void {
   if (reducedMotion) return;
-  if (now < state.shakeUntil && state.shakeIntensity > 0) {
-    const mag = state.shakeIntensity * ((state.shakeUntil - now) / 260);
+  if (now < visuals.shakeUntil && visuals.shakeIntensity > 0) {
+    const mag = visuals.shakeIntensity * ((visuals.shakeUntil - now) / 260);
     ctx.translate((Math.random() - 0.5) * mag * 2, (Math.random() - 0.5) * mag * 2);
   }
 }
 
 export function drawEffects(
   ctx: CanvasRenderingContext2D,
-  state: GameState,
+  effects: readonly VisualEffect[],
   tileSize: number,
   now: number,
 ): void {
-  for (const ef of state.effects) {
+  for (const ef of effects) {
     if (ef.expires <= now) continue;
     const p = Math.min(
       1,

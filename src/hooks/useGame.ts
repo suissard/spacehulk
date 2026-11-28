@@ -20,6 +20,7 @@ import {
   saveSquadPaintConfig,
   type SquadPaintConfig,
 } from '../paint/storage';
+import { createVisualTimeline, pushFxEvents, type VisualTimeline } from '../render/effects';
 import { makeSpriteVariantKey, preloadTerminatorVariants } from '../render/sprites';
 import {
   getMissionProgressKey,
@@ -66,6 +67,8 @@ function writeOnboardingSeen(): void {
 
 interface ReducerState {
   game: GameState;
+  /** Effets visuels horodatés (tirs, flammes, textes flottants, secousse). */
+  visuals: VisualTimeline;
   lastSounds: SoundId[];
   lastToast: string | null;
   eventSeq: number;
@@ -88,9 +91,11 @@ function newGameSeed(): number {
 
 function reducer(prev: ReducerState, act: InternalAction): ReducerState {
   if (act.kind === 'STEP_AI') {
-    const res = applyAiStep(prev.game, act.now);
+    const res = applyAiStep(prev.game);
     return {
+      ...prev,
       game: res.state,
+      visuals: pushFxEvents(prev.visuals, res.fx, act.now),
       lastSounds: res.sounds,
       lastToast: null,
       eventSeq: prev.eventSeq + 1,
@@ -98,9 +103,11 @@ function reducer(prev: ReducerState, act: InternalAction): ReducerState {
     };
   }
 
-  const res = applyGameAction(prev.game, act.action, act.now);
+  const res = applyGameAction(prev.game, act.action);
   return {
+    ...prev,
     game: res.state,
+    visuals: pushFxEvents(prev.visuals, res.fx, act.now),
     lastSounds: res.sounds,
     lastToast: res.toast,
     eventSeq: prev.eventSeq + 1,
@@ -110,6 +117,8 @@ function reducer(prev: ReducerState, act: InternalAction): ReducerState {
 
 interface GameContextValue {
   state: GameState;
+  /** Effets visuels horodatés (tirs, flammes, textes flottants, secousse). */
+  visuals: VisualTimeline;
   progression: ProgressionData;
   paintConfig: SquadPaintConfig;
   terminatorVariantKeys: Readonly<Record<string, string | null>>;
@@ -154,6 +163,7 @@ const GameContext = createContext<GameContextValue | null>(null);
 export function GameProvider({ children }: { children: ReactNode }) {
   const [store, rawDispatch] = useReducer(reducer, undefined, () => ({
     game: createInitialState(0),
+    visuals: createVisualTimeline(),
     lastSounds: [],
     lastToast: null,
     eventSeq: 0,
@@ -443,6 +453,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     {
       value: {
         state: store.game,
+        visuals: store.visuals,
         progression,
         paintConfig,
         terminatorVariantKeys,

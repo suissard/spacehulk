@@ -17,6 +17,7 @@ import { Toasts } from './Toasts';
 export function Board() {
   const {
     state,
+    visuals,
     paintConfig,
     terminatorVariantKeys,
     turnBanner,
@@ -29,6 +30,7 @@ export function Board() {
   const wrapperRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stateRef = useRef(state);
+  const visualsRef = useRef(visuals);
   const paintConfigRef = useRef(paintConfig);
   const variantKeysRef = useRef(terminatorVariantKeys);
   const reducedMotionRef = useRef(reducedMotion);
@@ -43,11 +45,16 @@ export function Board() {
     clickFeedback: null,
     reducedMotion: false,
     terminatorVariantKeys: undefined,
+    visuals: undefined,
   });
 
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
+
+  useEffect(() => {
+    visualsRef.current = visuals;
+  }, [visuals]);
 
   useEffect(() => {
     paintConfigRef.current = paintConfig;
@@ -146,6 +153,7 @@ export function Board() {
           overlay.clickFeedback = clickFeedbackRef.current;
           overlay.reducedMotion = rm;
           overlay.terminatorVariantKeys = variantKeysRef.current;
+          overlay.visuals = visualsRef.current;
 
           renderGameCanvas(
             ctx,

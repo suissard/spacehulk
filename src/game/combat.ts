@@ -1,6 +1,6 @@
 import { getDirBetween, inBounds } from './board';
 import { canPassBetween, hasLineOfSight } from './pathfinding';
-import type { EngineDeps, GameState, Marine, SoundId, VisualEffect } from './types';
+import type { EngineDeps, GameState, LogTone, Marine, SoundId, VisualEffectSpec } from './types';
 
 export function rollD6(rng: () => number = Math.random): number {
   return Math.floor(rng() * 6) + 1;
@@ -38,12 +38,8 @@ export function getMeleeWinChance(
   return Math.round((wins / total) * 100);
 }
 
-export function appendLog(
-  state: GameState,
-  msg: string,
-  colorClass = 'text-slate-300',
-): GameState {
-  const entry = { id: state.nextLogId, msg, colorClass };
+export function appendLog(state: GameState, msg: string, tone: LogTone = 'neutral'): GameState {
+  const entry = { id: state.nextLogId, msg, tone };
   const logs = [entry, ...state.logs].slice(0, 50);
   return {
     ...state,
@@ -52,10 +48,15 @@ export function appendLog(
   };
 }
 
-export function appendEffect(state: GameState, effect: VisualEffect): GameState {
+/** Émet un effet visuel (horodaté ensuite par la couche UI). */
+export function appendEffect(
+  state: GameState,
+  effect: VisualEffectSpec,
+  durationMs: number,
+): GameState {
   return {
     ...state,
-    effects: [...state.effects, effect],
+    fx: [...state.fx, { kind: 'EFFECT', effect, durationMs }],
   };
 }
 
@@ -65,29 +66,15 @@ export function appendFloatingText(
   y: number,
   text: string,
   color: string,
-  now: number,
 ): GameState {
-  return appendEffect(state, {
-    type: 'TEXT',
-    x,
-    y,
-    text,
-    color,
-    start: now,
-    expires: now + 950,
-  });
+  return appendEffect(state, { type: 'TEXT', x, y, text, color }, 950);
 }
 
-export function withShake(
-  state: GameState,
-  intensity = 4,
-  duration = 220,
-  now = Date.now(),
-): GameState {
+/** Émet une secousse d'écran (fusionnée côté UI avec les secousses en cours). */
+export function withShake(state: GameState, intensity = 4, durationMs = 220): GameState {
   return {
     ...state,
-    shakeIntensity: Math.max(state.shakeIntensity, intensity),
-    shakeUntil: Math.max(state.shakeUntil, now + duration),
+    fx: [...state.fx, { kind: 'SHAKE', intensity, durationMs }],
   };
 }
 
@@ -135,7 +122,6 @@ export function killMarine(
   state: GameState,
   marineId: string,
   reason: string,
-  now = Date.now(),
 ): { state: GameState; sounds: SoundId[] } {
   const marine = state.marines.find((u) => u.id === marineId);
   if (!marine || !marine.alive) return { state, sounds: [] };
@@ -152,14 +138,14 @@ export function killMarine(
     catPos: droppedCat ? { x: marine.x, y: marine.y } : state.catPos,
   };
 
-  next = appendLog(next, `☠️ ${marine.name} est ${reason}`, 'text-red-500 font-bold');
-  next = appendFloatingText(next, marine.x, marine.y, '☠️ MORT', '#ef4444', now);
+  next = appendLog(next, `☠️ ${marine.name} est ${reason}`, 'death');
+  next = appendFloatingText(next, marine.x, marine.y, '☠️ MORT', '#ef4444');
 
   if (droppedCat) {
     next = appendLog(
       next,
       `⚠️ Le C.A.T. est tombé au sol en (${marine.x},${marine.y}) !`,
-      'text-cyan-400 font-bold',
+      'objective',
     );
   }
 
@@ -200,7 +186,6 @@ export function fireBolterAt(
   deps: EngineDeps = {},
 ): { state: GameState; sounds: SoundId[] } {
   const rng = deps.rng ?? Math.random;
-  const now = deps.now ?? Date.now();
   const marine = state.marines.find((u) => u.id === marineId && u.alive);
   const target = state.stealers.find((s) => s.id === targetId && s.alive);
   if (!marine || !target) return { state, sounds: [] };
@@ -227,27 +212,29 @@ export function fireBolterAt(
     }),
   };
 
-  next = appendEffect(next, {
-    type: 'LASER',
-    x1: marine.x,
-    y1: marine.y,
-    x2: target.x,
-    y2: target.y,
-    color: isOverwatch ? '#f59e0b' : '#ef4444',
-    hit: hit && !jammed,
-    start: now,
-    expires: now + 340,
-  });
+  next = appendEffect(
+    next,
+    {
+      type: 'LASER',
+      x1: marine.x,
+      y1: marine.y,
+      x2: target.x,
+      y2: target.y,
+      color: isOverwatch ? '#f59e0b' : '#ef4444',
+      hit: hit && !jammed,
+    },
+    340,
+  );
 
   if (jammed) {
     sounds.push('JAM');
-    next = withShake(next, 3, 180, now);
+    next = withShake(next, 3, 180);
     next = appendLog(
       next,
       `⚠️ ${marine.name} (Alerte) : [${d1},${d2}] DOUBLE — ENRAYEMENT !`,
-      'text-amber-400 font-bold',
+      'alert',
     );
-    next = appendFloatingText(next, marine.x, marine.y, 'ENRAYÉ !', '#f59e0b', now);
+    next = appendFloatingText(next, marine.x, marine.y, 'ENRAYÉ !', '#f59e0b');
   } else {
     sounds.push('BOLTER');
   }
@@ -259,21 +246,21 @@ export function fireBolterAt(
       stealers: next.stealers.map((s) => (s.id === target.id ? { ...s, alive: false } : s)),
       kills: next.kills + 1,
     };
-    next = withShake(next, 5, 220, now);
+    next = withShake(next, 5, 220);
     next = appendLog(
       next,
       `🎯 ${marine.name} ${isOverwatch ? '(Alerte)' : sustained ? '(Tir Soutenu)' : ''} abat un Xenos [${d1},${d2}] !`,
-      'text-emerald-400 font-bold',
+      'kill',
     );
-    next = appendFloatingText(next, target.x, target.y, 'ÉLIMINÉ !', '#22c55e', now);
+    next = appendFloatingText(next, target.x, target.y, 'ÉLIMINÉ !', '#22c55e');
     next = checkVictory(next);
   } else if (!jammed) {
     next = appendLog(
       next,
       `• ${marine.name} manque sa cible [${d1},${d2}] (${needed}+ requis).`,
-      'text-slate-400',
+      'muted',
     );
-    next = appendFloatingText(next, target.x, target.y, 'MANQUÉ', '#94a3b8', now);
+    next = appendFloatingText(next, target.x, target.y, 'MANQUÉ', '#94a3b8');
   }
 
   return { state: next, sounds };
@@ -287,7 +274,6 @@ export function fireFlamerAt(
   deps: EngineDeps = {},
 ): { state: GameState; sounds: SoundId[]; toast: string | null } {
   const rng = deps.rng ?? Math.random;
-  const now = deps.now ?? Date.now();
   const marine = state.marines.find((u) => u.id === marineId && u.alive);
   if (!marine) return { state, sounds: [], toast: null };
 
@@ -354,22 +340,24 @@ export function fireFlamerAt(
     kills: state.kills + killed,
   };
 
-  next = withShake(next, 7, 360, now);
-  next = appendEffect(next, {
-    type: 'FLAME_BURST',
-    x1: marine.x,
-    y1: marine.y,
-    x2: tx,
-    y2: ty,
-    start: now,
-    expires: now + 520,
-  });
+  next = withShake(next, 7, 360);
+  next = appendEffect(
+    next,
+    {
+      type: 'FLAME_BURST',
+      x1: marine.x,
+      y1: marine.y,
+      x2: tx,
+      y2: ty,
+    },
+    520,
+  );
   next = appendLog(
     next,
     `🔥 ${marine.name} embrase la zone (${tx},${ty}) ! ${killed} Xenos calciné(s).`,
-    'text-orange-400 font-bold',
+    'fire',
   );
-  next = appendFloatingText(next, tx, ty, '🔥 PURGE !', '#fb923c', now);
+  next = appendFloatingText(next, tx, ty, '🔥 PURGE !', '#fb923c');
 
   if (next.mission.winType === 'PURGE_ROOM' && purgedControlRoom) {
     next = triggerGameOver(
@@ -392,26 +380,27 @@ export function resolveCloseAssault(
   deps: EngineDeps = {},
 ): { state: GameState; sounds: SoundId[] } {
   const rng = deps.rng ?? Math.random;
-  const now = deps.now ?? Date.now();
   const marine = state.marines.find((u) => u.id === marineId && u.alive);
   const stealer = state.stealers.find((s) => s.id === stealerId && s.alive);
   if (!marine || !stealer) return { state, sounds: [] };
 
   const sounds: SoundId[] = ['MELEE'];
-  let next = withShake(state, 5, 240, now);
-  next = appendEffect(next, {
-    type: 'MELEE_SLASH',
-    x: (marine.x + stealer.x) / 2,
-    y: (marine.y + stealer.y) / 2,
-    start: now,
-    expires: now + 360,
-  });
+  let next = withShake(state, 5, 240);
+  next = appendEffect(
+    next,
+    {
+      type: 'MELEE_SLASH',
+      x: (marine.x + stealer.x) / 2,
+      y: (marine.y + stealer.y) / 2,
+    },
+    360,
+  );
 
   const attackDir = getDirBetween(marine.x, marine.y, stealer.x, stealer.y);
   const isFront = attackDir === marine.dir;
 
   if (!marineAttacked && !isFront && !marine.guard) {
-    const killed = killMarine(next, marine.id, 'massacré de flanc/dos au corps-à-corps !', now);
+    const killed = killMarine(next, marine.id, 'massacré de flanc/dos au corps-à-corps !');
     return { state: killed.state, sounds: [...sounds, ...killed.sounds] };
   }
 
@@ -440,25 +429,24 @@ export function resolveCloseAssault(
     next = appendLog(
       next,
       `⚔️ CàC : ${marine.name} (${mRoll}) pulvérise le Genestealer (${sRolls.join(',')}) !`,
-      'text-emerald-400 font-bold',
+      'kill',
     );
-    next = appendFloatingText(next, stealer.x, stealer.y, 'TUÉ !', '#22c55e', now);
+    next = appendFloatingText(next, stealer.x, stealer.y, 'TUÉ !', '#22c55e');
     next = checkVictory(next);
   } else if (sBest > mRoll) {
     const killed = killMarine(
       next,
       marine.id,
       `déchiqueté au CàC (${mRoll} vs ${sRolls.join(',')}) !`,
-      now,
     );
     return { state: killed.state, sounds: [...sounds, ...killed.sounds] };
   } else {
     next = appendLog(
       next,
       `⚔️ CàC : Égalité (${mRoll} vs ${sBest}) — combat indécis !`,
-      'text-amber-300',
+      'warning',
     );
-    next = appendFloatingText(next, marine.x, marine.y, 'ÉGALITÉ', '#f59e0b', now);
+    next = appendFloatingText(next, marine.x, marine.y, 'ÉGALITÉ', '#f59e0b');
   }
 
   return { state: next, sounds };

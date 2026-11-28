@@ -1,4 +1,5 @@
 import { useGame } from '../hooks/useGame';
+import { logToneClass } from '../utils/logTones';
 import { ModalDialog } from './ModalDialog';
 
 export function LogDialog() {
@@ -33,7 +34,7 @@ export function LogDialog() {
           <p className="text-[var(--text-muted)]">Aucun événement enregistré pour l&apos;instant.</p>
         ) : (
           state.logs.map((l) => (
-            <div key={l.id} className={`${l.colorClass} leading-snug`}>
+            <div key={l.id} className={`${logToneClass(l.tone)} leading-snug`}>
               {l.msg}
             </div>
           ))

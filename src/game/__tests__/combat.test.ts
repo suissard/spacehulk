@@ -19,7 +19,7 @@ function makeRng(rolls: number[]): () => number {
 }
 
 function makeOpenCorridorState(): GameState {
-  const base = startMission(createInitialState(0), 0, true, { rng: makeRng([3]), now: 1000 }).state;
+  const base = startMission(createInitialState(0), 0, true, { rng: makeRng([3]) }).state;
   const d1 = getEdgeKey(4, 8, 5, 8);
   const d2 = getEdgeKey(7, 8, 8, 8);
   return {
@@ -40,14 +40,14 @@ describe('combat resolution (bolter, flamer, close assault)', () => {
     };
 
     // 1er tir : [5, 4] -> manque (6+ requis), mais verrouille sustainedTarget = 's1'
-    const shot1 = fireBolterAt(state, 'm1', 's1', false, { rng: makeRng([5, 4]), now: 2000 });
+    const shot1 = fireBolterAt(state, 'm1', 's1', false, { rng: makeRng([5, 4]) });
     const lorenzo1 = shot1.state.marines.find((m) => m.id === 'm1')!;
     expect(lorenzo1.ap).toBe(3);
     expect(lorenzo1.sustainedTarget).toBe('s1');
     expect(shot1.state.stealers[0].alive).toBe(true);
 
     // 2e tir sur la même cible : [5, 2] -> touche grâce au Tir Soutenu (5+ requis) !
-    const shot2 = fireBolterAt(shot1.state, 'm1', 's1', false, { rng: makeRng([5, 2]), now: 2100 });
+    const shot2 = fireBolterAt(shot1.state, 'm1', 's1', false, { rng: makeRng([5, 2]) });
     expect(shot2.state.stealers[0].alive).toBe(false);
     expect(shot2.state.kills).toBe(1);
     expect(shot2.sounds).toContain('BOLTER');
@@ -62,7 +62,7 @@ describe('combat resolution (bolter, flamer, close assault)', () => {
       stealers: [{ id: 's1', x: 9, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
     };
 
-    const res = fireBolterAt(state, 'm1', 's1', true, { rng: makeRng([6, 6]), now: 3000 });
+    const res = fireBolterAt(state, 'm1', 's1', true, { rng: makeRng([6, 6]) });
     const lorenzo = res.state.marines.find((m) => m.id === 'm1')!;
     expect(lorenzo.ap).toBe(2); // Alerte ne consomme pas de PA
     expect(lorenzo.jammed).toBe(true);
@@ -88,7 +88,7 @@ describe('combat resolution (bolter, flamer, close assault)', () => {
 
     // La boucle (dy=-1..1, dx=-1..1) visite (7,7) avant (6,8) :
     // s2 (7,7) roule 1 (survit), s1 (6,8) roule 2 (tué sur 2+), b99 (count=3) calciné automatiquement
-    const res = fireFlamerAt(state, 'm2', 6, 8, { rng: makeRng([1, 2]), now: 4000 });
+    const res = fireFlamerAt(state, 'm2', 6, 8, { rng: makeRng([1, 2]) });
     const zael = res.state.marines.find((m) => m.id === 'm2')!;
     expect(res.toast).toBeNull();
     expect(zael.ap).toBe(2);
@@ -113,7 +113,7 @@ describe('combat resolution (bolter, flamer, close assault)', () => {
       stealers: [{ id: 's1', x: 5, y: 8, dir: 1, ap: 6, actedThisTurn: false, alive: true }],
     };
 
-    const res = resolveCloseAssault(state, 'm3', 's1', false, { rng: makeRng([6, 1, 1, 1]), now: 5000 });
+    const res = resolveCloseAssault(state, 'm3', 's1', false, { rng: makeRng([6, 1, 1, 1]) });
     expect(res.state.marines.find((m) => m.id === 'm3')!.alive).toBe(false);
     expect(res.state.stealers[0].alive).toBe(true);
   });
@@ -132,7 +132,6 @@ describe('combat resolution (bolter, flamer, close assault)', () => {
     // Lorenzo roule [2, 6] (+1 -> 7) vs Genestealer [6, 5, 4] (max 6) -> Lorenzo gagne et se tourne vers Nord (0)
     const res = resolveCloseAssault(state, 'm1', 's1', false, {
       rng: makeRng([2, 6, 6, 5, 4]),
-      now: 5100,
     });
     const lorenzo = res.state.marines.find((m) => m.id === 'm1')!;
     expect(lorenzo.alive).toBe(true);
@@ -166,7 +165,6 @@ describe('combat resolution (bolter, flamer, close assault)', () => {
     // Marine roule 5 vs Genestealer [5, 3, 2] (max 5) -> égalité
     const res = resolveCloseAssault(state, 'm3', 's1', true, {
       rng: makeRng([5, 5, 3, 2]),
-      now: 5200,
     });
     expect(res.state.marines.find((m) => m.id === 'm3')!.alive).toBe(true);
     expect(res.state.stealers[0].alive).toBe(true);

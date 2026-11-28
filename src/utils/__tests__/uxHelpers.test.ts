@@ -18,7 +18,6 @@ const fixedRng = () => 0.5;
 function makeMissionState(missionIndex = 0): GameState {
   return startMission(createInitialState(missionIndex), missionIndex, true, {
     rng: fixedRng,
-    now: 1000,
   }).state;
 }
 

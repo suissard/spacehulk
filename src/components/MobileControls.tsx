@@ -7,6 +7,7 @@ import {
 } from '../game/pathfinding';
 import type { MoveType } from '../game/types';
 import { useGame } from '../hooks/useGame';
+import { logToneClass } from '../utils/logTones';
 import {
   explainActionUnavailable,
   getSquadRemainingAp,
@@ -324,7 +325,7 @@ export function MobileControls() {
         </div>
         <div className="flex-1 overflow-y-auto space-y-1.5 text-xs pr-1">
           {state.logs.map((l) => (
-            <div key={l.id} className={`${l.colorClass} leading-snug`}>
+            <div key={l.id} className={`${logToneClass(l.tone)} leading-snug`}>
               {l.msg}
             </div>
           ))}

@@ -10,6 +10,7 @@ import { getMarineStatusInfo } from '../utils/uxHelpers';
 import { drawBoardLayers } from './drawBoard';
 import {
   applyShakeTransform,
+  createVisualTimeline,
   drawClickFeedback,
   drawEffects,
   type RenderAnimState,
@@ -343,7 +344,8 @@ export function renderGameCanvas(
   const reducedMotion = overlay?.reducedMotion ?? false;
   ctx.clearRect(0, 0, canvasWidth, canvasHeight);
   ctx.save();
-  applyShakeTransform(ctx, state, now, reducedMotion);
+  const visuals = overlay?.visuals ?? createVisualTimeline();
+  applyShakeTransform(ctx, visuals, now, reducedMotion);
 
   const threats: AllEnemyThreats =
     state.showEnemyRange && state.started
@@ -395,7 +397,7 @@ export function renderGameCanvas(
   drawTargetBadges(ctx, state, anim, tileSize);
 
   // 9. Effets visuels animés & retour de clic plateau
-  drawEffects(ctx, state, tileSize, now);
+  drawEffects(ctx, visuals.effects, tileSize, now);
   drawClickFeedback(ctx, overlay?.clickFeedback ?? null, tileSize, now, reducedMotion);
 
   ctx.restore();

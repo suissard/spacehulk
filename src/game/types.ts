@@ -139,56 +139,50 @@ export type SoundId =
   | 'MELEE'
   | 'SCREECH';
 
-export type VisualEffect =
-  | {
-      type: 'LASER';
-      x1: number;
-      y1: number;
-      x2: number;
-      y2: number;
-      color: string;
-      hit: boolean;
-      start: number;
-      expires: number;
-    }
-  | {
-      type: 'FLAME_BURST';
-      x1: number;
-      y1: number;
-      x2: number;
-      y2: number;
-      start: number;
-      expires: number;
-    }
-  | {
-      type: 'MELEE_SLASH';
-      x: number;
-      y: number;
-      start: number;
-      expires: number;
-    }
-  | {
-      type: 'RADAR_PING';
-      x: number;
-      y: number;
-      color: string;
-      start: number;
-      expires: number;
-    }
-  | {
-      type: 'TEXT';
-      x: number;
-      y: number;
-      text: string;
-      color: string;
-      start: number;
-      expires: number;
-    };
+/** Description d'un effet visuel, sans horodatage (le moteur ne connaît pas l'horloge). */
+export type VisualEffectSpec =
+  | { type: 'LASER'; x1: number; y1: number; x2: number; y2: number; color: string; hit: boolean }
+  | { type: 'FLAME_BURST'; x1: number; y1: number; x2: number; y2: number }
+  | { type: 'MELEE_SLASH'; x: number; y: number }
+  | { type: 'RADAR_PING'; x: number; y: number; color: string }
+  | { type: 'TEXT'; x: number; y: number; text: string; color: string };
+
+/** Effet visuel horodaté par la couche UI au moment où l'événement est reçu. */
+export type VisualEffect = VisualEffectSpec & { start: number; expires: number };
+
+/**
+ * Événement visuel émis par le moteur. Il transite par `GameState.fx` le temps d'une
+ * action, puis la couche UI le retire de l'état et l'horodate (voir `applyGameAction`).
+ */
+export type FxEvent =
+  | { kind: 'EFFECT'; effect: VisualEffectSpec; durationMs: number }
+  | { kind: 'SHAKE'; intensity: number; durationMs: number };
+
+/** Ton sémantique d'une entrée de journal (la couleur est choisie par l'UI). */
+export type LogTone =
+  | 'neutral'
+  | 'muted'
+  | 'title'
+  | 'alert'
+  | 'command'
+  | 'warning'
+  | 'kill'
+  | 'turn'
+  | 'repair'
+  | 'death'
+  | 'danger'
+  | 'alien'
+  | 'alienMuted'
+  | 'radar'
+  | 'objective'
+  | 'door'
+  | 'tactic'
+  | 'fire';
 
 export interface LogEntry {
   id: number;
   msg: string;
-  colorClass: string;
+  tone: LogTone;
 }
 
 export interface GameOverInfo {
@@ -232,9 +226,8 @@ export interface GameState {
   stealers: Stealer[];
   blips: Blip[];
   showEnemyRange: boolean;
-  effects: VisualEffect[];
-  shakeUntil: number;
-  shakeIntensity: number;
+  /** Événements visuels transitoires de la dernière action (vidés par `applyGameAction`). */
+  fx: FxEvent[];
   logs: LogEntry[];
   nextEntityId: number;
   nextLogId: number;
@@ -246,7 +239,6 @@ export interface GameState {
 
 export interface EngineDeps {
   rng?: () => number;
-  now?: number;
 }
 
 export interface ActionResult {

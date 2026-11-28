@@ -30,6 +30,7 @@ import {
 import type {
   ActionResult,
   AiStepResult,
+  FxEvent,
   Direction,
   EngineDeps,
   GameAction,
@@ -79,9 +80,7 @@ export function createInitialState(
     stealers: [],
     blips: [],
     showEnemyRange: true,
-    effects: [],
-    shakeUntil: 0,
-    shakeIntensity: 0,
+    fx: [],
     logs: [],
     nextEntityId: 1,
     nextLogId: 1,
@@ -120,7 +119,6 @@ export function startMission(
   customNames?: Record<string, string>,
 ): ActionResult {
   const rng = deps.rng ?? Math.random;
-  const now = deps.now ?? Date.now();
   const mission = missionOverride ?? getMissionByIndex(missionIndex);
   const board = buildBoardFromMission(mission);
   const maxBlipSize = mission.balance?.maxBlipSize ?? 3;
@@ -169,9 +167,7 @@ export function startMission(
     marines,
     stealers: [],
     blips: [],
-    effects: [],
-    shakeUntil: 0,
-    shakeIntensity: 0,
+    fx: [],
     logs: [],
     nextEntityId,
     nextLogId: 1,
@@ -198,8 +194,8 @@ export function startMission(
     }
   }
 
-  next = appendLog(next, `=== ${mission.code} : ${mission.title} ===`, 'text-amber-400 font-bold');
-  const turnRes = beginMarineTurnCore(next, { rng, now });
+  next = appendLog(next, `=== ${mission.code} : ${mission.title} ===`, 'title');
+  const turnRes = beginMarineTurnCore(next, { rng });
   return ok(turnRes.state, ['PING', ...turnRes.sounds]);
 }
 
@@ -230,7 +226,6 @@ export function selectMarine(state: GameState, marineId: string): ActionResult {
 export function marineMove(
   state: GameState,
   moveType: MoveType,
-  deps: EngineDeps = {},
 ): ActionResult {
   if (state.phase !== 'MARINES' || state.isAnimating) return ok(state);
   const m = getSelectedMarine(state);
@@ -274,7 +269,7 @@ export function marineMove(
   };
 
   if (pickedCat) {
-    next = appendLog(next, `${m.name} récupère l'unité C.A.T. !`, 'text-cyan-400 font-bold');
+    next = appendLog(next, `${m.name} récupère l'unité C.A.T. !`, 'objective');
   }
 
   const movedMarine = next.marines.find((u) => u.id === m.id)!;
@@ -283,14 +278,13 @@ export function marineMove(
     return ok(next, sounds, toast);
   }
 
-  const reveal = checkMarineRevealBlips(next, deps.now ?? Date.now());
+  const reveal = checkMarineRevealBlips(next);
   return ok(reveal.state, [...sounds, ...reveal.sounds], toast);
 }
 
 export function marineTurn(
   state: GameState,
   deltaDir: -1 | 1,
-  deps: EngineDeps = {},
 ): ActionResult {
   if (state.phase !== 'MARINES' || state.isAnimating) return ok(state);
   const cost = TURN_COST;
@@ -316,14 +310,13 @@ export function marineTurn(
     ),
   };
 
-  const reveal = checkMarineRevealBlips(next, deps.now ?? Date.now());
+  const reveal = checkMarineRevealBlips(next);
   return ok(reveal.state, ['STEP', ...reveal.sounds]);
 }
 
 export function marineToggleDoor(
   state: GameState,
   targetDoorKey?: string | null,
-  deps: EngineDeps = {},
 ): ActionResult {
   if (state.phase !== 'MARINES' || state.isAnimating) return ok(state);
   const m = getSelectedMarine(state);
@@ -357,10 +350,10 @@ export function marineToggleDoor(
   next = appendLog(
     next,
     `${m.name} ${toggledOpen ? 'ouvre' : 'ferme'} une porte blindée.`,
-    'text-cyan-300',
+    'door',
   );
 
-  const reveal = checkMarineRevealBlips(next, deps.now ?? Date.now());
+  const reveal = checkMarineRevealBlips(next);
   return ok(reveal.state, ['DOOR', ...reveal.sounds]);
 }
 
@@ -378,7 +371,7 @@ export function marineOverwatch(state: GameState): ActionResult {
       u.id === m.id ? { ...u, ap: u.ap - 2, overwatch: true, guard: false } : u,
     ),
   };
-  next = appendLog(next, `${m.name} passe en État d'Alerte.`, 'text-amber-300');
+  next = appendLog(next, `${m.name} passe en État d'Alerte.`, 'warning');
   return ok(next, ['PING']);
 }
 
@@ -395,7 +388,7 @@ export function marineGuard(state: GameState): ActionResult {
       u.id === m.id ? { ...u, ap: u.ap - 2, guard: true, overwatch: false } : u,
     ),
   };
-  next = appendLog(next, `${m.name} adopte la Position de Garde.`, 'text-sky-300');
+  next = appendLog(next, `${m.name} adopte la Position de Garde.`, 'tactic');
   return ok(next, ['STEP']);
 }
 
@@ -411,7 +404,7 @@ export function marineUnjam(state: GameState): ActionResult {
       u.id === m.id ? { ...u, ap: u.ap - 1, jammed: false } : u,
     ),
   };
-  next = appendLog(next, `${m.name} désenraye son Fulgurant.`, 'text-emerald-300');
+  next = appendLog(next, `${m.name} désenraye son Fulgurant.`, 'repair');
   return ok(next, ['DOOR']);
 }
 
@@ -426,18 +419,15 @@ export function spendCommandPoint(state: GameState): ActionResult {
     cp: state.cp - 1,
     marines: state.marines.map((u) => (u.id === m.id ? { ...u, ap: u.ap + 1 } : u)),
   };
-  next = appendLog(next, `+1 PA attribué à ${m.name} (1 PC).`, 'text-amber-400');
+  next = appendLog(next, `+1 PA attribué à ${m.name} (1 PC).`, 'command');
   return ok(next, ['PING']);
 }
 
-function finalizeMarineCombat(
-  res: { state: GameState; sounds: SoundId[] },
-  now: number,
-): ActionResult {
+function finalizeMarineCombat(res: { state: GameState; sounds: SoundId[] }): ActionResult {
   if (res.state.phase !== 'MARINES') {
     return ok(res.state, res.sounds);
   }
-  const reveal = checkMarineRevealBlips(res.state, now);
+  const reveal = checkMarineRevealBlips(res.state);
   return ok(reveal.state, [...res.sounds, ...reveal.sounds]);
 }
 
@@ -460,7 +450,7 @@ export function marineFireButton(state: GameState, deps: EngineDeps = {}): Actio
       marines: state.marines.map((u) => (u.id === m.id ? { ...u, ap: u.ap - 1 } : u)),
     };
     const res = resolveCloseAssault(spent, m.id, frontStealer.id, true, deps);
-    return finalizeMarineCombat(res, deps.now ?? Date.now());
+    return finalizeMarineCombat(res);
   }
 
   if (m.isFlamer) {
@@ -490,7 +480,7 @@ export function marineFireButton(state: GameState, deps: EngineDeps = {}): Actio
   }
 
   const res = fireBolterAt(state, m.id, visibleStealers[0].id, false, deps);
-  return finalizeMarineCombat(res, deps.now ?? Date.now());
+  return finalizeMarineCombat(res);
 }
 
 export function handleCanvasClick(
@@ -530,7 +520,7 @@ export function handleCanvasClick(
           marines: state.marines.map((u) => (u.id === sel.id ? { ...u, ap: u.ap - 1 } : u)),
         };
         const res = resolveCloseAssault(spent, sel.id, clickedStealer.id, true, deps);
-        return finalizeMarineCombat(res, deps.now ?? Date.now());
+        return finalizeMarineCombat(res);
       }
       return ok(state, [], "1 PA requis pour l'assaut.");
     }
@@ -541,7 +531,7 @@ export function handleCanvasClick(
       hasLineOfSight(state, sel.x, sel.y, sel.dir, x, y, 18)
     ) {
       const res = fireBolterAt(state, sel.id, clickedStealer.id, false, deps);
-      return finalizeMarineCombat(res, deps.now ?? Date.now());
+      return finalizeMarineCombat(res);
     }
   }
 
@@ -552,12 +542,12 @@ export function handleCanvasClick(
     sel.y + DIR_DY[sel.dir] === y &&
     !frontDoor.open
   ) {
-    return marineToggleDoor(state, getEdgeKey(sel.x, sel.y, x, y), deps);
+    return marineToggleDoor(state, getEdgeKey(sel.x, sel.y, x, y));
   }
 
   const moveOpt = getMarineMoveOptions(state, sel).find((o) => o.x === x && o.y === y);
   if (moveOpt) {
-    return marineMove(state, moveOpt.type, deps);
+    return marineMove(state, moveOpt.type);
   }
 
   return ok(state);
@@ -575,7 +565,7 @@ export function tickTimer(state: GameState): ActionResult {
     let next = appendLog(
       { ...state, timeLeft: 0 },
       '⏱ Temps écoulé — Phase Genestealer !',
-      'text-red-400 font-bold',
+      'danger',
     );
     next = initAiTurn(next);
     return ok(next, [], '⏱ Sablier écoulé ! Fin automatique du tour Marine.');
@@ -605,11 +595,11 @@ export function dispatchGameAction(
     case 'SELECT_MARINE':
       return selectMarine(state, action.marineId);
     case 'MOVE_MARINE':
-      return marineMove(state, action.moveType, deps);
+      return marineMove(state, action.moveType);
     case 'TURN_MARINE':
-      return marineTurn(state, action.deltaDir, deps);
+      return marineTurn(state, action.deltaDir);
     case 'TOGGLE_DOOR':
-      return marineToggleDoor(state, action.doorKey, deps);
+      return marineToggleDoor(state, action.doorKey);
     case 'OVERWATCH':
       return marineOverwatch(state);
     case 'GUARD':
@@ -639,37 +629,46 @@ export function dispatchGameAction(
   }
 }
 
+export interface AppliedActionResult extends ActionResult {
+  /** Événements visuels émis par l'action, retirés de l'état. */
+  fx: FxEvent[];
+}
+
+export interface AppliedAiStepResult extends AiStepResult {
+  fx: FxEvent[];
+}
+
 /**
- * Exécute `fn` avec un PRNG tiré de `state.rngState` et réinjecte l'état final du PRNG
- * dans le résultat. Si aucun dé n'a été lancé, le résultat est renvoyé tel quel
- * (préserve l'identité référentielle des no-op).
+ * Exécute `fn` avec un PRNG tiré de `state.rngState`, réinjecte l'état final du PRNG
+ * et sort les événements visuels (`fx`) de l'état. Si rien n'a changé de ce côté,
+ * l'état résultat est renvoyé tel quel (préserve l'identité référentielle des no-op).
  */
 function withGameRng<R extends { state: GameState }>(
   state: GameState,
-  now: number,
   fn: (deps: Required<EngineDeps>) => R,
-): R {
+): R & { fx: FxEvent[] } {
   const stream = createRngStream(state.rngState);
-  const res = fn({ rng: stream.next, now });
+  const res = fn({ rng: stream.next });
   const rngState = stream.getState();
-  if (rngState === res.state.rngState) return res;
-  return { ...res, state: { ...res.state, rngState } };
+  const fx = res.state.fx;
+  if (rngState === res.state.rngState && fx.length === 0) return { ...res, fx };
+  return { ...res, fx, state: { ...res.state, rngState, fx: [] } };
 }
 
 /**
  * Point d'entrée pur pour la couche UI : aucun appel à `Math.random` ni `Date.now`.
- * `now` ne sert qu'à horodater les effets visuels ; les dés viennent de `state.rngState`
- * (réensemencé par `action.seed` au lancement d'une mission).
+ * Les dés viennent de `state.rngState` (réensemencé par `action.seed` au lancement
+ * d'une mission) ; les effets visuels sont renvoyés à part, à horodater par l'appelant.
  */
-export function applyGameAction(state: GameState, action: GameAction, now: number): ActionResult {
+export function applyGameAction(state: GameState, action: GameAction): AppliedActionResult {
   const base =
     action.type === 'START_MISSION' && action.seed !== undefined
       ? { ...state, rngState: seedRngState(action.seed) }
       : state;
-  return withGameRng(base, now, (deps) => dispatchGameAction(base, action, deps));
+  return withGameRng(base, (deps) => dispatchGameAction(base, action, deps));
 }
 
 /** Équivalent pur de `stepAiTurn` pour la couche UI. */
-export function applyAiStep(state: GameState, now: number): AiStepResult {
-  return withGameRng(state, now, (deps) => stepAiTurn(state, deps));
+export function applyAiStep(state: GameState): AppliedAiStepResult {
+  return withGameRng(state, (deps) => stepAiTurn(state, deps));
 }
