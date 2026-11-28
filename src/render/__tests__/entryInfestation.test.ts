@@ -1,0 +1,193 @@
+import { describe, expect, it, vi } from 'vitest';
+import { buildBoardFromMission } from '../../game/board';
+import { createInitialState, startMission } from '../../game/engine';
+import { generateMission } from '../../game/generator';
+import { MISSIONS } from '../../game/missions';
+import { computeAllEnemyThreats } from '../../game/pathfinding';
+import { drawBoardLayers } from '../drawBoard';
+import { createRenderAnimState } from '../effects';
+import {
+  drawDisabledEntryEyes,
+  drawEntryInfestationAround,
+  drawEntryTileVisual,
+  generateEntryInfestation,
+  getEntryPointDirection,
+  getEntryPointDirections,
+} from '../entryInfestation';
+
+function makeMockCtx() {
+  const gradient = { addColorStop: vi.fn() };
+  return {
+    save: vi.fn(),
+    restore: vi.fn(),
+    translate: vi.fn(),
+    rotate: vi.fn(),
+    beginPath: vi.fn(),
+    closePath: vi.fn(),
+    rect: vi.fn(),
+    clip: vi.fn(),
+    arc: vi.fn(),
+    ellipse: vi.fn(),
+    moveTo: vi.fn(),
+    lineTo: vi.fn(),
+    quadraticCurveTo: vi.fn(),
+    fill: vi.fn(),
+    stroke: vi.fn(),
+    fillRect: vi.fn(),
+    strokeRect: vi.fn(),
+    fillText: vi.fn(),
+    setLineDash: vi.fn(),
+    createRadialGradient: vi.fn(() => gradient),
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    lineCap: 'butt',
+    lineDashOffset: 0,
+    font: '',
+    textAlign: 'start',
+    textBaseline: 'alphabetic',
+    shadowColor: '',
+    shadowBlur: 0,
+  } as unknown as CanvasRenderingContext2D;
+}
+
+describe('Genestealer entry point arrows and surrounding purple infestation', () => {
+  it('resolves entry arrow directions pointing toward every open contact border', () => {
+    const m1 = buildBoardFromMission(MISSIONS[0]);
+    expect(getEntryPointDirection(m1.grid, 19, 5)).toBe(2); // Sud -> (19,6)
+    expect(getEntryPointDirection(m1.grid, 19, 9)).toBe(0); // Nord -> (19,8)
+    expect(getEntryPointDirection(m1.grid, 14, 12)).toBe(1); // Est -> (15,12)
+    expect(getEntryPointDirection(m1.grid, 16, 12)).toBe(3); // Ouest -> (15,12)
+
+    const m4 = buildBoardFromMission(MISSIONS[3]);
+    expect(getEntryPointDirection(m4.grid, 8, 0)).toBe(2); // Sud
+    expect(getEntryPointDirection(m4.grid, 0, 6)).toBe(1); // Est
+    expect(getEntryPointDirection(m4.grid, 16, 6)).toBe(3); // Ouest
+    expect(getEntryPointDirection(m4.grid, 8, 12)).toBe(0); // Nord
+
+    // Entrée au contact de plusieurs bords praticables (Nord, Est et Sud)
+    const multiContactGrid = [
+      [0, 1, 0],
+      [0, 5, 1],
+      [0, 1, 0],
+    ] as const;
+    expect(
+      getEntryPointDirections(
+        multiContactGrid.map((r) => [...r]),
+        1,
+        1,
+      ),
+    ).toEqual([0, 1, 2]);
+  });
+
+  it('generates deterministic entry visuals, wall rims, and surrounding floor infestation without touching walls or entries', () => {
+    const mission = generateMission(15);
+    const board = buildBoardFromMission(mission);
+
+    const first = generateEntryInfestation({
+      mission,
+      missionIndex: 14,
+      grid: board.grid,
+      doors: board.doors,
+    });
+    const second = generateEntryInfestation({
+      mission,
+      missionIndex: 14,
+      grid: board.grid,
+      doors: board.doors,
+    });
+
+    expect(first).toEqual(second);
+    expect(first.entries).toHaveLength(board.entryPoints.length);
+    expect(first.wallRims.length).toBeGreaterThan(0);
+    expect(first.floorPatches.length).toBeGreaterThanOrEqual(board.entryPoints.length);
+
+    for (const patch of first.floorPatches) {
+      const t = board.grid[patch.y][patch.x];
+      expect(t).not.toBe(0);
+      expect(t).not.toBe(5);
+      expect([1, 2]).toContain(patch.dist);
+    }
+  });
+
+  it('draws purple arrows and surrounding fluid/infestation while skipping fire and CAT tiles', () => {
+    const board = buildBoardFromMission(MISSIONS[0]);
+    const data = generateEntryInfestation({
+      mission: MISSIONS[0],
+      missionIndex: 0,
+      grid: board.grid,
+      doors: board.doors,
+    });
+
+    const ctx = makeMockCtx();
+    const fireTile = data.floorPatches[0];
+    const catTile = data.floorPatches[1];
+
+    drawEntryInfestationAround(
+      ctx,
+      data,
+      36,
+      fireTile ? { [`${fireTile.x},${fireTile.y}`]: true } : {},
+      catTile ? { x: catTile.x, y: catTile.y } : null,
+    );
+
+    expect(ctx.ellipse).toHaveBeenCalled();
+    expect(ctx.quadraticCurveTo).toHaveBeenCalled();
+
+    const arrowCtx = makeMockCtx();
+    drawEntryTileVisual(arrowCtx, data.entries[0], 36, 1000, true);
+    expect(arrowCtx.createRadialGradient).toHaveBeenCalled();
+    expect(arrowCtx.rotate).toHaveBeenCalledTimes(1);
+    expect(arrowCtx.fill).toHaveBeenCalled();
+    expect(arrowCtx.stroke).toHaveBeenCalled();
+
+    // Entrée multi-directionnelle : dessine une flèche par direction de contact
+    const multiCtx = makeMockCtx();
+    drawEntryTileVisual(multiCtx, { x: 1, y: 1, dirs: [0, 1, 2], variantSeed: 42 }, 36, 1000, true);
+    expect(multiCtx.rotate).toHaveBeenCalledTimes(3);
+  });
+
+  it('draws lurking glowing eyes without arrows when an entry point is disabled', () => {
+    const entry = { x: 19, y: 5, dirs: [2] as (0 | 1 | 2 | 3)[], variantSeed: 7 };
+    const disabledCtx = makeMockCtx();
+    drawEntryTileVisual(disabledCtx, entry, 36, 1000, true, true);
+
+    // Aucun tracé de flèche (moveTo/lineTo), uniquement la brèche sombre + yeux luisants (ellipse/arc)
+    expect(disabledCtx.moveTo).not.toHaveBeenCalled();
+    expect(disabledCtx.lineTo).not.toHaveBeenCalled();
+    expect(disabledCtx.ellipse).toHaveBeenCalled();
+    expect(disabledCtx.arc).toHaveBeenCalled();
+
+    const eyesCtx = makeMockCtx();
+    drawDisabledEntryEyes(eyesCtx, entry, 36, 1000, false);
+    expect(eyesCtx.createRadialGradient).toHaveBeenCalled();
+    expect(eyesCtx.ellipse).toHaveBeenCalled();
+  });
+
+  it('highlights the hovered Genestealer reachable zone in purple on the board', () => {
+    const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
+    const state = {
+      ...base,
+      showEnemyRange: false,
+      stealers: [{ id: 's1', x: 15, y: 8, dir: 3 as const, ap: 6, actedThisTurn: false, alive: true }],
+    };
+
+    const strokeStyles: string[] = [];
+    const ctx = makeMockCtx();
+    (ctx.strokeRect as unknown as ReturnType<typeof vi.fn>).mockImplementation(() => {
+      strokeStyles.push(String(ctx.strokeStyle));
+    });
+
+    const anim = createRenderAnimState();
+    const threats = computeAllEnemyThreats(state);
+    drawBoardLayers(ctx, 20 * 32, 16 * 32, state, anim, threats, 32, 1000, {
+      hoverTile: { x: 15, y: 8 },
+      clickFeedback: null,
+      reducedMotion: true,
+    });
+
+    // Même lorsque showEnemyRange=false, le survol d'un Genestealer met sa zone atteignable en valeur en violet
+    expect(strokeStyles).toContain('rgba(216, 180, 254, 0.92)');
+    expect(strokeStyles).toContain('#e9d5ff');
+  });
+});

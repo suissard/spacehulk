@@ -423,6 +423,17 @@ export function spendCommandPoint(state: GameState): ActionResult {
   return ok(next, ['PING']);
 }
 
+function finalizeMarineCombat(
+  res: { state: GameState; sounds: SoundId[] },
+  now: number,
+): ActionResult {
+  if (res.state.phase !== 'MARINES') {
+    return ok(res.state, res.sounds);
+  }
+  const reveal = checkMarineRevealBlips(res.state, now);
+  return ok(reveal.state, [...res.sounds, ...reveal.sounds]);
+}
+
 export function marineFireButton(state: GameState, deps: EngineDeps = {}): ActionResult {
   if (state.phase !== 'MARINES' || state.isAnimating) return ok(state);
   const m = getSelectedMarine(state);
@@ -442,7 +453,7 @@ export function marineFireButton(state: GameState, deps: EngineDeps = {}): Actio
       marines: state.marines.map((u) => (u.id === m.id ? { ...u, ap: u.ap - 1 } : u)),
     };
     const res = resolveCloseAssault(spent, m.id, frontStealer.id, true, deps);
-    return ok(res.state, res.sounds);
+    return finalizeMarineCombat(res, deps.now ?? Date.now());
   }
 
   if (m.isFlamer) {
@@ -472,7 +483,7 @@ export function marineFireButton(state: GameState, deps: EngineDeps = {}): Actio
   }
 
   const res = fireBolterAt(state, m.id, visibleStealers[0].id, false, deps);
-  return ok(res.state, res.sounds);
+  return finalizeMarineCombat(res, deps.now ?? Date.now());
 }
 
 export function handleCanvasClick(
@@ -512,7 +523,7 @@ export function handleCanvasClick(
           marines: state.marines.map((u) => (u.id === sel.id ? { ...u, ap: u.ap - 1 } : u)),
         };
         const res = resolveCloseAssault(spent, sel.id, clickedStealer.id, true, deps);
-        return ok(res.state, res.sounds);
+        return finalizeMarineCombat(res, deps.now ?? Date.now());
       }
       return ok(state, [], "1 PA requis pour l'assaut.");
     }
@@ -523,7 +534,7 @@ export function handleCanvasClick(
       hasLineOfSight(state, sel.x, sel.y, sel.dir, x, y, 18)
     ) {
       const res = fireBolterAt(state, sel.id, clickedStealer.id, false, deps);
-      return ok(res.state, res.sounds);
+      return finalizeMarineCombat(res, deps.now ?? Date.now());
     }
   }
 

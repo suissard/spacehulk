@@ -7,6 +7,7 @@ import {
   canPassBetween,
   canStepTo,
   computeEnemyReach,
+  getSquadVisibleTileKeys,
   hasLineOfSight,
   isInFrontArc,
 } from '../pathfinding';
@@ -14,7 +15,7 @@ import type { GameState } from '../types';
 
 function makeMission1State(): GameState {
   const init = createInitialState(0);
-  return startMission(init, 0, true, { rng: () => 0.5, now: 1000 }).state;
+  return startMission(init, 0, true, { rng: () => 0.5 }).state;
 }
 
 describe('pathfinding & line of sight', () => {
@@ -112,5 +113,72 @@ describe('pathfinding & line of sight', () => {
     // En (8,8), coût : 4 pas + 2 portes = 6 PA -> Lorenzo est à portée de menace !
     const reachThreat = computeEnemyReach(state, 8, 8, 6, true);
     expect(reachThreat.threatenedMarineIds.has('m1')).toBe(true);
+  });
+
+  it('enforces Space Hulk corner rules: allows L-corner diagonal peek at dist 1, blocks corner grazing and parallel-corridor diagonals', () => {
+    const base = makeMission1State();
+    const makeGridState = (grid: GameState['grid']): GameState => ({
+      ...base,
+      cols: grid[0].length,
+      rows: grid.length,
+      grid,
+      doors: {},
+      fireTiles: {},
+      marines: [],
+      stealers: [],
+      blips: [],
+    });
+
+    // 1) Angle rentrant (intersection en L) :
+    // (0,0)=tireur face Est(1), (1,0)=ouvert, (0,1)=MUR, (1,1)=cible.
+    // Collé à l'angle (dist=1), le tireur voit en diagonale dans le couloir perpendiculaire et vice-versa.
+    const lCorner = makeGridState([
+      [1, 1, 0],
+      [0, 1, 0],
+      [0, 1, 0],
+    ]);
+    expect(hasLineOfSight(lCorner, 0, 0, 1, 1, 1, 18)).toBe(true);
+    expect(hasLineOfSight(lCorner, 1, 1, 0, 0, 0, 18)).toBe(true); // vu en retour vers le Nord
+    // Mais ne voit pas plus loin en (1,2) car la ligne traverse le mur (0,1)
+    expect(hasLineOfSight(lCorner, 0, 0, 2, 1, 2, 18)).toBe(false);
+
+    // 2) Règle d'or en couloir droit & rayon rasant un coin (dist >= 2) :
+    // Deux couloirs parallèles séparés par un mur avec un passage étroit en (1,1) :
+    // (0,0) -> (2,2) passe exactement par les coins des murs (0,1) et (2,1) -> BLOQUÉ !
+    const parallelCorridors = makeGridState([
+      [1, 1, 1],
+      [0, 1, 0],
+      [1, 1, 1],
+    ]);
+    expect(hasLineOfSight(parallelCorridors, 0, 0, 1, 2, 2, 18)).toBe(false);
+    expect(hasLineOfSight(parallelCorridors, 0, 0, 2, 2, 2, 18)).toBe(false);
+
+    // 3) Rayon rasant un coin sur un rayon incliné (dx=1, dy=3) passant par le sommet (1,2) du mur (0,2)
+    const grazingCorner = makeGridState([
+      [1, 1, 0],
+      [1, 1, 0],
+      [0, 1, 0],
+      [0, 1, 0],
+    ]);
+    expect(hasLineOfSight(grazingCorner, 0, 0, 2, 1, 3, 18)).toBe(false);
+
+    // 4) Dans une salle ouverte 3x3 sans murs aux coins, la diagonale (0,0)->(2,2) est dégagée
+    const openRoom = makeGridState([
+      [1, 1, 1],
+      [1, 1, 1],
+      [1, 1, 1],
+    ]);
+    expect(hasLineOfSight(openRoom, 0, 0, 1, 2, 2, 18)).toBe(true);
+  });
+
+  it('computes squad visible tiles including marines own tiles and excluding blind spots', () => {
+    const base = makeMission1State();
+    const visible = getSquadVisibleTileKeys(base, 18);
+    // Baie de déploiement (0..4, 8) : chaque Marine voit sa propre case et devant lui jusqu'à la porte fermée (4,8)|(5,8)
+    expect(visible.has('0,8')).toBe(true);
+    expect(visible.has('4,8')).toBe(true);
+    // Derrière la porte fermée (5,8) : non visible
+    expect(visible.has('5,8')).toBe(false);
+    expect(visible.has('6,8')).toBe(false);
   });
 });

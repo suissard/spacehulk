@@ -22,18 +22,35 @@ import type {
   Blip,
   EngineDeps,
   GameState,
+  Point,
   SoundId,
   Stealer,
 } from './types';
 
-export function isBlipSpotted(state: GameState, blip: Blip): boolean {
+export function isTileWatchedByMarine(
+  state: Pick<
+    GameState,
+    'cols' | 'rows' | 'grid' | 'fireTiles' | 'doors' | 'marines' | 'stealers' | 'blips'
+  >,
+  tile: Point,
+): boolean {
   return state.marines.some(
-    (m) =>
-      m.alive &&
-      (hasLineOfSight(state, m.x, m.y, m.dir, blip.x, blip.y, 18) ||
-        (Math.abs(m.x - blip.x) + Math.abs(m.y - blip.y) <= 1 &&
-          !isDoorClosedBetween(state, m.x, m.y, blip.x, blip.y))),
+    (m) => m.alive && hasLineOfSight(state, m.x, m.y, m.dir, tile.x, tile.y, 18),
   );
+}
+
+export function isEntryPointWatchedByMarine(
+  state: Pick<
+    GameState,
+    'cols' | 'rows' | 'grid' | 'fireTiles' | 'doors' | 'marines' | 'stealers' | 'blips'
+  >,
+  entry: Point,
+): boolean {
+  return isTileWatchedByMarine(state, entry);
+}
+
+export function isBlipSpotted(state: GameState, blip: Blip): boolean {
+  return isTileWatchedByMarine(state, blip);
 }
 
 export function convertBlipToStealers(
@@ -49,14 +66,18 @@ export function convertBlipToStealers(
   const blips = state.blips.map((b) => (b.id === blipId ? { ...b, alive: false } : b));
   let next: GameState = { ...state, blips };
 
-  const candidates = [{ x: blip.x, y: blip.y }];
+  const adjacent: Point[] = [];
   for (let d = 0; d < 4; d++) {
     const nx = blip.x + DIR_DX[d];
     const ny = blip.y + DIR_DY[d];
     if (isWalkableTile(next, nx, ny) && !isDoorClosedBetween(next, blip.x, blip.y, nx, ny)) {
-      candidates.push({ x: nx, y: ny });
+      adjacent.push({ x: nx, y: ny });
     }
   }
+  adjacent.sort(
+    (a, b) => Number(isTileWatchedByMarine(next, a)) - Number(isTileWatchedByMarine(next, b)),
+  );
+  const candidates = [{ x: blip.x, y: blip.y }, ...adjacent];
 
   let spawned = 0;
   let nextEntityId = next.nextEntityId;
@@ -268,7 +289,8 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
 
   // 1. Renforts Genestealers
   if (ai.stage === 'REINFORCE') {
-    const freeEntries = current.entryPoints.filter((p) => !isOccupied(current, p.x, p.y));
+    const unoccupiedEntries = current.entryPoints.filter((p) => !isOccupied(current, p.x, p.y));
+    const freeEntries = unoccupiedEntries.filter((p) => !isEntryPointWatchedByMarine(current, p));
     const balance = current.mission.balance;
     let desiredReinforce: number;
     let maxBlipSize = 3;
@@ -328,6 +350,12 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
         current,
         `📡 Auspex : ${reinforceCount} nouvel(aux) écho(s) radar détecté(s).`,
         'text-purple-300',
+      );
+    } else if (desiredReinforce > 0 && unoccupiedEntries.length > 0 && freeEntries.length === 0) {
+      current = appendLog(
+        current,
+        `👁️ Entrées Genestealers verrouillées en ligne de vue — aucun Blip ne peut apparaître.`,
+        'text-sky-300',
       );
     }
 
@@ -436,6 +464,27 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
         ai.activeBlipId = null;
         ai.activeBlipAp = 0;
         continue;
+      }
+
+      // Interdiction d'approche : un Blip ne peut pas entrer sur une case visible par un Marine.
+      // Il doit se convertir hors de vue avant d'avancer.
+      if (isTileWatchedByMarine(current, nextTile)) {
+        const canAct = ai.activeBlipAp === 6;
+        const res = convertBlipToStealers(
+          current,
+          blip.id,
+          canAct,
+          canAct ? 'VOLUNTARY' : 'MOVED_REVEAL',
+          now,
+        );
+        ai.activeBlipId = null;
+        ai.activeBlipAp = 0;
+        return {
+          state: { ...res.state, ai },
+          sounds: res.sounds,
+          delayMs: 250,
+          done: false,
+        };
       }
 
       const movedBlip: Blip = { ...blip, x: nextTile.x, y: nextTile.y };

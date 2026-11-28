@@ -82,31 +82,120 @@ export function hasLineOfSight(
   maxRange = 20,
 ): boolean {
   if (!isInFrontArc(ux, uy, dir, tx, ty)) return false;
-  const dist = Math.max(Math.abs(tx - ux), Math.abs(ty - uy));
+  const dx = tx - ux;
+  const dy = ty - uy;
+  const adx = Math.abs(dx);
+  const ady = Math.abs(dy);
+  const dist = Math.max(adx, ady);
   if (dist > maxRange) return false;
+  if (!inBounds(state, tx, ty) || state.grid[ty][tx] === 0) return false;
 
-  const steps = dist * 8;
-  let prevX = ux;
-  let prevY = uy;
+  // Règle d'angle rentrant (intersection en L ou T) :
+  // deux figurines collées de part et d'autre d'un coin (diagonale à distance 1)
+  // se voient si au moins un côté orthogonal est dégagé (sans mur, feu ni porte fermée).
+  if (adx === 1 && ady === 1) {
+    return canPassBetween(state, ux, uy, tx, ty);
+  }
 
-  for (let i = 1; i <= steps; i++) {
-    const t = i / steps;
-    const cx = Math.floor(ux + 0.5 + (tx - ux) * t);
-    const cy = Math.floor(uy + 0.5 + (ty - uy) * t);
+  // Traversée exacte de grille (DDA rationnelle sans dérive flottante) depuis le centre (ux+0.5, uy+0.5)
+  const sx = Math.sign(dx);
+  const sy = Math.sign(dy);
+  let cx = ux;
+  let cy = uy;
+  let k = 1;
+  let m = 1;
 
-    if (cx === prevX && cy === prevY) continue;
-    if (!canPassBetween(state, prevX, prevY, cx, cy)) return false;
-    if (cx === tx && cy === ty) return true;
+  const isCellOpaque = (x: number, y: number): boolean =>
+    !inBounds(state, x, y) ||
+    state.grid[y][x] === 0 ||
+    Boolean(state.fireTiles[`${x},${y}`]) ||
+    isOccupied(state, x, y);
 
-    if (!inBounds(state, cx, cy)) return false;
-    if (state.grid[cy][cx] === 0) return false;
-    if (state.fireTiles[`${cx},${cy}`]) return false;
-    if (isOccupied(state, cx, cy)) return false;
+  const isCornerBlocked = (x: number, y: number): boolean =>
+    !inBounds(state, x, y) ||
+    state.grid[y][x] === 0 ||
+    Boolean(state.fireTiles[`${x},${y}`]);
 
-    prevX = cx;
-    prevY = cy;
+  while (cx !== tx || cy !== ty) {
+    const canStepX = k <= adx;
+    const canStepY = m <= ady;
+    const lhs = canStepX ? (2 * k - 1) * ady : Number.POSITIVE_INFINITY;
+    const rhs = canStepY ? (2 * m - 1) * adx : Number.POSITIVE_INFINITY;
+
+    if (lhs < rhs) {
+      const nx = cx + sx;
+      if (isDoorClosedBetween(state, cx, cy, nx, cy)) return false;
+      cx = nx;
+      k++;
+      if (cx === tx && cy === ty) return true;
+      if (isCellOpaque(cx, cy)) return false;
+    } else if (rhs < lhs) {
+      const ny = cy + sy;
+      if (isDoorClosedBetween(state, cx, cy, cx, ny)) return false;
+      cy = ny;
+      m++;
+      if (cx === tx && cy === ty) return true;
+      if (isCellOpaque(cx, cy)) return false;
+    } else {
+      // Le rayon passe exactement par un coin de grille :
+      // si le coin touche un mur, du feu ou une porte fermée sur l'un des deux côtés,
+      // ou si les deux côtés sont occupés par des figurines, la vue est bloquée.
+      const s1x = cx + sx;
+      const s1y = cy;
+      const s2x = cx;
+      const s2y = cy + sy;
+      const nx = cx + sx;
+      const ny = cy + sy;
+
+      if (isCornerBlocked(s1x, s1y) || isCornerBlocked(s2x, s2y)) return false;
+      if (
+        isDoorClosedBetween(state, cx, cy, s1x, s1y) ||
+        isDoorClosedBetween(state, s1x, s1y, nx, ny) ||
+        isDoorClosedBetween(state, cx, cy, s2x, s2y) ||
+        isDoorClosedBetween(state, s2x, s2y, nx, ny)
+      ) {
+        return false;
+      }
+      if (isOccupied(state, s1x, s1y) && isOccupied(state, s2x, s2y)) {
+        return false;
+      }
+
+      cx = nx;
+      cy = ny;
+      k++;
+      m++;
+      if (cx === tx && cy === ty) return true;
+      if (isCellOpaque(cx, cy)) return false;
+    }
   }
   return true;
+}
+
+/**
+ * Retourne l'ensemble des clés `"x,y"` visibles par au moins un Terminator vivant
+ * (case occupée par le Terminator incluse).
+ */
+export function getSquadVisibleTileKeys(state: GameState, maxRange = 18): Set<string> {
+  const visible = new Set<string>();
+  const aliveMarines = state.marines.filter((m) => m.alive);
+  if (aliveMarines.length === 0) return visible;
+
+  for (const m of aliveMarines) {
+    visible.add(`${m.x},${m.y}`);
+  }
+
+  for (let y = 0; y < state.rows; y++) {
+    for (let x = 0; x < state.cols; x++) {
+      if (state.grid[y][x] === 0) continue;
+      const key = `${x},${y}`;
+      if (visible.has(key)) continue;
+      if (aliveMarines.some((m) => hasLineOfSight(state, m.x, m.y, m.dir, x, y, maxRange))) {
+        visible.add(key);
+      }
+    }
+  }
+
+  return visible;
 }
 
 export function getMarineMoveOptions(state: GameState, m: Marine | null): MoveOption[] {

@@ -82,7 +82,9 @@ export function RulesDialog() {
         </p>
         <p>
           <strong className="text-[var(--text-primary)]">Échos Radar (Blips) :</strong> Chaque Blip
-          cache <strong>1 à 3 Genestealers</strong>. S&apos;il est{' '}
+          cache <strong>1 à 3 Genestealers</strong>. Aucun Blip ne peut apparaître sur une entrée
+          Genestealer (flèche violette) tant qu&apos;un Terminator a une{' '}
+          <strong>ligne de vue</strong> dessus. S&apos;il est{' '}
           <strong>révélé volontairement</strong> avant de dépenser le moindre PA, les Genestealers
           reçoivent <strong>6 PA</strong>. S&apos;il est révélé{' '}
           <strong>après avoir bougé ou ouvert une porte</strong>, les Genestealers apparaissent avec{' '}

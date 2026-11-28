@@ -7,13 +7,43 @@ import {
   isDoorClosedBetween,
   isOccupied,
 } from '../game/board';
-import { getMarineMoveOptions, getOverwatchTiles, hasLineOfSight } from '../game/pathfinding';
+import {
+  computeEnemyReach,
+  getMarineMoveOptions,
+  getOverwatchTiles,
+  getSquadVisibleTileKeys,
+  hasLineOfSight,
+} from '../game/pathfinding';
 import type { AllEnemyThreats, Door, GameState } from '../game/types';
 import { getFiringArcTiles, getFlamerBlastTiles } from '../utils/uxHelpers';
 import { drawBoardDecal, generateBoardDecals, type BoardDecal } from './boardDecals';
+import {
+  drawEntryInfestationAround,
+  drawEntryTileVisual,
+  generateEntryInfestation,
+  type EntryInfestationData,
+} from './entryInfestation';
 import type { RenderAnimState, RenderUiOverlay } from './effects';
 
 const decalsCache = new Map<string, BoardDecal[]>();
+const infestationCache = new Map<string, EntryInfestationData>();
+
+function getCachedEntryInfestation(state: GameState): EntryInfestationData {
+  const key = `${state.mission.id}:${state.missionIndex}:${state.cols}x${state.rows}:${Object.keys(state.doors).length}:${state.entryPoints.length}`;
+  const cached = infestationCache.get(key);
+  if (cached) return cached;
+  const generated = generateEntryInfestation({
+    mission: state.mission,
+    missionIndex: state.missionIndex,
+    grid: state.grid,
+    doors: state.doors,
+  });
+  if (infestationCache.size > 32) {
+    infestationCache.clear();
+  }
+  infestationCache.set(key, generated);
+  return generated;
+}
 
 function getCachedBoardDecals(state: GameState): BoardDecal[] {
   const key = `${state.mission.id}:${state.missionIndex}:${state.cols}x${state.rows}:${Object.keys(state.doors).length}`;
@@ -160,12 +190,6 @@ export function drawBoardLayers(
       if (t === 3) {
         ctx.strokeStyle = 'rgba(245, 158, 11, 0.52)';
         ctx.strokeRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
-      } else if (t === 5) {
-        ctx.fillStyle = 'rgba(192, 132, 252, 0.72)';
-        ctx.font = `bold ${Math.floor(tileSize * 0.4)}px Orbitron`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('▲', px + tileSize / 2, py + tileSize / 2);
       }
 
       // Flammes actives
@@ -196,14 +220,55 @@ export function drawBoardLayers(
     }
   }
 
-  // 1a-0. Habillage esthétique procédural (griffures, impacts, taches de sang discrètes)
+  // 1a-0. Habillage esthétique procédural (infestation Xenos autour des entrées + griffures/impacts/sang)
   // Dessiné sous les marqueurs tactiques et jamais sur une case occupée par une unité ou en flammes.
+  const visibleTiles =
+    state.started && state.marines.some((m) => m.alive)
+      ? getSquadVisibleTileKeys(state, 18)
+      : null;
+  const activeEntryKeys = new Set(state.entryPoints.map((ep) => `${ep.x},${ep.y}`));
+
+  const entryInfestation = getCachedEntryInfestation(state);
+  drawEntryInfestationAround(ctx, entryInfestation, tileSize, state.fireTiles, state.catPos);
+  for (const entry of entryInfestation.entries) {
+    const key = `${entry.x},${entry.y}`;
+    if (state.fireTiles[key]) continue;
+    const isDisabled =
+      !activeEntryKeys.has(key) || (visibleTiles !== null && visibleTiles.has(key));
+    const marineOnEntry =
+      isDisabled && state.marines.some((m) => m.alive && m.x === entry.x && m.y === entry.y);
+    drawEntryTileVisual(ctx, entry, tileSize, now, reducedMotion, isDisabled && !marineOnEntry);
+  }
+
   const decals = getCachedBoardDecals(state);
   for (const decal of decals) {
     if (isOccupied(state, decal.x, decal.y)) continue;
     if (state.fireTiles[`${decal.x},${decal.y}`]) continue;
     if (state.catPos && state.catPos.x === decal.x && state.catPos.y === decal.y) continue;
     drawBoardDecal(ctx, decal, tileSize);
+  }
+
+  // 1a-1. Brouillard tactique : assombrir les cases hors champ de vision des Terminators
+  // pour faire ressortir nettement les zones visibles.
+  if (visibleTiles) {
+    ctx.save();
+    for (let y = 0; y < state.rows; y++) {
+      for (let x = 0; x < state.cols; x++) {
+        if (state.grid[y][x] === 0) continue;
+        const key = `${x},${y}`;
+        if (state.fireTiles[key]) continue;
+        const px = x * tileSize;
+        const py = y * tileSize;
+        if (!visibleTiles.has(key)) {
+          ctx.fillStyle = 'rgba(2, 6, 18, 0.52)';
+          ctx.fillRect(px, py, tileSize, tileSize);
+        } else {
+          ctx.fillStyle = 'rgba(226, 232, 240, 0.035)';
+          ctx.fillRect(px, py, tileSize, tileSize);
+        }
+      }
+    }
+    ctx.restore();
   }
 
   // 1a. Aperçu discret de l'arc de tir frontal 90° du Marine sélectionné
@@ -264,7 +329,14 @@ export function drawBoardLayers(
     }
   }
 
-  // 1c. Portées d'action des Blips et des Genestealers
+  // 1c. Portées d'action des Blips et des Genestealers (mise en valeur violette + survol dédié)
+  const hoveredStealer =
+    state.started && overlay?.hoverTile
+      ? state.stealers.find(
+          (s) => s.alive && s.x === overlay.hoverTile!.x && s.y === overlay.hoverTile!.y,
+        ) ?? null
+      : null;
+
   if (state.showEnemyRange && state.started) {
     ctx.save();
     for (const key of threats.blipTiles) {
@@ -281,15 +353,56 @@ export function drawBoardLayers(
       ctx.setLineDash([]);
     }
 
+    const baseFillAlpha = hoveredStealer ? 0.11 : 0.22;
+    const baseStrokeAlpha = hoveredStealer ? 0.3 : 0.56;
     for (const key of threats.stealerTiles) {
       const [sx, sy] = key.split(',').map(Number);
       const px = sx * tileSize;
       const py = sy * tileSize;
-      ctx.fillStyle = 'rgba(168, 85, 247, 0.16)';
+      ctx.fillStyle = `rgba(168, 85, 247, ${baseFillAlpha})`;
       ctx.fillRect(px + 1.5, py + 1.5, tileSize - 3, tileSize - 3);
-      ctx.strokeStyle = 'rgba(192, 132, 252, 0.42)';
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = `rgba(192, 132, 252, ${baseStrokeAlpha})`;
+      ctx.lineWidth = hoveredStealer ? 1 : 1.3;
       ctx.strokeRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
+    }
+    ctx.restore();
+  }
+
+  // Mise en valeur dédiée de la zone d'action du Genestealer survolé
+  if (hoveredStealer) {
+    const hoverReach = computeEnemyReach(state, hoveredStealer.x, hoveredStealer.y, 6, true);
+    const hoverPulse = reducedMotion ? 0.36 : 0.31 + 0.09 * Math.sin(now / 180);
+
+    ctx.save();
+    for (const key of hoverReach.reachableTiles) {
+      const [rx, ry] = key.split(',').map(Number);
+      const px = rx * tileSize;
+      const py = ry * tileSize;
+      ctx.fillStyle = `rgba(168, 85, 247, ${hoverPulse})`;
+      ctx.fillRect(px + 1.5, py + 1.5, tileSize - 3, tileSize - 3);
+      ctx.strokeStyle = 'rgba(216, 180, 254, 0.92)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
+    }
+
+    // Surbrillance de la case du Genestealer survolé
+    const hx = hoveredStealer.x * tileSize;
+    const hy = hoveredStealer.y * tileSize;
+    ctx.fillStyle = 'rgba(192, 132, 252, 0.24)';
+    ctx.fillRect(hx + 1.5, hy + 1.5, tileSize - 3, tileSize - 3);
+    ctx.strokeStyle = '#e9d5ff';
+    ctx.lineWidth = 2.2;
+    ctx.strokeRect(hx + 2, hy + 2, tileSize - 4, tileSize - 4);
+
+    // Mise en évidence des Terminators menacés par ce Genestealer
+    for (const mId of hoverReach.threatenedMarineIds) {
+      const m = state.marines.find((u) => u.alive && u.id === mId);
+      if (!m) continue;
+      const mx = m.x * tileSize;
+      const my = m.y * tileSize;
+      ctx.strokeStyle = '#d946ef';
+      ctx.lineWidth = 2.4;
+      ctx.strokeRect(mx + 2, my + 2, tileSize - 4, tileSize - 4);
     }
     ctx.restore();
   }
