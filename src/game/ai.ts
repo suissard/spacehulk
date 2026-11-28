@@ -235,7 +235,14 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
   }
 
   let current = state;
-  const ai = { ...state.ai };
+  // Copie profonde des files : `shift()` ne doit jamais toucher l'état précédent
+  // (le reducer React peut être rejoué, ex. StrictMode).
+  const ai = {
+    ...state.ai,
+    blipQueue: [...state.ai.blipQueue],
+    stealerQueue: [...state.ai.stealerQueue],
+    overwatchQueue: [...state.ai.overwatchQueue],
+  };
 
   // 0. Traitement d'une file de tirs en État d'Alerte (Overwatch) ou d'un assaut CàC en attente
   if (ai.overwatchTargetId) {

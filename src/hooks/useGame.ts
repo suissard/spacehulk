@@ -10,8 +10,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { stepAiTurn } from '../game/ai';
-import { createInitialState, dispatchGameAction } from '../game/engine';
+import { applyAiStep, applyGameAction, createInitialState } from '../game/engine';
 import { getProceduralMission } from '../game/missions';
 import type { GameAction, GameState, MissionDef, SoundId } from '../game/types';
 import {
@@ -73,13 +72,23 @@ interface ReducerState {
   aiDelayMs: number;
 }
 
+// `now` (et la graine de START_MISSION) sont capturés AVANT le dispatch :
+// le reducer reste pur et peut être rejoué sans effet (StrictMode, undo, replay).
 type InternalAction =
-  | { kind: 'GAME'; action: GameAction }
-  | { kind: 'STEP_AI' };
+  | { kind: 'GAME'; action: GameAction; now: number }
+  | { kind: 'STEP_AI'; now: number };
+
+function newGameSeed(): number {
+  try {
+    return crypto.getRandomValues(new Uint32Array(1))[0];
+  } catch {
+    return Math.floor(Math.random() * 0x100000000) >>> 0;
+  }
+}
 
 function reducer(prev: ReducerState, act: InternalAction): ReducerState {
   if (act.kind === 'STEP_AI') {
-    const res = stepAiTurn(prev.game);
+    const res = applyAiStep(prev.game, act.now);
     return {
       game: res.state,
       lastSounds: res.sounds,
@@ -89,7 +98,7 @@ function reducer(prev: ReducerState, act: InternalAction): ReducerState {
     };
   }
 
-  const res = dispatchGameAction(prev.game, act.action);
+  const res = applyGameAction(prev.game, act.action, act.now);
   return {
     game: res.state,
     lastSounds: res.sounds,
@@ -313,7 +322,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (store.game.phase !== 'MARINES' || !store.game.timerEnabled) return;
     const id = window.setInterval(() => {
-      rawDispatch({ kind: 'GAME', action: { type: 'TICK_TIMER' } });
+      rawDispatch({ kind: 'GAME', action: { type: 'TICK_TIMER' }, now: Date.now() });
     }, 1000);
     return () => window.clearInterval(id);
   }, [store.game.phase, store.game.timerEnabled]);
@@ -323,7 +332,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     if (store.game.phase !== 'STEALERS' || !store.game.ai) return;
     const delay = Math.max(0, store.aiDelayMs);
     const id = window.setTimeout(() => {
-      rawDispatch({ kind: 'STEP_AI' });
+      rawDispatch({ kind: 'STEP_AI', now: Date.now() });
     }, delay);
     return () => window.clearTimeout(id);
   }, [store.game.phase, store.game.ai, store.eventSeq, store.aiDelayMs]);
@@ -331,7 +340,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const dispatch = useCallback(
     (action: GameAction) => {
       initAudio();
-      rawDispatch({ kind: 'GAME', action });
+      rawDispatch({ kind: 'GAME', action, now: Date.now() });
     },
     [initAudio],
   );
@@ -370,6 +379,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
           type: 'APPLY_TERMINATOR_NAMES',
           namesByCode: getTerminatorNamesByCode(next),
         },
+        now: Date.now(),
       });
       notify('🎨 Personnalisation de l’escouade appliquée.', 'success');
     },
@@ -394,7 +404,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
           timerEnabled,
           mission,
           customNames: getTerminatorNamesByCode(paintConfig),
+          seed: newGameSeed(),
         },
+        now: Date.now(),
       });
     },
     [initAudio, paintConfig],

@@ -1,4 +1,5 @@
-import { beginMarineTurnCore, checkMarineRevealBlips, initAiTurn } from './ai';
+import { beginMarineTurnCore, checkMarineRevealBlips, initAiTurn, stepAiTurn } from './ai';
+import { createRngStream, seedRngState } from './rng';
 import {
   DIR_DX,
   DIR_DY,
@@ -28,6 +29,7 @@ import {
 } from './pathfinding';
 import type {
   ActionResult,
+  AiStepResult,
   Direction,
   EngineDeps,
   GameAction,
@@ -42,9 +44,13 @@ function ok(state: GameState, sounds: SoundId[] = [], toast: string | null = nul
   return { state, sounds, toast };
 }
 
+/** Coût en PA d'un pivot de 90° d'un Terminator. */
+export const TURN_COST = 1;
+
 export function createInitialState(
   missionIndex = 0,
   missionOverride?: MissionDef,
+  seed = 0,
 ): GameState {
   const mission = missionOverride ?? getMissionByIndex(missionIndex);
   const board = buildBoardFromMission(mission);
@@ -79,6 +85,7 @@ export function createInitialState(
     logs: [],
     nextEntityId: 1,
     nextLogId: 1,
+    rngState: seedRngState(seed),
     gameOver: null,
     ai: null,
   };
@@ -283,10 +290,10 @@ export function marineMove(
 export function marineTurn(
   state: GameState,
   deltaDir: -1 | 1,
-  cost: number,
   deps: EngineDeps = {},
 ): ActionResult {
   if (state.phase !== 'MARINES' || state.isAnimating) return ok(state);
+  const cost = TURN_COST;
   const m = getSelectedMarine(state);
   if (!m || m.ap < cost) {
     return ok(state, [], `${cost} PA requis pour pivoter.`);
@@ -600,7 +607,7 @@ export function dispatchGameAction(
     case 'MOVE_MARINE':
       return marineMove(state, action.moveType, deps);
     case 'TURN_MARINE':
-      return marineTurn(state, action.deltaDir, action.cost, deps);
+      return marineTurn(state, action.deltaDir, deps);
     case 'TOGGLE_DOOR':
       return marineToggleDoor(state, action.doorKey, deps);
     case 'OVERWATCH':
@@ -630,4 +637,39 @@ export function dispatchGameAction(
     case 'SET_TIMER_ENABLED':
       return ok({ ...state, timerEnabled: action.enabled });
   }
+}
+
+/**
+ * Exécute `fn` avec un PRNG tiré de `state.rngState` et réinjecte l'état final du PRNG
+ * dans le résultat. Si aucun dé n'a été lancé, le résultat est renvoyé tel quel
+ * (préserve l'identité référentielle des no-op).
+ */
+function withGameRng<R extends { state: GameState }>(
+  state: GameState,
+  now: number,
+  fn: (deps: Required<EngineDeps>) => R,
+): R {
+  const stream = createRngStream(state.rngState);
+  const res = fn({ rng: stream.next, now });
+  const rngState = stream.getState();
+  if (rngState === res.state.rngState) return res;
+  return { ...res, state: { ...res.state, rngState } };
+}
+
+/**
+ * Point d'entrée pur pour la couche UI : aucun appel à `Math.random` ni `Date.now`.
+ * `now` ne sert qu'à horodater les effets visuels ; les dés viennent de `state.rngState`
+ * (réensemencé par `action.seed` au lancement d'une mission).
+ */
+export function applyGameAction(state: GameState, action: GameAction, now: number): ActionResult {
+  const base =
+    action.type === 'START_MISSION' && action.seed !== undefined
+      ? { ...state, rngState: seedRngState(action.seed) }
+      : state;
+  return withGameRng(base, now, (deps) => dispatchGameAction(base, action, deps));
+}
+
+/** Équivalent pur de `stepAiTurn` pour la couche UI. */
+export function applyAiStep(state: GameState, now: number): AiStepResult {
+  return withGameRng(state, now, (deps) => stepAiTurn(state, deps));
 }

@@ -115,3 +115,32 @@ export function hashMission(mission: MissionDef): string {
   const h2 = hashString(`sh:${payload.length}:${payload}`).toString(16).padStart(8, '0');
   return `${h1}${h2}`;
 }
+
+/**
+ * Flux Mulberry32 à état explicite : l'état 32 bits est stocké dans `GameState.rngState`
+ * pour que le reducer reste pur (même état + même action ⇒ même résultat) et que
+ * les parties soient rejouables / sérialisables.
+ */
+export interface RngStream {
+  /** Retourne un flottant dans [0, 1) et fait avancer l'état interne. */
+  next: () => number;
+  /** État courant à réinjecter dans `GameState.rngState`. */
+  getState: () => number;
+}
+
+export function seedRngState(seed: number): number {
+  return mixSeed(seed, 0x1b873593) || 0x6d2b79f5;
+}
+
+export function createRngStream(initialState: number): RngStream {
+  let state = initialState | 0;
+  return {
+    next: () => {
+      state = (state + 0x6d2b79f5) | 0;
+      let t = Math.imul(state ^ (state >>> 15), 1 | state);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    },
+    getState: () => state,
+  };
+}

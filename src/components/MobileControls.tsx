@@ -143,7 +143,7 @@ export function MobileControls() {
               aria-label="Pivoter à gauche de 90 degrés, 1 PA, raccourci Q"
               onClick={() =>
                 runOrExplain('TURN_L', turnUnavailable, () =>
-                  dispatch({ type: 'TURN_MARINE', deltaDir: -1, cost: 1 }),
+                  dispatch({ type: 'TURN_MARINE', deltaDir: -1 }),
                 )
               }
               className="tac-btn"
@@ -179,7 +179,7 @@ export function MobileControls() {
               aria-label="Pivoter à droite de 90 degrés, 1 PA, raccourci D"
               onClick={() =>
                 runOrExplain('TURN_R', turnUnavailable, () =>
-                  dispatch({ type: 'TURN_MARINE', deltaDir: 1, cost: 1 }),
+                  dispatch({ type: 'TURN_MARINE', deltaDir: 1 }),
                 )
               }
               className="tac-btn"

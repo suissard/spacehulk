@@ -238,6 +238,8 @@ export interface GameState {
   logs: LogEntry[];
   nextEntityId: number;
   nextLogId: number;
+  /** État 32 bits du PRNG de partie (voir `createRngStream`). */
+  rngState: number;
   gameOver: GameOverInfo | null;
   ai: AiTurnState | null;
 }
@@ -279,11 +281,13 @@ export type GameAction =
       timerEnabled: boolean;
       mission?: MissionDef;
       customNames?: Record<string, string>;
+      /** Graine de la partie (dés). Fournie hors reducer pour garder celui-ci pur. */
+      seed?: number;
     }
   | { type: 'APPLY_TERMINATOR_NAMES'; namesByCode: Record<string, string> }
   | { type: 'SELECT_MARINE'; marineId: string }
   | { type: 'MOVE_MARINE'; moveType: MoveType }
-  | { type: 'TURN_MARINE'; deltaDir: -1 | 1; cost: number }
+  | { type: 'TURN_MARINE'; deltaDir: -1 | 1 }
   | { type: 'TOGGLE_DOOR'; doorKey?: string | null }
   | { type: 'OVERWATCH' }
   | { type: 'GUARD' }

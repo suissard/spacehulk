@@ -61,10 +61,10 @@ export function useKeyboard({
         dispatch({ type: 'MOVE_MARINE', moveType: 'BACK' });
       } else if (k === 'q' || k === 'arrowleft') {
         e.preventDefault();
-        dispatch({ type: 'TURN_MARINE', deltaDir: -1, cost: 1 });
+        dispatch({ type: 'TURN_MARINE', deltaDir: -1 });
       } else if (k === 'd' || k === 'arrowright') {
         e.preventDefault();
-        dispatch({ type: 'TURN_MARINE', deltaDir: 1, cost: 1 });
+        dispatch({ type: 'TURN_MARINE', deltaDir: 1 });
       } else if (k === 'f') {
         dispatch({ type: 'FIRE_BUTTON' });
       } else if (k === 'o') {

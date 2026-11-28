@@ -42,7 +42,7 @@ describe('engine: PA/PC management, doors, timer and victory conditions', () => 
     expect(s3.marines[0].ap).toBe(0);
 
     // À 0 PA, pivoter est refusé
-    const deniedTurn = marineTurn(s3, 1, 1, { now: 1400 });
+    const deniedTurn = marineTurn(s3, 1, { now: 1400 });
     expect(deniedTurn.toast).toContain('1 PA');
     expect(deniedTurn.state.marines[0].dir).toBe(1);
 
