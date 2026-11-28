@@ -1,4 +1,5 @@
 import { useGame } from '../hooks/useGame';
+import { usePwa } from '../pwa/usePwa';
 import { getObjectiveSummary } from '../utils/uxHelpers';
 
 export function Hud() {
@@ -10,6 +11,7 @@ export function Hud() {
     openMissions,
     openPaint,
     openRules,
+    openSettings,
     openLog,
     paused,
     togglePause,
@@ -19,6 +21,7 @@ export function Hud() {
     skipAiTurn,
     abandonMission,
   } = useGame();
+  const { isOnline, needRefresh } = usePwa();
 
   const inPlay = state.started && (state.phase === 'MARINES' || state.phase === 'STEALERS');
 
@@ -64,6 +67,17 @@ export function Hud() {
             <span className="hidden md:inline">{phaseMeta.label}</span>
             <span className="md:hidden">{phaseMeta.shortLabel}</span>
           </span>
+
+          {!isOnline && (
+            <span
+              role="status"
+              aria-label="Hors ligne — votre partie continue de fonctionner normalement"
+              title="Hors ligne — votre partie continue de fonctionner normalement"
+              className="px-2 py-0.5 rounded-full border border-amber-400/70 bg-amber-950/85 text-[11px] font-semibold text-amber-200 shrink-0"
+            >
+              Hors ligne
+            </span>
+          )}
 
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5 min-w-0">
@@ -261,6 +275,30 @@ export function Hud() {
               className="hud-icon-btn"
             >
               <span aria-hidden="true">📖</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={openSettings}
+              aria-label={
+                needRefresh
+                  ? "Ouvrir les paramètres de l'application (mise à jour disponible)"
+                  : "Ouvrir les paramètres de l'application"
+              }
+              data-tooltip={
+                needRefresh
+                  ? "Paramètres de l'application — une mise à jour est disponible"
+                  : "Paramètres de l'application (version, installation, cache et rechargement serveur)"
+              }
+              className="hud-icon-btn relative"
+            >
+              <span aria-hidden="true">⚙️</span>
+              {needRefresh && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[var(--amber-400)] ring-2 ring-[var(--surface-elevated)]"
+                />
+              )}
             </button>
           </nav>
         </div>

@@ -120,6 +120,7 @@ interface GameContextValue {
   showMissions: boolean;
   showPaint: boolean;
   showRules: boolean;
+  showSettings: boolean;
   showLog: boolean;
   showEndModal: boolean;
   canReopenEndModal: boolean;
@@ -153,6 +154,8 @@ interface GameContextValue {
   applySquadEditorConfig: (nextPaint: SquadPaintConfig, nextLoadouts: SquadLoadoutMap | null) => void;
   openRules: () => void;
   closeRules: () => void;
+  openSettings: () => void;
+  closeSettings: () => void;
   openLog: () => void;
   closeLog: () => void;
   dismissEndModal: () => void;
@@ -204,6 +207,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [paintTargetMission, setPaintTargetMission] = useState<MissionDef | null>(null);
   const paintReturnToRef = useRef<'missions' | 'onboarding' | null>(null);
   const [showRules, setShowRules] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [showLog, setShowLog] = useState(false);
   const [endDismissed, setEndDismissed] = useState(false);
 
@@ -222,7 +226,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
     gameRef.current = store.game;
   }, [paused, store.game]);
 
-  const modalOpen = showOnboarding || showMissions || showPaint || showRules || showLog;
+  const modalOpen =
+    showOnboarding || showMissions || showPaint || showRules || showSettings || showLog;
   const halted = paused || modalOpen || !docVisible;
 
   // Clés de cache précalculées (hors boucle rAF) et préchargement des variantes par équipement + chapitre
@@ -628,6 +633,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const closeMissions = useCallback(() => setShowMissions(false), []);
   const openRules = useCallback(() => setShowRules(true), []);
   const closeRules = useCallback(() => setShowRules(false), []);
+  const openSettings = useCallback(() => setShowSettings(true), []);
+  const closeSettings = useCallback(() => setShowSettings(false), []);
   const openLog = useCallback(() => setShowLog(true), []);
   const closeLog = useCallback(() => setShowLog(false), []);
   const dismissEndModal = useCallback(() => setEndDismissed(true), []);
@@ -654,6 +661,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       showMissions,
       showPaint,
       showRules,
+      showSettings,
       showLog,
       showEndModal,
       canReopenEndModal,
@@ -685,6 +693,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       applySquadEditorConfig,
       openRules,
       closeRules,
+      openSettings,
+      closeSettings,
       openLog,
       closeLog,
       dismissEndModal,
@@ -709,6 +719,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       showMissions,
       showPaint,
       showRules,
+      showSettings,
       showLog,
       showEndModal,
       canReopenEndModal,
@@ -740,6 +751,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       applySquadEditorConfig,
       openRules,
       closeRules,
+      openSettings,
+      closeSettings,
       openLog,
       closeLog,
       dismissEndModal,
