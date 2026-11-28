@@ -1,6 +1,7 @@
-import type { Direction } from '../game/types';
+import type { Direction, LoadoutId } from '../game/types';
 import { hashPalette, isDefaultPalette, type PaintPalette } from '../paint/palette';
 import { recolorTerminatorSvg } from '../paint/svgRecolor';
+import { composeTerminatorSvg } from '../paint/terminatorSvg';
 
 export type SpriteKind = 'terminator' | 'genestealer';
 
@@ -12,10 +13,10 @@ export const SPRITE_ANGLE_COUNT = 4;
 /**
  * Taille maximale du cache LRU de variantes de sprites recolorés (`(kind, hashPalette)`).
  * Chaque entrée détient 4 surfaces `OffscreenCanvas` (jusqu'à 256×256 px chacune).
- * Une borne fixe de 10 entrées couvre largement une escouade de 5 Terminators + les
- * essais en cours dans l'Atelier de peinture tout en plafonnant la mémoire GPU.
+ * Une borne fixe de 12 entrées couvre largement une escouade de 5 Terminators + les
+ * essais en cours dans l'Éditeur d'escouade tout en plafonnant la mémoire GPU.
  */
-export const MAX_SPRITE_VARIANT_CACHE_ENTRIES = 10;
+export const MAX_SPRITE_VARIANT_CACHE_ENTRIES = 12;
 
 export const SPRITE_FILES: Readonly<Record<SpriteKind, string>> = {
   terminator: 'sprites/terminator.svg',
@@ -150,6 +151,14 @@ export interface UnitSpriteStore {
 /** Construit la clé de cache `(kind, paletteHash)` utilisée par le cache LRU. */
 export function makeSpriteVariantKey(kind: SpriteKind, paletteHash: string): string {
   return `${kind}:${paletteHash}`;
+}
+
+/** Construit la clé de cache dédiée à un équipement et une palette de Chapitre donnés. */
+export function makeTerminatorLoadoutVariantKey(
+  loadoutId: LoadoutId,
+  palette: PaintPalette,
+): string {
+  return makeSpriteVariantKey('terminator', `${loadoutId}:${hashPalette(palette)}`);
 }
 
 /**
@@ -624,6 +633,107 @@ export function preloadTerminatorVariants(
   }
   for (const palette of palettes) {
     preloadTerminatorVariant(palette);
+  }
+}
+
+/**
+ * Précharge et pré-rasterise un sprite Terminator assemblé pour un couple
+ * `(loadoutId, palette)` à partir des SVG découpés, sans requête réseau.
+ */
+export function preloadTerminatorLoadoutVariant(
+  loadoutId: LoadoutId,
+  palette: PaintPalette,
+  tileSize?: number,
+  devicePixelRatio = 1,
+): string {
+  const key = makeTerminatorLoadoutVariantKey(loadoutId, palette);
+
+  if (tileSize !== undefined) {
+    desiredRasterSize = computeRasterSize(tileSize, devicePixelRatio);
+  }
+
+  if (
+    typeof Image === 'undefined' ||
+    typeof Blob === 'undefined' ||
+    typeof URL === 'undefined' ||
+    typeof URL.createObjectURL !== 'function'
+  ) {
+    return key;
+  }
+
+  const existing = variantCache.get(key);
+  if (existing) {
+    if (existing.status === 'ready') {
+      if (existing.rasterSize !== desiredRasterSize) {
+        rasterizeVariantEntry(existing, desiredRasterSize);
+      }
+      return key;
+    }
+    if (existing.status === 'loading') {
+      return key;
+    }
+  }
+
+  const entry: InternalVariantEntry = {
+    kind: 'terminator',
+    palette: { ...palette },
+    status: 'loading',
+    image: null,
+    rasterSize: 0,
+    frames: [null, null, null, null],
+  };
+  variantCache.set(key, entry);
+
+  let objectUrl: string | null = null;
+  try {
+    const composedSvg = composeTerminatorSvg(loadoutId, entry.palette);
+    const blob = new Blob([composedSvg], { type: 'image/svg+xml;charset=utf-8' });
+    objectUrl = URL.createObjectURL(blob);
+  } catch {
+    entry.status = 'error';
+    return key;
+  }
+
+  const urlToRevoke = objectUrl;
+  const img = new Image();
+  img.decoding = 'async';
+
+  img.onload = () => {
+    try {
+      if (variantCache.peek(key) !== entry) return;
+      if (img.naturalWidth <= 0 || img.naturalHeight <= 0) {
+        entry.status = 'error';
+        return;
+      }
+      entry.image = img;
+      rasterizeVariantEntry(entry, desiredRasterSize);
+    } finally {
+      URL.revokeObjectURL(urlToRevoke);
+    }
+  };
+
+  img.onerror = () => {
+    URL.revokeObjectURL(urlToRevoke);
+    if (variantCache.peek(key) !== entry) return;
+    entry.status = 'error';
+    entry.image = null;
+    entry.frames = [null, null, null, null];
+  };
+
+  img.src = urlToRevoke;
+  return key;
+}
+
+export function preloadSquadTerminatorVariants(
+  items: ReadonlyArray<{ loadout: LoadoutId; palette: PaintPalette }>,
+  tileSize?: number,
+  devicePixelRatio = 1,
+): void {
+  if (tileSize !== undefined) {
+    desiredRasterSize = computeRasterSize(tileSize, devicePixelRatio);
+  }
+  for (const item of items) {
+    preloadTerminatorLoadoutVariant(item.loadout, item.palette);
   }
 }
 

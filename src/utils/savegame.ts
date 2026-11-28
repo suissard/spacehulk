@@ -1,8 +1,8 @@
 import type { GameState } from '../game/types';
 
 /** Clé localStorage de la partie en cours. Changer `SAVE_VERSION` invalide les anciennes sauvegardes. */
-export const SAVE_KEY = 'spacehulk_save_v1';
-export const SAVE_VERSION = 1;
+export const SAVE_KEY = 'spacehulk_save_v2';
+export const SAVE_VERSION = 2;
 
 interface SaveEnvelope {
   version: number;

@@ -11,6 +11,7 @@ import {
   getMarineStatusInfo,
   getObjectiveSummary,
   getSquadRemainingAp,
+  toggleControlAccordion,
 } from '../uxHelpers';
 
 const fixedRng = () => 0.5;
@@ -27,7 +28,7 @@ describe('uxHelpers: presentation and feedback diagnostics', () => {
     const lorenzo = state.marines[0];
     const zael = state.marines[1];
 
-    expect(formatMarineWeapon(lorenzo)).toBe('Fulgurant + Épée');
+    expect(formatMarineWeapon(lorenzo)).toBe('Fulgurant + Épée Énergétique');
     expect(formatMarineWeapon(zael)).toBe('Lance-Flammes (6/6)');
     expect(formatMarineWeapon({ ...zael, ammo: 2 })).toBe('Lance-Flammes (2/6)');
   });
@@ -166,5 +167,14 @@ describe('explainCanvasClick ↔ handleCanvasClick', () => {
         if (diag.accepted) expect(changed).toBe(true);
       }
     }
+  });
+});
+
+describe('toggleControlAccordion', () => {
+  it('opens a closed group, collapses the previous one on switch, and folds when clicked twice', () => {
+    expect(toggleControlAccordion(null, 'combat')).toBe('combat');
+    expect(toggleControlAccordion('combat', 'equipment')).toBe('equipment');
+    expect(toggleControlAccordion('equipment', 'combat')).toBe('combat');
+    expect(toggleControlAccordion('combat', 'combat')).toBeNull();
   });
 });

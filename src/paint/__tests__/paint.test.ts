@@ -21,6 +21,9 @@ import {
   saveSquadPaintConfig,
 } from '../storage';
 import { recolorTerminatorSvg } from '../svgRecolor';
+import { composeTerminatorSvg, getMarineLoadoutId } from '../terminatorSvg';
+import { LOADOUT_ORDER } from '../../game/squad';
+import { makeTerminatorLoadoutVariantKey } from '../../render/sprites';
 
 function countTag(svg: string, tagName: string): number {
   const re = new RegExp(`<${tagName}\\b`, 'g');
@@ -191,5 +194,51 @@ describe('paint configuration localStorage persistence', () => {
 
     expect(sanitizeTerminatorName('', 'Sgt. Lorenzo')).toBe('Sgt. Lorenzo');
     expect(sanitizeTerminatorName('\u0001\u001f', 'Frère Zael')).toBe('Frère Zael');
+  });
+});
+
+describe('sliced Terminator SVG composition & Space Marine chapters', () => {
+  it('offers extended Space Marine chapters with authentic Deathwing bone-white Dark Angels armor', () => {
+    expect(CHAPTER_PRESETS.length).toBeGreaterThanOrEqual(10);
+    const deathwing = CHAPTER_PRESETS.find((c) => c.id === 'deathwing');
+    expect(deathwing).toBeDefined();
+    expect(deathwing!.name).toContain('Deathwing');
+    expect(deathwing!.palette.tronc).toBe('#e5dcc5');
+    expect(deathwing!.palette.bordureEpauliereDroite).toBe('#14532d');
+  });
+
+  it('assembles distinct valid SVGs with zero unresolved CSS color vars across all 8 loadouts', () => {
+    const deathwing = CHAPTER_PRESETS.find((c) => c.id === 'deathwing')!.palette;
+    const svgs = new Set<string>();
+
+    for (const loadoutId of LOADOUT_ORDER) {
+      const svg = composeTerminatorSvg(loadoutId, deathwing);
+      expect(svg).toContain('<svg');
+      expect(svg).toContain('</svg>');
+      expect(svg).not.toContain('var(--couleur-');
+      expect(svg).not.toContain('<!-- SLOT:');
+      expect(svg).toContain(deathwing.tronc);
+      svgs.add(svg);
+    }
+
+    expect(svgs.size).toBe(LOADOUT_ORDER.length);
+  });
+
+  it('derives loadout IDs and unique sprite cache keys per loadout + chapter palette', () => {
+    expect(
+      getMarineLoadoutId({ role: 'LIBRARIAN', isFlamer: false, ranged: 'STORM_BOLTER', melee: 'FORCE_AXE' }),
+    ).toBe('LIBRARIAN');
+    expect(
+      getMarineLoadoutId({ role: 'FLAMER', isFlamer: true, ranged: 'HEAVY_FLAMER', melee: 'POWER_FIST' }),
+    ).toBe('HEAVY_FLAMER');
+    expect(
+      getMarineLoadoutId({ role: 'HAMMER', isFlamer: false, ranged: null, melee: 'THUNDER_HAMMER' }),
+    ).toBe('THUNDER_HAMMER');
+
+    const baKey = makeTerminatorLoadoutVariantKey('HEAVY_FLAMER', DEFAULT_BLOOD_ANGELS_PALETTE);
+    const dwPalette = CHAPTER_PRESETS.find((c) => c.id === 'deathwing')!.palette;
+    const dwKey = makeTerminatorLoadoutVariantKey('HEAVY_FLAMER', dwPalette);
+    const acKey = makeTerminatorLoadoutVariantKey('ASSAULT_CANNON', dwPalette);
+    expect(new Set([baKey, dwKey, acKey]).size).toBe(3);
   });
 });

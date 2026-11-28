@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ZOOM_SCALES,
   clampCanvasDpr,
+  clampZoomLevel,
   computeCanvasLayout,
   MAX_CANVAS_DPR,
   pointerToTile,
@@ -108,5 +110,25 @@ describe('HiDPI pointer-to-tile hit-testing', () => {
     expect(pointerToTile(10, 10, rect, 640, 480, 0)).toBeNull();
     expect(pointerToTile(Number.NaN, 10, rect, 640, 480, 32)).toBeNull();
     expect(pointerToTile(10, 10, rect, 0, 480, 32)).toBeNull();
+  });
+
+  it('supports 3 zoom notches with clamped levels and scaled HiDPI canvas layout', () => {
+    expect(ZOOM_SCALES).toHaveLength(3);
+    expect(clampZoomLevel(-2)).toBe(0);
+    expect(clampZoomLevel(0)).toBe(0);
+    expect(clampZoomLevel(1)).toBe(1);
+    expect(clampZoomLevel(2)).toBe(2);
+    expect(clampZoomLevel(9)).toBe(2);
+    expect(clampZoomLevel(Number.NaN)).toBe(0);
+
+    const z0 = computeCanvasLayout(800, 600, 20, 15, 2, ZOOM_SCALES[0]);
+    const z1 = computeCanvasLayout(800, 600, 20, 15, 2, ZOOM_SCALES[1]);
+    const z2 = computeCanvasLayout(800, 600, 20, 15, 2, ZOOM_SCALES[2]);
+
+    expect(z0.tileSize).toBe(40);
+    expect(z1.tileSize).toBeGreaterThan(z0.tileSize);
+    expect(z2.tileSize).toBeGreaterThan(z1.tileSize);
+    expect(z2.cssWidth).toBe(20 * z2.tileSize);
+    expect(z2.backingWidth).toBe(z2.cssWidth * 2);
   });
 });

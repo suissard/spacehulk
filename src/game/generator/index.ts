@@ -8,7 +8,7 @@
  * - `fallback` : mission de secours garantie.
  */
 import { createRng, deriveSeed } from '../rng';
-import type { MissionDef } from '../types';
+import type { LoadoutId, MissionDef } from '../types';
 import { computeDifficultyProfile, MAX_GEN_ATTEMPTS } from './difficulty';
 import { buildGuaranteedFallbackMission } from './fallback';
 import { synthesizeCandidate } from './synthesis';
@@ -28,11 +28,32 @@ export function generateMission(missionNumber: number): MissionDef {
     const candidate = synthesizeCandidate(n, profile, rng);
     const check = validateGeneratedMission(candidate, profile);
     if (check.valid) {
-      return candidate;
+      return withProceduralSquad(candidate, n, profile.tier);
     }
   }
 
-  return buildGuaranteedFallbackMission(n, profile);
+  return withProceduralSquad(buildGuaranteedFallbackMission(n, profile), n, profile.tier);
+}
+
+/** Variantes d'équipement tournantes des emplacements G, D et N (déterministes par mission). */
+const PROCEDURAL_SQUADS: readonly Partial<Record<string, LoadoutId>>[] = [
+  {},
+  { D: 'LIGHTNING_CLAWS' },
+  { N: 'LIBRARIAN' },
+  { D: 'THUNDER_HAMMER', N: 'LIBRARIAN' },
+  { G: 'STORM_BOLTER', D: 'LIGHTNING_CLAWS', N: 'THUNDER_HAMMER' },
+];
+
+/**
+ * Équipe la mission procédurale (rotation des variantes) et active le Genestealer Alpha
+ * à partir du palier 3. Le Lance-Flammes (emplacement Z) n'est jamais remplacé.
+ */
+export function withProceduralSquad(mission: MissionDef, n: number, tier: number): MissionDef {
+  return {
+    ...mission,
+    squad: PROCEDURAL_SQUADS[(n - 1) % PROCEDURAL_SQUADS.length],
+    broodlord: tier >= 3,
+  };
 }
 
 export {

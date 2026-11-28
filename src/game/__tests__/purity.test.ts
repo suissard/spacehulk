@@ -50,6 +50,8 @@ const MARINE_ACTIONS: GameAction[] = [
   { type: 'UNJAM' },
   { type: 'SPEND_CP' },
   { type: 'FIRE_BUTTON' },
+  { type: 'SHOOT_BUTTON' },
+  { type: 'MELEE_BUTTON' },
   { type: 'CANVAS_CLICK', x: 5, y: 8 },
   { type: 'CANVAS_CLICK', x: 7, y: 8 },
   { type: 'TICK_TIMER' },

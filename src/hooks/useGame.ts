@@ -13,21 +13,32 @@ import {
 import { createInitialState } from '../game/engine';
 import { getProceduralMission } from '../game/missions';
 import { RULES } from '../game/rules';
+import {
+  loadSquadLoadoutConfig,
+  saveSquadLoadoutConfig,
+  type SquadLoadoutMap,
+} from '../game/squad';
 import type { GameAction, GameState, MissionDef, ToastTone } from '../game/types';
 import {
-  buildTerminatorPaletteHashes,
+  getTerminatorConfig,
   getTerminatorNamesByCode,
   loadSquadPaintConfig,
   saveSquadPaintConfig,
   type SquadPaintConfig,
 } from '../paint/storage';
+import { getMarineLoadoutId } from '../paint/terminatorSvg';
 import type { VisualTimeline } from '../render/effects';
-import { makeSpriteVariantKey, preloadTerminatorVariants } from '../render/sprites';
+import {
+  makeTerminatorLoadoutVariantKey,
+  preloadSquadTerminatorVariants,
+} from '../render/sprites';
 import {
   loadAiSpeed,
+  loadTimerEnabled,
   loadTimerSeconds,
   nextAiSpeed,
   saveAiSpeed,
+  saveTimerEnabled,
   saveTimerSeconds,
   type AiSpeed,
 } from '../utils/preferences';
@@ -99,6 +110,8 @@ interface GameContextValue {
   visuals: VisualTimeline;
   progression: ProgressionData;
   paintConfig: SquadPaintConfig;
+  squadLoadouts: SquadLoadoutMap | null;
+  squadEditorMission: MissionDef;
   terminatorVariantKeys: Readonly<Record<string, string | null>>;
   toast: ToastMessage | null;
   turnBanner: TurnBannerInfo | null;
@@ -117,6 +130,7 @@ interface GameContextValue {
   canUndo: boolean;
   aiSpeed: AiSpeed;
   skippingAi: boolean;
+  timerEnabled: boolean;
   timerSeconds: number;
   dispatch: (action: GameAction) => void;
   notify: (text: string, tone?: ToastTone) => void;
@@ -126,15 +140,17 @@ interface GameContextValue {
   skipAiTurn: () => void;
   requestEndTurn: () => void;
   abandonMission: () => void;
+  setTimerEnabled: (enabled: boolean) => void;
   setTimerSeconds: (seconds: number) => void;
   toggleAudio: () => void;
   openOnboarding: () => void;
   completeOnboarding: (openMissionPicker?: boolean) => void;
   openMissions: () => void;
   closeMissions: () => void;
-  openPaint: (returnTo?: 'missions' | 'onboarding' | null) => void;
+  openPaint: (returnTo?: 'missions' | 'onboarding' | null, targetMission?: MissionDef | null) => void;
   closePaint: () => void;
   applyPaintConfig: (next: SquadPaintConfig) => void;
+  applySquadEditorConfig: (nextPaint: SquadPaintConfig, nextLoadouts: SquadLoadoutMap | null) => void;
   openRules: () => void;
   closeRules: () => void;
   openLog: () => void;
@@ -143,7 +159,7 @@ interface GameContextValue {
   reopenEndModal: () => void;
   startSelectedMission: (
     missionIndex: number,
-    timerEnabled: boolean,
+    timerEnabled?: boolean,
     mission?: MissionDef,
     timerSeconds?: number,
   ) => void;
@@ -168,6 +184,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const docVisible = useDocumentVisible();
   const [progression, setProgression] = useState<ProgressionData>(() => loadProgression());
   const [paintConfig, setPaintConfig] = useState<SquadPaintConfig>(() => loadSquadPaintConfig());
+  const [squadLoadouts, setSquadLoadouts] = useState<SquadLoadoutMap | null>(() =>
+    loadSquadLoadoutConfig(),
+  );
   const victoryRecordedRef = useRef(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -182,6 +201,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [showOnboarding, setShowOnboarding] = useState(!initialSeen && !initialSave);
   const [showMissions, setShowMissions] = useState(initialSeen && !initialSave);
   const [showPaint, setShowPaint] = useState(false);
+  const [paintTargetMission, setPaintTargetMission] = useState<MissionDef | null>(null);
   const paintReturnToRef = useRef<'missions' | 'onboarding' | null>(null);
   const [showRules, setShowRules] = useState(false);
   const [showLog, setShowLog] = useState(false);
@@ -191,6 +211,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const pausedRef = useRef(paused);
   const [aiSpeed, setAiSpeed] = useState<AiSpeed>(() => loadAiSpeed());
   const [skippingAi, setSkippingAi] = useState(false);
+  const [timerEnabled, setTimerEnabledState] = useState(() => loadTimerEnabled());
   const [timerSeconds, setTimerSecondsState] = useState(() => loadTimerSeconds());
   const endTurnConfirmUntilRef = useRef(0);
 
@@ -204,19 +225,25 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const modalOpen = showOnboarding || showMissions || showPaint || showRules || showLog;
   const halted = paused || modalOpen || !docVisible;
 
-  // Clés de cache précalculées (hors boucle rAF) et préchargement des variantes peintes
+  // Clés de cache précalculées (hors boucle rAF) et préchargement des variantes par équipement + chapitre
   const terminatorVariantKeys = useMemo<Readonly<Record<string, string | null>>>(() => {
-    const hashes = buildTerminatorPaletteHashes(paintConfig);
     const keys: Record<string, string | null> = {};
-    for (const [code, hash] of Object.entries(hashes)) {
-      keys[code] = hash ? makeSpriteVariantKey('terminator', hash) : null;
+    for (const m of store.game.marines) {
+      const palette = getTerminatorConfig(paintConfig, m.code).palette;
+      const loadout = getMarineLoadoutId(m);
+      keys[m.code] = makeTerminatorLoadoutVariantKey(loadout, palette);
     }
     return keys;
-  }, [paintConfig]);
+  }, [paintConfig, store.game.marines]);
 
   useEffect(() => {
-    preloadTerminatorVariants(Object.values(paintConfig.terminators).map((t) => t.palette));
-  }, [paintConfig]);
+    preloadSquadTerminatorVariants(
+      store.game.marines.map((m) => ({
+        loadout: getMarineLoadoutId(m),
+        palette: getTerminatorConfig(paintConfig, m.code).palette,
+      })),
+    );
+  }, [paintConfig, store.game.marines]);
 
   const notify = useCallback((text: string, tone: ToastTone = 'info') => {
     toastSeqRef.current += 1;
@@ -351,18 +378,21 @@ export function GameProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('pagehide', flush);
   }, []);
 
-  // Sablier du tour Marine (suspendu en pause, modale ouverte ou onglet masqué)
+  // Sablier du tour Marine (suspendu pendant le placement, la pause, modale ouverte ou onglet masqué)
   useEffect(() => {
     if (store.game.phase !== 'MARINES' || !store.game.timerEnabled || halted) return;
+    if (store.game.placement) return;
     const id = window.setInterval(() => {
       rawDispatch({ kind: 'GAME', action: { type: 'TICK_TIMER' }, now: Date.now() });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [store.game.phase, store.game.timerEnabled, halted]);
+  }, [store.game.phase, store.game.timerEnabled, store.game.placement, halted]);
 
   // Boucle pas-à-pas de la phase IA Genestealer
   useEffect(() => {
     if (store.game.phase !== 'STEALERS' || !store.game.ai || halted) return;
+    // En attente du joueur (fenêtre de réaction ou placement) : l'IA est suspendue.
+    if (store.game.reaction || store.game.placement) return;
     const delay = skippingAi ? 0 : Math.max(0, store.aiDelayMs) / aiSpeed;
     const id = window.setTimeout(() => {
       rawDispatch({ kind: 'STEP_AI', now: Date.now() });
@@ -371,6 +401,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
   }, [
     store.game.phase,
     store.game.ai,
+    store.game.reaction,
+    store.game.placement,
     store.eventSeq,
     store.aiDelayMs,
     halted,
@@ -410,6 +442,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   const skipAiTurn = useCallback(() => setSkippingAi(true), []);
 
+  const setTimerEnabled = useCallback((enabled: boolean) => {
+    setTimerEnabledState(enabled);
+    saveTimerEnabled(enabled);
+  }, []);
+
   const setTimerSeconds = useCallback((seconds: number) => {
     setTimerSecondsState(seconds);
     saveTimerSeconds(seconds);
@@ -448,15 +485,20 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const openPaint = useCallback((returnTo: 'missions' | 'onboarding' | null = null) => {
-    paintReturnToRef.current = returnTo;
-    if (returnTo === 'missions') setShowMissions(false);
-    if (returnTo === 'onboarding') setShowOnboarding(false);
-    setShowPaint(true);
-  }, []);
+  const openPaint = useCallback(
+    (returnTo: 'missions' | 'onboarding' | null = null, targetMission: MissionDef | null = null) => {
+      paintReturnToRef.current = returnTo;
+      setPaintTargetMission(targetMission ?? null);
+      if (returnTo === 'missions') setShowMissions(false);
+      if (returnTo === 'onboarding') setShowOnboarding(false);
+      setShowPaint(true);
+    },
+    [],
+  );
 
   const closePaint = useCallback(() => {
     setShowPaint(false);
+    setPaintTargetMission(null);
     const target = paintReturnToRef.current;
     paintReturnToRef.current = null;
     if (target === 'missions') setShowMissions(true);
@@ -467,7 +509,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
     (next: SquadPaintConfig) => {
       setPaintConfig(next);
       saveSquadPaintConfig(next);
-      preloadTerminatorVariants(Object.values(next.terminators).map((t) => t.palette));
+      preloadSquadTerminatorVariants(
+        store.game.marines.map((m) => ({
+          loadout: getMarineLoadoutId(m),
+          palette: getTerminatorConfig(next, m.code).palette,
+        })),
+      );
       rawDispatch({
         kind: 'GAME',
         action: {
@@ -478,11 +525,42 @@ export function GameProvider({ children }: { children: ReactNode }) {
       });
       notify('🎨 Personnalisation de l’escouade appliquée.', 'success');
     },
-    [notify],
+    [notify, store.game.marines],
+  );
+
+  const applySquadEditorConfig = useCallback(
+    (nextPaint: SquadPaintConfig, nextLoadouts: SquadLoadoutMap | null) => {
+      setPaintConfig(nextPaint);
+      saveSquadPaintConfig(nextPaint);
+      preloadSquadTerminatorVariants(
+        store.game.marines.map((m) => ({
+          loadout: nextLoadouts?.[m.code] ?? getMarineLoadoutId(m),
+          palette: getTerminatorConfig(nextPaint, m.code).palette,
+        })),
+      );
+      setSquadLoadouts(nextLoadouts);
+      saveSquadLoadoutConfig(nextLoadouts);
+      rawDispatch({
+        kind: 'GAME',
+        action: {
+          type: 'APPLY_TERMINATOR_NAMES',
+          namesByCode: getTerminatorNamesByCode(nextPaint),
+        },
+        now: Date.now(),
+      });
+      const inPlay = store.game.started && store.game.phase !== 'GAMEOVER';
+      notify(
+        inPlay
+          ? "⚔️ Escouade enregistrée (couleurs/noms appliqués, armes au prochain déploiement)."
+          : "⚔️ Composition et apparence de l'escouade appliquées.",
+        'success',
+      );
+    },
+    [notify, store.game.marines, store.game.started, store.game.phase],
   );
 
   const startSelectedMission = useCallback(
-    (missionIndex: number, timerEnabled: boolean, mission?: MissionDef, seconds?: number) => {
+    (missionIndex: number, useTimer?: boolean, mission?: MissionDef, seconds?: number) => {
       initAudio();
       writeOnboardingSeen();
       victoryRecordedRef.current = false;
@@ -490,6 +568,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       setShowOnboarding(false);
       setShowMissions(false);
       setShowPaint(false);
+      setPaintTargetMission(null);
       setPaused(false);
       paintReturnToRef.current = null;
       rawDispatch({
@@ -497,16 +576,17 @@ export function GameProvider({ children }: { children: ReactNode }) {
         action: {
           type: 'START_MISSION',
           missionIndex,
-          timerEnabled,
+          timerEnabled: useTimer ?? timerEnabled,
           mission,
           customNames: getTerminatorNamesByCode(paintConfig),
+          customLoadouts: squadLoadouts ?? undefined,
           seed: newGameSeed(),
           timerSeconds: seconds ?? timerSeconds,
         },
         now: Date.now(),
       });
     },
-    [initAudio, paintConfig, timerSeconds],
+    [initAudio, paintConfig, squadLoadouts, timerEnabled, timerSeconds],
   );
 
   const replayMission = useCallback(() => {
@@ -564,6 +644,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       visuals: store.visuals,
       progression,
       paintConfig,
+      squadLoadouts,
+      squadEditorMission: paintTargetMission ?? store.game.mission,
       terminatorVariantKeys,
       toast,
       turnBanner,
@@ -580,6 +662,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       canUndo,
       aiSpeed,
       skippingAi,
+      timerEnabled,
       timerSeconds,
       dispatch,
       notify,
@@ -589,6 +672,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       skipAiTurn,
       requestEndTurn,
       abandonMission,
+      setTimerEnabled,
       setTimerSeconds,
       toggleAudio,
       openOnboarding,
@@ -598,6 +682,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       openPaint,
       closePaint,
       applyPaintConfig,
+      applySquadEditorConfig,
       openRules,
       closeRules,
       openLog,
@@ -614,6 +699,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       store.visuals,
       progression,
       paintConfig,
+      squadLoadouts,
+      paintTargetMission,
       terminatorVariantKeys,
       toast,
       turnBanner,
@@ -630,6 +717,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       canUndo,
       aiSpeed,
       skippingAi,
+      timerEnabled,
       timerSeconds,
       dispatch,
       notify,
@@ -639,6 +727,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       skipAiTurn,
       requestEndTurn,
       abandonMission,
+      setTimerEnabled,
       setTimerSeconds,
       toggleAudio,
       openOnboarding,
@@ -648,6 +737,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       openPaint,
       closePaint,
       applyPaintConfig,
+      applySquadEditorConfig,
       openRules,
       closeRules,
       openLog,

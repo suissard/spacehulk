@@ -82,6 +82,11 @@
   background: linear-gradient(180deg, var(--cyan-600) 0%, var(--cyan-800) 100%);
 }
 
+.tac-btn-violet {
+  border-color: #6d28d9;
+  background: linear-gradient(180deg, #7c3aed 0%, #4c1d95 100%);
+}
+
 .tac-btn-green {
   border-color: var(--auspex-700);
   background: linear-gradient(180deg, var(--auspex-600) 0%, var(--auspex-800) 100%);

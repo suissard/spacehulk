@@ -24,6 +24,7 @@ export function LogDialog() {
           type="button"
           onClick={closeLog}
           aria-label="Fermer le journal Auspex"
+          data-tooltip="Fermer l'historique Auspex"
           className="hud-icon-btn text-sm font-bold"
         >
           ✕

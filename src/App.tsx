@@ -1,4 +1,5 @@
 import { Board } from './components/Board';
+import { ButtonTooltips } from './components/ButtonTooltips';
 import { EndDialog } from './components/EndDialog';
 import { Hud } from './components/Hud';
 import { LogDialog } from './components/LogDialog';
@@ -29,6 +30,13 @@ function SpaceHulkShell() {
   useKeyboard({
     phase: state.phase,
     isAnimating: state.isAnimating,
+    prompt: state.placement
+      ? 'PLACEMENT'
+      : state.reaction
+        ? state.reaction.stage === 'CP'
+          ? 'REACTION_CP'
+          : 'REACTION_OVERWATCH'
+        : null,
     disabled: showOnboarding || showMissions || showPaint || showRules || showLog || showEndModal,
     targetMode: state.targetMode,
     marines: state.marines,
@@ -58,6 +66,7 @@ function SpaceHulkShell() {
       <RulesDialog />
       <LogDialog />
       <EndDialog />
+      <ButtonTooltips />
     </div>
   );
 }

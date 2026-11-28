@@ -7,6 +7,15 @@ import type { Point } from '../game/types';
  */
 export const MAX_CANVAS_DPR = 2;
 
+/** 3 crans de zoom sur la carte tactique (vue complète, rapprochée, gros plan). */
+export const ZOOM_SCALES = [1, 1.4, 1.85] as const;
+export type ZoomLevel = 0 | 1 | 2;
+
+export function clampZoomLevel(level: number): ZoomLevel {
+  if (!Number.isFinite(level)) return 0;
+  return Math.min(ZOOM_SCALES.length - 1, Math.max(0, Math.round(level))) as ZoomLevel;
+}
+
 export interface CanvasLayoutMetrics {
   tileSize: number;
   dpr: number;
@@ -47,13 +56,19 @@ export function computeCanvasLayout(
   cols: number,
   rows: number,
   rawDevicePixelRatio = 1,
+  zoomScale = 1,
 ): CanvasLayoutMetrics {
   const safeCols = Math.max(1, Math.trunc(cols));
   const safeRows = Math.max(1, Math.trunc(rows));
   const safeAvailW = Math.max(160, Number.isFinite(availWidth) ? availWidth : 160);
   const safeAvailH = Math.max(160, Number.isFinite(availHeight) ? availHeight : 160);
+  const safeScale = Number.isFinite(zoomScale) && zoomScale > 0 ? zoomScale : 1;
 
-  const tileSize = Math.max(12, Math.floor(Math.min(safeAvailW / safeCols, safeAvailH / safeRows)));
+  const baseTileSize = Math.max(
+    12,
+    Math.floor(Math.min(safeAvailW / safeCols, safeAvailH / safeRows)),
+  );
+  const tileSize = Math.max(12, Math.floor(baseTileSize * safeScale));
   const dpr = clampCanvasDpr(rawDevicePixelRatio);
   const cssWidth = safeCols * tileSize;
   const cssHeight = safeRows * tileSize;

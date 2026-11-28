@@ -1,8 +1,17 @@
-import { useEffect, useRef, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type WheelEvent } from 'react';
+import { getSelectedMarine } from '../game/board';
 import type { Point } from '../game/types';
 import { useGame } from '../hooks/useGame';
 import { useReducedMotion } from '../hooks/useReducedMotion';
-import { computeCanvasLayout, pointerToTile } from '../render/canvasMetrics';
+import { getTerminatorConfig } from '../paint/storage';
+import { getMarineLoadoutId } from '../paint/terminatorSvg';
+import {
+  ZOOM_SCALES,
+  clampZoomLevel,
+  computeCanvasLayout,
+  pointerToTile,
+  type ZoomLevel,
+} from '../render/canvasMetrics';
 import { renderGameCanvas } from '../render/drawUnits';
 import {
   createRenderAnimState,
@@ -10,8 +19,9 @@ import {
   type ClickFeedback,
   type RenderUiOverlay,
 } from '../render/effects';
-import { preloadTerminatorVariants, preloadUnitSprites } from '../render/sprites';
-import { explainCanvasClick } from '../utils/uxHelpers';
+import { preloadSquadTerminatorVariants, preloadUnitSprites } from '../render/sprites';
+import { explainCanvasClick, hasTacticalPrompt } from '../utils/uxHelpers';
+import { TacticalPrompts } from './TacticalPrompts';
 import { Toasts } from './Toasts';
 
 export function Board() {
@@ -28,8 +38,19 @@ export function Board() {
     notify,
   } = useGame();
   const reducedMotion = useReducedMotion();
+  const [zoomLevel, setZoomLevel] = useState<ZoomLevel>(0);
   const wrapperRef = useRef<HTMLElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const dragPanRef = useRef<{
+    active: boolean;
+    moved: boolean;
+    startX: number;
+    startY: number;
+    scrollLeft: number;
+    scrollTop: number;
+  }>({ active: false, moved: false, startX: 0, startY: 0, scrollLeft: 0, scrollTop: 0 });
+  const suppressClickRef = useRef(false);
   const stateRef = useRef(state);
   const visualsRef = useRef(visuals);
   const paintConfigRef = useRef(paintConfig);
@@ -60,12 +81,15 @@ export function Board() {
   useEffect(() => {
     paintConfigRef.current = paintConfig;
     variantKeysRef.current = terminatorVariantKeys;
-    preloadTerminatorVariants(
-      Object.values(paintConfig.terminators).map((t) => t.palette),
+    preloadSquadTerminatorVariants(
+      state.marines.map((m) => ({
+        loadout: getMarineLoadoutId(m),
+        palette: getTerminatorConfig(paintConfig, m.code).palette,
+      })),
       tileSizeRef.current,
       dprRef.current,
     );
-  }, [paintConfig, terminatorVariantKeys]);
+  }, [paintConfig, state.marines, terminatorVariantKeys]);
 
   useEffect(() => {
     reducedMotionRef.current = reducedMotion;
@@ -89,6 +113,7 @@ export function Board() {
         current.cols,
         current.rows,
         window.devicePixelRatio || 1,
+        ZOOM_SCALES[zoomLevel],
       );
 
       tileSizeRef.current = layout.tileSize;
@@ -101,11 +126,23 @@ export function Board() {
       canvas.style.height = `${layout.cssHeight}px`;
 
       preloadUnitSprites(layout.tileSize, layout.dpr);
-      preloadTerminatorVariants(
-        Object.values(paintConfigRef.current.terminators).map((t) => t.palette),
+      preloadSquadTerminatorVariants(
+        current.marines.map((m) => ({
+          loadout: getMarineLoadoutId(m),
+          palette: getTerminatorConfig(paintConfigRef.current, m.code).palette,
+        })),
         layout.tileSize,
         layout.dpr,
       );
+
+      const scroller = scrollRef.current;
+      if (scroller && zoomLevel > 0) {
+        const sel = getSelectedMarine(current);
+        const focusX = sel ? (sel.x + 0.5) * layout.tileSize : layout.cssWidth / 2;
+        const focusY = sel ? (sel.y + 0.5) * layout.tileSize : layout.cssHeight / 2;
+        scroller.scrollLeft = Math.max(0, focusX - scroller.clientWidth / 2);
+        scroller.scrollTop = Math.max(0, focusY - scroller.clientHeight / 2);
+      }
     };
 
     resize();
@@ -121,7 +158,7 @@ export function Board() {
       window.removeEventListener('resize', resize);
       observer?.disconnect();
     };
-  }, [state.cols, state.rows]);
+  }, [state.cols, state.rows, zoomLevel]);
 
   // Boucle d'animation 60 FPS (déplacements fluides, portes, flammes, alerte et effets)
   useEffect(() => {
@@ -201,16 +238,61 @@ export function Board() {
     );
   };
 
+  const handleMouseDown = (e: MouseEvent<HTMLCanvasElement>) => {
+    if (zoomLevel <= 0 || e.button !== 0 || !scrollRef.current) return;
+    dragPanRef.current = {
+      active: true,
+      moved: false,
+      startX: e.clientX,
+      startY: e.clientY,
+      scrollLeft: scrollRef.current.scrollLeft,
+      scrollTop: scrollRef.current.scrollTop,
+    };
+  };
+
   const handleMouseMove = (e: MouseEvent<HTMLCanvasElement>) => {
+    if (dragPanRef.current.active && scrollRef.current) {
+      const dx = e.clientX - dragPanRef.current.startX;
+      const dy = e.clientY - dragPanRef.current.startY;
+      if (Math.hypot(dx, dy) > 6) {
+        dragPanRef.current.moved = true;
+        scrollRef.current.scrollLeft = dragPanRef.current.scrollLeft - dx;
+        scrollRef.current.scrollTop = dragPanRef.current.scrollTop - dy;
+      }
+    }
     const pt = getTileFromPointer(e);
     hoverTileRef.current = pt;
   };
 
+  const handleMouseUp = () => {
+    if (dragPanRef.current.moved) {
+      suppressClickRef.current = true;
+    }
+    dragPanRef.current.active = false;
+    dragPanRef.current.moved = false;
+  };
+
   const handleMouseLeave = () => {
+    dragPanRef.current.active = false;
+    dragPanRef.current.moved = false;
     hoverTileRef.current = null;
   };
 
+  const handleWheel = (e: WheelEvent<HTMLDivElement>) => {
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    if (e.deltaY < 0) {
+      setZoomLevel((z) => clampZoomLevel(z + 1));
+    } else if (e.deltaY > 0) {
+      setZoomLevel((z) => clampZoomLevel(z - 1));
+    }
+  };
+
   const handleClick = (e: MouseEvent<HTMLCanvasElement>) => {
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      return;
+    }
     const pt = getTileFromPointer(e);
     if (!pt) return;
     const now = Date.now();
@@ -237,34 +319,88 @@ export function Board() {
       aria-label={`Plateau tactique — ${state.mission.code} : ${state.mission.title}`}
       className="sh-board-stage relative flex-1 min-h-0 flex items-center justify-center overflow-hidden p-1"
     >
-      <canvas
-        ref={canvasRef}
-        id="gameCanvas"
-        role="img"
-        aria-label={`Carte ${state.mission.title}, tour ${state.turn}, phase ${
-          state.phase === 'STEALERS' ? 'Genestealers' : 'Blood Angels'
-        }`}
-        onClick={handleClick}
-        onMouseMove={handleMouseMove}
-        onMouseLeave={handleMouseLeave}
-        className={`box-content rounded-lg shadow-2xl border border-[var(--border-subtle)] ${
-          state.targetMode === 'FLAMER' ? 'cursor-crosshair' : 'cursor-pointer'
-        }`}
-      />
+      <div
+        ref={scrollRef}
+        onWheel={handleWheel}
+        className="w-full h-full overflow-auto flex"
+      >
+        <canvas
+          ref={canvasRef}
+          id="gameCanvas"
+          role="img"
+          aria-label={`Carte ${state.mission.title}, tour ${state.turn}, phase ${
+            state.phase === 'STEALERS' ? 'Genestealers' : 'Blood Angels'
+          }`}
+          onClick={handleClick}
+          onMouseDown={handleMouseDown}
+          onMouseMove={handleMouseMove}
+          onMouseUp={handleMouseUp}
+          onMouseLeave={handleMouseLeave}
+          className={`m-auto shrink-0 box-content rounded-lg shadow-2xl border border-[var(--border-subtle)] ${
+            state.targetMode || state.placement
+              ? 'cursor-crosshair'
+              : zoomLevel > 0
+                ? 'cursor-grab active:cursor-grabbing'
+                : 'cursor-pointer'
+          }`}
+        />
+      </div>
+
+      {/* Contrôles de zoom/dézoom (3 crans) */}
+      <div
+        role="group"
+        aria-label="Zoom de la carte"
+        className="absolute bottom-2.5 right-2.5 z-20 flex items-center gap-0.5 p-1 rounded-xl bg-slate-900/90 border border-[var(--border-strong)] shadow-xl backdrop-blur-sm"
+      >
+        <button
+          type="button"
+          disabled={zoomLevel <= 0}
+          onClick={() => setZoomLevel((z) => clampZoomLevel(z - 1))}
+          aria-label="Dézoomer la carte"
+          data-tooltip="Dézoomer la carte d'un cran pour voir plus large"
+          className="min-h-[36px] min-w-[36px] px-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 font-orbitron text-sm font-black text-[var(--text-primary)] cursor-pointer disabled:cursor-not-allowed"
+        >
+          −
+        </button>
+        <button
+          type="button"
+          onClick={() => setZoomLevel((z) => (z === 0 ? 1 : 0))}
+          aria-label={`Niveau de zoom ${zoomLevel + 1} sur ${ZOOM_SCALES.length} (${ZOOM_SCALES[zoomLevel]}×)`}
+          data-tooltip={
+            zoomLevel === 0
+              ? 'Zoomer sur le Terminator sélectionné (×1.4)'
+              : 'Réinitialiser le zoom pour afficher toute la carte (×1)'
+          }
+          className="min-h-[36px] px-2 rounded-lg hover:bg-slate-800 font-orbitron text-[11px] font-bold text-[var(--amber-300)] cursor-pointer"
+        >
+          {ZOOM_SCALES[zoomLevel]}×
+        </button>
+        <button
+          type="button"
+          disabled={zoomLevel >= ZOOM_SCALES.length - 1}
+          onClick={() => setZoomLevel((z) => clampZoomLevel(z + 1))}
+          aria-label="Zoomer sur la carte"
+          data-tooltip="Zoomer sur la carte pour mieux voir les détails (3 crans max)"
+          className="min-h-[36px] min-w-[36px] px-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 font-orbitron text-sm font-black text-[var(--text-primary)] cursor-pointer disabled:cursor-not-allowed"
+        >
+          +
+        </button>
+      </div>
 
       {/* Bandeau persistant du mode ciblage Lance-Flammes */}
-      {state.targetMode === 'FLAMER' && state.phase === 'MARINES' && (
+      {state.targetMode === 'FLAMER' && (state.phase === 'MARINES' || state.reaction) && (
         <div
           role="status"
           aria-live="polite"
           className="absolute top-2 left-1/2 -translate-x-1/2 max-w-[95%] flex items-center gap-2 px-3 py-1.5 rounded-xl bg-orange-950/95 border border-orange-400 text-orange-100 shadow-xl z-20"
         >
           <span className="text-xs sm:text-sm font-bold leading-tight">
-            🔥 Ciblage Lance-Flammes : touchez une case orange (zone 3×3)
+            🔥 Ciblage Lance-Flammes : touchez une case orange (toute sa section s'embrase)
           </span>
           <button
             type="button"
             onClick={() => dispatch({ type: 'FIRE_BUTTON' })}
+            data-tooltip="Annuler le tir de Lance-Flammes et revenir aux actions normales [Échap]"
             className="min-h-[44px] px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-orange-300/60 text-xs font-orbitron font-bold text-white shrink-0 cursor-pointer"
           >
             Annuler
@@ -272,8 +408,10 @@ export function Board() {
         </div>
       )}
 
+      <TacticalPrompts />
+
       {/* Bannière de transition de tour (temporaire) */}
-      {turnBanner && state.targetMode !== 'FLAMER' && (
+      {turnBanner && state.targetMode !== 'FLAMER' && !hasTacticalPrompt(state) && (
         <div
           key={turnBanner.id}
           role="status"
@@ -292,7 +430,7 @@ export function Board() {
       )}
 
       {/* Indicateur persistant pendant le tour IA (une fois la bannière passée) */}
-      {state.phase === 'STEALERS' && !turnBanner && (
+      {state.phase === 'STEALERS' && !turnBanner && !hasTacticalPrompt(state) && (
         <div
           role="status"
           aria-live="polite"
@@ -323,6 +461,7 @@ export function Board() {
         <button
           type="button"
           onClick={reopenEndModal}
+          data-tooltip="Réouvrir la fenêtre de bilan et statistiques de fin de mission"
           className="absolute top-2 right-2 min-h-[44px] px-3.5 py-2 rounded-lg bg-slate-900/95 hover:bg-slate-800 border border-[var(--amber-400)] font-orbitron text-xs font-bold text-[var(--amber-200)] shadow-xl z-20 cursor-pointer"
         >
           {state.gameOver.victory ? '🏆 Voir le bilan' : '☠️ Voir le bilan'}

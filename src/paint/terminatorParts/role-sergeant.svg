@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="role-sergeant">
+    <!-- Halo / Cimier d'officier doré sur la carapace et le casque -->
+    <path d="M 178 182 Q 200 170 222 182" fill="none" stroke="var(--couleur-ornements)" stroke-width="3.4" stroke-linecap="round" />
+    <circle cx="200" cy="177" r="4.5" fill="var(--couleur-ornements)" stroke="var(--couleur-contours)" stroke-width="1.2" />
+    <polygon points="200,190 207,200 200,208 193,200" fill="var(--couleur-ornements)" stroke="var(--couleur-contours)" stroke-width="1.1" />
+    <!-- Bande de grade sur la crête du casque -->
+    <rect x="197" y="213" width="6" height="13" rx="1.5" fill="var(--couleur-ornements)" stroke="var(--couleur-contours)" stroke-width="0.9" />
+  </g>
+</svg>

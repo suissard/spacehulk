@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="arme-droite">
+    <rect x="78" y="268" width="22" height="32" rx="4" fill="#1e293b" stroke="#0f172a" stroke-width="2" />
+    <line x1="83" y1="273" x2="83" y2="295" stroke="#475569" stroke-width="2" />
+    <line x1="90" y1="273" x2="90" y2="295" stroke="#475569" stroke-width="2" />
+
+    <rect x="97" y="244" width="38" height="78" rx="4" fill="var(--couleur-arme-droite-metal)" stroke="#0f172a" stroke-width="2" />
+    <rect x="97" y="244" width="38" height="78" rx="4" fill="url(#ombrage-horizontal)" />
+
+    <rect x="100" y="252" width="32" height="56" rx="2" fill="var(--couleur-arme-droite)" stroke="var(--couleur-contours)" stroke-width="1.5" />
+    <rect x="100" y="252" width="32" height="56" rx="2" fill="url(#ombrage-vertical)" />
+
+    <line x1="116" y1="245" x2="116" y2="322" stroke="#0f172a" stroke-width="2.5" />
+    <polygon points="116,272 121,282 116,288 111,282" fill="var(--couleur-ornements)" />
+
+    <rect x="103" y="322" width="9" height="15" rx="1.5" fill="var(--couleur-arme-droite-metal)" stroke="#090d16" stroke-width="1.5" />
+    <rect x="120" y="322" width="9" height="15" rx="1.5" fill="var(--couleur-arme-droite-metal)" stroke="#090d16" stroke-width="1.5" />
+    <line x1="104" y1="329" x2="111" y2="329" stroke="#090d16" stroke-width="2" />
+    <line x1="121" y1="329" x2="128" y2="329" stroke="#090d16" stroke-width="2" />
+  </g>
+</svg>

@@ -23,11 +23,13 @@ describe('probabilités dérivées des seuils de RULES', () => {
     expect(getBolterHitChance(true)).toBe(56);
     expect(getOverwatchHitChance()).toBe(28);
     expect(getFlamerKillChance()).toBe(83);
-    // Valeurs de l'ancienne table codée en dur (max de 3D6) : 17, 34, 28, 53
+    // Assaut frontal contre le meilleur de 3D6 (égalité = indécis).
     expect(getMeleeWinChance({ meleeBonus: 0, guard: false })).toBe(17);
     expect(getMeleeWinChance({ meleeBonus: 1, guard: false })).toBe(34);
-    expect(getMeleeWinChance({ meleeBonus: 0, guard: true })).toBe(28);
-    expect(getMeleeWinChance({ meleeBonus: 1, guard: true })).toBe(53);
+    // Garde : relance d'un dé quand le Terminator allait mourir.
+    expect(getMeleeWinChance({ meleeBonus: 0, guard: true })).toBe(25);
+    expect(getMeleeWinChance({ meleeBonus: 0, guard: true })).toBeGreaterThan(17);
+    expect(getMeleeWinChance({ meleeBonus: 1, guard: true })).toBeGreaterThan(34);
   });
 });
 
@@ -64,15 +66,16 @@ describe('disponibilité des actions : une seule source pour le moteur et l’UI
 });
 
 describe('zone du Lance-Flammes partagée entre tir et aperçu', () => {
-  it('ne traverse pas une porte fermée', () => {
+  it('embrase toute la section visée, jamais au-delà d’une porte', () => {
     const base = started();
-    // Porte fermée (4,8)|(5,8) : un tir centré en (4,8) n'embrase pas (5,8).
-    const blast = getFlamerBlastTiles(base, 4, 8);
-    expect(blast.some((t) => t.x === 4 && t.y === 8)).toBe(true);
-    expect(blast.some((t) => t.x === 5 && t.y === 8)).toBe(false);
+    // Salle 3×3 (5..7, 7..9) de la Mission I : toute la salle, rien du couloir de déploiement.
+    const blast = getFlamerBlastTiles(base, 6, 8);
+    expect(blast).toHaveLength(9);
+    expect(blast.some((t) => t.x === 4 && t.y === 8)).toBe(false);
+    // Une porte ouverte ne fusionne pas deux sections.
     const d = getEdgeKey(4, 8, 5, 8);
     const opened = { ...base, doors: { ...base.doors, [d]: { ...base.doors[d], open: true } } };
-    expect(getFlamerBlastTiles(opened, 4, 8).some((t) => t.x === 5 && t.y === 8)).toBe(true);
+    expect(getFlamerBlastTiles(opened, 6, 8).some((t) => t.x === 4 && t.y === 8)).toBe(false);
   });
 });
 

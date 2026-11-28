@@ -29,7 +29,8 @@ export function Hud() {
   const timerLabel = state.timerEnabled
     ? `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
     : '∞';
-  const timerUrgent = state.timerEnabled && state.timeLeft <= 30 && state.phase === 'MARINES';
+  const timerUrgent =
+    state.timerEnabled && state.timeLeft <= 15 && state.phase === 'MARINES';
 
   const phaseMeta =
     state.phase === 'STEALERS'
@@ -130,7 +131,11 @@ export function Hud() {
                 onClick={togglePause}
                 aria-label={paused ? 'Reprendre la partie' : 'Mettre la partie en pause'}
                 aria-pressed={paused}
-                title={paused ? 'Reprendre (P)' : 'Pause (P)'}
+                data-tooltip={
+                  paused
+                    ? 'Reprendre la partie et réactiver le chrono / tour Xenos [P]'
+                    : 'Mettre la partie en pause (suspend le chrono et le tour Xenos) [P]'
+                }
                 className="hud-icon-btn"
               >
                 <span aria-hidden="true">{paused ? '▶️' : '⏸️'}</span>
@@ -141,7 +146,7 @@ export function Hud() {
               type="button"
               onClick={cycleAiSpeed}
               aria-label={`Vitesse du tour Genestealer : ×${aiSpeed}`}
-              title={`Vitesse IA ×${aiSpeed}`}
+              data-tooltip={`Accélérer ou ralentir les animations du tour Genestealer (actuellement ×${aiSpeed})`}
               className="hud-icon-btn font-orbitron text-[11px] font-bold"
             >
               ×{aiSpeed}
@@ -152,12 +157,29 @@ export function Hud() {
                 type="button"
                 onClick={skipAiTurn}
                 aria-label="Accélérer la fin du tour Genestealer"
-                title="Passer l'animation du tour Xenos"
+                data-tooltip="Passer rapidement les animations restantes du tour Genestealer"
                 className="hud-icon-btn"
               >
                 <span aria-hidden="true">⏩</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() =>
+                dispatch({ type: 'SET_REACTIONS_ENABLED', enabled: !state.reactionsEnabled })
+              }
+              aria-label={
+                state.reactionsEnabled
+                  ? 'Désactiver les fenêtres de réaction du tour Xenos'
+                  : 'Activer les fenêtres de réaction du tour Xenos'
+              }
+              aria-pressed={state.reactionsEnabled}
+              data-tooltip="Activer ou couper les pauses de réaction (PC et Alertes croisées) pendant le tour Genestealer"
+              className={`hud-icon-btn ${state.reactionsEnabled ? '' : 'opacity-50'}`}
+            >
+              <span aria-hidden="true">⚡</span>
+            </button>
 
             <button
               type="button"
@@ -168,7 +190,7 @@ export function Hud() {
                   : 'Afficher les portées ennemies Xenos'
               }
               aria-pressed={state.showEnemyRange}
-              title="Portées Xenos"
+              data-tooltip="Afficher ou masquer les cases atteignables par les Blips et Genestealers [V]"
               className="hud-icon-btn"
             >
               <span aria-hidden="true">📡</span>
@@ -178,7 +200,7 @@ export function Hud() {
               type="button"
               onClick={openLog}
               aria-label="Ouvrir le journal Auspex"
-              title="Journal Auspex"
+              data-tooltip="Ouvrir le journal complet des actions et lancers de dés"
               className="hud-icon-btn lg:hidden"
             >
               <span aria-hidden="true">📜</span>
@@ -187,18 +209,18 @@ export function Hud() {
             <button
               type="button"
               onClick={() => openPaint(null)}
-              aria-label="Ouvrir l'Atelier de peinture des Terminators"
-              title="Atelier de peinture"
+              aria-label="Ouvrir l'Éditeur d'escouade (rôles, armes et peinture)"
+              data-tooltip="Éditeur d'escouade : composer les rôles/armes (ou aléatoire), noms et couleurs d'armure"
               className="hud-icon-btn"
             >
-              <span aria-hidden="true">🎨</span>
+              <span aria-hidden="true">⚔️</span>
             </button>
 
             <button
               type="button"
               onClick={openMissions}
               aria-label="Choisir une mission"
-              title="Missions"
+              data-tooltip="Choisir une autre mission classique ou procédurale"
               className="hud-icon-btn"
             >
               <span aria-hidden="true">🗺️</span>
@@ -209,7 +231,11 @@ export function Hud() {
               onClick={toggleAudio}
               aria-label={audioEnabled ? 'Couper les effets sonores' : 'Activer les effets sonores'}
               aria-pressed={audioEnabled}
-              title={audioEnabled ? 'Audio activé' : 'Audio coupé'}
+              data-tooltip={
+                audioEnabled
+                  ? "Couper les bruitages et la musique d'ambiance"
+                  : "Activer les bruitages et la musique d'ambiance"
+              }
               className="hud-icon-btn"
             >
               <span aria-hidden="true">{audioEnabled ? '🔊' : '🔇'}</span>
@@ -220,7 +246,7 @@ export function Hud() {
                 type="button"
                 onClick={abandonMission}
                 aria-label="Abandonner la mission"
-                title="Abandonner la mission"
+                data-tooltip="Abandonner la mission en cours (compte comme une défaite)"
                 className="hud-icon-btn"
               >
                 <span aria-hidden="true">🏳️</span>
@@ -231,7 +257,7 @@ export function Hud() {
               type="button"
               onClick={openRules}
               aria-label="Ouvrir le Codex des règles"
-              title="Règles"
+              data-tooltip="Consulter le Codex des règles et la liste des raccourcis clavier"
               className="hud-icon-btn"
             >
               <span aria-hidden="true">📖</span>

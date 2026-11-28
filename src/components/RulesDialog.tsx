@@ -28,6 +28,7 @@ export function RulesDialog() {
         <div className="flex items-center gap-1.5">
           <button
             type="button"
+            data-tooltip="Ouvrir le guide rapide de démarrage"
             onClick={() => {
               closeRules();
               openOnboarding();
@@ -40,6 +41,7 @@ export function RulesDialog() {
             type="button"
             onClick={closeRules}
             aria-label="Fermer le Codex des règles"
+            data-tooltip="Fermer le Codex des règles"
             className="hud-icon-btn text-sm font-bold"
           >
             ✕
@@ -76,16 +78,20 @@ export function RulesDialog() {
           <strong className="text-[var(--text-primary)]">
             Lance-Flammes Lourd ({flamerName}) :
           </strong>{' '}
-          <strong>{c.flamer} PA</strong> ({RULES.flamerAmmo} charges), portée {RULES.flamerRange} cases.
-          Embrase une zone 3×3 (tue sur {d.flamerKill}+) qui bloque les déplacements et la ligne de
-          vue jusqu&apos;à la fin du tour Genestealer.
+          <strong>{c.flamer} PA</strong> ({RULES.flamerAmmo} charges non rechargeables), portée{' '}
+          {RULES.flamerRange} cases, <strong>Alerte et Tir Soutenu interdits</strong>. Embrase{' '}
+          <strong>toute une section</strong> (salle, couloir ou intersection — tir ami inclus) et
+          détruit chaque figurine ou Blip sur <strong>{d.flamerKill}+</strong> (le Genestealer Alpha
+          est immunisé). Jusqu&apos;à la fin du tour : la section en feu bloque la vue derrière elle,
+          tue sur {d.flamerKill}+ à chaque case traversée, interdit tout placement/conversion de Blip
+          sur ses cases et empêche l&apos;ouverture des portes qui y donnent accès.
         </p>
         <p>
           <strong className="text-[var(--text-primary)]">Corps-à-Corps &amp; Garde :</strong> Un
           Genestealer lance <strong>{d.stealerMeleeDice}D6</strong> contre <strong>1D6</strong> pour un
           Marine (+1 pour{' '}
-          {sergeantName}). De flanc ou de dos, le Marine meurt instantanément sauf s&apos;il est
-          en <strong>Garde ({c.guard} PA)</strong>, qui lui fait lancer {d.guardMeleeDice}D6.
+          {sergeantName}). De flanc ou de dos, le défenseur ne peut pas tuer : s&apos;il tient (≥), il pivote face à
+          l&apos;attaquant. La <strong>Garde ({c.guard} PA)</strong> permet de relancer un dé.
         </p>
         <p>
           <strong className="text-[var(--text-primary)]">Échos Radar (Blips) :</strong> Chaque Blip

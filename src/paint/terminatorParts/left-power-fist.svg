@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="arme-gauche">
+    <ellipse cx="288" cy="276" rx="28" ry="30" fill="var(--couleur-arme-gauche-energie)" opacity="0.20" filter="url(#power-glow)" />
+
+    <path d="M 262 242 L 308 242 C 316 242, 320 250, 318 264 L 312 294 C 310 302, 266 302, 264 292 L 260 256 Z" fill="var(--couleur-arme-gauche)" stroke="var(--couleur-contours)" stroke-width="2.2" />
+    <path d="M 262 242 L 308 242 C 316 242, 320 250, 318 264 L 312 294 C 310 302, 266 302, 264 292 L 260 256 Z" fill="url(#ombrage-dome)" />
+
+    <path d="M 274 250 L 302 250 L 299 272 L 277 272 Z" fill="none" stroke="var(--couleur-contours)" stroke-width="1.3" opacity="0.65" />
+    <circle cx="280" cy="255" r="1.4" fill="#cbd5e1" />
+    <circle cx="296" cy="255" r="1.4" fill="#cbd5e1" />
+
+    <g stroke="var(--couleur-contours)" stroke-width="1.6" fill="var(--couleur-arme-gauche-doigts)">
+      <rect x="266" y="284" width="10" height="17" rx="4" />
+      <rect x="277" y="286" width="10" height="18" rx="4" />
+      <rect x="288" y="285" width="10" height="17" rx="4" />
+      <rect x="299" y="282" width="9" height="15" rx="4" />
+      <rect x="255" y="266" width="14" height="22" rx="6" transform="rotate(-18 262 277)" />
+    </g>
+
+    <path d="M 268 296 L 276 299 L 284 297 L 294 300 L 304 295" fill="none" stroke="var(--couleur-arme-gauche-energie)" stroke-width="1.6" stroke-linecap="round" filter="url(#power-glow)" />
+  </g>
+</svg>

@@ -76,6 +76,7 @@ export function EndDialog() {
           {victory && nextMissionNum !== null && (
             <button
               type="button"
+              data-tooltip={`Déployer immédiatement l'escouade dans la mission procédurale #${nextMissionNum}`}
               onClick={startNextProceduralMission}
               className="w-full min-h-[46px] py-2.5 rounded-lg bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 border border-amber-300/80 font-orbitron text-xs font-bold text-slate-950 tracking-wide cursor-pointer"
             >
@@ -86,6 +87,7 @@ export function EndDialog() {
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
+              data-tooltip="Recommencer la même mission depuis le début"
               onClick={replayMission}
               className="min-h-[46px] py-2.5 rounded-lg bg-red-700 hover:bg-red-600 border border-red-500/80 font-orbitron text-xs font-bold text-white cursor-pointer"
             >
@@ -93,6 +95,7 @@ export function EndDialog() {
             </button>
             <button
               type="button"
+              data-tooltip="Ouvrir la liste des missions classiques et procédurales"
               onClick={openMissionsFromEnd}
               className="min-h-[46px] py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-[var(--border-default)] font-orbitron text-xs font-bold text-white cursor-pointer"
             >
@@ -102,6 +105,7 @@ export function EndDialog() {
 
           <button
             type="button"
+            data-tooltip="Masquer ce bilan pour examiner les positions finales sur la carte"
             onClick={dismissEndModal}
             className="w-full min-h-[44px] py-2 rounded-lg text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-slate-800/60 transition cursor-pointer"
           >

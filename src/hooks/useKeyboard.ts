@@ -1,9 +1,13 @@
 import { useEffect, useRef } from 'react';
 import type { GameAction, GamePhase, Marine, TargetMode } from '../game/types';
 
+/** Bandeau tactique en attente d'une réponse (Espace y répond). */
+export type KeyboardPrompt = 'COMMAND' | 'REACTION_CP' | 'REACTION_OVERWATCH' | 'PLACEMENT' | null;
+
 interface UseKeyboardOptions {
   phase: GamePhase;
   isAnimating: boolean;
+  prompt: KeyboardPrompt;
   disabled: boolean;
   targetMode: TargetMode;
   marines: Marine[];
@@ -43,6 +47,8 @@ const KEY_ACTIONS: Record<string, GameAction> = {
   arrowup: { type: 'MOVE_MARINE', moveType: 'FWD' },
   s: { type: 'MOVE_MARINE', moveType: 'BACK' },
   arrowdown: { type: 'MOVE_MARINE', moveType: 'BACK' },
+  w: { type: 'MOVE_MARINE', moveType: 'BACK_L' },
+  x: { type: 'MOVE_MARINE', moveType: 'BACK_R' },
   a: { type: 'MOVE_MARINE', moveType: 'DIAG_L' },
   r: { type: 'MOVE_MARINE', moveType: 'DIAG_R' },
   q: { type: 'TURN_MARINE', deltaDir: -1 },
@@ -50,6 +56,7 @@ const KEY_ACTIONS: Record<string, GameAction> = {
   d: { type: 'TURN_MARINE', deltaDir: 1 },
   arrowright: { type: 'TURN_MARINE', deltaDir: 1 },
   f: { type: 'FIRE_BUTTON' },
+  t: { type: 'SHOOT_BUTTON' },
   o: { type: 'OVERWATCH' },
   e: { type: 'TOGGLE_DOOR', doorKey: null },
   g: { type: 'GUARD' },
@@ -81,7 +88,21 @@ export function useKeyboard(options: UseKeyboardOptions): void {
         return;
       }
 
-      if (o.phase !== 'MARINES' || o.isAnimating) return;
+      // Espace répond au bandeau tactique affiché (placement, réaction, Commandement)
+      if (e.key === ' ' && o.prompt && !isInteractiveElement(e.target)) {
+        e.preventDefault();
+        const answer: Record<Exclude<KeyboardPrompt, null>, GameAction> = {
+          COMMAND: { type: 'CONFIRM_CP' },
+          REACTION_CP: { type: 'REACTION_PASS' },
+          REACTION_OVERWATCH: { type: 'REACTION_CONFIRM_SHOOTERS' },
+          PLACEMENT: { type: 'AUTO_PLACE_STEALERS' },
+        };
+        o.dispatch(answer[o.prompt]);
+        return;
+      }
+
+      const reacting = o.prompt === 'REACTION_CP';
+      if (!reacting && (o.phase !== 'MARINES' || o.isAnimating)) return;
 
       // Annuler : U ou Ctrl/Cmd+Z
       if ((k === 'z' && (e.ctrlKey || e.metaKey)) || (k === 'u' && !e.ctrlKey && !e.metaKey)) {
@@ -96,13 +117,18 @@ export function useKeyboard(options: UseKeyboardOptions): void {
         o.dispatch({ type: 'FIRE_BUTTON' });
         return;
       }
+      if (e.key === 'Escape' && o.targetMode && o.targetMode !== 'FLAMER') {
+        e.preventDefault();
+        o.dispatch({ type: 'PSI_TARGET', mode: o.targetMode });
+        return;
+      }
 
       // Ne pas détourner Espace quand le joueur active un bouton au clavier
       if (e.key === ' ' && isInteractiveElement(e.target)) return;
 
       if (e.key === ' ') {
         e.preventDefault();
-        o.onEndTurn();
+        if (!reacting) o.onEndTurn();
         return;
       }
 

@@ -1,4 +1,14 @@
-import type { Direction, Door, GameState, Marine, MissionDef, Point, TileType, UnitRef } from './types';
+import type {
+  Direction,
+  Door,
+  GameState,
+  LadderLink,
+  Marine,
+  MissionDef,
+  Point,
+  TileType,
+  UnitRef,
+} from './types';
 
 // Directions : 0 = Nord, 1 = Est, 2 = Sud, 3 = Ouest
 export const DIR_DX: readonly [number, number, number, number] = [0, 1, 0, -1];
@@ -39,16 +49,204 @@ export function isOccupied(
   return getUnitAt(state, x, y) !== null;
 }
 
+export function isFireTile(
+  state: Pick<GameState, 'fireTiles'>,
+  x: number,
+  y: number,
+): boolean {
+  return Boolean(state.fireTiles[`${x},${y}`]);
+}
+
+export function isDoorAdjacentToFire(
+  state: Pick<GameState, 'fireTiles'>,
+  door: Pick<Door, 'x1' | 'y1' | 'x2' | 'y2'>,
+): boolean {
+  return Boolean(
+    state.fireTiles[`${door.x1},${door.y1}`] || state.fireTiles[`${door.x2},${door.y2}`],
+  );
+}
+
 export function isWalkableTile(
-  state: Pick<GameState, 'cols' | 'rows' | 'grid' | 'fireTiles'>,
+  state: Pick<GameState, 'cols' | 'rows' | 'grid'> &
+    Partial<Pick<GameState, 'barrierTiles'>>,
   x: number,
   y: number,
 ): boolean {
   if (!inBounds(state, x, y)) return false;
   const t = state.grid[y][x];
   if (t === 0) return false;
-  if (state.fireTiles[`${x},${y}`]) return false;
+  const key = `${x},${y}`;
+  if (state.barrierTiles?.[key]) return false;
   return true;
+}
+
+/** Case liée par une échelle à (x, y), sinon null. */
+export function getLadderPartner(
+  state: Partial<Pick<GameState, 'ladders'>>,
+  x: number,
+  y: number,
+): Point | null {
+  for (const l of state.ladders ?? []) {
+    if (l.a.x === x && l.a.y === y) return l.b;
+    if (l.b.x === x && l.b.y === y) return l.a;
+  }
+  return null;
+}
+
+/** Les deux cases sont reliées par une échelle (adjacentes et de face). */
+export function areLadderLinked(
+  state: Partial<Pick<GameState, 'ladders'>>,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+): boolean {
+  const p = getLadderPartner(state, x1, y1);
+  return p !== null && p.x === x2 && p.y === y2;
+}
+
+/** Distance en cases (diagonales comprises), utilisée pour les portées sans ligne de vue. */
+export function chebyshev(x1: number, y1: number, x2: number, y2: number): number {
+  return Math.max(Math.abs(x1 - x2), Math.abs(y1 - y2));
+}
+
+/** Longueur maximale d'une section de couloir droit (au-delà, le couloir est découpé). */
+export const MAX_CORRIDOR_SECTION = 6;
+
+/**
+ * Découpe la carte en Sections (salles, couloirs, intersections, coudes), comme les tuiles
+ * d'un plateau assemblé. Une porte sépare toujours deux sections.
+ *  - Salle : composante connexe de cases appartenant à un bloc 2×2 de sol ;
+ *  - Intersection et coude : case de couloir isolée dans sa propre section ;
+ *  - Couloir : alignement de cases droites (découpé au-delà de `MAX_CORRIDOR_SECTION`).
+ */
+export function computeSections(
+  grid: TileType[][],
+  doors: Record<string, Door>,
+): number[][] {
+  const rows = grid.length;
+  const cols = grid[0]?.length ?? 0;
+  const floor = (x: number, y: number) =>
+    x >= 0 && y >= 0 && x < cols && y < rows && grid[y][x] !== 0;
+  const doorBetween = (x1: number, y1: number, x2: number, y2: number) =>
+    Boolean(doors[getEdgeKey(x1, y1, x2, y2)]);
+  const linked = (x1: number, y1: number, x2: number, y2: number) =>
+    floor(x2, y2) && !doorBetween(x1, y1, x2, y2);
+
+  const room: boolean[][] = grid.map((row) => row.map(() => false));
+  for (let y = 0; y < rows - 1; y++) {
+    for (let x = 0; x < cols - 1; x++) {
+      if (!floor(x, y) || !floor(x + 1, y) || !floor(x, y + 1) || !floor(x + 1, y + 1)) continue;
+      if (
+        doorBetween(x, y, x + 1, y) ||
+        doorBetween(x, y, x, y + 1) ||
+        doorBetween(x + 1, y, x + 1, y + 1) ||
+        doorBetween(x, y + 1, x + 1, y + 1)
+      ) {
+        continue;
+      }
+      room[y][x] = room[y][x + 1] = room[y + 1][x] = room[y + 1][x + 1] = true;
+    }
+  }
+
+  const section: number[][] = grid.map((row) => row.map(() => -1));
+  let next = 0;
+  const flood = (sx: number, sy: number, accept: (x: number, y: number, px: number, py: number) => boolean) => {
+    const id = next++;
+    const stack: Point[] = [{ x: sx, y: sy }];
+    const tiles: Point[] = [];
+    section[sy][sx] = id;
+    while (stack.length) {
+      const c = stack.pop()!;
+      tiles.push(c);
+      for (let d = 0; d < 4; d++) {
+        const nx = c.x + DIR_DX[d];
+        const ny = c.y + DIR_DY[d];
+        if (!linked(c.x, c.y, nx, ny) || section[ny][nx] !== -1) continue;
+        if (!accept(nx, ny, c.x, c.y)) continue;
+        section[ny][nx] = id;
+        stack.push({ x: nx, y: ny });
+      }
+    }
+    return { id, tiles };
+  };
+
+  // 1. Salles
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      if (room[y][x] && section[y][x] === -1) flood(x, y, (nx, ny) => room[ny][nx]);
+    }
+  }
+
+  // 2. Couloirs : intersections et coudes isolés, alignements droits regroupés
+  const shape = (x: number, y: number): 'JUNCTION' | 'CORNER' | 'H' | 'V' => {
+    const n = floor(x, y - 1);
+    const sDir = floor(x, y + 1);
+    const e = floor(x + 1, y);
+    const w = floor(x - 1, y);
+    const deg = Number(n) + Number(sDir) + Number(e) + Number(w);
+    if (deg >= 3) return 'JUNCTION';
+    if (deg === 2 && (n || sDir) && (e || w)) return 'CORNER';
+    if (e || w) return 'H';
+    return 'V';
+  };
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      if (!floor(x, y) || section[y][x] !== -1) continue;
+      const sh = shape(x, y);
+      if (sh === 'JUNCTION' || sh === 'CORNER') {
+        section[y][x] = next++;
+        continue;
+      }
+      const { tiles } = flood(x, y, (nx, ny, px, py) => {
+        if (room[ny][nx]) return false;
+        const nsh = shape(nx, ny);
+        if (nsh !== sh) return false;
+        return sh === 'H' ? ny === py : nx === px;
+      });
+      if (tiles.length > MAX_CORRIDOR_SECTION) {
+        tiles.sort((a, b) => a.x - b.x || a.y - b.y);
+        const chunks = Math.ceil(tiles.length / MAX_CORRIDOR_SECTION);
+        const size = Math.ceil(tiles.length / chunks);
+        for (let c = 1; c < chunks; c++) {
+          const id = next++;
+          for (let i = c * size; i < Math.min(tiles.length, (c + 1) * size); i++) {
+            section[tiles[i].y][tiles[i].x] = id;
+          }
+        }
+      }
+    }
+  }
+  return section;
+}
+
+/** Cases de la section contenant (x, y). */
+export function getSectionTiles(
+  state: Pick<GameState, 'sections' | 'cols' | 'rows'>,
+  x: number,
+  y: number,
+): Point[] {
+  if (!inBounds(state, x, y)) return [];
+  const id = state.sections[y]?.[x] ?? -1;
+  if (id < 0) return [];
+  const tiles: Point[] = [];
+  for (let yy = 0; yy < state.rows; yy++) {
+    for (let xx = 0; xx < state.cols; xx++) {
+      if (state.sections[yy][xx] === id) tiles.push({ x: xx, y: yy });
+    }
+  }
+  return tiles;
+}
+
+export function sameSection(
+  state: Pick<GameState, 'sections'>,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+): boolean {
+  const a = state.sections[y1]?.[x1] ?? -1;
+  return a >= 0 && a === (state.sections[y2]?.[x2] ?? -2);
 }
 
 export function getDoorBetween(
@@ -102,6 +300,29 @@ export function getFrontDoorForMarine(
   return null;
 }
 
+/**
+ * PA utilisables par `marine` pour sa prochaine action : ses propres PA pendant le tour
+ * Marine, les Points de Commandement pendant une fenêtre de réaction du tour Genestealer.
+ */
+export function getSpendableAp(
+  state: Pick<GameState, 'cp'> & Partial<Pick<GameState, 'reaction'>>,
+  marine: Pick<Marine, 'ap'>,
+): number {
+  return state.reaction ? state.cp : marine.ap;
+}
+
+/** Les 8 voisins atteignables d'une case (pas diagonal possible si un côté est libre) et l'échelle. */
+export const NEIGHBOR_OFFSETS: readonly [number, number][] = [
+  [0, -1],
+  [1, 0],
+  [0, 1],
+  [-1, 0],
+  [1, -1],
+  [1, 1],
+  [-1, 1],
+  [-1, -1],
+];
+
 export function getSelectedMarine(state: Pick<GameState, 'marines' | 'selectedMarineId'>): Marine | null {
   const m = state.marines.find((u) => u.id === state.selectedMarineId && u.alive);
   if (m) return m;
@@ -138,6 +359,8 @@ export function buildBoardFromMission(mission: MissionDef): {
   doors: Record<string, Door>;
   entryPoints: Point[];
   catPos: Point | null;
+  sections: number[][];
+  ladders: LadderLink[];
 } {
   const grid: TileType[][] = mission.map.map((row) => [...row]);
   const rows = grid.length;
@@ -154,6 +377,11 @@ export function buildBoardFromMission(mission: MissionDef): {
     }
   }
 
+  const ladders: LadderLink[] = (mission.ladders ?? []).map(([x1, y1, x2, y2]) => ({
+    a: { x: x1, y: y1 },
+    b: { x: x2, y: y2 },
+  }));
+
   return {
     grid,
     rows,
@@ -161,5 +389,7 @@ export function buildBoardFromMission(mission: MissionDef): {
     doors,
     entryPoints,
     catPos: mission.catPos ? { ...mission.catPos } : null,
+    sections: computeSections(grid, doors),
+    ladders,
   };
 }

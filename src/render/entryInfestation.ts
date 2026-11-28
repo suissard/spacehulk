@@ -359,68 +359,73 @@ export function drawDisabledEntryEyes(
 ): void {
   const cx = (entry.x + 0.5) * tileSize;
   const cy = (entry.y + 0.5) * tileSize;
-  const subRng = createRng(mixSeed(entry.variantSeed, 0x9e3779b9));
   const lookAngle = dirToAngle(entry.dirs[0] ?? 2);
+
+  // Même animation de lueur et de clignement pour tous les points de spawn désactivés
+  const blinkCycle = (now % 3800) / 3800;
+  const isBlinking = !reducedMotion && blinkCycle >= 0.93 && blinkCycle <= 0.975;
+  const pulse = reducedMotion ? 0.92 : 0.42 + 0.58 * (0.5 + 0.5 * Math.sin(now / 420));
 
   ctx.save();
   ctx.translate(cx, cy);
 
   // Ombre profonde au cœur de l'entrée pour évoquer la brèche obscure
   const shadow = ctx.createRadialGradient(0, 0, tileSize * 0.05, 0, 0, tileSize * 0.46);
-  shadow.addColorStop(0, 'rgba(2, 4, 10, 0.92)');
-  shadow.addColorStop(0.68, 'rgba(15, 7, 28, 0.78)');
-  shadow.addColorStop(1, 'rgba(31, 18, 43, 0.15)');
+  shadow.addColorStop(0, 'rgba(2, 4, 10, 0.95)');
+  shadow.addColorStop(0.68, 'rgba(12, 6, 24, 0.84)');
+  shadow.addColorStop(1, 'rgba(24, 12, 38, 0.2)');
   ctx.fillStyle = shadow;
   ctx.beginPath();
   ctx.arc(0, 0, tileSize * 0.46, 0, Math.PI * 2);
   ctx.fill();
 
-  // Paires d'yeux brillants tapi dans l'ombre (2 paires à des profondeurs distinctes)
-  const pairCount = 2;
-  for (let p = 0; p < pairCount; p++) {
-    const phase = subRng.next() * Math.PI * 2;
-    const blinkWave = reducedMotion ? 1 : Math.sin(now / 1100 + phase);
-    // Clignement bref occasionnel sur la 2e paire pour un effet vivant
-    if (!reducedMotion && p === 1 && blinkWave < -0.92) continue;
+  if (!isBlinking) {
+    // 2 paires d'yeux de Genestealers brillant ensemble dans l'obscurité
+    const pairs = [
+      { forward: 0.06, side: -0.08, gap: 0.14, rx: 0.068, ry: 0.035, alpha: 1 },
+      { forward: -0.14, side: 0.11, gap: 0.11, rx: 0.052, ry: 0.027, alpha: 0.82 },
+    ] as const;
 
-    const shimmer = reducedMotion ? 0.92 : 0.72 + 0.28 * Math.sin(now / 360 + phase);
-    const offsetForward = (p === 0 ? 0.06 : -0.14) * tileSize;
-    const offsetSide = (p === 0 ? -0.09 : 0.12) * tileSize;
-    const px = Math.cos(lookAngle) * offsetForward - Math.sin(lookAngle) * offsetSide;
-    const py = Math.sin(lookAngle) * offsetForward + Math.cos(lookAngle) * offsetSide;
+    for (const pair of pairs) {
+      const offsetForward = pair.forward * tileSize;
+      const offsetSide = pair.side * tileSize;
+      const px = Math.cos(lookAngle) * offsetForward - Math.sin(lookAngle) * offsetSide;
+      const py = Math.sin(lookAngle) * offsetForward + Math.cos(lookAngle) * offsetSide;
 
-    const eyeGap = Math.max(2.2, tileSize * (p === 0 ? 0.13 : 0.1));
-    const eyeRx = Math.max(1.1, tileSize * (p === 0 ? 0.062 : 0.048));
-    const eyeRy = Math.max(0.7, tileSize * (p === 0 ? 0.032 : 0.025));
+      const eyeGap = Math.max(2.2, tileSize * pair.gap);
+      const eyeRx = Math.max(1.1, tileSize * pair.rx);
+      const eyeRy = Math.max(0.7, tileSize * pair.ry);
+      const shimmer = pulse * pair.alpha;
 
-    ctx.save();
-    ctx.translate(px, py);
-    ctx.rotate(lookAngle);
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(lookAngle);
 
-    for (const side of [-1, 1] as const) {
-      const ey = side * (eyeGap * 0.5);
-      const tilt = side * -0.28;
+      for (const side of [-1, 1] as const) {
+        const ey = side * (eyeGap * 0.5);
+        const tilt = side * -0.28;
 
-      // Halo violet/magenta autour de l'œil dans l'ombre
-      ctx.fillStyle = `rgba(217, 70, 239, ${0.36 * shimmer})`;
-      ctx.beginPath();
-      ctx.arc(0, ey, eyeRx * 1.9, 0, Math.PI * 2);
-      ctx.fill();
+        // Halo lumineux violet/magenta autour de l'œil dans le noir
+        ctx.fillStyle = `rgba(217, 70, 239, ${0.44 * shimmer})`;
+        ctx.beginPath();
+        ctx.arc(0, ey, eyeRx * 2.05, 0, Math.PI * 2);
+        ctx.fill();
 
-      // Œil effilé du Genestealer
-      ctx.fillStyle = `rgba(232, 121, 249, ${0.95 * shimmer})`;
-      ctx.beginPath();
-      ctx.ellipse(0, ey, eyeRx, eyeRy, tilt, 0, Math.PI * 2);
-      ctx.fill();
+        // Œil effilé du Genestealer
+        ctx.fillStyle = `rgba(240, 171, 252, ${0.96 * shimmer})`;
+        ctx.beginPath();
+        ctx.ellipse(0, ey, eyeRx, eyeRy, tilt, 0, Math.PI * 2);
+        ctx.fill();
 
-      // Éclat lumineux central
-      ctx.fillStyle = `rgba(253, 244, 255, ${0.9 * shimmer})`;
-      ctx.beginPath();
-      ctx.arc(eyeRx * 0.15, ey, Math.max(0.55, eyeRy * 0.55), 0, Math.PI * 2);
-      ctx.fill();
+        // Éclat lumineux central
+        ctx.fillStyle = `rgba(255, 255, 255, ${0.95 * shimmer})`;
+        ctx.beginPath();
+        ctx.arc(eyeRx * 0.15, ey, Math.max(0.55, eyeRy * 0.55), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
     }
-
-    ctx.restore();
   }
 
   ctx.restore();

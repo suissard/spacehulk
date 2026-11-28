@@ -5,11 +5,11 @@
  *  1. un **champ de distance** (coût en PA jusqu'au Terminator le plus proche, portes
  *     fermées comprises, figurines ignorées) qui donne une direction globale fiable même
  *     quand un couloir est momentanément encombré ;
- *  2. une **portée d'activation** (programmation dynamique sur `(case, PA dépensés)`) qui
- *     énumère toutes les cases atteignables ce tour-ci, avec l'exposition cumulée aux tirs
- *     d'Alerte le long du meilleur chemin ;
- *  3. une **évaluation** de chaque destination (attaque de flanc, attaque frontale,
- *     approche, embuscade hors ligne de vue) qui choisit le premier pas à jouer.
+ *  2. une **portée d'activation** (programmation dynamique sur `(case, orientation, PA
+ *     dépensés)`) qui respecte la matrice des coûts : avancer ou pas de côté 1 PA, reculer
+ *     2 PA, pivot de 90° gratuit après un pas, pivot sur place 1 PA, porte devant 1 PA ;
+ *  3. une **évaluation** de chaque destination : attaque (probabilités exactes de mêlée),
+ *     approche, embuscade hors ligne de vue.
  *
  * Le moteur (`ai.ts`) replanifie à chaque pas : l'IA réagit donc aux portes ouvertes,
  * aux enrayages et aux pertes subies pendant l'activation.
@@ -17,13 +17,18 @@
 import {
   DIR_DX,
   DIR_DY,
+  chebyshev,
   getDirBetween,
+  getEdgeKey,
+  getLadderPartner,
   inBounds,
+  isDoorAdjacentToFire,
   isDoorClosedBetween,
   isOccupied,
   isWalkableTile,
 } from './board';
-import { hasLineOfSight } from './pathfinding';
+import { getMeleeOdds, getRangedWeapon } from './combat';
+import { getStepNeighbors, hasLineOfSight, isDirectlyInFront } from './pathfinding';
 import { RULES } from './rules';
 import type { Direction, GameState, Marine, Point } from './types';
 
@@ -34,12 +39,10 @@ export const AI_PATIENCE_TURNS = 2;
 
 /** Poids de l'évaluation tactique (voir `docs/ai-strategies.md`). */
 export const AI_WEIGHTS = {
-  /** Attaque de flanc/dos sur un Terminator sans Garde : mise à mort automatique. */
-  flankAttack: 1000,
-  /** Attaque frontale (ou sur Terminator en Garde) : jet 3 dés contre 1. */
-  frontAttack: 300,
-  /** Bonus par attaque supplémentaire possible avec les PA restants (attaque frontale). */
-  extraAttack: 20,
+  /** Valeur d'un Terminator tué (pondérée par la probabilité exacte de victoire). */
+  kill: 1000,
+  /** Coût de la perte du Genestealer (pondéré par sa probabilité de mourir). */
+  death: 300,
   /** Coût d'un PA de distance restant jusqu'aux Terminators. */
   distance: 12,
   /** Coût d'un tir d'Alerte encaissé pendant le trajet (mode prudent / mode assaut). */
@@ -57,7 +60,8 @@ export const AI_WEIGHTS = {
 type BoardState = Pick<
   GameState,
   'cols' | 'rows' | 'grid' | 'fireTiles' | 'doors' | 'marines' | 'stealers' | 'blips'
->;
+> &
+  Partial<Pick<GameState, 'barrierTiles' | 'ladders'>>;
 
 export interface DistanceField {
   cols: number;
@@ -72,8 +76,9 @@ export function fieldAt(field: DistanceField, x: number, y: number): number {
 }
 
 /**
- * Dijkstra multi-sources depuis tous les Terminators vivants. Les figurines sont ignorées
- * (elles bougent), les flammes bloquent, une porte fermée coûte 1 PA supplémentaire.
+ * Dijkstra multi-sources depuis tous les Terminators vivants (8 directions et échelles).
+ * Les figurines sont ignorées (elles bougent), flammes et barrières bloquent, une porte
+ * fermée coûte 1 PA supplémentaire.
  */
 export function computeMarineDistanceField(state: BoardState): DistanceField {
   const { cols, rows } = state;
@@ -99,15 +104,9 @@ export function computeMarineDistanceField(state: BoardState): DistanceField {
       if (cost[idx] < c) continue;
       const x = idx % cols;
       const y = (idx - x) / cols;
-      for (let d = 0; d < 4; d++) {
-        const nx = x + DIR_DX[d];
-        const ny = y + DIR_DY[d];
-        if (!isWalkableTile(state, nx, ny)) continue;
-        const nc =
-          c +
-          RULES.stealerCosts.step +
-          (isDoorClosedBetween(state, x, y, nx, ny) ? RULES.stealerCosts.door : 0);
-        const nIdx = ny * cols + nx;
+      for (const n of getStepNeighbors(state, x, y, true)) {
+        const nc = c + RULES.stealerCosts.step + (n.door ? RULES.stealerCosts.door : 0);
+        const nIdx = n.y * cols + n.x;
         if (nc < cost[nIdx]) {
           cost[nIdx] = nc;
           push(nIdx, nc);
@@ -119,7 +118,7 @@ export function computeMarineDistanceField(state: BoardState): DistanceField {
   return { cols, rows, cost };
 }
 
-/** Terminators vivants ayant la case en ligne de vue (portée du Fulgurant). */
+/** Terminators vivants ayant la case en ligne de vue (Alerte : portée 12, arme prête). */
 export function countWatchers(
   state: BoardState,
   x: number,
@@ -130,97 +129,140 @@ export function countWatchers(
   for (const m of state.marines) {
     if (!m.alive) continue;
     if (overwatchOnly && (!m.overwatch || m.jammed)) continue;
-    if (hasLineOfSight(state, m.x, m.y, m.dir, x, y, RULES.bolterRange)) n++;
+    const range = overwatchOnly ? RULES.overwatchRange : RULES.bolterRange;
+    if (hasLineOfSight(state, m.x, m.y, m.dir, x, y, range)) n++;
   }
   return n;
 }
 
+/** Une case est adjacente (diagonales comprises, ou par échelle) à un Terminator vivant. */
+export function isAdjacentToMarine(state: BoardState, x: number, y: number): boolean {
+  const ladder = getLadderPartner(state, x, y);
+  return state.marines.some(
+    (m) =>
+      m.alive &&
+      (chebyshev(m.x, m.y, x, y) <= 1 || (ladder !== null && ladder.x === m.x && ladder.y === m.y)),
+  );
+}
+
+/** Première action concrète d'un plan d'activation. */
+export type AiStep =
+  | { kind: 'MOVE'; x: number; y: number; dir: Direction; cost: number }
+  | { kind: 'TURN'; dir: Direction; cost: number }
+  | { kind: 'DOOR'; tx: number; ty: number; dir: Direction; cost: number };
+
 export interface ReachNode {
   x: number;
   y: number;
-  /** PA dépensés pour atteindre la case (ouvertures de portes comprises). */
+  /** Orientation à l'arrivée (sans objet pour un Blip). */
+  dir: Direction;
+  /** PA dépensés pour atteindre la case (ouvertures de portes et pivots compris). */
   ap: number;
   /** Nombre cumulé de tirs d'Alerte encaissés sur le trajet. */
   exposure: number;
-  /** Première case du trajet (null pour la case de départ). */
-  firstStep: Point | null;
+  /** Nombre de cases en flammes traversées sur le trajet (risque 2+ par case hors Alpha). */
+  fireSteps?: number;
+  /** Première action du trajet (null pour la position de départ). */
+  firstStep: AiStep | null;
 }
 
-export interface ReachOptions {
-  /** Les Blips ne peuvent pas entrer dans la ligne de vue d'un Terminator. */
-  forbidWatched: boolean;
-  /** Compter l'exposition aux tirs d'Alerte (Genestealers révélés uniquement). */
-  trackExposure: boolean;
+/** Coût d'un pas de `(dx, dy)` pour une figurine orientée `dir` : avant/côté 1 PA, arrière 2 PA. */
+export function stealerStepCost(dir: Direction, dx: number, dy: number): number {
+  const dot = DIR_DX[dir] * dx + DIR_DY[dir] * dy;
+  return dot < 0 ? RULES.stealerCosts.back : RULES.stealerCosts.step;
+}
+
+function exposureCounter(state: BoardState, enabled: boolean) {
+  const memo = new Map<number, number>();
+  return (x: number, y: number): number => {
+    if (!enabled) return 0;
+    const idx = y * state.cols + x;
+    let v = memo.get(idx);
+    if (v === undefined) {
+      v = countWatchers(state, x, y, true);
+      memo.set(idx, v);
+    }
+    return v;
+  };
 }
 
 /**
- * Énumère toutes les destinations atteignables avec `apBudget` PA. Pour chaque couple
- * `(case, PA dépensés)`, conserve le chemin le moins exposé aux tirs d'Alerte.
+ * Énumère toutes les positions `(case, orientation)` atteignables par un Genestealer avec
+ * `apBudget` PA, en conservant pour chacune le chemin le moins exposé aux tirs d'Alerte.
  */
-export function computeActivationReach(
+export function computeStealerReach(
   state: BoardState,
-  start: Point,
+  start: Point & { dir: Direction },
   apBudget: number,
-  opts: ReachOptions,
+  trackExposure = true,
 ): ReachNode[] {
   const { cols } = state;
-  const watchMemo = new Map<number, number>();
-  const exposureAt = (x: number, y: number): number => {
-    if (!opts.trackExposure) return 0;
-    const idx = y * cols + x;
-    let v = watchMemo.get(idx);
-    if (v === undefined) {
-      v = countWatchers(state, x, y, true);
-      watchMemo.set(idx, v);
-    }
-    return v;
-  };
-  const visibleMemo = new Map<number, boolean>();
-  const isVisible = (x: number, y: number): boolean => {
-    const idx = y * cols + x;
-    let v = visibleMemo.get(idx);
-    if (v === undefined) {
-      v = countWatchers(state, x, y, false) > 0;
-      visibleMemo.set(idx, v);
-    }
-    return v;
-  };
-
-  // best[ap] : Map<idxCase, ReachNode>
+  const exposureAt = exposureCounter(state, trackExposure);
   const best: Map<number, ReachNode>[] = Array.from({ length: apBudget + 1 }, () => new Map());
-  best[0].set(start.y * cols + start.x, {
+  const keyOf = (x: number, y: number, d: Direction) => (y * cols + x) * 4 + d;
+  best[0].set(keyOf(start.x, start.y, start.dir), {
     x: start.x,
     y: start.y,
+    dir: start.dir,
     ap: 0,
     exposure: 0,
+    fireSteps: 0,
     firstStep: null,
   });
 
-  for (let a = 0; a <= apBudget; a++) {
-    for (const node of best[a].values()) {
-      for (let d = 0; d < 4; d++) {
-        const nx = node.x + DIR_DX[d];
-        const ny = node.y + DIR_DY[d];
-        if (!isWalkableTile(state, nx, ny)) continue;
-        if (nx === start.x && ny === start.y) continue;
-        if (isOccupied(state, nx, ny)) continue;
-        if (opts.forbidWatched && isVisible(nx, ny)) continue;
+  const hazardCost = (n: ReachNode) => n.exposure + (n.fireSteps ?? 0) * 5;
+  const offer = (node: ReachNode) => {
+    if (node.ap > apBudget) return;
+    const k = keyOf(node.x, node.y, node.dir);
+    const prev = best[node.ap].get(k);
+    if (!prev || hazardCost(node) < hazardCost(prev)) best[node.ap].set(k, node);
+  };
 
-        const doorClosed = isDoorClosedBetween(state, node.x, node.y, nx, ny);
-        const na = a + RULES.stealerCosts.step + (doorClosed ? RULES.stealerCosts.door : 0);
-        if (na > apBudget) continue;
-        // Ouvrir une porte déclenche aussi les tirs d'Alerte sur la case courante.
-        const ne =
-          node.exposure + exposureAt(nx, ny) + (doorClosed ? exposureAt(node.x, node.y) : 0);
-        const nIdx = ny * cols + nx;
-        const prev = best[na].get(nIdx);
-        if (!prev || ne < prev.exposure) {
-          best[na].set(nIdx, {
-            x: nx,
-            y: ny,
-            ap: na,
-            exposure: ne,
-            firstStep: node.firstStep ?? { x: nx, y: ny },
+  for (let a = 0; a <= apBudget; a++) {
+    for (const node of [...best[a].values()]) {
+      // Pivots sur place (90° ou 180°) : 1 PA, déclenche l'Alerte comme toute action.
+      for (const delta of [1, 2, 3] as const) {
+        const nd = ((node.dir + delta) % 4) as Direction;
+        const cost = RULES.stealerCosts.turn;
+        offer({
+          x: node.x,
+          y: node.y,
+          dir: nd,
+          ap: a + cost,
+          exposure: node.exposure + exposureAt(node.x, node.y),
+          fireSteps: node.fireSteps ?? 0,
+          firstStep: node.firstStep ?? { kind: 'TURN', dir: nd, cost },
+        });
+      }
+
+      for (const n of getStepNeighbors(state, node.x, node.y, true)) {
+        if (n.x === start.x && n.y === start.y) continue;
+        if (isOccupied(state, n.x, n.y)) continue;
+        const dx = n.x - node.x;
+        const dy = n.y - node.y;
+        const ladder = Math.abs(dx) > 1 || Math.abs(dy) > 1;
+        let cost = ladder ? RULES.stealerCosts.step : stealerStepCost(node.dir, dx, dy);
+        let exposure = node.exposure + exposureAt(n.x, n.y);
+        const fireSteps = (node.fireSteps ?? 0) + (state.fireTiles[`${n.x},${n.y}`] ? 1 : 0);
+        let first: AiStep | null = node.firstStep;
+        if (n.door) {
+          // Une porte s'ouvre seulement si elle est devant le Genestealer.
+          if (getDirBetween(node.x, node.y, n.x, n.y) !== node.dir) continue;
+          cost = RULES.stealerCosts.door + RULES.stealerCosts.step;
+          exposure += exposureAt(node.x, node.y);
+          first ??= { kind: 'DOOR', tx: n.x, ty: n.y, dir: node.dir, cost: RULES.stealerCosts.door };
+        }
+        // Pivot gratuit de 90° pendant le déplacement.
+        for (const delta of [0, 1, 3] as const) {
+          const nd = ((node.dir + delta) % 4) as Direction;
+          offer({
+            x: n.x,
+            y: n.y,
+            dir: nd,
+            ap: a + cost,
+            exposure,
+            fireSteps,
+            firstStep: first ?? { kind: 'MOVE', x: n.x, y: n.y, dir: nd, cost },
           });
         }
       }
@@ -232,8 +274,60 @@ export function computeActivationReach(
   return out;
 }
 
+/**
+ * Portée d'un Blip : déplacement omnidirectionnel à 1 PA par case (porte 1 PA), sans jamais
+ * entrer dans la ligne de vue d'un Terminator ni sur une case qui lui est adjacente.
+ */
+export function computeBlipReach(state: BoardState, start: Point, apBudget: number): ReachNode[] {
+  const { cols } = state;
+  const visibleMemo = new Map<number, boolean>();
+  const forbidden = (x: number, y: number): boolean => {
+    const idx = y * cols + x;
+    let v = visibleMemo.get(idx);
+    if (v === undefined) {
+      v =
+        Boolean(state.fireTiles[`${x},${y}`]) ||
+        isAdjacentToMarine(state, x, y) ||
+        countWatchers(state, x, y, false) > 0;
+      visibleMemo.set(idx, v);
+    }
+    return v;
+  };
+
+  const dist = new Map<number, ReachNode>();
+  const startNode: ReachNode = { x: start.x, y: start.y, dir: 0, ap: 0, exposure: 0, firstStep: null };
+  dist.set(start.y * cols + start.x, startNode);
+  const buckets: ReachNode[][] = Array.from({ length: apBudget + 1 }, () => []);
+  buckets[0].push(startNode);
+
+  for (let a = 0; a <= apBudget; a++) {
+    for (const node of buckets[a]) {
+      if (dist.get(node.y * cols + node.x) !== node) continue;
+      for (const n of getStepNeighbors(state, node.x, node.y, true)) {
+        if (isOccupied(state, n.x, n.y) || forbidden(n.x, n.y)) continue;
+        const cost = RULES.stealerCosts.step + (n.door ? RULES.stealerCosts.door : 0);
+        const na = a + cost;
+        if (na > apBudget) continue;
+        const idx = n.y * cols + n.x;
+        const prev = dist.get(idx);
+        if (prev && prev.ap <= na) continue;
+        const dir = getDirBetween(node.x, node.y, n.x, n.y);
+        const first: AiStep =
+          node.firstStep ??
+          (n.door
+            ? { kind: 'DOOR', tx: n.x, ty: n.y, dir, cost: RULES.stealerCosts.door }
+            : { kind: 'MOVE', x: n.x, y: n.y, dir, cost: RULES.stealerCosts.step });
+        const next: ReachNode = { x: n.x, y: n.y, dir, ap: na, exposure: 0, firstStep: first };
+        dist.set(idx, next);
+        buckets[na].push(next);
+      }
+    }
+  }
+  return [...dist.values()];
+}
+
 export type StealerPlan =
-  | { kind: 'ATTACK'; marineId: string; node: ReachNode; flank: boolean; score: number }
+  | { kind: 'ATTACK'; marineId: string; node: ReachNode; score: number }
   | { kind: 'MOVE'; node: ReachNode; score: number }
   | { kind: 'WAIT'; score: number };
 
@@ -243,20 +337,60 @@ export interface PlanContext {
   previousTarget?: Point | null;
   /** Mode assaut : l'unité accepte de traverser les lignes de tir. */
   aggressive?: boolean;
+  /** L'unité est le Genestealer Alpha. */
+  broodlord?: boolean;
 }
 
-/** Attaque possible depuis `tile` sur `marine` : coût (porte comprise) et caractère de flanc. */
-function attackFrom(
+/**
+ * Valeur espérée d'une suite de `attacks` assauts contre `marine` depuis `from` (orientation
+ * `dir`, le Terminator directement devant) : chaque assaut peut tuer, échouer ou coûter la vie.
+ */
+export function attackValue(
   state: BoardState,
-  tile: Point,
+  from: Point & { dir: Direction },
   marine: Marine,
-): { cost: number; flank: boolean } | null {
-  if (Math.abs(marine.x - tile.x) + Math.abs(marine.y - tile.y) !== 1) return null;
-  const cost =
-    RULES.stealerCosts.attack +
-    (isDoorClosedBetween(state, tile.x, tile.y, marine.x, marine.y) ? RULES.stealerCosts.door : 0);
-  const attackDir = getDirBetween(marine.x, marine.y, tile.x, tile.y);
-  return { cost, flank: attackDir !== marine.dir && !marine.guard };
+  attacks: number,
+  broodlord: boolean,
+): number {
+  const odds = getMeleeOdds({
+    marine,
+    marineAttacks: false,
+    marineFront: isDirectlyInFront(state, marine.x, marine.y, marine.dir, from.x, from.y),
+    stealerFront: true,
+    broodlord,
+  });
+  const pKill = odds.lose / 100;
+  const pDie = odds.win / 100;
+  let alive = 1;
+  let kill = 0;
+  let death = 0;
+  for (let i = 0; i < attacks; i++) {
+    kill += alive * pKill;
+    death += alive * pDie;
+    alive *= 1 - pKill - pDie;
+  }
+  return AI_WEIGHTS.kill * kill - AI_WEIGHTS.death * death;
+}
+
+/** Attaque possible depuis le nœud : Terminator directement devant, coût (porte comprise). */
+function attackFromNode(
+  state: BoardState,
+  node: ReachNode,
+): { marine: Marine; cost: number } | null {
+  const tiles: Point[] = [{ x: node.x + DIR_DX[node.dir], y: node.y + DIR_DY[node.dir] }];
+  const ladder = getLadderPartner(state, node.x, node.y);
+  if (ladder) tiles.push(ladder);
+  for (const t of tiles) {
+    const marine = state.marines.find((m) => m.alive && m.x === t.x && m.y === t.y);
+    if (!marine) continue;
+    const door = isDoorClosedBetween(state, node.x, node.y, t.x, t.y);
+    if (door) {
+      const doorObj = state.doors[getEdgeKey(node.x, node.y, t.x, t.y)];
+      if (doorObj && isDoorAdjacentToFire(state, doorObj)) continue;
+    }
+    return { marine, cost: RULES.stealerCosts.attack + (door ? RULES.stealerCosts.door : 0) };
+  }
+  return null;
 }
 
 /**
@@ -266,18 +400,15 @@ function attackFrom(
  */
 export function planStealer(
   state: BoardState,
-  from: Point,
+  from: Point & { dir?: Direction },
   ap: number,
   ctx: PlanContext,
 ): StealerPlan {
   const aggressive = Boolean(ctx.aggressive);
   const expW = aggressive ? AI_WEIGHTS.exposureAggressive : AI_WEIGHTS.exposureCautious;
   const endW = aggressive ? AI_WEIGHTS.endWatchedAggressive : AI_WEIGHTS.endWatchedCautious;
-  const nodes = computeActivationReach(state, from, ap, {
-    forbidWatched: false,
-    trackExposure: true,
-  });
-  const marines = state.marines.filter((m) => m.alive);
+  const startDir = from.dir ?? facingTowardMarines(state, from, ctx.field) ?? 2;
+  const nodes = computeStealerReach(state, { x: from.x, y: from.y, dir: startDir }, ap);
 
   let bestAttack: Extract<StealerPlan, { kind: 'ATTACK' }> | null = null;
   let bestMove: { node: ReachNode; score: number } | null = null;
@@ -296,17 +427,21 @@ export function planStealer(
   for (const node of nodes) {
     const remaining = ap - node.ap;
     const keep = prev && prev.x === node.x && prev.y === node.y ? AI_WEIGHTS.keepTarget : 0;
+    const fireSteps = ctx.broodlord ? 0 : (node.fireSteps ?? 0);
+    const fireSurvival = fireSteps > 0 ? (1 / 6) ** fireSteps : 1;
+    const firePenalty = fireSteps > 0 ? AI_WEIGHTS.death * (1 - fireSurvival) : 0;
 
-    for (const m of marines) {
-      const atk = attackFrom(state, node, m);
-      if (!atk || remaining < atk.cost) continue;
+    const atk = attackFromNode(state, node);
+    if (atk && remaining >= atk.cost) {
       const attacks = 1 + Math.floor((remaining - atk.cost) / RULES.stealerCosts.attack);
-      const base = atk.flank
-        ? AI_WEIGHTS.flankAttack
-        : AI_WEIGHTS.frontAttack + AI_WEIGHTS.extraAttack * (attacks - 1);
-      const score = base - node.exposure * expW - node.ap * 0.5 + keep;
+      const score =
+        attackValue(state, node, atk.marine, attacks, Boolean(ctx.broodlord)) * fireSurvival -
+        firePenalty -
+        node.exposure * expW -
+        node.ap * 0.5 +
+        keep;
       if (!bestAttack || score > bestAttack.score) {
-        bestAttack = { kind: 'ATTACK', marineId: m.id, node, flank: atk.flank, score };
+        bestAttack = { kind: 'ATTACK', marineId: atk.marine.id, node, score };
       }
     }
 
@@ -316,6 +451,7 @@ export function planStealer(
     const ambush = watchers === 0 && dist <= RULES.stealerAp + 1 ? AI_WEIGHTS.ambush : 0;
     const score =
       -AI_WEIGHTS.distance * dist -
+      firePenalty -
       node.exposure * expW -
       watchers * endW +
       ambush -
@@ -332,8 +468,9 @@ export function planStealer(
 export type BlipPlan = { kind: 'MOVE'; node: ReachNode } | { kind: 'WAIT' };
 
 /**
- * Déplacement d'un Blip : il progresse vers les Terminators sans jamais entrer dans
- * leur ligne de vue, et s'arrête au plus près (embuscade) quand la route est surveillée.
+ * Déplacement d'un Blip : il progresse vers les Terminators sans jamais entrer dans leur
+ * ligne de vue ni sur une case adjacente, et s'arrête au plus près (embuscade) quand la
+ * route est surveillée.
  */
 export function planBlipMove(
   state: BoardState,
@@ -341,10 +478,7 @@ export function planBlipMove(
   ap: number,
   ctx: PlanContext,
 ): BlipPlan {
-  const nodes = computeActivationReach(state, from, ap, {
-    forbidWatched: true,
-    trackExposure: false,
-  });
+  const nodes = computeBlipReach(state, from, ap);
   let best: { node: ReachNode; score: number } | null = null;
   const prev = ctx.previousTarget;
   for (const node of nodes) {
@@ -356,6 +490,15 @@ export function planBlipMove(
   }
   if (!best || !best.node.firstStep) return { kind: 'WAIT' };
   return { kind: 'MOVE', node: best.node };
+}
+
+/** Une case est interdite à un Blip (feu, ligne de vue ou contact d'un Terminator). */
+export function isBlipForbiddenTile(state: BoardState, x: number, y: number): boolean {
+  return (
+    Boolean(state.fireTiles[`${x},${y}`]) ||
+    isAdjacentToMarine(state, x, y) ||
+    countWatchers(state, x, y, false) > 0
+  );
 }
 
 /**
@@ -382,6 +525,12 @@ export function facingTowardMarines(
       bestDir = d as Direction;
     }
   }
+  // Un Terminator au contact : lui faire face directement.
+  for (const m of state.marines) {
+    if (m.alive && Math.abs(m.x - from.x) + Math.abs(m.y - from.y) === 1) {
+      return getDirBetween(from.x, from.y, m.x, m.y);
+    }
+  }
   if (bestDir !== null) return bestDir;
 
   let nearest: Marine | null = null;
@@ -395,4 +544,10 @@ export function facingTowardMarines(
     }
   }
   return nearest ? getDirBetween(from.x, from.y, nearest.x, nearest.y) : null;
+}
+
+/** Le Terminator a une arme capable de tirer en Alerte (pour l'IA et l'UI). */
+export function canOverwatchShoot(m: Marine): boolean {
+  const w = getRangedWeapon(m);
+  return (w === 'STORM_BOLTER' || (w === 'ASSAULT_CANNON' && m.ammo > 0)) && m.overwatch && !m.jammed;
 }

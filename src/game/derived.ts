@@ -1,4 +1,4 @@
-import { getSelectedMarine } from './board';
+import { getSelectedMarine, sameSection } from './board';
 import {
   computeAllEnemyThreats,
   getMarineMoveOptions,
@@ -76,7 +76,12 @@ export const selectFlamerTargetTiles = memoByRefs<ReadonlySet<string>>(
     if (!m) return out;
     for (let y = 0; y < s.rows; y++) {
       for (let x = 0; x < s.cols; x++) {
-        if (hasLineOfSight(s, m.x, m.y, m.dir, x, y, RULES.flamerRange)) out.add(`${x},${y}`);
+        if (
+          hasLineOfSight(s, m.x, m.y, m.dir, x, y, RULES.flamerRange) &&
+          !sameSection(s, m.x, m.y, x, y)
+        ) {
+          out.add(`${x},${y}`);
+        }
       }
     }
     return out;

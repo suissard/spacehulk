@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="arme-droite">
+    <ellipse cx="114" cy="296" rx="26" ry="34" fill="var(--couleur-arme-gauche-energie)" opacity="0.22" filter="url(#power-glow)" />
+
+    <!-- Coque blindée de la Griffe Éclair droite -->
+    <path d="M 96 244 L 138 244 L 140 286 C 140 295, 94 295, 94 286 Z" fill="var(--couleur-arme-droite)" stroke="var(--couleur-contours)" stroke-width="2" />
+    <path d="M 96 244 L 138 244 L 140 286 C 140 295, 94 295, 94 286 Z" fill="url(#ombrage-dome)" />
+    <rect x="100" y="256" width="34" height="10" rx="2" fill="var(--couleur-ornements)" stroke="var(--couleur-contours)" stroke-width="1.2" />
+
+    <!-- 4 Lames énergétiques parallèles -->
+    <g filter="url(#power-glow)">
+      <polygon points="99,288 104,288 102,337 98,331" fill="#e2e8f0" stroke="var(--couleur-arme-gauche-energie)" stroke-width="1.3" />
+      <polygon points="109,289 114,289 113,341 108,335" fill="#e2e8f0" stroke="var(--couleur-arme-gauche-energie)" stroke-width="1.3" />
+      <polygon points="119,289 124,289 124,341 119,335" fill="#e2e8f0" stroke="var(--couleur-arme-gauche-energie)" stroke-width="1.3" />
+      <polygon points="129,288 134,288 135,337 130,331" fill="#e2e8f0" stroke="var(--couleur-arme-gauche-energie)" stroke-width="1.3" />
+    </g>
+
+    <!-- Jointures dorées -->
+    <rect x="97" y="285" width="39" height="6" rx="2" fill="var(--couleur-arme-droite-metal)" stroke="#0f172a" stroke-width="1.2" />
+  </g>
+</svg>

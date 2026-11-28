@@ -1,5 +1,12 @@
 import { generateMission } from './generator';
-import type { MarineTemplate, MissionDef } from './types';
+import type {
+  LoadoutId,
+  MarineRole,
+  MarineTemplate,
+  MeleeWeapon,
+  MissionDef,
+  RangedWeapon,
+} from './types';
 
 // Tuiles : 0=Vide/Mur, 1=Couloir/Salle, 3=Salle de Contrôle, 4=Déploiement/Extraction, 5=Entrée Xenos
 export const MISSIONS: MissionDef[] = [
@@ -58,6 +65,7 @@ export const MISSIONS: MissionDef[] = [
     shortObj: 'Éliminer 10 Xenos',
     desc: "Progressez dans le complexe de couloirs en croix et abattez au moins 10 Genestealers grâce à vos tirs croisés en État d'Alerte.",
     winType: 'KILL_COUNT',
+    squad: { D: 'LIGHTNING_CLAWS', N: 'THUNDER_HAMMER' },
     winTarget: 10,
     catPos: null,
     map: [
@@ -104,6 +112,7 @@ export const MISSIONS: MissionDef[] = [
     shortObj: 'Extraire le C.A.T.',
     desc: "Récupérez l'unité robotique C.A.T. (icône cyan) dans la salle est en marchant dessus, puis ramenez-la dans la zone de déploiement ouest.",
     winType: 'CAT_RETRIEVAL',
+    squad: { N: 'LIBRARIAN' },
     winTarget: 1,
     catPos: { x: 14, y: 6 },
     map: [
@@ -151,6 +160,8 @@ export const MISSIONS: MissionDef[] = [
     shortObj: 'Survivre 6 tours',
     desc: "Votre escouade est encerclée au centre d'un carrefour blindé ! Verrouillez les couloirs en Alerte et survivez 6 tours complets jusqu'à la téléportation.",
     winType: 'SURVIVE_TURNS',
+    squad: { D: 'THUNDER_HAMMER', N: 'LIBRARIAN' },
+    broodlord: true,
     winTarget: 6,
     catPos: null,
     map: [
@@ -218,50 +229,121 @@ export function getMissionByIndex(missionIndex: number): MissionDef {
   return getProceduralMission(Math.max(1, missionIndex + 1));
 }
 
-export const SQUAD_TEMPLATES: MarineTemplate[] = [
-  {
-    id: 'm1',
-    code: 'L',
-    name: 'Sgt. Lorenzo',
+/** Emplacements d'escouade : identité (nom, code de peinture) indépendante de l'équipement. */
+export const SQUAD_SLOTS: readonly { id: string; code: string; name: string }[] = [
+  { id: 'm1', code: 'L', name: 'Sgt. Lorenzo' },
+  { id: 'm2', code: 'Z', name: 'Frère Zael' },
+  { id: 'm3', code: 'G', name: 'Frère Goriel' },
+  { id: 'm4', code: 'D', name: 'Frère Deino' },
+  { id: 'm5', code: 'N', name: 'Frère Noctis' },
+];
+
+export interface LoadoutDef {
+  role: MarineRole;
+  weapon: string;
+  ranged: RangedWeapon;
+  melee: MeleeWeapon;
+  /** Bonus de figurine (Sergent, vétéran) au corps-à-corps de face. */
+  meleeBonus: number;
+  psiMax?: number;
+}
+
+/** Équipements disponibles (profils détaillés dans `combat.ts`). */
+export const LOADOUTS: Record<LoadoutId, LoadoutDef> = {
+  SERGEANT_SWORD: {
     role: 'SERGEANT',
-    weapon: 'Fulgurant + Épée',
-    isFlamer: false,
+    weapon: 'Fulgurant + Épée Énergétique',
+    ranged: 'STORM_BOLTER',
+    melee: 'POWER_SWORD',
     meleeBonus: 1,
   },
-  {
-    id: 'm2',
-    code: 'Z',
-    name: 'Frère Zael',
+  HEAVY_FLAMER: {
     role: 'FLAMER',
     weapon: 'Lance-Flammes Lourd',
-    isFlamer: true,
+    ranged: 'HEAVY_FLAMER',
+    melee: 'POWER_FIST',
     meleeBonus: 0,
   },
-  {
-    id: 'm3',
-    code: 'G',
-    name: 'Frère Goriel',
+  ASSAULT_CANNON: {
+    role: 'ASSAULT_CANNON',
+    weapon: "Canon d'Assaut",
+    ranged: 'ASSAULT_CANNON',
+    melee: 'POWER_FIST',
+    meleeBonus: 0,
+  },
+  STORM_BOLTER: {
     role: 'MARINE',
-    weapon: 'Fulgurant',
-    isFlamer: false,
+    weapon: 'Fulgurant + Gantelet',
+    ranged: 'STORM_BOLTER',
+    melee: 'POWER_FIST',
     meleeBonus: 0,
   },
-  {
-    id: 'm4',
-    code: 'D',
-    name: 'Frère Deino',
+  CHAINFIST: {
     role: 'MARINE',
-    weapon: 'Fulgurant',
-    isFlamer: false,
+    weapon: 'Fulgurant + Poing Tronçonneur',
+    ranged: 'STORM_BOLTER',
+    melee: 'CHAINFIST',
     meleeBonus: 0,
   },
-  {
-    id: 'm5',
-    code: 'N',
-    name: 'Frère Noctis',
-    role: 'MARINE',
-    weapon: 'Fulgurant',
-    isFlamer: false,
+  LIGHTNING_CLAWS: {
+    role: 'CLAWS',
+    weapon: 'Griffes Éclair',
+    ranged: null,
+    melee: 'LIGHTNING_CLAWS',
     meleeBonus: 0,
   },
-];
+  THUNDER_HAMMER: {
+    role: 'HAMMER',
+    weapon: 'Marteau Tonnerre + Bouclier Tempête',
+    ranged: null,
+    melee: 'THUNDER_HAMMER',
+    meleeBonus: 0,
+  },
+  LIBRARIAN: {
+    role: 'LIBRARIAN',
+    weapon: 'Fulgurant + Hache de Force',
+    ranged: 'STORM_BOLTER',
+    melee: 'FORCE_AXE',
+    meleeBonus: 1,
+    psiMax: 20,
+  },
+};
+
+/** Équipement par défaut des 5 emplacements. */
+export const DEFAULT_SQUAD_LOADOUT: Record<string, LoadoutId> = {
+  L: 'SERGEANT_SWORD',
+  Z: 'HEAVY_FLAMER',
+  G: 'ASSAULT_CANNON',
+  D: 'CHAINFIST',
+  N: 'STORM_BOLTER',
+};
+
+export function buildMarineTemplate(
+  slot: { id: string; code: string; name: string },
+  loadoutId: LoadoutId,
+): MarineTemplate {
+  const l = LOADOUTS[loadoutId];
+  return {
+    id: slot.id,
+    code: slot.code,
+    name: slot.name,
+    role: l.role,
+    weapon: l.weapon,
+    isFlamer: l.ranged === 'HEAVY_FLAMER',
+    meleeBonus: l.meleeBonus,
+    loadout: loadoutId,
+    ranged: l.ranged,
+    melee: l.melee,
+    ...(l.psiMax ? { psiMax: l.psiMax } : {}),
+  };
+}
+
+/** Escouade d'une mission : emplacements fixes, équipement défini par la mission. */
+export function getSquadTemplates(mission?: Pick<MissionDef, 'squad'>): MarineTemplate[] {
+  return SQUAD_SLOTS.map((slot) =>
+    buildMarineTemplate(slot, mission?.squad?.[slot.code] ?? DEFAULT_SQUAD_LOADOUT[slot.code]),
+  );
+}
+
+/** Escouade par défaut (atelier de peinture, écrans hors mission). */
+export const SQUAD_TEMPLATES: MarineTemplate[] = getSquadTemplates();

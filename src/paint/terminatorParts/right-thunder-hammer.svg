@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="arme-droite">
+    <ellipse cx="110" cy="316" rx="34" ry="20" fill="var(--couleur-arme-gauche-energie)" opacity="0.24" filter="url(#power-glow)" />
+
+    <!-- Manche long blindé -->
+    <rect x="112" y="248" width="9" height="60" rx="3" fill="url(#metal-acier)" stroke="#090d16" stroke-width="1.6" />
+    <circle cx="116.5" cy="248" r="5" fill="var(--couleur-ornements)" stroke="var(--couleur-contours)" stroke-width="1.3" />
+
+    <!-- Poing blindé droit tenant le manche -->
+    <rect x="100" y="254" width="32" height="28" rx="7" fill="var(--couleur-arme-droite)" stroke="var(--couleur-contours)" stroke-width="2" />
+    <rect x="100" y="254" width="32" height="28" rx="7" fill="url(#ombrage-dome)" />
+    <rect x="105" y="264" width="22" height="8" rx="2" fill="var(--couleur-arme-droite-metal)" stroke="#0f172a" stroke-width="1.2" />
+
+    <!-- Tête massive du Marteau Tonnerre -->
+    <path d="M 78 302 L 144 302 L 148 310 L 148 326 L 144 334 L 78 334 L 74 326 L 74 310 Z" fill="var(--couleur-arme-droite-metal)" stroke="#090d16" stroke-width="2.2" />
+    <path d="M 78 302 L 144 302 L 148 310 L 148 326 L 144 334 L 78 334 L 74 326 L 74 310 Z" fill="url(#ombrage-vertical)" />
+    <rect x="86" y="305" width="50" height="26" rx="3" fill="var(--couleur-arme-droite)" stroke="var(--couleur-contours)" stroke-width="1.4" />
+    <polygon points="111,309 119,318 111,327 103,318" fill="var(--couleur-ornements)" stroke="var(--couleur-contours)" stroke-width="1" />
+
+    <!-- Éclairs sur les faces de frappe -->
+    <path d="M 74 308 L 74 328 M 148 308 L 148 328" stroke="var(--couleur-arme-gauche-energie)" stroke-width="3" stroke-linecap="round" filter="url(#power-glow)" />
+    <path d="M 76 312 L 84 318 L 77 325 M 146 312 L 138 318 L 145 325" fill="none" stroke="var(--couleur-arme-gauche-energie)" stroke-width="1.5" filter="url(#power-glow)" />
+  </g>
+</svg>

@@ -4,6 +4,7 @@ import {
   getDoorBetween,
   getSelectedMarine,
   inBounds,
+  sameSection,
 } from '../game/board';
 import {
   checkFireButton,
@@ -41,19 +42,33 @@ export type TacticalActionKind =
   | 'DIAG_L'
   | 'DIAG_R'
   | 'BACK'
+  | 'BACK_L'
+  | 'BACK_R'
+  | 'LADDER'
+  | 'RELOAD'
+  | 'GIVE'
+  | 'ATTACK_DOOR'
   | 'TURN_L'
   | 'TURN_R'
   | 'FIRE'
+  | 'SHOOT'
+  | 'MELEE'
   | 'OVERWATCH'
   | 'DOOR'
   | 'GUARD'
   | 'SPEND_CP'
   | 'END_TURN';
 
-export function formatMarineWeapon(marine: Pick<Marine, 'weapon' | 'isFlamer' | 'ammo'>): string {
+export function formatMarineWeapon(
+  marine: Pick<Marine, 'weapon' | 'isFlamer' | 'ammo'> & Partial<Pick<Marine, 'ranged' | 'psi' | 'reloaded'>>,
+): string {
   if (marine.isFlamer) {
     return `Lance-Flammes (${marine.ammo}/${RULES.flamerAmmo})`;
   }
+  if (marine.ranged === 'ASSAULT_CANNON') {
+    return `Canon d'Assaut (${marine.ammo} tirs${marine.reloaded ? '' : ' · 1 recharge'})`;
+  }
+  if (marine.psi !== undefined) return `${marine.weapon} · Psi ${marine.psi}`;
   return marine.weapon;
 }
 
@@ -101,6 +116,15 @@ export function getMarineStatusInfo(marine: Marine | null): MarineStatusInfo {
       canvasSymbol: 'C',
       canvasColor: '#06b6d4',
       tone: 'cat',
+    };
+  }
+  if (marine.activation === 'DONE' && marine.ap <= 0) {
+    return {
+      label: 'ACTIVÉ',
+      shortIcon: '',
+      canvasSymbol: '',
+      canvasColor: null,
+      tone: 'spent',
     };
   }
   if (marine.ap <= 0) {
@@ -166,10 +190,6 @@ export function getFiringArcTiles(state: GameState, marine: Marine | null): Poin
 }
 
 /**
- * Retourne les cases praticables de la zone 3×3 couverte par un tir de Lance-Flammes.
- */
-
-/**
  * Analyse en lecture seule un clic sur la case (x, y) afin de fournir un feedback
  * visuel et textuel précis pour chaque clic invalide sans modifier la logique moteur.
  */
@@ -178,13 +198,19 @@ export function explainCanvasClick(
   x: number,
   y: number,
 ): CanvasClickDiagnostic {
-  if (state.phase === 'STEALERS' || state.isAnimating) {
-    return { accepted: false, reason: 'Phase Genestealer en cours — patientez.' };
+  if (state.placement) {
+    return resolveClickIntent(state, x, y).kind === 'PLACE'
+      ? { accepted: true, reason: null }
+      : { accepted: false, reason: 'Placez les Genestealers sur une case en surbrillance, adjacente à l’écho.' };
+  }
+  const phaseReason = checkPhase(state);
+  if (phaseReason && state.phase !== 'GAMEOVER') {
+    return { accepted: false, reason: phaseReason };
   }
   if (state.phase === 'GAMEOVER') {
     return { accepted: false, reason: 'Partie terminée — relancez ou changez de mission.' };
   }
-  if (state.phase !== 'MARINES' || !inBounds(state, x, y)) {
+  if (!inBounds(state, x, y)) {
     return { accepted: false, reason: null };
   }
 
@@ -201,6 +227,7 @@ export function explainCanvasClick(
       return {
         accepted:
           state.grid[y][x] !== 0 &&
+          !sameSection(state, sel.x, sel.y, x, y) &&
           hasLineOfSight(state, sel.x, sel.y, sel.dir, x, y, RULES.flamerRange),
         reason: null,
       };
@@ -214,6 +241,8 @@ export function explainCanvasClick(
     case 'SELECT':
     case 'SHOOT':
     case 'MOVE':
+    case 'PLACE':
+    case 'PSI':
       return { accepted: true, reason: null };
     case 'NONE':
       break;
@@ -243,6 +272,12 @@ export function explainCanvasClick(
       return {
         accepted: false,
         reason: `${sel.name} utilise le Lance-Flammes : activez « Flamme » (${getActionCost('FLAMER')} PA) puis visez.`,
+      };
+    }
+    if (sel.ranged === null) {
+      return {
+        accepted: false,
+        reason: `${sel.name} n'a pas d'arme de tir : engagez le corps-à-corps.`,
       };
     }
     if (sel.jammed) {
@@ -289,10 +324,6 @@ export function explainCanvasClick(
     return { accepted: false, reason: 'Cloison blindée : case impraticable.' };
   }
 
-  if (state.fireTiles[`${x},${y}`]) {
-    return { accepted: false, reason: 'Case en flammes : passage bloqué jusqu’au tour suivant.' };
-  }
-
   if (frontDoor && !frontDoor.open) {
     return { accepted: false, reason: `Pivotez face à la porte blindée pour l’ouvrir (${getActionCost('TURN')} PA).` };
   }
@@ -336,8 +367,16 @@ const TACTICAL_TO_ACTION: Partial<Record<TacticalActionKind, MarineActionKind>> 
   DIAG_L: 'DIAG_L',
   DIAG_R: 'DIAG_R',
   BACK: 'BACK',
+  BACK_L: 'BACK_L',
+  BACK_R: 'BACK_R',
+  LADDER: 'LADDER',
+  RELOAD: 'RELOAD',
+  GIVE: 'GIVE',
+  ATTACK_DOOR: 'ATTACK_DOOR',
   TURN_L: 'TURN',
   TURN_R: 'TURN',
+  SHOOT: 'SHOOT',
+  MELEE: 'MELEE',
   OVERWATCH: 'OVERWATCH',
   DOOR: 'DOOR',
   GUARD: 'GUARD',
@@ -362,4 +401,66 @@ export function explainActionUnavailable(
         : null;
   if (check && !check.ok) return check.reason;
   return 'Action indisponible actuellement.';
+}
+
+/** Un bandeau tactique (placement, réaction, Commandement, ciblage psy) est affiché. */
+export function hasTacticalPrompt(
+  state: Pick<
+    GameState,
+    'started' | 'phase' | 'placement' | 'reaction' | 'isAnimating' | 'targetMode'
+  >,
+): boolean {
+  if (!state.started || state.phase === 'GAMEOVER') return false;
+  if (state.placement || state.reaction) return true;
+  return state.phase === 'MARINES' && state.targetMode !== null && state.targetMode !== 'FLAMER';
+}
+
+export interface TooltipLayout {
+  left: number;
+  top: number;
+  placement: 'above' | 'below';
+}
+
+export const TOOLTIP_MAX_WIDTH = 240;
+const TOOLTIP_EDGE_PADDING = 8;
+const TOOLTIP_GAP = 8;
+
+/**
+ * Calcule la position d'un tooltip pour qu'il reste lisible au-dessus ou au-dessous
+ * du bouton survolé sans jamais déborder de la fenêtre.
+ */
+export function computeTooltipPosition(
+  rect: Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom' | 'width'>,
+  viewportWidth: number,
+  viewportHeight: number,
+): TooltipLayout {
+  const halfEst = Math.min(TOOLTIP_MAX_WIDTH / 2, (viewportWidth - TOOLTIP_EDGE_PADDING * 2) / 2);
+  const centerX = rect.left + rect.width / 2;
+  const clampedCenterX = Math.max(
+    TOOLTIP_EDGE_PADDING + halfEst,
+    Math.min(viewportWidth - TOOLTIP_EDGE_PADDING - halfEst, centerX),
+  );
+
+  const placement: 'above' | 'below' =
+    rect.top >= 74 || rect.bottom + 74 > viewportHeight ? 'above' : 'below';
+  const top = placement === 'above' ? rect.top - TOOLTIP_GAP : rect.bottom + TOOLTIP_GAP;
+
+  return {
+    left: Math.round(clampedCenterX),
+    top: Math.round(top),
+    placement,
+  };
+}
+
+export type ControlAccordionId = 'combat' | 'equipment';
+
+/**
+ * Bascule l'ouverture d'un groupe de boutons en mode accordéon strict :
+ * déplier un second groupe referme automatiquement celui précédemment ouvert.
+ */
+export function toggleControlAccordion(
+  current: ControlAccordionId | null,
+  target: ControlAccordionId,
+): ControlAccordionId | null {
+  return current === target ? null : target;
 }

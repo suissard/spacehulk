@@ -1,6 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { computeDifficultyProfile } from '../game/generator';
 import { CLASSIC_MISSIONS, getProceduralMission } from '../game/missions';
+import { LOADOUT_CATALOG, resolveSquadTemplates } from '../game/squad';
 import type { MissionDef, WinType } from '../game/types';
 import { useGame } from '../hooks/useGame';
 import { formatTextWithTerminatorNames } from '../paint/storage';
@@ -41,12 +42,15 @@ export function MissionsDialog() {
     state,
     progression,
     paintConfig,
+    squadLoadouts,
     showMissions,
     closeMissions,
     openOnboarding,
     openPaint,
     dispatch,
     startSelectedMission,
+    timerEnabled,
+    setTimerEnabled,
     timerSeconds,
     setTimerSeconds,
   } = useGame();
@@ -66,7 +70,6 @@ export function MissionsDialog() {
   const [pageStart, setPageStart] = useState(() =>
     Math.floor((procNumber - 1) / PAGE_SIZE) * PAGE_SIZE + 1,
   );
-  const [timerChecked, setTimerChecked] = useState(state.timerEnabled);
 
   const selectedProceduralMission = useMemo(
     () => getProceduralMission(procNumber),
@@ -77,6 +80,11 @@ export function MissionsDialog() {
   const curProfile = useMemo(
     () => (tab === 'procedural' ? computeDifficultyProfile(procNumber) : null),
     [tab, procNumber],
+  );
+
+  const curSquad = useMemo(
+    () => resolveSquadTemplates(cur, squadLoadouts),
+    [cur, squadLoadouts],
   );
 
   const curRecord: MissionCompletionRecord | undefined =
@@ -123,9 +131,9 @@ export function MissionsDialog() {
 
   const handleDeploy = () => {
     if (tab === 'procedural') {
-      startSelectedMission(procNumber - 1, timerChecked, selectedProceduralMission);
+      startSelectedMission(procNumber - 1, timerEnabled, selectedProceduralMission, timerSeconds);
     } else {
-      startSelectedMission(classicIdx, timerChecked);
+      startSelectedMission(classicIdx, timerEnabled, undefined, timerSeconds);
     }
   };
 
@@ -159,15 +167,15 @@ export function MissionsDialog() {
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={() => openPaint('missions')}
-            aria-label="Ouvrir l'Atelier de peinture des Terminators"
-            title="Atelier de peinture"
+            onClick={() => openPaint('missions', cur)}
+            aria-label="Ouvrir l'Éditeur d'escouade pour cette mission"
+            data-tooltip="Configurer les rôles/armes (ou aléatoire), noms et couleurs de l'escouade pour cette mission"
             className="min-h-[44px] min-w-[44px] px-2.5 rounded-lg bg-amber-950/75 hover:bg-amber-900/80 border border-amber-500/70 text-xs font-orbitron font-bold text-amber-200 flex items-center justify-center gap-1 cursor-pointer transition"
           >
             <span aria-hidden="true" className="text-base leading-none">
-              🎨
+              ⚔️
             </span>
-            <span className="hidden sm:inline">Peinture</span>
+            <span className="hidden sm:inline">Escouade</span>
           </button>
           <button
             type="button"
@@ -175,6 +183,7 @@ export function MissionsDialog() {
               closeMissions();
               openOnboarding();
             }}
+            data-tooltip="Afficher le guide rapide des bases du jeu"
             className="min-h-[44px] px-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-[var(--border-default)] text-xs font-semibold text-[var(--text-secondary)] cursor-pointer"
           >
             ? Guide
@@ -184,6 +193,7 @@ export function MissionsDialog() {
               type="button"
               onClick={closeMissions}
               aria-label="Fermer la sélection des missions"
+              data-tooltip="Fermer cette fenêtre et revenir à la partie"
               className="hud-icon-btn text-sm font-bold"
             >
               ✕
@@ -453,6 +463,34 @@ export function MissionsDialog() {
             {formatTextWithTerminatorNames(cur.desc, paintConfig)}
           </p>
 
+          <div className="pt-1.5 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-1 flex-wrap text-[11px]">
+              <span className="font-orbitron font-bold text-[var(--text-muted)] mr-0.5">
+                ESCOUADE :
+              </span>
+              {curSquad.map((tpl) => {
+                const meta = tpl.loadout ? LOADOUT_CATALOG[tpl.loadout] : null;
+                return (
+                  <span
+                    key={tpl.code}
+                    className="px-1.5 py-0.5 rounded bg-slate-900 border border-[var(--border-default)] text-[var(--text-secondary)] font-semibold"
+                    title={`${tpl.name} — ${tpl.weapon}`}
+                  >
+                    {meta ? `${meta.icon} ${tpl.code}: ${meta.shortLabel}` : `${tpl.code}`}
+                  </span>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={() => openPaint('missions', cur)}
+              data-tooltip="Modifier la composition de l'escouade, générer une escouade aléatoire ou peindre les armures"
+              className="text-xs font-orbitron font-bold text-[var(--amber-300)] hover:text-[var(--amber-200)] underline cursor-pointer"
+            >
+              Modifier
+            </button>
+          </div>
+
           {curRecord && (
             <div className="pt-1.5 border-t border-emerald-900/60 flex items-center justify-between gap-2 flex-wrap text-xs text-emerald-300 font-semibold">
               <span>
@@ -470,38 +508,43 @@ export function MissionsDialog() {
         </div>
 
         <div className="flex items-center justify-between gap-3 min-h-[52px] p-3 rounded-lg bg-slate-800/75 border border-[var(--border-default)]">
-          <label htmlFor="timer-enabled" className="flex-1 cursor-pointer">
+          <label htmlFor="turn-timer-select" className="flex-1">
             <div className="text-sm font-bold text-[var(--text-primary)]">
-              ⏱ Sablier Strict ({formatTimerPreset(timerSeconds)} / tour)
+              ⏱ Durée du tour Marine
             </div>
             <div className="text-xs text-[var(--text-muted)]">
-              Fin automatique du tour Marine si le temps expire
+              {timerEnabled
+                ? `Fin automatique du tour après ${formatTimerPreset(timerSeconds)}`
+                : 'Sans limite de temps (par défaut)'}
             </div>
           </label>
           <select
-            aria-label="Durée du sablier par tour"
-            value={timerSeconds}
-            disabled={!timerChecked}
-            onChange={(e) => setTimerSeconds(Number(e.target.value))}
-            className="min-h-[36px] rounded-md bg-slate-900 border border-[var(--border-default)] text-xs text-[var(--text-primary)] px-2 disabled:opacity-50"
+            id="turn-timer-select"
+            aria-label="Durée du tour Marine"
+            value={timerEnabled ? String(timerSeconds) : 'unlimited'}
+            onChange={(e) => {
+              const val = e.target.value;
+              if (val === 'unlimited') {
+                setTimerEnabled(false);
+              } else {
+                setTimerEnabled(true);
+                setTimerSeconds(Number(val));
+              }
+            }}
+            className="min-h-[40px] rounded-md bg-slate-900 border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-primary)] px-2.5 cursor-pointer"
           >
+            <option value="unlimited">Illimité (∞)</option>
             {TIMER_PRESETS.map((sec) => (
-              <option key={sec} value={sec}>
+              <option key={sec} value={String(sec)}>
                 {formatTimerPreset(sec)}
               </option>
             ))}
           </select>
-          <input
-            id="timer-enabled"
-            type="checkbox"
-            checked={timerChecked}
-            onChange={(e) => setTimerChecked(e.target.checked)}
-            className="w-5 h-5 accent-amber-500 shrink-0"
-          />
         </div>
 
         <button
           type="button"
+          data-tooltip="Lancer la mission sélectionnée avec la durée de tour choisie"
           onClick={handleDeploy}
           className="w-full min-h-[48px] py-3 rounded-xl bg-gradient-to-r from-red-700 to-red-900 hover:from-red-600 hover:to-red-800 border border-red-400/80 font-orbitron text-sm font-bold text-white tracking-wider shadow-lg active:scale-[0.98] transition cursor-pointer"
         >

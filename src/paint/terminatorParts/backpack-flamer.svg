@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="backpack-flamer">
+    <!-- Cuves de prométhium dorsales jumelles -->
+    <rect x="150" y="96" width="22" height="34" rx="8" fill="#c2410c" stroke="var(--couleur-contours)" stroke-width="2" />
+    <rect x="150" y="96" width="22" height="34" rx="8" fill="url(#ombrage-horizontal)" />
+    <rect x="153" y="102" width="16" height="5" rx="1" fill="var(--couleur-ornements)" />
+
+    <rect x="228" y="96" width="22" height="34" rx="8" fill="#c2410c" stroke="var(--couleur-contours)" stroke-width="2" />
+    <rect x="228" y="96" width="22" height="34" rx="8" fill="url(#ombrage-horizontal)" />
+    <rect x="231" y="102" width="16" height="5" rx="1" fill="var(--couleur-ornements)" />
+  </g>
+</svg>

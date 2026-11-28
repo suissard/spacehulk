@@ -1,11 +1,16 @@
+import { canMarineAct } from '../game/actions';
 import {
   DIR_DX,
   DIR_DY,
+  chebyshev,
   getFrontDoorForMarine,
+  getSectionTiles,
   getSelectedMarine,
   inBounds,
   isDoorClosedBetween,
   isOccupied,
+  isWalkableTile,
+  sameSection,
 } from '../game/board';
 import {
   memoByRefs,
@@ -150,7 +155,7 @@ export function drawBoardLayers(
   ctx.fillRect(0, 0, canvasWidth, canvasHeight);
 
   const selMarine = getSelectedMarine(state);
-  const isMarineActive = state.phase === 'MARINES' && selMarine !== null && !state.isAnimating;
+  const isMarineActive = selMarine !== null && canMarineAct(state);
   const moveOpts = isMarineActive ? selectSelectedMoveOptions(state) : [];
   const frontDoor = isMarineActive && selMarine.ap >= 1 ? getFrontDoorForMarine(state, selMarine) : null;
 
@@ -238,14 +243,18 @@ export function drawBoardLayers(
 
   const entryInfestation = getCachedEntryInfestation(state);
   drawEntryInfestationAround(ctx, entryInfestation, tileSize, state.fireTiles, state.catPos);
+  const disabledEntries: { entry: (typeof entryInfestation.entries)[number]; marineOnEntry: boolean }[] = [];
   for (const entry of entryInfestation.entries) {
     const key = `${entry.x},${entry.y}`;
     if (state.fireTiles[key]) continue;
     const isDisabled =
       !activeEntryKeys.has(key) || (visibleTiles !== null && visibleTiles.has(key));
-    const marineOnEntry =
-      isDisabled && state.marines.some((m) => m.alive && m.x === entry.x && m.y === entry.y);
-    drawEntryTileVisual(ctx, entry, tileSize, now, reducedMotion, isDisabled && !marineOnEntry);
+    if (isDisabled) {
+      const marineOnEntry = state.marines.some((m) => m.alive && m.x === entry.x && m.y === entry.y);
+      disabledEntries.push({ entry, marineOnEntry });
+    } else {
+      drawEntryTileVisual(ctx, entry, tileSize, now, reducedMotion, false);
+    }
   }
 
   const decals = getCachedBoardDecals(state);
@@ -256,8 +265,8 @@ export function drawBoardLayers(
     drawBoardDecal(ctx, decal, tileSize);
   }
 
-  // 1a-1. Brouillard tactique : assombrir les cases hors champ de vision des Terminators
-  // pour faire ressortir nettement les zones visibles.
+  // 1a-1. Brouillard tactique : assombrir fortement les cases hors champ de vision des Terminators
+  // afin de mettre nettement en évidence les cases vues par au moins un Marine.
   if (visibleTiles) {
     ctx.save();
     for (let y = 0; y < state.rows; y++) {
@@ -268,15 +277,25 @@ export function drawBoardLayers(
         const px = x * tileSize;
         const py = y * tileSize;
         if (!visibleTiles.has(key)) {
-          ctx.fillStyle = 'rgba(2, 6, 18, 0.52)';
+          ctx.fillStyle = 'rgba(2, 5, 14, 0.76)';
           ctx.fillRect(px, py, tileSize, tileSize);
         } else {
-          ctx.fillStyle = 'rgba(226, 232, 240, 0.035)';
+          ctx.fillStyle = 'rgba(241, 245, 249, 0.08)';
           ctx.fillRect(px, py, tileSize, tileSize);
+          ctx.strokeStyle = 'rgba(226, 232, 240, 0.14)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(px + 0.5, py + 0.5, tileSize - 1, tileSize - 1);
         }
       }
     }
     ctx.restore();
+  }
+
+  // Dessiner les yeux brillants dans le noir par-dessus l'assombrissement pour les spawns désactivés
+  for (const { entry, marineOnEntry } of disabledEntries) {
+    if (!marineOnEntry) {
+      drawEntryTileVisual(ctx, entry, tileSize, now, reducedMotion, true);
+    }
   }
 
   // 1a. Aperçu discret de l'arc de tir frontal 90° du Marine sélectionné
@@ -312,7 +331,7 @@ export function drawBoardLayers(
     }
 
     let rayDist = 0;
-    for (let step = 1; step <= 18; step++) {
+    for (let step = 1; step <= RULES.overwatchRange; step++) {
       const rx = m.x + DIR_DX[m.dir] * step;
       const ry = m.y + DIR_DY[m.dir] * step;
       if (!inBounds(state, rx, ry) || state.grid[ry][rx] === 0) break;
@@ -416,13 +435,14 @@ export function drawBoardLayers(
     ctx.restore();
   }
 
-  // 1d. Prévisualisation zone 3×3 du Lance-Flammes au survol
+  // 1d. Prévisualisation de la section embrasée par le Lance-Flammes au survol
   if (
     state.targetMode === 'FLAMER' &&
     selMarine &&
     overlay?.hoverTile &&
     inBounds(state, overlay.hoverTile.x, overlay.hoverTile.y) &&
     state.grid[overlay.hoverTile.y][overlay.hoverTile.x] !== 0 &&
+    !sameSection(state, selMarine.x, selMarine.y, overlay.hoverTile.x, overlay.hoverTile.y) &&
     hasLineOfSight(
       state,
       selMarine.x,
@@ -454,6 +474,8 @@ export function drawBoardLayers(
     const isActionableDoor = frontDoor?.key === key;
     drawEdgeDoor(ctx, door, prog, tileSize, isActionableDoor);
   }
+
+  drawTacticalMarkers(ctx, state, tileSize, now, reducedMotion, overlay);
 
   // 3. Étiquette Salle de Contrôle (Mission I & missions procédurales PURGE_ROOM)
   if (state.mission.winType === 'PURGE_ROOM') {
@@ -514,22 +536,27 @@ export function drawBoardLayers(
       const px = opt.x * tileSize;
       const py = opt.y * tileSize;
       const isBack = opt.cost > 1;
+      const onFire = Boolean(state.fireTiles[`${opt.x},${opt.y}`]);
       const isHovered =
         overlay?.hoverTile !== null &&
         overlay?.hoverTile !== undefined &&
         overlay.hoverTile.x === opt.x &&
         overlay.hoverTile.y === opt.y;
 
-      ctx.fillStyle = isBack
+      ctx.fillStyle = onFire
         ? isHovered
-          ? 'rgba(245, 158, 11, 0.42)'
-          : 'rgba(245, 158, 11, 0.26)'
-        : isHovered
-          ? 'rgba(34, 197, 94, 0.42)'
-          : 'rgba(34, 197, 94, 0.28)';
+          ? 'rgba(234, 88, 12, 0.50)'
+          : 'rgba(234, 88, 12, 0.32)'
+        : isBack
+          ? isHovered
+            ? 'rgba(245, 158, 11, 0.42)'
+            : 'rgba(245, 158, 11, 0.26)'
+          : isHovered
+            ? 'rgba(34, 197, 94, 0.42)'
+            : 'rgba(34, 197, 94, 0.28)';
       ctx.fillRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
 
-      ctx.strokeStyle = isBack ? '#fbbf24' : '#4ade80';
+      ctx.strokeStyle = onFire ? '#fb923c' : isBack ? '#fbbf24' : '#4ade80';
       ctx.lineWidth = isHovered ? 2.5 : 1.8;
       ctx.strokeRect(px + 2.5, py + 2.5, tileSize - 5, tileSize - 5);
 
@@ -538,8 +565,12 @@ export function drawBoardLayers(
         ctx.font = `bold ${fontSize}px Orbitron`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = isBack ? '#fef3c7' : '#dcfce7';
-        ctx.fillText(`${opt.cost}`, px + tileSize / 2, py + tileSize / 2 + 0.5);
+        ctx.fillStyle = onFire ? '#fed7aa' : isBack ? '#fef3c7' : '#dcfce7';
+        ctx.fillText(
+          onFire ? `${opt.cost}!` : `${opt.cost}`,
+          px + tileSize / 2,
+          py + tileSize / 2 + 0.5,
+        );
       }
     }
     ctx.restore();
@@ -560,4 +591,119 @@ export function drawBoardLayers(
     ctx.strokeRect(px + 1.5, py + 1.5, tileSize - 3, tileSize - 3);
     ctx.restore();
   }
+}
+
+/** Contour pointillé d'une case (utilitaire des marqueurs tactiques). */
+function outlineTile(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  tileSize: number,
+  fill: string,
+  stroke: string,
+): void {
+  ctx.fillStyle = fill;
+  ctx.fillRect(x * tileSize + 2, y * tileSize + 2, tileSize - 4, tileSize - 4);
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x * tileSize + 2.5, y * tileSize + 2.5, tileSize - 5, tileSize - 5);
+}
+
+/**
+ * Marqueurs des mécaniques du cahier des charges : Barrières de Force, échelles,
+ * Blips en réserve aux entrées, placement des Genestealers révélés et ciblage psychique.
+ */
+function drawTacticalMarkers(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  tileSize: number,
+  now: number,
+  reducedMotion: boolean,
+  overlay?: RenderUiOverlay,
+): void {
+  const pulse = reducedMotion ? 0.5 : 0.4 + 0.2 * Math.sin(now / 200);
+  const font = (k: number) => `bold ${Math.max(8, Math.floor(tileSize * k))}px Orbitron`;
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  // Barrières de Force : champ violet hachuré, infranchissable et opaque.
+  for (const key of Object.keys(state.barrierTiles ?? {})) {
+    const [bx, by] = key.split(',').map(Number);
+    outlineTile(ctx, bx, by, tileSize, `rgba(167, 139, 250, ${pulse})`, '#ddd6fe');
+    ctx.strokeStyle = 'rgba(237, 233, 254, 0.7)';
+    ctx.lineWidth = 1;
+    for (let i = -1; i <= 1; i++) {
+      ctx.beginPath();
+      ctx.moveTo(bx * tileSize + tileSize * (0.5 + i * 0.3) - tileSize * 0.3, by * tileSize + 3);
+      ctx.lineTo(bx * tileSize + tileSize * (0.5 + i * 0.3) + tileSize * 0.3, (by + 1) * tileSize - 3);
+      ctx.stroke();
+    }
+  }
+
+  // Échelles : deux cases reliées, adjacentes et de face.
+  for (const l of state.ladders ?? []) {
+    for (const p of [l.a, l.b]) {
+      outlineTile(ctx, p.x, p.y, tileSize, 'rgba(148, 163, 184, 0.18)', 'rgba(226, 232, 240, 0.6)');
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = font(0.42);
+      ctx.fillText(p === l.a ? '⇅' : '⇵', (p.x + 0.5) * tileSize, (p.y + 0.5) * tileSize);
+    }
+  }
+
+  // Blips en réserve devant les points d'entrée (valeur cachée, nombre visible).
+  state.entryPoints.forEach((ep, i) => {
+    const waiting = (state.blipReserve ?? []).filter((r) => r.entryIndex === i);
+    if (waiting.length === 0) return;
+    const locked = waiting.every((r) => r.availableTurn > state.turn);
+    const cx = (ep.x + 0.82) * tileSize;
+    const cy = (ep.y + 0.18) * tileSize;
+    ctx.beginPath();
+    ctx.arc(cx, cy, tileSize * 0.22, 0, Math.PI * 2);
+    ctx.fillStyle = locked ? '#475569' : '#16a34a';
+    ctx.fill();
+    ctx.strokeStyle = '#dcfce7';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = '#f0fdf4';
+    ctx.font = font(0.26);
+    ctx.fillText(`${waiting.length}`, cx, cy + 0.5);
+  });
+
+  // Placement des Genestealers révélés (choix du joueur Marine).
+  const placement = state.placement;
+  if (placement) {
+    for (const c of placement.candidates) {
+      outlineTile(ctx, c.x, c.y, tileSize, `rgba(192, 132, 252, ${pulse * 0.7})`, '#f5d0fe');
+    }
+    outlineTile(ctx, placement.origin.x, placement.origin.y, tileSize, 'rgba(0,0,0,0)', '#e879f9');
+  }
+
+  // Ciblage psychique : portée, puis case ou section visée au survol.
+  const mode = state.targetMode;
+  const lib = state.marines.find((m) => m.alive && m.role === 'LIBRARIAN');
+  if (lib && (mode === 'PSI_BARRIER' || mode === 'PSI_STORM' || mode === 'PSI_STORM_SECTION')) {
+    const range = mode === 'PSI_BARRIER' ? RULES.psi.barrierRange : RULES.psi.stormRange;
+    for (let y = 0; y < state.rows; y++) {
+      for (let x = 0; x < state.cols; x++) {
+        if (state.grid[y][x] === 0 || chebyshev(lib.x, lib.y, x, y) > range) continue;
+        const valid =
+          mode === 'PSI_BARRIER'
+            ? isWalkableTile(state, x, y) && !isOccupied(state, x, y)
+            : mode === 'PSI_STORM'
+              ? state.stealers.some((s) => s.alive && s.x === x && s.y === y) ||
+                state.blips.some((b) => b.alive && b.x === x && b.y === y)
+              : true;
+        if (!valid) continue;
+        ctx.fillStyle = 'rgba(139, 92, 246, 0.16)';
+        ctx.fillRect(x * tileSize + 2, y * tileSize + 2, tileSize - 4, tileSize - 4);
+      }
+    }
+    const h = overlay?.hoverTile;
+    if (h && inBounds(state, h.x, h.y) && chebyshev(lib.x, lib.y, h.x, h.y) <= range) {
+      const tiles = mode === 'PSI_STORM_SECTION' ? getSectionTiles(state, h.x, h.y) : [h];
+      for (const t of tiles) outlineTile(ctx, t.x, t.y, tileSize, 'rgba(167, 139, 250, 0.4)', '#ede9fe');
+    }
+  }
+  ctx.restore();
 }

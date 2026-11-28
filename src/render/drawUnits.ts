@@ -1,13 +1,19 @@
-import { dirToAngle, getSelectedMarine } from '../game/board';
-import { getActionCost } from '../game/actions';
-import { getBolterHitChance, getFlamerKillChance, getMeleeWinChance } from '../game/combat';
+import { dirToAngle, getSelectedMarine, getSpendableAp } from '../game/board';
+import { canMarineAct, getActionCost } from '../game/actions';
+import {
+  getFlamerKillChance,
+  getMeleeOdds,
+  getRangedHitChance,
+  getRangedWeapon,
+} from '../game/combat';
 import { selectEnemyThreats } from '../game/derived';
 import {
   getMeleeTargetForMarine,
   hasLineOfSight,
+  isDirectlyInFront,
 } from '../game/pathfinding';
 import { RULES } from '../game/rules';
-import type { AllEnemyThreats, Direction, GameState, Marine } from '../game/types';
+import type { AllEnemyThreats, Direction, GameState, Marine, MarineRole } from '../game/types';
 import { getMarineStatusInfo } from '../utils/uxHelpers';
 import { drawBoardLayers } from './drawBoard';
 import {
@@ -99,6 +105,60 @@ export function drawGenestealer(
   ctx.restore();
 }
 
+/** Couleur d'identification de chaque équipement (pastille d'initiale). */
+export const ROLE_COLORS: Record<MarineRole, string> = {
+  SERGEANT: '#fbbf24',
+  FLAMER: '#f97316',
+  ASSAULT_CANNON: '#38bdf8',
+  CLAWS: '#22d3ee',
+  HAMMER: '#818cf8',
+  LIBRARIAN: '#c084fc',
+  MARINE: '#fca5a5',
+};
+
+/** Pictogramme d'équipement affiché sous la figurine (aucun pour le Fulgurant standard). */
+export const ROLE_GLYPHS: Partial<Record<MarineRole, string>> = {
+  SERGEANT: '★',
+  FLAMER: '♨',
+  ASSAULT_CANNON: '⊕',
+  CLAWS: '≋',
+  HAMMER: 'T',
+  LIBRARIAN: 'Ψ',
+};
+
+/** Aura et pastille « α » du Genestealer Alpha. */
+export function drawBroodlordAura(
+  ctx: CanvasRenderingContext2D,
+  rx: number,
+  ry: number,
+  tileSize: number,
+  now: number,
+  reducedMotion = false,
+): void {
+  const cx = (rx + 0.5) * tileSize;
+  const cy = (ry + 0.5) * tileSize;
+  const pulse = reducedMotion ? 0.5 : 0.4 + 0.2 * Math.sin(now / 240);
+  ctx.save();
+  ctx.fillStyle = `rgba(250, 204, 21, ${pulse * 0.45})`;
+  ctx.beginPath();
+  ctx.arc(cx, cy, tileSize * 0.48, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  const br = Math.max(5, tileSize * 0.15);
+  ctx.fillStyle = '#facc15';
+  ctx.beginPath();
+  ctx.arc(cx + tileSize * 0.32, cy - tileSize * 0.32, br, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#422006';
+  ctx.font = `bold ${Math.max(7, Math.floor(br * 1.4))}px sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('α', cx + tileSize * 0.32, cy - tileSize * 0.32 + 0.5);
+  ctx.restore();
+}
+
 export function drawTerminator(
   ctx: CanvasRenderingContext2D,
   m: Marine,
@@ -187,8 +247,7 @@ export function drawTerminator(
     const codeX = -tileSize * 0.34;
     const codeY = -tileSize * 0.34;
     ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-    ctx.strokeStyle =
-      m.role === 'SERGEANT' ? '#fbbf24' : m.isFlamer ? '#f97316' : '#fca5a5';
+    ctx.strokeStyle = ROLE_COLORS[m.role] ?? '#fca5a5';
     ctx.lineWidth = 1.2;
     ctx.beginPath();
     ctx.arc(codeX, codeY, codeBadgeR, 0, Math.PI * 2);
@@ -203,7 +262,7 @@ export function drawTerminator(
   } else {
     // Repli procédural : armure Terminator Blood Angels + flèche directionnelle + initiale centrée
     ctx.fillStyle = m.isFlamer ? '#c2410c' : '#b91c1c';
-    ctx.strokeStyle = m.role === 'SERGEANT' ? '#fbbf24' : '#fca5a5';
+    ctx.strokeStyle = ROLE_COLORS[m.role] ?? '#fca5a5';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, Math.PI * 2);
@@ -228,6 +287,37 @@ export function drawTerminator(
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(m.code, 0, 1);
+  }
+
+  // Pictogramme d'équipement (coin inférieur gauche)
+  const glyph = ROLE_GLYPHS[m.role];
+  if (glyph && tileSize >= 18) {
+    const gr = Math.max(4, tileSize * 0.13);
+    const gx = -tileSize * 0.34;
+    const gy = tileSize * 0.32;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    ctx.strokeStyle = ROLE_COLORS[m.role];
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.arc(gx, gy, gr, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = ROLE_COLORS[m.role];
+    ctx.font = `bold ${Math.max(6, Math.floor(gr * 1.4))}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(glyph, gx, gy + 0.5);
+  }
+
+  // Activation en cours (activation séquentielle) : anneau vert discontinu
+  if (m.activation === 'ACTIVE' && !isSelected) {
+    ctx.strokeStyle = 'rgba(74, 222, 128, 0.85)';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 3, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
   }
 
   // Pastille d'état accessible (couleur + lettre : !, A, G, C)
@@ -263,33 +353,52 @@ export function drawTargetBadges(
   tileSize: number,
 ): void {
   const selMarine = getSelectedMarine(state);
-  if (state.phase !== 'MARINES' || !selMarine || state.isAnimating) return;
+  if (!selMarine || !canMarineAct(state)) return;
 
   const meleeTarget = getMeleeTargetForMarine(state, selMarine);
-  const meleePct = getMeleeWinChance(selMarine);
+  const budget = getSpendableAp(state, selMarine);
+  const weapon = getRangedWeapon(selMarine);
+  const canShoot =
+    (weapon === 'STORM_BOLTER' || (weapon === 'ASSAULT_CANNON' && selMarine.ammo > 0)) &&
+    !selMarine.jammed &&
+    budget >= getActionCost('SHOOT');
 
   for (const s of state.stealers) {
     if (!s.alive) continue;
     let badgeText: string | null = null;
     let badgeColor = '#ef4444';
 
-    if (meleeTarget && meleeTarget.id === s.id && selMarine.ap >= getActionCost('MELEE')) {
-      badgeText = `⚔${meleePct}%`;
-      badgeColor = '#f59e0b';
-    } else if (
+    if (
       state.targetMode === 'FLAMER' &&
       hasLineOfSight(state, selMarine.x, selMarine.y, selMarine.dir, s.x, s.y, RULES.flamerRange)
     ) {
-      badgeText = `🔥${getFlamerKillChance()}%`;
+      badgeText = s.broodlord ? '🔥 immunisé' : `🔥${getFlamerKillChance()}%`;
       badgeColor = '#f97316';
+    } else if (meleeTarget && meleeTarget.id === s.id && budget >= getActionCost('MELEE')) {
+      const odds = getMeleeOdds({
+        marine: selMarine,
+        marineAttacks: true,
+        marineFront: true,
+        stealerFront: isDirectlyInFront(state, s.x, s.y, s.dir, selMarine.x, selMarine.y),
+        broodlord: Boolean(s.broodlord),
+      });
+      if (
+        canShoot &&
+        hasLineOfSight(state, selMarine.x, selMarine.y, selMarine.dir, s.x, s.y, RULES.bolterRange)
+      ) {
+        const isSustained = selMarine.sustainedTarget === s.id;
+        const shootPct = getRangedHitChance(weapon, isSustained, s.broodlord ? 2 : 1);
+        badgeText = `⚔${odds.win}% · ${shootPct}%`;
+      } else {
+        badgeText = `⚔${odds.win}%`;
+      }
+      badgeColor = '#f59e0b';
     } else if (
-      !selMarine.isFlamer &&
-      !selMarine.jammed &&
-      selMarine.ap >= getActionCost('SHOOT') &&
+      canShoot &&
       hasLineOfSight(state, selMarine.x, selMarine.y, selMarine.dir, s.x, s.y, RULES.bolterRange)
     ) {
       const isSustained = selMarine.sustainedTarget === s.id;
-      badgeText = `${getBolterHitChance(isSustained)}%`;
+      badgeText = `${getRangedHitChance(weapon, isSustained, s.broodlord ? 2 : 1)}%`;
       badgeColor = isSustained ? '#22c55e' : '#ef4444';
     }
 
@@ -363,10 +472,11 @@ export function renderGameCanvas(
   // 6. Blips
   drawBlips(ctx, state, anim, tileSize, now, reducedMotion);
 
-  // 7. Genestealers
+  // 7. Genestealers (l'Alpha est entouré d'une aura dorée)
   for (const s of state.stealers) {
     if (!s.alive) continue;
     const pos = anim.positions[s.id] ?? { x: s.x, y: s.y };
+    if (s.broodlord) drawBroodlordAura(ctx, pos.x, pos.y, tileSize, now, reducedMotion);
     drawGenestealer(ctx, pos.x, pos.y, tileSize, s.dir, sprites);
   }
 

@@ -72,6 +72,8 @@ describe('pathfinding & line of sight', () => {
       },
       fireTiles: { '6,8': true },
     };
+    // Permet de voir et viser une case sur la bordure d'une section en feu, mais bloque au-delà
+    expect(hasLineOfSight(withFire, 4, 8, 1, 6, 8, 18)).toBe(true);
     expect(hasLineOfSight(withFire, 4, 8, 1, 7, 8, 18)).toBe(false);
 
     // Une unité intermédiaire bloque la LdV derrière elle, mais reste elle-même visible
@@ -98,9 +100,24 @@ describe('pathfinding & line of sight', () => {
     // Sans ouverture de porte, chemin impossible vers la Salle de Contrôle
     expect(bfsPath(state, 15, 8, 15, 1, false)).toBeNull();
 
-    // Si une flamme bloque le couloir unique en (15,4), chemin impossible
-    const blockedByFire: GameState = { ...state, fireTiles: { '15,4': true } };
-    expect(bfsPath(blockedByFire, 15, 8, 15, 1, true)).toBeNull();
+    // Une porte fermée donnant sur une section en feu ne peut pas être ouverte : chemin bloqué
+    const lockedByFireDoor: GameState = { ...state, fireTiles: { '15,2': true } };
+    expect(bfsPath(lockedByFireDoor, 15, 8, 15, 1, true)).toBeNull();
+
+    // Une Barrière de Force bloque infranchissablement le couloir en (15,4)
+    const blockedByBarrier: GameState = { ...state, barrierTiles: { '15,4': true } };
+    expect(bfsPath(blockedByBarrier, 15, 8, 15, 1, true)).toBeNull();
+
+    // Les cases en flammes restent traversables (avec jet de danger 2+) si la porte est ouverte
+    const passableFire: GameState = {
+      ...state,
+      doors: {
+        ...state.doors,
+        [getEdgeKey(15, 2, 15, 3)]: { ...state.doors[getEdgeKey(15, 2, 15, 3)], open: true },
+      },
+      fireTiles: { '15,4': true },
+    };
+    expect(bfsPath(passableFire, 15, 8, 15, 1, true)).not.toBeNull();
   });
 
   it('calculates enemy 6 PA reach including +1 PA door opening cost and threatened marines', () => {
@@ -115,7 +132,7 @@ describe('pathfinding & line of sight', () => {
     expect(reachThreat.threatenedMarineIds.has('m1')).toBe(true);
   });
 
-  it('enforces Space Hulk corner rules: allows L-corner diagonal peek at dist 1, blocks corner grazing and parallel-corridor diagonals', () => {
+  it('enforces Space Hulk corner rules: applies the corner rule: a ray through a grid corner is blocked only when both diagonal cells are obstructed', () => {
     const base = makeMission1State();
     const makeGridState = (grid: GameState['grid']): GameState => ({
       ...base,
@@ -142,25 +159,33 @@ describe('pathfinding & line of sight', () => {
     // Mais ne voit pas plus loin en (1,2) car la ligne traverse le mur (0,1)
     expect(hasLineOfSight(lCorner, 0, 0, 2, 1, 2, 18)).toBe(false);
 
-    // 2) Règle d'or en couloir droit & rayon rasant un coin (dist >= 2) :
-    // Deux couloirs parallèles séparés par un mur avec un passage étroit en (1,1) :
-    // (0,0) -> (2,2) passe exactement par les coins des murs (0,1) et (2,1) -> BLOQUÉ !
+    // 2) Règle des coins du cahier des charges : un rayon passant exactement par
+    // l'intersection de deux cases diagonales n'est bloqué que si LES DEUX sont obstruées.
+    // (0,0) -> (2,2) frôle les murs (0,1) puis (2,1), mais à chaque coin l'autre case est libre.
     const parallelCorridors = makeGridState([
       [1, 1, 1],
       [0, 1, 0],
       [1, 1, 1],
     ]);
-    expect(hasLineOfSight(parallelCorridors, 0, 0, 1, 2, 2, 18)).toBe(false);
-    expect(hasLineOfSight(parallelCorridors, 0, 0, 2, 2, 2, 18)).toBe(false);
+    expect(hasLineOfSight(parallelCorridors, 0, 0, 1, 2, 2, 18)).toBe(true);
+    expect(hasLineOfSight(parallelCorridors, 0, 0, 2, 2, 2, 18)).toBe(true);
+    // Les deux cases du coin obstruées : vue bloquée.
+    const closedCorner = makeGridState([
+      [1, 0, 1],
+      [0, 1, 0],
+      [1, 0, 1],
+    ]);
+    expect(hasLineOfSight(closedCorner, 0, 0, 1, 1, 1, 18)).toBe(false);
 
-    // 3) Rayon rasant un coin sur un rayon incliné (dx=1, dy=3) passant par le sommet (1,2) du mur (0,2)
+    // 3) Rayon incliné (dx=1, dy=3) passant par le sommet (1,2) du mur (0,2) : la case (1,1)
+    // de l'autre côté du coin est libre, la vue n'est donc pas bloquée.
     const grazingCorner = makeGridState([
       [1, 1, 0],
       [1, 1, 0],
       [0, 1, 0],
       [0, 1, 0],
     ]);
-    expect(hasLineOfSight(grazingCorner, 0, 0, 2, 1, 3, 18)).toBe(false);
+    expect(hasLineOfSight(grazingCorner, 0, 0, 2, 1, 3, 18)).toBe(true);
 
     // 4) Dans une salle ouverte 3x3 sans murs aux coins, la diagonale (0,0)->(2,2) est dégagée
     const openRoom = makeGridState([

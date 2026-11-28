@@ -36,20 +36,21 @@ export function OnboardingDialog() {
           <button
             type="button"
             onClick={() => openPaint('onboarding')}
-            aria-label="Ouvrir l'Atelier de peinture des Terminators"
-            title="Atelier de peinture"
+            aria-label="Ouvrir l'Éditeur d'escouade"
+            data-tooltip="Configurer les armes, rôles (ou aléatoire), noms et couleurs d'armure des Terminators"
             className="min-h-[44px] min-w-[44px] px-2.5 rounded-lg bg-amber-950/75 hover:bg-amber-900/80 border border-amber-500/70 text-xs font-orbitron font-bold text-amber-200 flex items-center justify-center gap-1 cursor-pointer transition"
           >
             <span aria-hidden="true" className="text-base leading-none">
-              🎨
+              ⚔️
             </span>
-            <span className="hidden sm:inline">Peinture</span>
+            <span className="hidden sm:inline">Escouade</span>
           </button>
           {state.started && (
             <button
               type="button"
               onClick={handleClose}
               aria-label="Fermer le guide rapide"
+              data-tooltip="Fermer ce guide et reprendre la mission"
               className="hud-icon-btn text-sm font-bold"
             >
               ✕
@@ -126,13 +127,15 @@ export function OnboardingDialog() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
             <button
               type="button"
-              onClick={() => startSelectedMission(0, true)}
+              data-tooltip="Démarrer immédiatement la première mission Blood Angels"
+              onClick={() => startSelectedMission(0)}
               className="min-h-[48px] px-4 py-3 rounded-xl bg-gradient-to-r from-red-700 to-red-900 hover:from-red-600 hover:to-red-800 border border-red-400/80 font-orbitron text-xs font-bold text-white tracking-wider shadow-lg cursor-pointer"
             >
               ⚔️ LANCER MISSION I
             </button>
             <button
               type="button"
+              data-tooltip="Parcourir les missions classiques et les secteurs procéduraux"
               onClick={() => completeOnboarding(true)}
               className="min-h-[48px] px-4 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-[var(--border-default)] font-orbitron text-xs font-bold text-[var(--text-primary)] tracking-wider cursor-pointer"
             >

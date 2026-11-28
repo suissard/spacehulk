@@ -163,6 +163,41 @@ describe('Genestealer entry point arrows and surrounding purple infestation', ()
     drawDisabledEntryEyes(eyesCtx, entry, 36, 1000, false);
     expect(eyesCtx.createRadialGradient).toHaveBeenCalled();
     expect(eyesCtx.ellipse).toHaveBeenCalled();
+
+    // Deux spawns désactivés différents utilisent la même animation synchronisée d'yeux
+    const fillsA: string[] = [];
+    const fillsB: string[] = [];
+    const ctxA = makeMockCtx();
+    const ctxB = makeMockCtx();
+    (ctxA.fill as unknown as ReturnType<typeof vi.fn>).mockImplementation(() => {
+      if (typeof ctxA.fillStyle === 'string') fillsA.push(ctxA.fillStyle);
+    });
+    (ctxB.fill as unknown as ReturnType<typeof vi.fn>).mockImplementation(() => {
+      if (typeof ctxB.fillStyle === 'string') fillsB.push(ctxB.fillStyle);
+    });
+    drawDisabledEntryEyes(ctxA, { x: 1, y: 1, dirs: [2], variantSeed: 7 }, 36, 1250, false);
+    drawDisabledEntryEyes(ctxB, { x: 8, y: 9, dirs: [2], variantSeed: 999 }, 36, 1250, false);
+    expect(fillsA).toEqual(fillsB);
+  });
+
+  it('darkens unseen tiles strongly while highlighting tiles in Terminator field of view', () => {
+    const base = startMission(createInitialState(0), 0, false, { rng: () => 0.5 }).state;
+    const fillStyles: string[] = [];
+    const ctx = makeMockCtx();
+    (ctx.fillRect as unknown as ReturnType<typeof vi.fn>).mockImplementation(() => {
+      if (typeof ctx.fillStyle === 'string') fillStyles.push(ctx.fillStyle);
+    });
+
+    const anim = createRenderAnimState();
+    const threats = computeAllEnemyThreats(base);
+    drawBoardLayers(ctx, 20 * 32, 16 * 32, base, anim, threats, 32, 1000, {
+      hoverTile: null,
+      clickFeedback: null,
+      reducedMotion: true,
+    });
+
+    expect(fillStyles).toContain('rgba(2, 5, 14, 0.76)');
+    expect(fillStyles).toContain('rgba(241, 245, 249, 0.08)');
   });
 
   it('highlights the hovered Genestealer reachable zone in purple on the board', () => {

@@ -330,9 +330,9 @@ describe('procedural fallback when sprites are not loaded vs sprite rendering', 
     );
 
     expect(ctx.drawImage).not.toHaveBeenCalled();
-    // Alerte menace + halo sélection + cône de vision + cercle armure + flèche + initiale + pastille A
+    // Alerte menace + halo sélection + cône de vision + cercle armure + flèche + initiale + pastille A (+ pastille d’équipement ★)
     expect(ctx.fillRect).toHaveBeenCalledTimes(2);
-    expect(ctx.arc).toHaveBeenCalledTimes(5);
+    expect(ctx.arc).toHaveBeenCalledTimes(6);
     expect(ctx.fillText).toHaveBeenCalledWith('L', 0, 1);
     expect(ctx.fillText).toHaveBeenCalledWith('A', expect.any(Number), expect.any(Number));
   });

@@ -132,8 +132,12 @@ describe('engine: PA/PC management, doors, timer and victory conditions', () => 
     expect(extracted.gameOver?.victory).toBe(true);
   });
 
-  it('auto-ends Marine turn when the 3-minute hourglass reaches zero', () => {
+  it('defaults createInitialState timerEnabled to false (unlimited) and auto-ends Marine turn immediately when timed turn hits zero', () => {
+    expect(createInitialState(0).timerEnabled).toBe(false);
+
     const base = startMission(createInitialState(0), 0, true, { rng: fixedRng }).state;
+    // Aucune modale bloquante de début de tour : le sablier tourne immédiatement dès le début du tour.
+    expect(base.commandPhase).toBe(false);
     const almostOut: GameState = { ...base, timeLeft: 1 };
     const res = tickTimer(almostOut);
     expect(res.state.phase).toBe('STEALERS');

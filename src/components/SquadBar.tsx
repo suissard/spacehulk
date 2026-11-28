@@ -89,6 +89,10 @@ export function SquadBar() {
                 active ? ', sélectionné' : ''
               }`;
 
+          const tooltip = !u.alive
+            ? `${u.name} est hors de combat`
+            : `Sélectionner ${u.name} (${formatMarineWeapon(u)}, ${u.ap} PA restants) [${idx + 1}]`;
+
           return (
             <button
               key={u.id}
@@ -96,7 +100,7 @@ export function SquadBar() {
               disabled={!u.alive}
               aria-pressed={active}
               aria-label={ariaLabel}
-              title={u.name}
+              data-tooltip={tooltip}
               onClick={() => dispatch({ type: 'SELECT_MARINE', marineId: u.id })}
               className="squad-chip px-1.5 py-1 flex flex-col items-center justify-center gap-0.5"
             >

@@ -7,8 +7,12 @@ export const AI_SPEEDS: readonly AiSpeed[] = [1, 2, 4];
 /** Durées de sablier proposées (secondes). */
 export const TIMER_PRESETS: readonly number[] = [90, 180, 300, 600];
 
+/** Meilleur temps disponible par tour (secondes). */
+export const BEST_TIMER_SECONDS: number = Math.max(...TIMER_PRESETS);
+
 const AI_SPEED_KEY = 'spacehulk_ai_speed_v1';
 const TIMER_SECONDS_KEY = 'spacehulk_timer_seconds_v1';
+const TIMER_ENABLED_KEY = 'spacehulk_timer_enabled_v1';
 
 function read(key: string): string | null {
   try {
@@ -47,6 +51,14 @@ export function loadTimerSeconds(): number {
 
 export function saveTimerSeconds(seconds: number): void {
   write(TIMER_SECONDS_KEY, String(seconds));
+}
+
+export function loadTimerEnabled(): boolean {
+  return read(TIMER_ENABLED_KEY) === '1';
+}
+
+export function saveTimerEnabled(enabled: boolean): void {
+  write(TIMER_ENABLED_KEY, enabled ? '1' : '0');
 }
 
 export function formatTimerPreset(seconds: number): string {
