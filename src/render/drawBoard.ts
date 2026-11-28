@@ -8,12 +8,13 @@ import {
   isOccupied,
 } from '../game/board';
 import {
-  computeEnemyReach,
-  getMarineMoveOptions,
-  getOverwatchTiles,
-  getSquadVisibleTileKeys,
-  hasLineOfSight,
-} from '../game/pathfinding';
+  memoByRefs,
+  selectFlamerTargetTiles,
+  selectOverwatchTiles,
+  selectSelectedMoveOptions,
+  selectSquadVisibleTiles,
+} from '../game/derived';
+import { computeEnemyReach, hasLineOfSight } from '../game/pathfinding';
 import type { AllEnemyThreats, Door, GameState } from '../game/types';
 import { getFiringArcTiles, getFlamerBlastTiles } from '../utils/uxHelpers';
 import { drawBoardDecal, generateBoardDecals, type BoardDecal } from './boardDecals';
@@ -26,6 +27,12 @@ import {
 import type { RenderAnimState, RenderUiOverlay } from './effects';
 
 const decalsCache = new Map<string, BoardDecal[]>();
+
+/** Arc de tir du Terminator sélectionné, recalculé seulement quand le plateau change. */
+const selectFiringArcTiles = memoByRefs(
+  (s: GameState) => [s.grid, s.doors, s.fireTiles, s.marines, s.stealers, s.blips, s.selectedMarineId],
+  (s: GameState) => getFiringArcTiles(s, getSelectedMarine(s)),
+);
 const infestationCache = new Map<string, EntryInfestationData>();
 
 function getCachedEntryInfestation(state: GameState): EntryInfestationData {
@@ -142,8 +149,11 @@ export function drawBoardLayers(
 
   const selMarine = getSelectedMarine(state);
   const isMarineActive = state.phase === 'MARINES' && selMarine !== null && !state.isAnimating;
-  const moveOpts = isMarineActive ? getMarineMoveOptions(state, selMarine) : [];
+  const moveOpts = isMarineActive ? selectSelectedMoveOptions(state) : [];
   const frontDoor = isMarineActive && selMarine.ap >= 1 ? getFrontDoorForMarine(state, selMarine) : null;
+
+  const flamerTargets =
+    state.targetMode === 'FLAMER' && selMarine ? selectFlamerTargetTiles(state) : null;
 
   // 1. Tuiles du Space Hulk
   for (let y = 0; y < state.rows; y++) {
@@ -207,11 +217,7 @@ export function drawBoardLayers(
       }
 
       // Surbrillance ciblage Lance-Flammes
-      if (
-        state.targetMode === 'FLAMER' &&
-        selMarine &&
-        hasLineOfSight(state, selMarine.x, selMarine.y, selMarine.dir, x, y, 12)
-      ) {
+      if (flamerTargets?.has(`${x},${y}`)) {
         ctx.fillStyle = 'rgba(249, 115, 22, 0.24)';
         ctx.fillRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
         ctx.strokeStyle = 'rgba(251, 146, 60, 0.8)';
@@ -224,7 +230,7 @@ export function drawBoardLayers(
   // Dessiné sous les marqueurs tactiques et jamais sur une case occupée par une unité ou en flammes.
   const visibleTiles =
     state.started && state.marines.some((m) => m.alive)
-      ? getSquadVisibleTileKeys(state, 18)
+      ? selectSquadVisibleTiles(state)
       : null;
   const activeEntryKeys = new Set(state.entryPoints.map((ep) => `${ep.x},${ep.y}`));
 
@@ -273,7 +279,7 @@ export function drawBoardLayers(
 
   // 1a. Aperçu discret de l'arc de tir frontal 90° du Marine sélectionné
   if (isMarineActive && !state.targetMode && !selMarine.jammed && !selMarine.overwatch) {
-    const arcTiles = getFiringArcTiles(state, selMarine);
+    const arcTiles = selectFiringArcTiles(state);
     ctx.save();
     ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
     ctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
@@ -289,9 +295,10 @@ export function drawBoardLayers(
 
   // 1b. Mise en valeur des lignes de feu en État d'Alerte (Overwatch)
   const owPulse = reducedMotion ? 0.18 : 0.14 + 0.08 * Math.sin(now / 260);
+  const overwatchTiles = selectOverwatchTiles(state);
   for (const m of state.marines) {
-    if (!m.alive || !m.overwatch || m.jammed) continue;
-    const owTiles = getOverwatchTiles(state, m);
+    const owTiles = overwatchTiles.get(m.id);
+    if (!owTiles) continue;
     for (const t of owTiles) {
       const px = t.x * tileSize;
       const py = t.y * tileSize;

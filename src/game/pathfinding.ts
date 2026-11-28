@@ -286,20 +286,22 @@ export function bfsPath(
   gy: number,
   canOpenDoors = true,
 ): Point[] | null {
+  // File FIFO par index de tête (évite le `shift()` en O(n)).
   const queue: Point[] = [{ x: sx, y: sy }];
+  let head = 0;
   const cameFrom: Record<string, Point | null> = {};
   cameFrom[`${sx},${sy}`] = null;
 
-  while (queue.length > 0) {
-    const curr = queue.shift()!;
+  while (head < queue.length) {
+    const curr = queue[head++];
     if (curr.x === gx && curr.y === gy) {
       const path: Point[] = [];
       let node: Point | null = curr;
       while (node) {
-        path.unshift(node);
+        path.push(node);
         node = cameFrom[`${node.x},${node.y}`] ?? null;
       }
-      return path;
+      return path.reverse();
     }
 
     for (let d = 0; d < 4; d++) {
@@ -333,43 +335,50 @@ export function computeEnemyReach(
   const dist: Record<string, number> = {};
   const startKey = `${sx},${sy}`;
   dist[startKey] = 0;
-  const pq: { x: number; y: number; cost: number }[] = [{ x: sx, y: sy, cost: 0 }];
+  // File à seaux : les coûts sont des entiers bornés par `maxAP` (pas de tri à chaque itération).
+  const buckets: { x: number; y: number; cost: number }[][] = Array.from(
+    { length: maxAP + 1 },
+    () => [],
+  );
+  buckets[0].push({ x: sx, y: sy, cost: 0 });
   const reachableTiles = new Set<string>();
   const threatenedMarineIds = new Set<string>();
 
-  while (pq.length > 0) {
-    pq.sort((a, b) => a.cost - b.cost);
-    const curr = pq.shift()!;
-    const cKey = `${curr.x},${curr.y}`;
-    if (curr.cost > dist[cKey]) continue;
+  for (let c = 0; c <= maxAP; c++) {
+    const bucket = buckets[c];
+    for (let i = 0; i < bucket.length; i++) {
+      const curr = bucket[i];
+      const cKey = `${curr.x},${curr.y}`;
+      if (curr.cost > dist[cKey]) continue;
 
-    if (curr.cost > 0) reachableTiles.add(cKey);
-    if (curr.cost >= maxAP) continue;
+      if (curr.cost > 0) reachableTiles.add(cKey);
+      if (curr.cost >= maxAP) continue;
 
-    for (let d = 0; d < 4; d++) {
-      const nx = curr.x + DIR_DX[d];
-      const ny = curr.y + DIR_DY[d];
-      if (!inBounds(state, nx, ny)) continue;
-      if (state.grid[ny][nx] === 0) continue;
-      const nKey = `${nx},${ny}`;
-      if (state.fireTiles[nKey]) continue;
+      for (let d = 0; d < 4; d++) {
+        const nx = curr.x + DIR_DX[d];
+        const ny = curr.y + DIR_DY[d];
+        if (!inBounds(state, nx, ny)) continue;
+        if (state.grid[ny][nx] === 0) continue;
+        const nKey = `${nx},${ny}`;
+        if (state.fireTiles[nKey]) continue;
 
-      const doorClosed = isDoorClosedBetween(state, curr.x, curr.y, nx, ny);
-      const stepCost = 1 + (doorClosed ? 1 : 0);
-      const newCost = curr.cost + stepCost;
-      if (newCost > maxAP) continue;
+        const doorClosed = isDoorClosedBetween(state, curr.x, curr.y, nx, ny);
+        const stepCost = 1 + (doorClosed ? 1 : 0);
+        const newCost = curr.cost + stepCost;
+        if (newCost > maxAP) continue;
 
-      const occ = getUnitAt(state, nx, ny);
-      if (occ) {
-        if (isStealer && occ.type === 'MARINE') {
-          threatenedMarineIds.add(occ.unit.id);
+        const occ = getUnitAt(state, nx, ny);
+        if (occ) {
+          if (isStealer && occ.type === 'MARINE') {
+            threatenedMarineIds.add(occ.unit.id);
+          }
+          continue;
         }
-        continue;
-      }
 
-      if (dist[nKey] === undefined || newCost < dist[nKey]) {
-        dist[nKey] = newCost;
-        pq.push({ x: nx, y: ny, cost: newCost });
+        if (dist[nKey] === undefined || newCost < dist[nKey]) {
+          dist[nKey] = newCost;
+          buckets[newCost].push({ x: nx, y: ny, cost: newCost });
+        }
       }
     }
   }

@@ -1,7 +1,7 @@
 import { dirToAngle, getSelectedMarine } from '../game/board';
 import { getMeleeWinChance } from '../game/combat';
+import { selectEnemyThreats } from '../game/derived';
 import {
-  computeAllEnemyThreats,
   getMeleeTargetForMarine,
   hasLineOfSight,
 } from '../game/pathfinding';
@@ -350,7 +350,7 @@ export function renderGameCanvas(
 
   const threats: AllEnemyThreats =
     state.showEnemyRange && state.started
-      ? computeAllEnemyThreats(state)
+      ? selectEnemyThreats(state)
       : {
           stealerTiles: new Set<string>(),
           blipTiles: new Set<string>(),
