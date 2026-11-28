@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import type { ActionableDoor } from '../game/board';
 import type { GameAction, GamePhase, Marine, TargetMode } from '../game/types';
 
 /** Bandeau tactique en attente d'une réponse (Espace y répond). */
@@ -12,10 +13,14 @@ interface UseKeyboardOptions {
   targetMode: TargetMode;
   marines: Marine[];
   selectedMarineId: string;
+  doorPickerChoices?: ActionableDoor[] | null;
   dispatch: (action: GameAction) => void;
   onUndo: () => void;
   onTogglePause: () => void;
   onEndTurn: () => void;
+  onRequestToggleDoor?: () => void;
+  onSelectDoorFromPicker?: (doorKey: string) => void;
+  onCloseDoorPicker?: () => void;
 }
 
 function isInteractiveElement(target: EventTarget | null): boolean {
@@ -112,6 +117,21 @@ export function useKeyboard(options: UseKeyboardOptions): void {
       }
       if (e.ctrlKey || e.metaKey) return;
 
+      if (e.key === 'Escape' && o.doorPickerChoices && o.doorPickerChoices.length > 0) {
+        e.preventDefault();
+        o.onCloseDoorPicker?.();
+        return;
+      }
+
+      if (o.doorPickerChoices && o.doorPickerChoices.length > 0 && k >= '1' && k <= '9') {
+        const chosen = o.doorPickerChoices[Number(k) - 1];
+        if (chosen) {
+          e.preventDefault();
+          o.onSelectDoorFromPicker?.(chosen.key);
+          return;
+        }
+      }
+
       if (e.key === 'Escape' && o.targetMode === 'FLAMER') {
         e.preventDefault();
         o.dispatch({ type: 'FIRE_BUTTON' });
@@ -149,6 +169,12 @@ export function useKeyboard(options: UseKeyboardOptions): void {
         if (marine && marine.alive) {
           o.dispatch({ type: 'SELECT_MARINE', marineId: marine.id });
         }
+        return;
+      }
+
+      if (k === 'e' && o.onRequestToggleDoor) {
+        e.preventDefault();
+        o.onRequestToggleDoor();
         return;
       }
 

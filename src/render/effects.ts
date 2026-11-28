@@ -60,6 +60,8 @@ export interface RenderUiOverlay {
   reducedMotion: boolean;
   /** Mode épuré (mobile ou préférence) : masque les pastilles et surcouches secondaires. */
   cleanMode?: boolean;
+  /** Sélecteur de porte actif : numérote les portes actionnables sur le plateau. */
+  doorPickerOpen?: boolean;
   /** Clés précalculées `(kind, hashPalette)` par code Terminator (null = palette par défaut). */
   terminatorVariantKeys?: Readonly<Record<string, string | null>>;
 }

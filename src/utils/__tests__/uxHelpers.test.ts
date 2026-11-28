@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { getEdgeKey } from '../../game/board';
+import {
+  findHitActionableDoors,
+  getActionableDoorsForMarine,
+  getEdgeKey,
+} from '../../game/board';
 import { getFlamerBlastTiles } from '../../game/combat';
-import { createInitialState, handleCanvasClick, startMission } from '../../game/engine';
+import {
+  createInitialState,
+  dispatchGameAction,
+  handleCanvasClick,
+  startMission,
+} from '../../game/engine';
 import { CLASSIC_MISSIONS, getProceduralMission } from '../../game/missions';
 import type { GameState } from '../../game/types';
 import {
@@ -239,5 +248,106 @@ describe('CAT_RETRIEVAL extraction zone and focus transitions', () => {
       expect(afterPickup.extractionZone.length).toBe(6);
     }
     expect(getObjectiveSummary(carrying)).toContain('Porter le C.A.T. vers la zone');
+  });
+});
+
+describe('actionable doors enumeration, directional labels, hit-testing and targeted toggle', () => {
+  it('returns 0, 1, or multiple actionable doors with directional labels and respects AP / destroyed / fire rules', () => {
+    const base = makeMissionState(0);
+    // Lorenzo est en (4,8) face à l'Est (dir=1) : 1 porte devant lui (4,8)|(5,8)
+    const oneDoor = getActionableDoorsForMarine(base, base.marines[0]);
+    expect(oneDoor).toHaveLength(1);
+    expect(oneDoor[0].key).toBe(getEdgeKey(4, 8, 5, 8));
+    expect(oneDoor[0].label).toBe("Porte à l'est");
+    expect(oneDoor[0].actionLabel).toBe('Ouvrir');
+    expect(oneDoor[0].edgeCenter).toEqual({ x: 5, y: 8.5 });
+
+    // 0 PA -> 0 porte actionnable
+    const noAp = getActionableDoorsForMarine(base, { ...base.marines[0], ap: 0 });
+    expect(noAp).toHaveLength(0);
+
+    // Porte tournée dos à la porte (Ouest, dir=3) -> 0 porte dans l'arc frontal
+    const facingAway = getActionableDoorsForMarine(base, { ...base.marines[0], dir: 3 });
+    expect(facingAway).toHaveLength(0);
+
+    // Porte détruite ou fermée contre le feu -> exclue
+    const frontKey = getEdgeKey(4, 8, 5, 8);
+    const destroyedState: GameState = {
+      ...base,
+      doors: { ...base.doors, [frontKey]: { ...base.doors[frontKey], destroyed: true, open: true } },
+    };
+    expect(getActionableDoorsForMarine(destroyedState, destroyedState.marines[0])).toHaveLength(0);
+
+    const fireState: GameState = {
+      ...base,
+      fireTiles: { '5,8': true },
+    };
+    expect(getActionableDoorsForMarine(fireState, fireState.marines[0])).toHaveLength(0);
+
+    // Plusieurs portes dans l'arc frontal (Est, Nord-Est, Sud-Est)
+    const neKey = getEdgeKey(5, 8, 5, 7);
+    const seKey = getEdgeKey(5, 8, 5, 9);
+    const multiState: GameState = {
+      ...base,
+      doors: {
+        ...base.doors,
+        [neKey]: { x1: 5, y1: 8, x2: 5, y2: 7, open: true },
+        [seKey]: { x1: 5, y1: 8, x2: 5, y2: 9, open: false },
+      },
+    };
+    const multiDoors = getActionableDoorsForMarine(multiState, multiState.marines[0]);
+    expect(multiDoors).toHaveLength(3);
+    expect(multiDoors.map((d) => d.key)).toEqual([frontKey, neKey, seKey]);
+    expect(multiDoors.map((d) => d.label)).toEqual([
+      "Porte à l'est",
+      'Porte au nord-est',
+      'Porte au sud-est',
+    ]);
+    expect(multiDoors.map((d) => d.actionLabel)).toEqual(['Ouvrir', 'Fermer', 'Ouvrir']);
+  });
+
+  it('toggles only the chosen door and resolves edge hit-testing & ambiguous tile clicks', () => {
+    const base = makeMissionState(0);
+    const frontKey = getEdgeKey(4, 8, 5, 8);
+    const neKey = getEdgeKey(5, 8, 5, 7);
+    const seKey = getEdgeKey(5, 8, 5, 9);
+
+    const multiState: GameState = {
+      ...base,
+      doors: {
+        ...base.doors,
+        [frontKey]: { ...base.doors[frontKey], open: true },
+        [neKey]: { x1: 5, y1: 8, x2: 5, y2: 7, open: false },
+        [seKey]: { x1: 5, y1: 8, x2: 5, y2: 9, open: false },
+      },
+    };
+
+    const doors = getActionableDoorsForMarine(multiState, multiState.marines[0]);
+    const chosen = doors.find((d) => d.key === seKey)!;
+    expect(chosen).toBeDefined();
+
+    // Hit-test exact sur l'arête dessinée de la porte sud-est (5.5, 9.0)
+    const edgeHits = findHitActionableDoors(chosen.edgeCenter.x, chosen.edgeCenter.y, doors);
+    expect(edgeHits).toHaveLength(1);
+    expect(edgeHits[0].key).toBe(seKey);
+
+    // L'action appliquée avec doorKey ouvre uniquement la porte choisie
+    const after = dispatchGameAction(multiState, { type: 'TOGGLE_DOOR', doorKey: chosen.key }).state;
+    expect(after.doors[seKey].open).toBe(true);
+    expect(after.doors[neKey].open).toBe(false);
+    expect(after.doors[frontKey].open).toBe(true);
+
+    // Clic sur une case bordée par plusieurs portes (5,7) quand le marine ne peut pas s'y déplacer
+    // (ex: porte neKey fermée entre (5,8) et (5,7)) -> propose le choix sans refus muet
+    const blockedState: GameState = {
+      ...multiState,
+      doors: {
+        ...multiState.doors,
+        [frontKey]: { ...multiState.doors[frontKey], open: false },
+      },
+    };
+    const diag = explainCanvasClick(blockedState, 5, 7);
+    expect(diag.reason).toBeNull();
+    expect(diag.doorChoices?.some((d) => d.key === neKey)).toBe(true);
   });
 });

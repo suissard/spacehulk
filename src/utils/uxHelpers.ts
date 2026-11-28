@@ -1,10 +1,12 @@
 import {
   DIR_DX,
   DIR_DY,
+  getActionableDoorsTouchingTile,
   getDoorBetween,
   getSelectedMarine,
   inBounds,
   sameSection,
+  type ActionableDoor,
 } from '../game/board';
 import {
   checkFireButton,
@@ -35,6 +37,8 @@ export interface CanvasClickDiagnostic {
   accepted: boolean;
   /** Message de refus à afficher (null si accepté ou si le moteur émet déjà son propre toast). */
   reason: string | null;
+  /** Portes actionnables touchées par le clic lorsqu'un choix explicite (ou une porte diagonale) est proposé. */
+  doorChoices?: ActionableDoor[];
 }
 
 export type TacticalActionKind =
@@ -285,6 +289,15 @@ export function explainCanvasClick(
       return { accepted: true, reason: null };
     case 'NONE':
       break;
+  }
+
+  // Si la case cliquée borde des portes actionnables (ex. porte frontale diagonale ou plusieurs portes ambiguës),
+  // proposer le choix explicite au lieu d'un refus muet.
+  if (!state.targetMode && state.grid[y][x] !== 0) {
+    const touchingDoors = getActionableDoorsTouchingTile(state, sel, x, y);
+    if (touchingDoors.length > 0) {
+      return { accepted: false, reason: null, doorChoices: touchingDoors };
+    }
   }
 
   // Aucun effet : on explique pourquoi.

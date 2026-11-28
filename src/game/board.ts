@@ -1,3 +1,4 @@
+import { RULES } from './rules';
 import type {
   Direction,
   Door,
@@ -270,11 +271,67 @@ export function isDoorClosedBetween(
   return door ? !door.open : false;
 }
 
-export function getFrontDoorForMarine(
-  state: Pick<GameState, 'doors'>,
-  m: Marine | null,
-): { key: string; door: Door } | null {
-  if (!m || !m.alive) return null;
+export interface ActionableDoor {
+  key: string;
+  door: Door;
+  /** Libellé directionnel lisible (ex. « Porte au nord », « Porte à l'est »). */
+  label: string;
+  /** Action qui sera appliquée à cette porte. */
+  actionLabel: 'Ouvrir' | 'Fermer';
+  /** Centre géométrique de l'arête de la porte en unités de case. */
+  edgeCenter: { x: number; y: number };
+}
+
+/** Calcule le centre géométrique d'une porte (en unités de case, là où elle est dessinée). */
+export function getDoorEdgeCenter(door: Pick<Door, 'x1' | 'y1' | 'x2' | 'y2'>): {
+  x: number;
+  y: number;
+} {
+  return {
+    x: (door.x1 + door.x2 + 1) / 2,
+    y: (door.y1 + door.y2 + 1) / 2,
+  };
+}
+
+/** Retourne un libellé directionnel français pour une porte par rapport au centre du Marine. */
+export function formatDoorDirectionLabel(
+  marine: Pick<Marine, 'x' | 'y'>,
+  door: Pick<Door, 'x1' | 'y1' | 'x2' | 'y2'>,
+): string {
+  const center = getDoorEdgeCenter(door);
+  const dx = center.x - (marine.x + 0.5);
+  const dy = center.y - (marine.y + 0.5);
+  const angle = Math.atan2(dy, dx); // 0 = Est, -PI/2 = Nord, PI/2 = Sud, ±PI = Ouest
+  const octant = Math.round(angle / (Math.PI / 4));
+  const normalized = ((octant % 8) + 8) % 8;
+  switch (normalized) {
+    case 0:
+      return "Porte à l'est";
+    case 1:
+      return 'Porte au sud-est';
+    case 2:
+      return 'Porte au sud';
+    case 3:
+      return 'Porte au sud-ouest';
+    case 4:
+      return "Porte à l'ouest";
+    case 5:
+      return 'Porte au nord-ouest';
+    case 6:
+      return 'Porte au nord';
+    case 7:
+      return 'Porte au nord-est';
+    default:
+      return 'Porte blindée';
+  }
+}
+
+/**
+ * Retourne les 5 arêtes de l'arc frontal d'un Terminator (mêmes arêtes que `getFrontDoorForMarine`).
+ */
+function getFrontDoorEdgesForMarine(
+  m: Pick<Marine, 'x' | 'y' | 'dir'>,
+): [number, number, number, number][] {
   const fdx = DIR_DX[m.dir];
   const fdy = DIR_DY[m.dir];
   const ldx = DIR_DX[(m.dir + 3) % 4];
@@ -284,20 +341,97 @@ export function getFrontDoorForMarine(
   const frontX = m.x + fdx;
   const frontY = m.y + fdy;
 
-  const edges: [number, number, number, number][] = [
+  return [
     [m.x, m.y, frontX, frontY],
     [frontX, frontY, frontX + ldx, frontY + ldy],
     [frontX, frontY, frontX + rdx, frontY + rdy],
     [m.x + ldx, m.y + ldy, frontX + ldx, frontY + ldy],
     [m.x + rdx, m.y + rdy, frontX + rdx, frontY + rdy],
   ];
+}
 
-  for (const [x1, y1, x2, y2] of edges) {
+export function getFrontDoorForMarine(
+  state: Pick<GameState, 'doors'>,
+  m: Marine | null,
+): { key: string; door: Door } | null {
+  if (!m || !m.alive) return null;
+  for (const [x1, y1, x2, y2] of getFrontDoorEdgesForMarine(m)) {
     const key = getEdgeKey(x1, y1, x2, y2);
     const door = state.doors[key];
     if (door) return { key, door };
   }
   return null;
+}
+
+/**
+ * Renvoie la liste exhaustive des portes effectivement actionnables par `marine`
+ * (position, orientation, PA/PC suffisants, porte non détruite et non bloquée par les flammes),
+ * enrichie de leurs libellés directionnels lisibles.
+ */
+export function getActionableDoorsForMarine(
+  state: Pick<GameState, 'doors' | 'fireTiles' | 'cp'> & Partial<Pick<GameState, 'reaction'>>,
+  marine: Marine | null,
+): ActionableDoor[] {
+  if (!marine || !marine.alive) return [];
+  if (getSpendableAp(state, marine) < RULES.marineCosts.door) return [];
+
+  const seen = new Set<string>();
+  const result: ActionableDoor[] = [];
+
+  for (const [x1, y1, x2, y2] of getFrontDoorEdgesForMarine(marine)) {
+    const key = getEdgeKey(x1, y1, x2, y2);
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    const door = state.doors[key];
+    if (!door || door.destroyed) continue;
+    if (!door.open && isDoorAdjacentToFire(state, door)) continue;
+
+    result.push({
+      key,
+      door,
+      label: formatDoorDirectionLabel(marine, door),
+      actionLabel: door.open ? 'Fermer' : 'Ouvrir',
+      edgeCenter: getDoorEdgeCenter(door),
+    });
+  }
+
+  return result;
+}
+
+/**
+ * Retourne les portes actionnables qui bordent directement la case `(x, y)`.
+ */
+export function getActionableDoorsTouchingTile(
+  state: Pick<GameState, 'doors' | 'fireTiles' | 'cp'> & Partial<Pick<GameState, 'reaction'>>,
+  marine: Marine | null,
+  x: number,
+  y: number,
+): ActionableDoor[] {
+  return getActionableDoorsForMarine(state, marine).filter(
+    ({ door }) => (door.x1 === x && door.y1 === y) || (door.x2 === x && door.y2 === y),
+  );
+}
+
+/**
+ * Hit-test précis sur l'arête dessinée des portes actionnables (coordonnées flottantes en unités de case).
+ * Renvoie les portes dont le centre d'arête est à distance <= `hitRadiusTiles`, triées par proximité.
+ */
+export function findHitActionableDoors(
+  tileFloatX: number,
+  tileFloatY: number,
+  doors: readonly ActionableDoor[],
+  hitRadiusTiles = 0.34,
+): ActionableDoor[] {
+  const hits: { door: ActionableDoor; dist: number }[] = [];
+  for (const d of doors) {
+    const dist = Math.hypot(tileFloatX - d.edgeCenter.x, tileFloatY - d.edgeCenter.y);
+    if (dist <= hitRadiusTiles) {
+      hits.push({ door: d, dist });
+    }
+  }
+  hits.sort((a, b) => a.dist - b.dist);
+  return hits.map((h) => h.door);
 }
 
 /**

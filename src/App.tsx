@@ -25,9 +25,13 @@ function SpaceHulkShell() {
     showSettings,
     showLog,
     showEndModal,
+    doorPickerChoices,
     undo,
     togglePause,
     requestEndTurn,
+    requestToggleDoor,
+    selectDoorFromPicker,
+    closeDoorPicker,
   } = useGame();
 
   useKeyboard({
@@ -51,10 +55,14 @@ function SpaceHulkShell() {
     targetMode: state.targetMode,
     marines: state.marines,
     selectedMarineId: state.selectedMarineId,
+    doorPickerChoices,
     dispatch,
     onUndo: undo,
     onTogglePause: togglePause,
     onEndTurn: requestEndTurn,
+    onRequestToggleDoor: requestToggleDoor,
+    onSelectDoorFromPicker: selectDoorFromPicker,
+    onCloseDoorPicker: closeDoorPicker,
   });
 
   return (

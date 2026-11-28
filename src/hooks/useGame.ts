@@ -10,6 +10,11 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import {
+  getActionableDoorsForMarine,
+  getSelectedMarine,
+  type ActionableDoor,
+} from '../game/board';
 import { createInitialState } from '../game/engine';
 import { getProceduralMission } from '../game/missions';
 import { RULES } from '../game/rules';
@@ -137,6 +142,7 @@ interface GameContextValue {
   timerEnabled: boolean;
   timerSeconds: number;
   cleanModePref: CleanModePref;
+  doorPickerChoices: ActionableDoor[] | null;
   dispatch: (action: GameAction) => void;
   notify: (text: string, tone?: ToastTone) => void;
   undo: () => void;
@@ -144,6 +150,10 @@ interface GameContextValue {
   cycleAiSpeed: () => void;
   skipAiTurn: () => void;
   requestEndTurn: () => void;
+  requestToggleDoor: () => void;
+  openDoorPicker: (choices: ActionableDoor[]) => void;
+  closeDoorPicker: () => void;
+  selectDoorFromPicker: (doorKey: string) => void;
   abandonMission: () => void;
   setTimerEnabled: (enabled: boolean) => void;
   setTimerSeconds: (seconds: number) => void;
@@ -223,6 +233,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [timerEnabled, setTimerEnabledState] = useState(() => loadTimerEnabled());
   const [timerSeconds, setTimerSecondsState] = useState(() => loadTimerSeconds());
   const [cleanModePref, setCleanModePrefState] = useState<CleanModePref>(() => loadCleanMode());
+  const [doorPickerChoices, setDoorPickerChoices] = useState<ActionableDoor[] | null>(null);
   const endTurnConfirmUntilRef = useRef(0);
 
   // Références lues par les callbacks stables (mises à jour après chaque rendu validé)
@@ -463,10 +474,43 @@ export function GameProvider({ children }: { children: ReactNode }) {
     saveTimerSeconds(seconds);
   }, []);
 
+  // Fermer automatiquement le sélecteur de porte si l'état du jeu change
+  useEffect(() => {
+    setDoorPickerChoices(null);
+  }, [store.game]);
+
   const setCleanModePref = useCallback((pref: CleanModePref) => {
     setCleanModePrefState(pref);
     saveCleanMode(pref);
   }, []);
+
+  const openDoorPicker = useCallback((choices: ActionableDoor[]) => {
+    setDoorPickerChoices(choices.length > 0 ? choices : null);
+  }, []);
+
+  const closeDoorPicker = useCallback(() => {
+    setDoorPickerChoices(null);
+  }, []);
+
+  const selectDoorFromPicker = useCallback(
+    (doorKey: string) => {
+      setDoorPickerChoices(null);
+      dispatch({ type: 'TOGGLE_DOOR', doorKey });
+    },
+    [dispatch],
+  );
+
+  const requestToggleDoor = useCallback(() => {
+    const game = gameRef.current;
+    const sel = getSelectedMarine(game);
+    const doors = getActionableDoorsForMarine(game, sel);
+    if (doors.length > 1) {
+      setDoorPickerChoices(doors);
+      return;
+    }
+    setDoorPickerChoices(null);
+    dispatch({ type: 'TOGGLE_DOOR', doorKey: doors.length === 1 ? doors[0].key : null });
+  }, [dispatch]);
 
   const requestEndTurn = useCallback(() => {
     const game = gameRef.current;
@@ -684,6 +728,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       timerEnabled,
       timerSeconds,
       cleanModePref,
+      doorPickerChoices,
       dispatch,
       notify,
       undo,
@@ -691,6 +736,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
       cycleAiSpeed,
       skipAiTurn,
       requestEndTurn,
+      requestToggleDoor,
+      openDoorPicker,
+      closeDoorPicker,
+      selectDoorFromPicker,
       abandonMission,
       setTimerEnabled,
       setTimerSeconds,
@@ -744,6 +793,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       timerEnabled,
       timerSeconds,
       cleanModePref,
+      doorPickerChoices,
       dispatch,
       notify,
       undo,
@@ -751,6 +801,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
       cycleAiSpeed,
       skipAiTurn,
       requestEndTurn,
+      requestToggleDoor,
+      openDoorPicker,
+      closeDoorPicker,
+      selectDoorFromPicker,
       abandonMission,
       setTimerEnabled,
       setTimerSeconds,

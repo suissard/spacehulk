@@ -3,7 +3,7 @@ import {
   DIR_DX,
   DIR_DY,
   chebyshev,
-  getFrontDoorForMarine,
+  getActionableDoorsForMarine,
   getSectionTiles,
   getSelectedMarine,
   inBounds,
@@ -158,7 +158,8 @@ export function drawBoardLayers(
   const selMarine = getSelectedMarine(state);
   const isMarineActive = selMarine !== null && canMarineAct(state);
   const moveOpts = isMarineActive ? selectSelectedMoveOptions(state) : [];
-  const frontDoor = isMarineActive && selMarine.ap >= 1 ? getFrontDoorForMarine(state, selMarine) : null;
+  const actionableDoors = isMarineActive ? getActionableDoorsForMarine(state, selMarine) : [];
+  const actionableDoorKeys = new Set(actionableDoors.map((d) => d.key));
 
   const flamerTargets =
     state.targetMode === 'FLAMER' && selMarine ? selectFlamerTargetTiles(state) : null;
@@ -472,8 +473,31 @@ export function drawBoardLayers(
   for (const key of Object.keys(state.doors)) {
     const door = state.doors[key];
     const prog = anim.doorProgress[key] ?? (door.open ? 1 : 0);
-    const isActionableDoor = frontDoor?.key === key;
+    const isActionableDoor = actionableDoorKeys.has(key);
     drawEdgeDoor(ctx, door, prog, tileSize, isActionableDoor);
+  }
+
+  // 2b. Repères numérotés sur les portes lorsque le choix explicite de porte est ouvert
+  if (overlay?.doorPickerOpen && actionableDoors.length > 1) {
+    ctx.save();
+    const badgeR = Math.max(8, tileSize * 0.24);
+    ctx.font = `bold ${Math.max(9, Math.floor(badgeR * 1.25))}px Orbitron`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    actionableDoors.forEach((d, idx) => {
+      const cx = d.edgeCenter.x * tileSize;
+      const cy = d.edgeCenter.y * tileSize;
+      ctx.fillStyle = '#083344';
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, badgeR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fef08a';
+      ctx.fillText(String(idx + 1), cx, cy + 0.5);
+    });
+    ctx.restore();
   }
 
   drawTacticalMarkers(ctx, state, tileSize, now, reducedMotion, overlay);
