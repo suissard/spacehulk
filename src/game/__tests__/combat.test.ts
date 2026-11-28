@@ -171,4 +171,52 @@ describe('combat resolution (bolter, flamer, close assault)', () => {
     expect(res.state.stealers[0].alive).toBe(true);
     expect(res.state.kills).toBe(0);
   });
+
+  it('fires a yellow multi-bullet burst, sends missed shots past the Genestealer into walls with RICOCHET, and emits SCREECH on victory', () => {
+    const state: GameState = {
+      ...makeOpenCorridorState(),
+      stealers: [{ id: 's1', x: 9, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
+    };
+
+    // Tir manqué [4, 2] : rafale jaune multiple qui passe par-dessus le Genestealer (9,8) jusqu'au mur (x≈19)
+    const miss = fireBolterAt(state, 'm1', 's1', false, { rng: makeRng([4, 2, 3, 4, 2, 5, 3]) });
+    const missFx = miss.state.fx.find((f) => f.kind === 'EFFECT' && f.effect.type === 'LASER');
+    expect(missFx).toBeDefined();
+    if (missFx && missFx.kind === 'EFFECT' && missFx.effect.type === 'LASER') {
+      expect(missFx.effect.color).toBe('#facc15');
+      expect(missFx.effect.hit).toBe(false);
+      expect(missFx.effect.burst?.length).toBeGreaterThan(1);
+      // Chaque balle perdue dépasse la case cible (x=9.5) et percute un mur/bord avec RICOCHET
+      expect(missFx.effect.burst!.every((b) => b.ex > 10 && b.hitWall)).toBe(true);
+    }
+    expect(miss.sounds).toContain('BOLTER');
+    expect(miss.sounds).toContain('RICOCHET');
+
+    // Tir réussi [6, 1] : rafale jaune sur la cible sans RICOCHET de mur
+    const hit = fireBolterAt(state, 'm1', 's1', false, { rng: makeRng([6, 1, 3, 4, 2, 5, 3]) });
+    const hitFx = hit.state.fx.find((f) => f.kind === 'EFFECT' && f.effect.type === 'LASER');
+    if (hitFx && hitFx.kind === 'EFFECT' && hitFx.effect.type === 'LASER') {
+      expect(hitFx.effect.color).toBe('#facc15');
+      expect(hitFx.effect.hit).toBe(true);
+      expect(hitFx.effect.burst!.every((b) => b.hitTarget && !b.hitWall)).toBe(true);
+    }
+    expect(hit.sounds).toContain('BOLTER');
+    expect(hit.sounds).not.toContain('RICOCHET');
+
+    // Victoire PURGE_ROOM (Mission I) : émet un cri de Genestealer ('SCREECH')
+    const flamerWinState: GameState = {
+      ...makeOpenCorridorState(),
+      marines: state.marines.map((m) =>
+        m.id === 'm2' ? { ...m, x: 15, y: 4, dir: 0, ap: 4, ammo: 6 } : m,
+      ),
+      doors: {
+        ...state.doors,
+        [getEdgeKey(15, 2, 15, 3)]: { ...state.doors[getEdgeKey(15, 2, 15, 3)], open: true },
+      },
+    };
+    const purgeRes = fireFlamerAt(flamerWinState, 'm2', 15, 2, { rng: makeRng([4]) });
+    expect(purgeRes.state.phase).toBe('GAMEOVER');
+    expect(purgeRes.state.gameOver?.victory).toBe(true);
+    expect(purgeRes.sounds).toContain('SCREECH');
+  });
 });

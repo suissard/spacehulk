@@ -1,3 +1,4 @@
+import { checkMarineAction, getActionCost, getFireMode } from './actions';
 import { beginMarineTurnCore, checkMarineRevealBlips, initAiTurn, stepAiTurn } from './ai';
 import { createRngStream, seedRngState } from './rng';
 import {
@@ -14,8 +15,7 @@ import {
 } from './board';
 import {
   appendLog,
-  checkVictory,
-  triggerGameOver,
+  getFlamerKillChance,
   fireBolterAt,
   fireFlamerAt,
   resolveCloseAssault,
@@ -29,6 +29,7 @@ import {
   hasLineOfSight,
 } from './pathfinding';
 import { RULES } from './rules';
+import { evaluateEndConditions, triggerGameOver } from './victory';
 import type {
   ActionResult,
   AiStepResult,
@@ -58,7 +59,7 @@ function ok(
 }
 
 /** Coût en PA d'un pivot de 90° d'un Terminator. */
-export const TURN_COST = RULES.turnCost;
+export const TURN_COST = RULES.marineCosts.turn;
 
 /** Bornes du sablier configurable (secondes). */
 export const TIMER_MIN_SECONDS = 30;
@@ -145,7 +146,7 @@ export function startMission(
   const turnTimeLimit = clampTimerSeconds(timerSeconds);
   const mission = missionOverride ?? getMissionByIndex(missionIndex);
   const board = buildBoardFromMission(mission);
-  const maxBlipSize = mission.balance?.maxBlipSize ?? 3;
+  const maxBlipSize = mission.balance?.maxBlipSize ?? RULES.maxBlipSize;
 
   const marines: Marine[] = SQUAD_TEMPLATES.map((tpl, i) => {
     const pos = mission.marines[i] ?? mission.marines[0];
@@ -257,10 +258,9 @@ export function marineMove(
   if (!m) return ok(state);
 
   const cleared: GameState = { ...state, targetMode: null };
-  const opt = getMarineMoveOptions(cleared, m).find((o) => o.type === moveType);
-  if (!opt) {
-    return ok(cleared, [], 'Déplacement bloqué ou PA insuffisants.');
-  }
+  const check = checkMarineAction(cleared, m, moveType);
+  if (!check.ok) return ok(cleared, [], check.reason);
+  const opt = getMarineMoveOptions(cleared, m).find((o) => o.type === moveType)!;
 
   const sounds: SoundId[] = ['STEP'];
   let toast: string | null = null;
@@ -301,7 +301,10 @@ export function marineMove(
 
   const movedMarine = next.marines.find((u) => u.id === m.id)!;
   if (next.mission.winType === 'CAT_RETRIEVAL' && movedMarine.hasCat && next.grid[movedMarine.y][movedMarine.x] === 4) {
-    next = checkVictory(next);
+    next = evaluateEndConditions(next, { type: 'MOVE' });
+    if (next.phase === 'GAMEOVER' && next.gameOver?.victory && !sounds.includes('SCREECH')) {
+      sounds.push('SCREECH');
+    }
     return ok(next, sounds, toast, toastTone);
   }
 
@@ -314,11 +317,11 @@ export function marineTurn(
   deltaDir: -1 | 1,
 ): ActionResult {
   if (state.phase !== 'MARINES' || state.isAnimating) return ok(state);
-  const cost = TURN_COST;
   const m = getSelectedMarine(state);
-  if (!m || m.ap < cost) {
-    return ok(state, [], `${cost} PA requis pour pivoter.`);
-  }
+  if (!m) return ok(state);
+  const check = checkMarineAction(state, m, 'TURN');
+  if (!check.ok) return ok(state, [], check.reason);
+  const cost = check.cost;
 
   const newDir = (((m.dir + deltaDir + 4) % 4) as Direction);
   const next: GameState = {
@@ -347,20 +350,12 @@ export function marineToggleDoor(
 ): ActionResult {
   if (state.phase !== 'MARINES' || state.isAnimating) return ok(state);
   const m = getSelectedMarine(state);
-  if (!m || m.ap < 1) {
-    return ok(state, [], '1 PA requis pour actionner une porte.');
-  }
+  if (!m) return ok(state);
+  const check = checkMarineAction(state, m, 'DOOR', { doorKey: targetDoorKey });
+  if (!check.ok) return ok(state, [], check.reason);
 
-  let doorKey: string | null = targetDoorKey ?? null;
-  if (!doorKey) {
-    const front = getFrontDoorForMarine(state, m);
-    doorKey = front ? front.key : null;
-  }
-
-  const door = doorKey ? state.doors[doorKey] : null;
-  if (!doorKey || !door) {
-    return ok(state, [], 'Aucune porte blindée devant ce Terminator.');
-  }
+  const doorKey = targetDoorKey ?? getFrontDoorForMarine(state, m)!.key;
+  const door = state.doors[doorKey];
 
   const toggledOpen = !door.open;
   let next: GameState = {
@@ -370,7 +365,7 @@ export function marineToggleDoor(
       [doorKey]: { ...door, open: toggledOpen },
     },
     marines: state.marines.map((u) =>
-      u.id === m.id ? { ...u, ap: u.ap - 1, sustainedTarget: null } : u,
+      u.id === m.id ? { ...u, ap: u.ap - check.cost, sustainedTarget: null } : u,
     ),
   };
 
@@ -388,14 +383,13 @@ export function marineOverwatch(state: GameState): ActionResult {
   if (state.phase !== 'MARINES' || state.isAnimating) return ok(state);
   const m = getSelectedMarine(state);
   if (!m) return ok(state);
-  if (m.isFlamer) return ok(state, [], 'Le Lance-Flammes ne peut pas se mettre en Alerte.');
-  if (m.jammed) return ok(state, [], "Arme enrayée ! Désenrayez-la d'abord (1 PA).");
-  if (m.ap < 2) return ok(state, [], "2 PA requis pour l'État d'Alerte.");
+  const check = checkMarineAction(state, m, 'OVERWATCH');
+  if (!check.ok) return ok(state, [], check.reason);
 
   let next: GameState = {
     ...state,
     marines: state.marines.map((u) =>
-      u.id === m.id ? { ...u, ap: u.ap - 2, overwatch: true, guard: false } : u,
+      u.id === m.id ? { ...u, ap: u.ap - check.cost, overwatch: true, guard: false } : u,
     ),
   };
   next = appendLog(next, `${m.name} passe en État d'Alerte.`, 'warning');
@@ -405,14 +399,14 @@ export function marineOverwatch(state: GameState): ActionResult {
 export function marineGuard(state: GameState): ActionResult {
   if (state.phase !== 'MARINES' || state.isAnimating) return ok(state);
   const m = getSelectedMarine(state);
-  if (!m || m.ap < 2) {
-    return ok(state, [], '2 PA requis pour la Position de Garde.');
-  }
+  if (!m) return ok(state);
+  const check = checkMarineAction(state, m, 'GUARD');
+  if (!check.ok) return ok(state, [], check.reason);
 
   let next: GameState = {
     ...state,
     marines: state.marines.map((u) =>
-      u.id === m.id ? { ...u, ap: u.ap - 2, guard: true, overwatch: false } : u,
+      u.id === m.id ? { ...u, ap: u.ap - check.cost, guard: true, overwatch: false } : u,
     ),
   };
   next = appendLog(next, `${m.name} adopte la Position de Garde.`, 'tactic');
@@ -422,13 +416,14 @@ export function marineGuard(state: GameState): ActionResult {
 export function marineUnjam(state: GameState): ActionResult {
   if (state.phase !== 'MARINES' || state.isAnimating) return ok(state);
   const m = getSelectedMarine(state);
-  if (!m || !m.jammed) return ok(state, [], "Cette arme n'est pas enrayée.");
-  if (m.ap < 1) return ok(state, [], '1 PA requis pour désenrayer.');
+  if (!m) return ok(state);
+  const check = checkMarineAction(state, m, 'UNJAM');
+  if (!check.ok) return ok(state, [], check.reason);
 
   let next: GameState = {
     ...state,
     marines: state.marines.map((u) =>
-      u.id === m.id ? { ...u, ap: u.ap - 1, jammed: false } : u,
+      u.id === m.id ? { ...u, ap: u.ap - check.cost, jammed: false } : u,
     ),
   };
   next = appendLog(next, `${m.name} désenraye son Fulgurant.`, 'repair');
@@ -439,14 +434,17 @@ export function spendCommandPoint(state: GameState): ActionResult {
   if (state.phase !== 'MARINES' || state.isAnimating) return ok(state);
   const m = getSelectedMarine(state);
   if (!m) return ok(state);
-  if (state.cp <= 0) return ok(state, [], 'Plus de Points de Commandement ce tour.');
+  const check = checkMarineAction(state, m, 'SPEND_CP');
+  if (!check.ok) return ok(state, [], check.reason);
 
   let next: GameState = {
     ...state,
     cp: state.cp - 1,
-    marines: state.marines.map((u) => (u.id === m.id ? { ...u, ap: u.ap + 1 } : u)),
+    marines: state.marines.map((u) =>
+      u.id === m.id ? { ...u, ap: u.ap + RULES.apPerCommandPoint } : u,
+    ),
   };
-  next = appendLog(next, `+1 PA attribué à ${m.name} (1 PC).`, 'command');
+  next = appendLog(next, `+${RULES.apPerCommandPoint} PA attribué à ${m.name} (1 PC).`, 'command');
   return ok(next, ['PING']);
 }
 
@@ -463,50 +461,37 @@ export function marineFireButton(state: GameState, deps: EngineDeps = {}): Actio
   const m = getSelectedMarine(state);
   if (!m) return ok(state);
 
-  if (m.jammed) {
-    return marineUnjam(state);
+  const mode = getFireMode(state, m);
+  if (mode === 'UNJAM') return marineUnjam(state);
+
+  // Second appui sur « Flamme » : annule le ciblage sans condition.
+  if (mode === 'FLAMER' && state.targetMode === 'FLAMER') {
+    return ok({ ...state, targetMode: null });
   }
 
-  const frontStealer = getMeleeTargetForMarine(state, m);
-  if (frontStealer) {
-    if (m.ap < 1) {
-      return ok(state, [], "1 PA requis pour l'assaut au corps-à-corps.");
-    }
+  const check = checkMarineAction(state, m, mode);
+  if (!check.ok) return ok(state, [], check.reason);
+
+  if (mode === 'MELEE') {
+    const frontStealer = getMeleeTargetForMarine(state, m)!;
     const spent: GameState = {
       ...state,
-      marines: state.marines.map((u) => (u.id === m.id ? { ...u, ap: u.ap - 1 } : u)),
+      marines: state.marines.map((u) => (u.id === m.id ? { ...u, ap: u.ap - check.cost } : u)),
     };
     const res = resolveCloseAssault(spent, m.id, frontStealer.id, true, deps);
     return finalizeMarineCombat(res);
   }
 
-  if (m.isFlamer) {
-    if (m.ammo <= 0) {
-      return ok(state, [], 'Plus de prométhium dans le Lance-Flammes !');
-    }
-    if (m.ap < 2) {
-      return ok(state, [], '2 PA requis pour le Lance-Flammes Lourd.');
-    }
-    const nextMode = state.targetMode === 'FLAMER' ? null : 'FLAMER';
+  if (mode === 'FLAMER') {
     return ok(
-      { ...state, targetMode: nextMode },
+      { ...state, targetMode: 'FLAMER' },
       [],
-      nextMode === 'FLAMER'
-        ? '🔥 Touchez une case en ligne de vue pour embraser la zone 3×3 (83%).'
-        : null,
+      `🔥 Touchez une case en ligne de vue pour embraser la zone 3×3 (${getFlamerKillChance()}%).`,
       'info',
     );
   }
 
-  if (m.ap < 1) {
-    return ok(state, [], '1 PA requis pour tirer.');
-  }
-
   const visibleStealers = getVisibleStealersForMarine(state, m);
-  if (visibleStealers.length === 0) {
-    return ok(state, [], 'Aucun Genestealer en ligne de vue frontale.');
-  }
-
   const res = fireBolterAt(state, m.id, visibleStealers[0].id, false, deps);
   return finalizeMarineCombat(res);
 }
@@ -546,7 +531,7 @@ export function resolveClickIntent(state: GameState, x: number, y: number): Clic
     if (
       !sel.isFlamer &&
       !sel.jammed &&
-      sel.ap >= 1 &&
+      sel.ap >= getActionCost('SHOOT') &&
       hasLineOfSight(state, sel.x, sel.y, sel.dir, x, y, RULES.bolterRange)
     ) {
       return { kind: 'SHOOT', marineId: sel.id, stealerId: clickedStealer.id };
@@ -582,10 +567,11 @@ export function handleCanvasClick(
       return ok({ ...state, selectedMarineId: intent.marineId });
     case 'MELEE': {
       const sel = state.marines.find((u) => u.id === intent.marineId)!;
-      if (sel.ap < 1) return ok(state, [], "1 PA requis pour l'assaut.");
+      const check = checkMarineAction(state, sel, 'MELEE');
+      if (!check.ok) return ok(state, [], check.reason);
       const spent: GameState = {
         ...state,
-        marines: state.marines.map((u) => (u.id === sel.id ? { ...u, ap: u.ap - 1 } : u)),
+        marines: state.marines.map((u) => (u.id === sel.id ? { ...u, ap: u.ap - check.cost } : u)),
       };
       const res = resolveCloseAssault(spent, sel.id, intent.stealerId, true, deps);
       return finalizeMarineCombat(res);
@@ -707,7 +693,7 @@ export interface AppliedAiStepResult extends AiStepResult {
  * et sort les événements visuels (`fx`) de l'état. Si rien n'a changé de ce côté,
  * l'état résultat est renvoyé tel quel (préserve l'identité référentielle des no-op).
  */
-function withGameRng<R extends { state: GameState }>(
+function withGameRng<R extends { state: GameState; sounds?: SoundId[] }>(
   state: GameState,
   fn: (deps: Required<EngineDeps>) => R,
 ): R & { fx: FxEvent[] } {
@@ -715,8 +701,23 @@ function withGameRng<R extends { state: GameState }>(
   const res = fn({ rng: stream.next });
   const rngState = stream.getState();
   const fx = res.state.fx;
-  if (rngState === res.state.rngState && fx.length === 0) return { ...res, fx };
-  return { ...res, fx, state: { ...res.state, rngState, fx: [] } };
+  const victoryScreech =
+    state.phase !== 'GAMEOVER' &&
+    res.state.phase === 'GAMEOVER' &&
+    res.state.gameOver?.victory === true &&
+    res.sounds &&
+    !res.sounds.includes('SCREECH');
+  const sounds = victoryScreech && res.sounds ? [...res.sounds, 'SCREECH' as SoundId] : res.sounds;
+
+  if (rngState === res.state.rngState && fx.length === 0 && !victoryScreech) {
+    return { ...res, fx };
+  }
+  return {
+    ...res,
+    ...(sounds ? { sounds } : {}),
+    fx,
+    state: { ...res.state, rngState, fx: [] },
+  };
 }
 
 /**

@@ -1,10 +1,13 @@
-import { getFrontDoorForMarine, getSelectedMarine } from '../game/board';
-import { getMeleeWinChance } from '../game/combat';
 import {
-  getMarineMoveOptions,
-  getMeleeTargetForMarine,
-  getVisibleStealersForMarine,
-} from '../game/pathfinding';
+  checkFireButton,
+  checkMarineAction,
+  getActionCost,
+  getFireMode,
+  type MarineActionKind,
+} from '../game/actions';
+import { getFrontDoorForMarine, getSelectedMarine } from '../game/board';
+import { getBolterHitChance, getMeleeWinChance, getOverwatchHitChance } from '../game/combat';
+import { getVisibleStealersForMarine } from '../game/pathfinding';
 import { RULES } from '../game/rules';
 import type { MoveType } from '../game/types';
 import { useGame } from '../hooks/useGame';
@@ -20,55 +23,47 @@ export function MobileControls() {
   const m = getSelectedMarine(state);
 
   const canAct = state.phase === 'MARINES' && !state.isAnimating && m !== null;
-  const moveOpts = canAct ? getMarineMoveOptions(state, m) : [];
-  const hasMove = (type: MoveType) => moveOpts.some((o) => o.type === type);
+  // Toutes les conditions viennent de game/actions : boutons et moteur ne peuvent pas diverger.
+  const available = (kind: MarineActionKind): boolean =>
+    canAct && m !== null && checkMarineAction(state, m, kind).ok;
+  const hasMove = (type: MoveType) => available(type);
+  const pa = (kind: MarineActionKind) => `${getActionCost(kind)} PA`;
 
   const frontDoor = canAct ? getFrontDoorForMarine(state, m) : null;
-  const meleeTarget = canAct ? getMeleeTargetForMarine(state, m) : null;
   const visibleStealers = canAct ? getVisibleStealersForMarine(state, m) : [];
   const squadApLeft = getSquadRemainingAp(state);
   const readyToEndTurn = canAct && squadApLeft === 0 && state.cp === 0;
 
-  let fireUnavailable = true;
+  const fireMode = m ? getFireMode(state, m) : 'SHOOT';
+  const cancelFlamer = fireMode === 'FLAMER' && state.targetMode === 'FLAMER';
+  const fireUnavailable = !(canAct && m !== null && (cancelFlamer || checkFireButton(state, m).ok));
   let fireWarn = false;
-  let fireTitle = '🔥 Tirer';
-  let fireCost = '1 PA';
+  let fireTitle: string;
+  let fireCost: string;
 
-  if (m && m.jammed) {
-    fireUnavailable = !(canAct && m.ap >= 1);
+  if (fireMode === 'UNJAM') {
     fireWarn = !fireUnavailable;
     fireTitle = '🔧 Désenrayer';
-    fireCost = '1 PA';
-  } else if (meleeTarget && m) {
-    const meleePct = getMeleeWinChance(m);
-    fireUnavailable = !(canAct && m.ap >= 1);
+    fireCost = pa('UNJAM');
+  } else if (fireMode === 'MELEE' && m) {
     fireTitle = '⚔ Assaut';
-    fireCost = `1 PA · ${meleePct}%`;
-  } else if (m && m.isFlamer) {
-    fireUnavailable = !(canAct && m.ammo > 0 && m.ap >= 2);
-    fireTitle = state.targetMode === 'FLAMER' ? '✕ Annuler' : '🔥 Flamme';
-    fireCost = m.ammo > 0 ? `2 PA · ${m.ammo}/${RULES.flamerAmmo}` : `Vide (0/${RULES.flamerAmmo})`;
+    fireCost = `${pa('MELEE')} · ${getMeleeWinChance(m)}%`;
+  } else if (fireMode === 'FLAMER' && m) {
+    fireTitle = cancelFlamer ? '✕ Annuler' : '🔥 Flamme';
+    fireCost =
+      m.ammo > 0 ? `${pa('FLAMER')} · ${m.ammo}/${RULES.flamerAmmo}` : `Vide (0/${RULES.flamerAmmo})`;
   } else {
     const closest = visibleStealers[0] ?? null;
     const isSustained = Boolean(closest && m && m.sustainedTarget === closest.id);
-    const hitPct = isSustained ? 56 : 31;
-    fireUnavailable = !(canAct && m !== null && m.ap >= 1 && closest !== null);
     fireTitle = isSustained ? '🔥 Soutenu' : '🔥 Tirer';
-    fireCost = closest ? `1 PA · ${hitPct}%` : 'Aucune cible';
+    fireCost = closest ? `${pa('SHOOT')} · ${getBolterHitChance(isSustained)}%` : 'Aucune cible';
   }
 
-  const turnUnavailable = !(canAct && m !== null && m.ap >= 1);
-  const overwatchUnavailable = !(
-    canAct &&
-    m !== null &&
-    !m.isFlamer &&
-    !m.jammed &&
-    !m.overwatch &&
-    m.ap >= 2
-  );
-  const doorUnavailable = !(canAct && m !== null && m.ap >= 1 && frontDoor !== null);
-  const guardUnavailable = !(canAct && m !== null && !m.guard && m.ap >= 2);
-  const cpUnavailable = !(canAct && state.cp > 0);
+  const turnUnavailable = !available('TURN');
+  const overwatchUnavailable = !available('OVERWATCH');
+  const doorUnavailable = !available('DOOR');
+  const guardUnavailable = !available('GUARD');
+  const cpUnavailable = !available('SPEND_CP');
   const endTurnUnavailable = !(state.phase === 'MARINES' && !state.isAnimating);
 
   const runOrExplain = (kind: TacticalActionKind, unavailable: boolean, run: () => void) => {
@@ -88,68 +83,68 @@ export function MobileControls() {
             <button
               type="button"
               aria-disabled={!hasMove('DIAG_L')}
-              aria-label="Avancer en diagonale gauche, 1 PA"
+              aria-label={`Avancer en diagonale gauche, ${pa('DIAG_L')}`}
               onClick={() =>
                 runOrExplain('DIAG_L', !hasMove('DIAG_L'), () =>
                   dispatch({ type: 'MOVE_MARINE', moveType: 'DIAG_L' }),
                 )
               }
               className="tac-btn"
-              title="Avancer diag. gauche (1 PA)"
+              title={`Avancer diag. gauche (${pa('DIAG_L')}) [A]`}
             >
               <span className="text-base leading-none" aria-hidden="true">
                 ↖
               </span>
-              <span className="text-[11px] text-[var(--text-secondary)]">1 PA</span>
+              <span className="text-[11px] text-[var(--text-secondary)]">{pa('DIAG_L')}</span>
             </button>
 
             <button
               type="button"
               aria-disabled={!hasMove('FWD')}
-              aria-label="Avancer tout droit, 1 PA, raccourci Z"
+              aria-label={`Avancer tout droit, ${pa('FWD')}, raccourci Z`}
               onClick={() =>
                 runOrExplain('FWD', !hasMove('FWD'), () =>
                   dispatch({ type: 'MOVE_MARINE', moveType: 'FWD' }),
                 )
               }
               className="tac-btn tac-btn-green"
-              title="Avancer (1 PA) [Z]"
+              title={`Avancer (${pa('FWD')}) [Z]`}
             >
               <span className="text-base leading-none" aria-hidden="true">
                 ⬆
               </span>
-              <span className="text-[11px] text-emerald-100">1 PA</span>
+              <span className="text-[11px] text-emerald-100">{pa('FWD')}</span>
             </button>
 
             <button
               type="button"
               aria-disabled={!hasMove('DIAG_R')}
-              aria-label="Avancer en diagonale droite, 1 PA"
+              aria-label={`Avancer en diagonale droite, ${pa('DIAG_R')}`}
               onClick={() =>
                 runOrExplain('DIAG_R', !hasMove('DIAG_R'), () =>
                   dispatch({ type: 'MOVE_MARINE', moveType: 'DIAG_R' }),
                 )
               }
               className="tac-btn"
-              title="Avancer diag. droite (1 PA)"
+              title={`Avancer diag. droite (${pa('DIAG_R')}) [R]`}
             >
               <span className="text-base leading-none" aria-hidden="true">
                 ↗
               </span>
-              <span className="text-[11px] text-[var(--text-secondary)]">1 PA</span>
+              <span className="text-[11px] text-[var(--text-secondary)]">{pa('DIAG_R')}</span>
             </button>
 
             <button
               type="button"
               aria-disabled={turnUnavailable}
-              aria-label="Pivoter à gauche de 90 degrés, 1 PA, raccourci Q"
+              aria-label={`Pivoter à gauche de 90 degrés, ${pa('TURN')}, raccourci Q`}
               onClick={() =>
                 runOrExplain('TURN_L', turnUnavailable, () =>
                   dispatch({ type: 'TURN_MARINE', deltaDir: -1 }),
                 )
               }
               className="tac-btn"
-              title="Pivot 90° gauche (1 PA) [Q]"
+              title={`Pivot 90° gauche (${pa('TURN')}) [Q]`}
             >
               <span className="text-base leading-none" aria-hidden="true">
                 ↺
@@ -160,32 +155,32 @@ export function MobileControls() {
             <button
               type="button"
               aria-disabled={!hasMove('BACK')}
-              aria-label="Reculer, 2 PA, raccourci S"
+              aria-label={`Reculer, ${pa('BACK')}, raccourci S`}
               onClick={() =>
                 runOrExplain('BACK', !hasMove('BACK'), () =>
                   dispatch({ type: 'MOVE_MARINE', moveType: 'BACK' }),
                 )
               }
               className="tac-btn"
-              title="Reculer (2 PA) [S]"
+              title={`Reculer (${pa('BACK')}) [S]`}
             >
               <span className="text-base leading-none" aria-hidden="true">
                 ⬇
               </span>
-              <span className="text-[11px] text-[var(--amber-200)]">2 PA</span>
+              <span className="text-[11px] text-[var(--amber-200)]">{pa('BACK')}</span>
             </button>
 
             <button
               type="button"
               aria-disabled={turnUnavailable}
-              aria-label="Pivoter à droite de 90 degrés, 1 PA, raccourci D"
+              aria-label={`Pivoter à droite de 90 degrés, ${pa('TURN')}, raccourci D`}
               onClick={() =>
                 runOrExplain('TURN_R', turnUnavailable, () =>
                   dispatch({ type: 'TURN_MARINE', deltaDir: 1 }),
                 )
               }
               className="tac-btn"
-              title="Pivot 90° droite (1 PA) [D]"
+              title={`Pivot 90° droite (${pa('TURN')}) [D]`}
             >
               <span className="text-base leading-none" aria-hidden="true">
                 ↻
@@ -217,18 +212,18 @@ export function MobileControls() {
               type="button"
               aria-disabled={overwatchUnavailable}
               aria-pressed={Boolean(m?.overwatch)}
-              aria-label="État d'Alerte, 2 PA, raccourci O"
+              aria-label={`État d'Alerte, ${pa('OVERWATCH')}, raccourci O`}
               onClick={() =>
                 runOrExplain('OVERWATCH', overwatchUnavailable, () =>
                   dispatch({ type: 'OVERWATCH' }),
                 )
               }
               className={`tac-btn tac-btn-amber ${m?.overwatch ? 'tac-btn-active' : ''}`}
-              title="État d'Alerte (2 PA) [O]"
+              title={`État d'Alerte (${pa('OVERWATCH')}) [O]`}
             >
               <span className="text-xs font-bold leading-none">👁 Alerte</span>
               <span className="text-[11px] text-amber-100">
-                {m?.isFlamer ? 'Interdit' : m?.overwatch ? 'Actif' : '2 PA · 28%'}
+                {m?.isFlamer ? 'Interdit' : m?.overwatch ? 'Actif' : `${pa('OVERWATCH')} · ${getOverwatchHitChance()}%`}
               </span>
             </button>
 
@@ -237,35 +232,35 @@ export function MobileControls() {
               aria-disabled={doorUnavailable}
               aria-label={`${
                 frontDoor ? (frontDoor.door.open ? 'Fermer la porte' : 'Ouvrir la porte') : 'Porte'
-              }, 1 PA, raccourci E`}
+              }, ${pa('DOOR')}, raccourci E`}
               onClick={() =>
                 runOrExplain('DOOR', doorUnavailable, () =>
                   dispatch({ type: 'TOGGLE_DOOR', doorKey: null }),
                 )
               }
               className="tac-btn tac-btn-cyan"
-              title="Ouvrir/Fermer Porte (1 PA) [E]"
+              title={`Ouvrir/Fermer Porte (${pa('DOOR')}) [E]`}
             >
               <span className="text-xs font-bold leading-none">
                 {frontDoor ? (frontDoor.door.open ? '🚪 Fermer' : '🚪 Ouvrir') : '🚪 Porte'}
               </span>
-              <span className="text-[11px] text-cyan-100">1 PA</span>
+              <span className="text-[11px] text-cyan-100">{pa('DOOR')}</span>
             </button>
 
             <button
               type="button"
               aria-disabled={guardUnavailable}
               aria-pressed={Boolean(m?.guard)}
-              aria-label="Position de Garde, 2 PA, raccourci G"
+              aria-label={`Position de Garde, ${pa('GUARD')}, raccourci G`}
               onClick={() =>
                 runOrExplain('GUARD', guardUnavailable, () => dispatch({ type: 'GUARD' }))
               }
               className={`tac-btn ${m?.guard ? 'tac-btn-active' : ''}`}
-              title="Position de Garde (2 PA) [G]"
+              title={`Position de Garde (${pa('GUARD')}) [G]`}
             >
               <span className="text-xs font-bold leading-none">🛡 Garde</span>
               <span className="text-[11px] text-[var(--text-secondary)]">
-                {m?.guard ? 'Actif' : m ? `2 PA · ${getMeleeWinChance(m, true)}%` : '2 PA'}
+                {m?.guard ? 'Actif' : m ? `${pa('GUARD')} · ${getMeleeWinChance(m, true)}%` : pa('GUARD')}
               </span>
             </button>
           </div>
@@ -276,13 +271,13 @@ export function MobileControls() {
           <button
             type="button"
             aria-disabled={cpUnavailable}
-            aria-label={`Dépenser 1 point de commandement pour ajouter 1 PA (${state.cp} PC restants)`}
+            aria-label={`Dépenser 1 point de commandement pour ajouter ${RULES.apPerCommandPoint} PA (${state.cp} PC restants)`}
             onClick={() =>
               runOrExplain('SPEND_CP', cpUnavailable, () => dispatch({ type: 'SPEND_CP' }))
             }
             className="tac-btn tac-btn-amber font-orbitron text-xs"
           >
-            <span>⚡ +1 PA</span>
+            <span>⚡ +{RULES.apPerCommandPoint} PA</span>
             <span className="text-[11px] font-sans font-semibold text-amber-100">
               {state.cp} PC dispo
             </span>

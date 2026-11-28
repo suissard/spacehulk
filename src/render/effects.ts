@@ -180,41 +180,105 @@ export function drawEffects(
     if (ef.type === 'LASER') {
       const sx = (ef.x1 + 0.5) * tileSize;
       const sy = (ef.y1 + 0.5) * tileSize;
-      const ex = (ef.x2 + 0.5) * tileSize;
-      const ey = (ef.y2 + 0.5) * tileSize;
+      const burst =
+        ef.burst && ef.burst.length > 0
+          ? ef.burst
+          : [
+              {
+                ex: ef.x2 + 0.5,
+                ey: ef.y2 + 0.5,
+                delay: 0,
+                hitWall: !ef.hit,
+                hitTarget: ef.hit,
+              },
+            ];
+
       ctx.save();
-      ctx.globalAlpha = 1 - p;
-      ctx.strokeStyle = ef.color;
-      ctx.lineWidth = 3.5 * (1 - p * 0.5);
-      ctx.beginPath();
-      ctx.moveTo(sx, sy);
-      ctx.lineTo(ex, ey);
-      ctx.stroke();
+      const travelDur = 0.44;
+      for (const b of burst) {
+        const bx = b.ex * tileSize;
+        const by = b.ey * tileSize;
+        const localT = (p - b.delay) / travelDur;
 
-      // Flash de bouche
-      ctx.fillStyle = '#fef08a';
-      ctx.beginPath();
-      ctx.arc(
-        sx + (ex - sx) * 0.12,
-        sy + (ey - sy) * 0.12,
-        tileSize * 0.24 * (1 - p),
-        0,
-        Math.PI * 2,
-      );
-      ctx.fill();
+        if (localT >= 0 && localT <= 1) {
+          // Traînée jaune de la balle en vol
+          const tailT = Math.max(0, localT - 0.36);
+          const xStart = sx + (bx - sx) * tailT;
+          const yStart = sy + (by - sy) * tailT;
+          const xEnd = sx + (bx - sx) * localT;
+          const yEnd = sy + (by - sy) * localT;
 
-      // Impact / Étincelles
-      if (ef.hit) {
-        ctx.strokeStyle = '#fde047';
-        ctx.lineWidth = 1.8;
-        for (let i = 0; i < 6; i++) {
-          const a = (i / 6) * Math.PI * 2 + p;
-          const r1 = tileSize * 0.15 * p;
-          const r2 = tileSize * 0.45 * p;
+          ctx.globalAlpha = 0.95;
+          ctx.strokeStyle = ef.color || '#facc15';
+          ctx.lineWidth = 3;
+          ctx.lineCap = 'round';
           ctx.beginPath();
-          ctx.moveTo(ex + Math.cos(a) * r1, ey + Math.sin(a) * r1);
-          ctx.lineTo(ex + Math.cos(a) * r2, ey + Math.sin(a) * r2);
+          ctx.moveTo(xStart, yStart);
+          ctx.lineTo(xEnd, yEnd);
           ctx.stroke();
+
+          ctx.strokeStyle = '#fef9c3';
+          ctx.lineWidth = 1.3;
+          ctx.beginPath();
+          ctx.moveTo(xStart, yStart);
+          ctx.lineTo(xEnd, yEnd);
+          ctx.stroke();
+
+          // Flash de bouche jaune à la sortie du canon
+          if (localT < 0.45) {
+            const mAlpha = (1 - localT / 0.45) * 0.85;
+            ctx.globalAlpha = mAlpha;
+            ctx.fillStyle = '#fef08a';
+            ctx.beginPath();
+            ctx.arc(
+              sx + (bx - sx) * 0.08,
+              sy + (by - sy) * 0.08,
+              Math.max(2, tileSize * 0.18 * (1 - localT)),
+              0,
+              Math.PI * 2,
+            );
+            ctx.fill();
+          }
+        } else if (localT > 1 && p < 1) {
+          // Impact : la balle disparaît dans un éclat sur le mur ou la cible
+          const impactSpan = Math.max(0.15, 1 - (b.delay + travelDur));
+          const sp = Math.min(1, Math.max(0, (p - (b.delay + travelDur)) / impactSpan));
+          const fade = 1 - sp;
+
+          if (b.hitWall) {
+            // Éclat lumineux d'impact métallique contre le mur
+            ctx.globalAlpha = fade;
+            ctx.fillStyle = '#fef9c3';
+            ctx.beginPath();
+            ctx.arc(bx, by, Math.max(1.5, tileSize * 0.16 * (1 - sp * 0.65)), 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.strokeStyle = '#fde047';
+            ctx.lineWidth = 1.6;
+            const backAngle = Math.atan2(sy - by, sx - bx);
+            for (let s = -2; s <= 2; s++) {
+              const a = backAngle + s * 0.42 + sp * 0.25 * (s % 2 === 0 ? 1 : -1);
+              const r1 = tileSize * 0.06 * sp;
+              const r2 = tileSize * (0.24 + (Math.abs(s) % 2) * 0.08) * (0.35 + sp * 0.65);
+              ctx.beginPath();
+              ctx.moveTo(bx + Math.cos(a) * r1, by + Math.sin(a) * r1);
+              ctx.lineTo(bx + Math.cos(a) * r2, by + Math.sin(a) * r2);
+              ctx.stroke();
+            }
+          } else if (b.hitTarget) {
+            ctx.globalAlpha = fade;
+            ctx.strokeStyle = '#fde047';
+            ctx.lineWidth = 1.8;
+            for (let i = 0; i < 4; i++) {
+              const a = (i / 4) * Math.PI * 2 + sp + b.delay * 5;
+              const r1 = tileSize * 0.1 * sp;
+              const r2 = tileSize * 0.34 * sp;
+              ctx.beginPath();
+              ctx.moveTo(bx + Math.cos(a) * r1, by + Math.sin(a) * r1);
+              ctx.lineTo(bx + Math.cos(a) * r2, by + Math.sin(a) * r2);
+              ctx.stroke();
+            }
+          }
         }
       }
       ctx.restore();

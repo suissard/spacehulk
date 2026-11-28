@@ -1,3 +1,4 @@
+import { RULES } from '../game/rules';
 import { useGame } from '../hooks/useGame';
 import { getTerminatorConfig } from '../paint/storage';
 import { ModalDialog } from './ModalDialog';
@@ -72,11 +73,11 @@ export function OnboardingDialog() {
             </span>
             <div>
               <div className="font-bold text-[var(--text-primary)]">
-                Sélectionner &amp; Avancer (4 PA / Marine)
+                Sélectionner &amp; Avancer ({RULES.marineAp} PA / Marine)
               </div>
               <p className="text-xs text-[var(--text-secondary)] leading-snug">
-                Touchez un Terminator puis une <strong>case verte</strong> (1 PA) ou une{' '}
-                <strong>porte devant lui</strong> (1 PA). Pivotez ou reculez via le pavé tactique.
+                Touchez un Terminator puis une <strong>case verte</strong> ({RULES.marineCosts.forward} PA) ou
+                une <strong>porte devant lui</strong> ({RULES.marineCosts.door} PA). Pivotez ou reculez via le pavé tactique.
               </p>
             </div>
           </li>
@@ -90,8 +91,8 @@ export function OnboardingDialog() {
                 Tirer dans l&apos;arc frontal ou verrouiller en Alerte
               </div>
               <p className="text-xs text-[var(--text-secondary)] leading-snug">
-                Touchez un Genestealer devant vous pour tirer (1 PA), ou passez en{' '}
-                <strong>Alerte</strong> (2 PA) pour tirer automatiquement pendant le tour ennemi.
+                Touchez un Genestealer devant vous pour tirer ({RULES.marineCosts.shoot} PA), ou passez
+                en <strong>Alerte</strong> ({RULES.marineCosts.overwatch} PA) pour tirer automatiquement pendant le tour ennemi.
               </p>
             </div>
           </li>
@@ -105,7 +106,8 @@ export function OnboardingDialog() {
                 Utiliser les PC puis Finir le tour
               </div>
               <p className="text-xs text-[var(--text-secondary)] leading-snug">
-                Vos <strong>Points de Commandement (PC)</strong> ajoutent <strong>+1 PA</strong> au
+                Vos <strong>Points de Commandement (PC)</strong> ajoutent{' '}
+                <strong>+{RULES.apPerCommandPoint} PA</strong> au
                 Marine actif. Quand l&apos;escouade est prête, lancez <strong>Fin du tour</strong>.
               </p>
             </div>

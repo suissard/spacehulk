@@ -14,9 +14,11 @@ import {
   selectSelectedMoveOptions,
   selectSquadVisibleTiles,
 } from '../game/derived';
+import { getFlamerBlastTiles } from '../game/combat';
 import { computeEnemyReach, hasLineOfSight } from '../game/pathfinding';
+import { RULES } from '../game/rules';
 import type { AllEnemyThreats, Door, GameState } from '../game/types';
-import { getFiringArcTiles, getFlamerBlastTiles } from '../utils/uxHelpers';
+import { getFiringArcTiles } from '../utils/uxHelpers';
 import { drawBoardDecal, generateBoardDecals, type BoardDecal } from './boardDecals';
 import {
   drawEntryInfestationAround,
@@ -377,7 +379,7 @@ export function drawBoardLayers(
 
   // Mise en valeur dédiée de la zone d'action du Genestealer survolé
   if (hoveredStealer) {
-    const hoverReach = computeEnemyReach(state, hoveredStealer.x, hoveredStealer.y, 6, true);
+    const hoverReach = computeEnemyReach(state, hoveredStealer.x, hoveredStealer.y, RULES.stealerAp, true);
     const hoverPulse = reducedMotion ? 0.36 : 0.31 + 0.09 * Math.sin(now / 180);
 
     ctx.save();
@@ -428,7 +430,7 @@ export function drawBoardLayers(
       selMarine.dir,
       overlay.hoverTile.x,
       overlay.hoverTile.y,
-      12,
+      RULES.flamerRange,
     )
   ) {
     const blastTiles = getFlamerBlastTiles(state, overlay.hoverTile.x, overlay.hoverTile.y);

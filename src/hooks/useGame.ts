@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { createInitialState } from '../game/engine';
 import { getProceduralMission } from '../game/missions';
+import { RULES } from '../game/rules';
 import type { GameAction, GameState, MissionDef, ToastTone } from '../game/types';
 import {
   buildTerminatorPaletteHashes,
@@ -289,7 +290,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     if (phase === 'MARINES' && (prevPhase !== 'MARINES' || prevTurn !== turn)) {
       flashBanner(
         `TOUR ${turn} — BLOOD ANGELS`,
-        `4 PA par Terminator · +${cp} PC de Commandement`,
+        `${RULES.marineAp} PA par Terminator · +${cp} PC de Commandement`,
         'marines',
       );
     } else if (phase === 'STEALERS' && prevPhase !== 'STEALERS') {

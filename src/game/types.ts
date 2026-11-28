@@ -50,6 +50,8 @@ export interface Stealer {
   ap: number;
   actedThisTurn: boolean;
   alive: boolean;
+  /** Tours consécutifs passés sans bouger ni attaquer (patience de l'IA). */
+  idleTurns?: number;
 }
 
 export interface Blip {
@@ -58,6 +60,10 @@ export interface Blip {
   y: number;
   count: number;
   alive: boolean;
+  /** Orientation (direction du dernier pas) : les Genestealers surnuméraires apparaissent derrière. */
+  dir?: Direction;
+  /** Tours consécutifs passés sans bouger (patience de l'IA). */
+  idleTurns?: number;
 }
 
 export type UnitRef =
@@ -137,11 +143,34 @@ export type SoundId =
   | 'FLAMER'
   | 'JAM'
   | 'MELEE'
-  | 'SCREECH';
+  | 'SCREECH'
+  | 'RICOCHET';
+
+export interface BolterTracer {
+  /** Coordonnée X finale de la balle (en unités de case, flottant). */
+  ex: number;
+  /** Coordonnée Y finale de la balle (en unités de case, flottant). */
+  ey: number;
+  /** Décalage normalisé de départ dans la rafale [0..0.4]. */
+  delay: number;
+  /** Vrai si la balle percute un mur ou une porte fermée. */
+  hitWall: boolean;
+  /** Vrai si la balle touche la cible. */
+  hitTarget: boolean;
+}
 
 /** Description d'un effet visuel, sans horodatage (le moteur ne connaît pas l'horloge). */
 export type VisualEffectSpec =
-  | { type: 'LASER'; x1: number; y1: number; x2: number; y2: number; color: string; hit: boolean }
+  | {
+      type: 'LASER';
+      x1: number;
+      y1: number;
+      x2: number;
+      y2: number;
+      color: string;
+      hit: boolean;
+      burst?: BolterTracer[];
+    }
   | { type: 'FLAME_BURST'; x1: number; y1: number; x2: number; y2: number }
   | { type: 'MELEE_SLASH'; x: number; y: number }
   | { type: 'RADAR_PING'; x: number; y: number; color: string }
@@ -200,6 +229,12 @@ export interface AiTurnState {
   overwatchQueue: string[];
   overwatchTargetId: string | null;
   pendingMeleeMarineId: string | null;
+  /** Unités déjà renvoyées en fin de file ce tour-ci (couloir encombré). */
+  deferredIds?: string[];
+  /** Destination retenue au pas précédent par l'unité active. */
+  activeTarget?: Point | null;
+  /** L'unité active a bougé ou attaqué pendant son activation. */
+  activeHasActed?: boolean;
 }
 
 export interface GameState {

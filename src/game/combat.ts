@@ -1,42 +1,109 @@
-import { getDirBetween, inBounds } from './board';
+import { getDirBetween, inBounds, isDoorClosedBetween } from './board';
 import { canPassBetween, hasLineOfSight } from './pathfinding';
 import { RULES } from './rules';
-import type { EngineDeps, GameState, LogTone, Marine, SoundId, VisualEffectSpec } from './types';
+import { evaluateEndConditions } from './victory';
+import type {
+  BolterTracer,
+  EngineDeps,
+  GameState,
+  LogTone,
+  Marine,
+  Point,
+  SoundId,
+  Stealer,
+  VisualEffectSpec,
+} from './types';
 
 export function rollD6(rng: () => number = Math.random): number {
   return Math.floor(rng() * 6) + 1;
 }
 
+/** Lance `count` D6 dans l'ordre (l'ordre de consommation du PRNG fait partie de la règle). */
+export function rollDice(count: number, rng: () => number = Math.random): number[] {
+  return Array.from({ length: count }, () => rollD6(rng));
+}
+
+/** Nombre d'issues (sur 6^n) où le meilleur de `n` D6 vaut exactement `k`. */
+function maxOfDiceCount(n: number, k: number): number {
+  return k ** n - (k - 1) ** n;
+}
+
+function toPercent(p: number): number {
+  return Math.round(p * 100);
+}
+
+/** Chance (%) qu'un Terminator remporte un corps-à-corps (égalité = combat indécis). */
 export function getMeleeWinChance(
   marine: Pick<Marine, 'meleeBonus' | 'guard'>,
   forceGuard = false,
 ): number {
   const bonus = marine.meleeBonus || 0;
-  const useGuard = forceGuard || marine.guard;
-  // Distribution exacte du maximum de 3D6 (216 issues)
-  const sDist = [0, 1, 7, 19, 37, 61, 91];
+  const marineDice = forceGuard || marine.guard ? RULES.dice.guardMeleeDice : 1;
+  const stealerDice = RULES.dice.stealerMeleeDice;
   let wins = 0;
-  let total = 0;
-  if (useGuard) {
-    for (let m1 = 1; m1 <= 6; m1++) {
-      for (let m2 = 1; m2 <= 6; m2++) {
-        const mBest = Math.max(m1, m2) + bonus;
-        for (let s = 1; s <= 6; s++) {
-          total += sDist[s];
-          if (mBest > s) wins += sDist[s];
-        }
-      }
-    }
-  } else {
-    for (let m1 = 1; m1 <= 6; m1++) {
-      const mVal = m1 + bonus;
-      for (let s = 1; s <= 6; s++) {
-        total += sDist[s];
-        if (mVal > s) wins += sDist[s];
-      }
+  for (let m = 1; m <= 6; m++) {
+    for (let s = 1; s <= 6; s++) {
+      if (m + bonus > s) wins += maxOfDiceCount(marineDice, m) * maxOfDiceCount(stealerDice, s);
     }
   }
-  return Math.round((wins / total) * 100);
+  return toPercent(wins / 6 ** (marineDice + stealerDice));
+}
+
+/** Seuil de touche du Fulgurant (Tir Soutenu = même cible sans autre action). */
+export function getBolterHitThreshold(sustained: boolean): number {
+  return sustained ? RULES.dice.sustainedHit : RULES.dice.bolterHit;
+}
+
+/** Chance (%) qu'un tir de Fulgurant touche. */
+export function getBolterHitChance(sustained: boolean): number {
+  const miss = (getBolterHitThreshold(sustained) - 1) / 6;
+  return toPercent(1 - miss ** RULES.dice.bolterDice);
+}
+
+/** Un double (deux dés identiques) en État d'Alerte enraye le Fulgurant. */
+export function isJamRoll(rolls: readonly number[]): boolean {
+  return new Set(rolls).size < rolls.length;
+}
+
+/** Chance (%) qu'un tir d'Alerte touche sans s'enrayer. */
+export function getOverwatchHitChance(): number {
+  const n = RULES.dice.bolterDice;
+  const threshold = getBolterHitThreshold(false);
+  let good = 0;
+  for (let i = 0; i < 6 ** n; i++) {
+    const rolls = Array.from({ length: n }, (_, d) => (Math.floor(i / 6 ** d) % 6) + 1);
+    if (rolls.some((r) => r >= threshold) && !isJamRoll(rolls)) good++;
+  }
+  return toPercent(good / 6 ** n);
+}
+
+/** Chance (%) de calciner une figurine dans la zone du Lance-Flammes. */
+export function getFlamerKillChance(): number {
+  return toPercent((7 - RULES.dice.flamerKill) / 6);
+}
+
+/**
+ * Cases embrasées par un tir de Lance-Flammes centré sur (tx, ty) : zone 3×3,
+ * sans traverser les murs ni les portes fermées depuis la case centrale.
+ * Utilisée à la fois par le tir et par l'aperçu au survol.
+ */
+export function getFlamerBlastTiles(
+  state: Pick<GameState, 'cols' | 'rows' | 'grid' | 'fireTiles' | 'doors'>,
+  tx: number,
+  ty: number,
+): Point[] {
+  const tiles: Point[] = [];
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const fx = tx + dx;
+      const fy = ty + dy;
+      if (!inBounds(state, fx, fy)) continue;
+      if (state.grid[fy][fx] === 0) continue;
+      if ((dx !== 0 || dy !== 0) && !canPassBetween(state, tx, ty, fx, fy)) continue;
+      tiles.push({ x: fx, y: fy });
+    }
+  }
+  return tiles;
 }
 
 export function appendLog(state: GameState, msg: string, tone: LogTone = 'neutral'): GameState {
@@ -79,45 +146,8 @@ export function withShake(state: GameState, intensity = 4, durationMs = 220): Ga
   };
 }
 
-export function triggerGameOver(
-  state: GameState,
-  victory: boolean,
-  message: string,
-): GameState {
-  return {
-    ...state,
-    phase: 'GAMEOVER',
-    isAnimating: false,
-    targetMode: null,
-    ai: null,
-    gameOver: { victory, message },
-  };
-}
-
-export function checkVictory(state: GameState): GameState {
-  if (state.phase === 'GAMEOVER') return state;
-  const m = state.mission;
-  if (m.winType === 'KILL_COUNT' && state.kills >= m.winTarget) {
-    return triggerGameOver(
-      state,
-      true,
-      `Objectif d'extermination atteint ! ${state.kills} Genestealers éliminés.`,
-    );
-  }
-  if (m.winType === 'CAT_RETRIEVAL') {
-    const carrier = state.marines.find(
-      (u) => u.alive && u.hasCat && state.grid[u.y][u.x] === 4,
-    );
-    if (carrier) {
-      return triggerGameOver(
-        state,
-        true,
-        `${carrier.name} a ramené le C.A.T. en sécurité dans la zone d'extraction !`,
-      );
-    }
-  }
-  return state;
-}
+/** Conservé ici pour compatibilité : la fin de partie vit dans `victory/`. */
+export { triggerGameOver } from './victory';
 
 export function killMarine(
   state: GameState,
@@ -150,24 +180,10 @@ export function killMarine(
     );
   }
 
-  const aliveMarines = next.marines.filter((u) => u.alive);
-  if (aliveMarines.length === 0) {
-    next = triggerGameOver(
-      next,
-      false,
-      "Toute l'escouade Blood Angels a été anéantie dans les entrailles du Space Hulk.",
-    );
-    return { state: next, sounds };
-  }
+  next = evaluateEndConditions(next, { type: 'MARINE_DEATH', marine });
+  if (next.phase === 'GAMEOVER') return { state: next, sounds };
 
-  if (next.mission.winType === 'PURGE_ROOM' && marine.isFlamer) {
-    next = triggerGameOver(
-      next,
-      false,
-      `${marine.name} est tombé ! Sans Lance-Flammes Lourd, la Salle de Contrôle ne peut plus être purgée.`,
-    );
-    return { state: next, sounds };
-  }
+  const aliveMarines = next.marines.filter((u) => u.alive);
 
   if (next.selectedMarineId === marineId) {
     next = {
@@ -177,6 +193,123 @@ export function killMarine(
   }
 
   return { state: next, sounds };
+}
+
+/**
+ * Trace une balle perdue depuis `(sx, sy)` selon l'angle `angle` jusqu'au premier mur,
+ * bord de carte ou porte fermée (ou `maxDist` en couloir ouvert).
+ */
+function traceBulletRay(
+  state: Pick<GameState, 'cols' | 'rows' | 'grid' | 'doors'>,
+  sx: number,
+  sy: number,
+  angle: number,
+  maxDist = RULES.bolterRange,
+): { ex: number; ey: number; hitWall: boolean } {
+  const stepSize = 0.08;
+  const dx = Math.cos(angle);
+  const dy = Math.sin(angle);
+  let prevCellX = Math.floor(sx);
+  let prevCellY = Math.floor(sy);
+  let prevX = sx;
+  let prevY = sy;
+
+  for (let d = stepSize; d <= maxDist; d += stepSize) {
+    const px = sx + dx * d;
+    const py = sy + dy * d;
+    const cx = Math.floor(px);
+    const cy = Math.floor(py);
+
+    if (cx !== prevCellX || cy !== prevCellY) {
+      if (
+        Math.abs(cx - prevCellX) + Math.abs(cy - prevCellY) === 1 &&
+        isDoorClosedBetween(state, prevCellX, prevCellY, cx, cy)
+      ) {
+        return { ex: prevX, ey: prevY, hitWall: true };
+      }
+      if (
+        Math.abs(cx - prevCellX) === 1 &&
+        Math.abs(cy - prevCellY) === 1 &&
+        (isDoorClosedBetween(state, prevCellX, prevCellY, cx, prevCellY) ||
+          isDoorClosedBetween(state, prevCellX, prevCellY, prevCellX, cy))
+      ) {
+        return { ex: prevX, ey: prevY, hitWall: true };
+      }
+    }
+
+    if (!inBounds(state, cx, cy) || state.grid[cy][cx] === 0) {
+      return { ex: prevX, ey: prevY, hitWall: true };
+    }
+
+    prevCellX = cx;
+    prevCellY = cy;
+    prevX = px;
+    prevY = py;
+  }
+
+  return { ex: sx + dx * maxDist, ey: sy + dy * maxDist, hitWall: false };
+}
+
+/**
+ * Construit une rafale jaune de 5 balles de Fulgurant avec dispersion.
+ * Si le tir échoue, les balles passent au-dessus/à côté du Genestealer jusqu'au mur.
+ */
+function buildBolterBurst(
+  state: Pick<GameState, 'cols' | 'rows' | 'grid' | 'doors'>,
+  marine: Pick<Marine, 'x' | 'y'>,
+  target: Pick<Stealer, 'x' | 'y'>,
+  hit: boolean,
+  rng: () => number,
+): BolterTracer[] {
+  const sx = marine.x + 0.5;
+  const sy = marine.y + 0.5;
+  const tx = target.x + 0.5;
+  const ty = target.y + 0.5;
+  const dx = tx - sx;
+  const dy = ty - sy;
+  const targetDist = Math.max(0.5, Math.hypot(dx, dy));
+  const ux = dx / targetDist;
+  const uy = dy / targetDist;
+  // Vecteur perpendiculaire unitaire pour la dispersion latérale
+  const px = -uy;
+  const py = ux;
+
+  const count = 5;
+  const burst: BolterTracer[] = [];
+
+  for (let i = 0; i < count; i++) {
+    const delay = i * 0.08;
+    const baseJitter = (i - (count - 1) / 2) * 0.075 + (rng() - 0.5) * 0.14;
+
+    if (hit) {
+      const lateral = Math.max(-0.18, Math.min(0.18, baseJitter * 0.55));
+      const depth = (rng() - 0.5) * 0.18;
+      burst.push({
+        ex: tx + px * lateral + ux * depth,
+        ey: ty + py * lateral + uy * depth,
+        delay,
+        hitWall: false,
+        hitTarget: true,
+      });
+    } else {
+      // Échec : décalage latéral au niveau de la cible pour passer par-dessus/à côté sans la toucher,
+      // puis poursuite du trajet jusqu'au premier mur ou porte fermée.
+      const lateral = Math.max(-0.34, Math.min(0.34, baseJitter));
+      const passX = tx + px * lateral;
+      const passY = ty + py * lateral;
+      const angle = Math.atan2(passY - sy, passX - sx);
+      const traced = traceBulletRay(state, sx, sy, angle, RULES.bolterRange);
+      burst.push({
+        ex: traced.ex,
+        ey: traced.ey,
+        delay,
+        hitWall: traced.hitWall,
+        hitTarget: false,
+      });
+    }
+  }
+
+  return burst;
 }
 
 export function fireBolterAt(
@@ -191,12 +324,12 @@ export function fireBolterAt(
   const target = state.stealers.find((s) => s.id === targetId && s.alive);
   if (!marine || !target) return { state, sounds: [] };
 
-  const d1 = rollD6(rng);
-  const d2 = rollD6(rng);
+  const rolls = rollDice(RULES.dice.bolterDice, rng);
+  const shown = rolls.join(',');
   const sustained = !isOverwatch && marine.sustainedTarget === target.id;
-  const needed = sustained ? 5 : 6;
-  const hit = d1 >= needed || d2 >= needed;
-  const jammed = isOverwatch && d1 === d2;
+  const needed = getBolterHitThreshold(sustained);
+  const hit = rolls.some((r) => r >= needed);
+  const jammed = isOverwatch && isJamRoll(rolls);
 
   const sounds: SoundId[] = [];
   let next: GameState = {
@@ -205,13 +338,15 @@ export function fireBolterAt(
       if (u.id !== marineId) return u;
       return {
         ...u,
-        ap: isOverwatch ? u.ap : u.ap - 1,
+        ap: isOverwatch ? u.ap : u.ap - RULES.marineCosts.shoot,
         sustainedTarget: target.id,
         jammed: jammed ? true : u.jammed,
         overwatch: jammed ? false : u.overwatch,
       };
     }),
   };
+
+  const burst = !jammed ? buildBolterBurst(state, marine, target, hit, rng) : [];
 
   next = appendEffect(
     next,
@@ -221,8 +356,9 @@ export function fireBolterAt(
       y1: marine.y,
       x2: target.x,
       y2: target.y,
-      color: isOverwatch ? '#f59e0b' : '#ef4444',
+      color: '#facc15',
       hit: hit && !jammed,
+      burst,
     },
     340,
   );
@@ -232,12 +368,15 @@ export function fireBolterAt(
     next = withShake(next, 3, 180);
     next = appendLog(
       next,
-      `⚠️ ${marine.name} (Alerte) : [${d1},${d2}] DOUBLE — ENRAYEMENT !`,
+      `⚠️ ${marine.name} (Alerte) : [${shown}] DOUBLE — ENRAYEMENT !`,
       'alert',
     );
     next = appendFloatingText(next, marine.x, marine.y, 'ENRAYÉ !', '#f59e0b');
   } else {
     sounds.push('BOLTER');
+    if (!hit && burst.some((b) => b.hitWall)) {
+      sounds.push('RICOCHET');
+    }
   }
 
   if (hit && !jammed) {
@@ -250,15 +389,15 @@ export function fireBolterAt(
     next = withShake(next, 5, 220);
     next = appendLog(
       next,
-      `🎯 ${marine.name} ${isOverwatch ? '(Alerte)' : sustained ? '(Tir Soutenu)' : ''} abat un Xenos [${d1},${d2}] !`,
+      `🎯 ${marine.name} ${isOverwatch ? '(Alerte)' : sustained ? '(Tir Soutenu)' : ''} abat un Xenos [${shown}] !`,
       'kill',
     );
     next = appendFloatingText(next, target.x, target.y, 'ÉLIMINÉ !', '#22c55e');
-    next = checkVictory(next);
+    next = evaluateEndConditions(next, { type: 'KILL' });
   } else if (!jammed) {
     next = appendLog(
       next,
-      `• ${marine.name} manque sa cible [${d1},${d2}] (${needed}+ requis).`,
+      `• ${marine.name} manque sa cible [${shown}] (${needed}+ requis).`,
       'muted',
     );
     next = appendFloatingText(next, target.x, target.y, 'MANQUÉ', '#94a3b8');
@@ -293,31 +432,21 @@ export function fireFlamerAt(
   const blips = state.blips.map((b) => ({ ...b }));
 
   let killed = 0;
-  let purgedControlRoom = false;
 
-  for (let dy = -1; dy <= 1; dy++) {
-    for (let dx = -1; dx <= 1; dx++) {
-      const fx = tx + dx;
-      const fy = ty + dy;
-      if (!inBounds(state, fx, fy)) continue;
-      const tile = state.grid[fy][fx];
-      if (tile === 0) continue;
-      if ((dx !== 0 || dy !== 0) && !canPassBetween(state, tx, ty, fx, fy)) continue;
+  const blastTiles = getFlamerBlastTiles(state, tx, ty);
+  for (const { x: fx, y: fy } of blastTiles) {
+    fireTiles[`${fx},${fy}`] = true;
 
-      fireTiles[`${fx},${fy}`] = true;
-      if (tile === 3) purgedControlRoom = true;
-
-      for (const s of stealers) {
-        if (s.alive && s.x === fx && s.y === fy && rollD6(rng) >= 2) {
-          s.alive = false;
-          killed++;
-        }
+    for (const s of stealers) {
+      if (s.alive && s.x === fx && s.y === fy && rollD6(rng) >= RULES.dice.flamerKill) {
+        s.alive = false;
+        killed++;
       }
-      for (const b of blips) {
-        if (b.alive && b.x === fx && b.y === fy) {
-          b.alive = false;
-          killed += b.count;
-        }
+    }
+    for (const b of blips) {
+      if (b.alive && b.x === fx && b.y === fy) {
+        b.alive = false;
+        killed += b.count;
       }
     }
   }
@@ -328,7 +457,7 @@ export function fireFlamerAt(
       u.id === marineId
         ? {
             ...u,
-            ap: u.ap - 2,
+            ap: u.ap - RULES.marineCosts.flamer,
             ammo: newAmmo,
           }
         : u,
@@ -359,16 +488,10 @@ export function fireFlamerAt(
   );
   next = appendFloatingText(next, tx, ty, '🔥 PURGE !', '#fb923c');
 
-  if (next.mission.winType === 'PURGE_ROOM' && purgedControlRoom) {
-    next = triggerGameOver(
-      next,
-      true,
-      `La Salle de Contrôle a été entièrement purifiée par le prométhium sacré de ${marine.name} !`,
-    );
-    return { state: next, sounds, toast: null };
+  next = evaluateEndConditions(next, { type: 'FLAME', marine, tiles: blastTiles });
+  if (next.phase === 'GAMEOVER' && next.gameOver?.victory && !sounds.includes('SCREECH')) {
+    sounds.push('SCREECH');
   }
-
-  next = checkVictory(next);
   return { state: next, sounds, toast: null };
 }
 
@@ -411,12 +534,10 @@ export function resolveCloseAssault(
     };
   }
 
-  let mRoll = rollD6(rng) + marine.meleeBonus;
-  if (marine.guard) {
-    mRoll = Math.max(mRoll, rollD6(rng) + marine.meleeBonus);
-  }
+  const marineDice = marine.guard ? RULES.dice.guardMeleeDice : 1;
+  const mRoll = Math.max(...rollDice(marineDice, rng)) + marine.meleeBonus;
 
-  const sRolls = [rollD6(rng), rollD6(rng), rollD6(rng)];
+  const sRolls = rollDice(RULES.dice.stealerMeleeDice, rng);
   const sBest = Math.max(...sRolls);
 
   if (mRoll > sBest) {
@@ -432,7 +553,7 @@ export function resolveCloseAssault(
       'kill',
     );
     next = appendFloatingText(next, stealer.x, stealer.y, 'TUÉ !', '#22c55e');
-    next = checkVictory(next);
+    next = evaluateEndConditions(next, { type: 'KILL' });
   } else if (sBest > mRoll) {
     const killed = killMarine(
       next,

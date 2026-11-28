@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getEdgeKey } from '../../game/board';
+import { getFlamerBlastTiles } from '../../game/combat';
 import { createInitialState, handleCanvasClick, startMission } from '../../game/engine';
 import type { GameState } from '../../game/types';
 import {
@@ -7,7 +8,6 @@ import {
   explainCanvasClick,
   formatMarineWeapon,
   getFiringArcTiles,
-  getFlamerBlastTiles,
   getMarineStatusInfo,
   getObjectiveSummary,
   getSquadRemainingAp,

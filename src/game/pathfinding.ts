@@ -207,25 +207,14 @@ export function getMarineMoveOptions(state: GameState, m: Marine | null): MoveOp
   const ldy = DIR_DY[(m.dir + 3) % 4];
   const rdx = DIR_DX[(m.dir + 1) % 4];
   const rdy = DIR_DY[(m.dir + 1) % 4];
-  const opts: MoveOption[] = [];
-
-  if (m.ap >= 1) {
-    if (canStepTo(state, m.x, m.y, m.x + fdx, m.y + fdy)) {
-      opts.push({ type: 'FWD', x: m.x + fdx, y: m.y + fdy, cost: 1 });
-    }
-    if (canStepTo(state, m.x, m.y, m.x + fdx + ldx, m.y + fdy + ldy)) {
-      opts.push({ type: 'DIAG_L', x: m.x + fdx + ldx, y: m.y + fdy + ldy, cost: 1 });
-    }
-    if (canStepTo(state, m.x, m.y, m.x + fdx + rdx, m.y + fdy + rdy)) {
-      opts.push({ type: 'DIAG_R', x: m.x + fdx + rdx, y: m.y + fdy + rdy, cost: 1 });
-    }
-  }
-  if (m.ap >= 2) {
-    if (canStepTo(state, m.x, m.y, m.x - fdx, m.y - fdy)) {
-      opts.push({ type: 'BACK', x: m.x - fdx, y: m.y - fdy, cost: 2 });
-    }
-  }
-  return opts;
+  const c = RULES.marineCosts;
+  const candidates: MoveOption[] = [
+    { type: 'FWD', x: m.x + fdx, y: m.y + fdy, cost: c.forward },
+    { type: 'DIAG_L', x: m.x + fdx + ldx, y: m.y + fdy + ldy, cost: c.diagonal },
+    { type: 'DIAG_R', x: m.x + fdx + rdx, y: m.y + fdy + rdy, cost: c.diagonal },
+    { type: 'BACK', x: m.x - fdx, y: m.y - fdy, cost: c.back },
+  ];
+  return candidates.filter((o) => m.ap >= o.cost && canStepTo(state, m.x, m.y, o.x, o.y));
 }
 
 export function getMeleeTargetForMarine(state: GameState, m: Marine | null): Stealer | null {
@@ -329,7 +318,7 @@ export function computeEnemyReach(
   state: GameState,
   sx: number,
   sy: number,
-  maxAP = 6,
+  maxAP: number = RULES.stealerAp,
   isStealer = true,
 ): EnemyReach {
   const dist: Record<string, number> = {};
@@ -363,7 +352,7 @@ export function computeEnemyReach(
         if (state.fireTiles[nKey]) continue;
 
         const doorClosed = isDoorClosedBetween(state, curr.x, curr.y, nx, ny);
-        const stepCost = 1 + (doorClosed ? 1 : 0);
+        const stepCost = RULES.stealerCosts.step + (doorClosed ? RULES.stealerCosts.door : 0);
         const newCost = curr.cost + stepCost;
         if (newCost > maxAP) continue;
 
@@ -393,14 +382,14 @@ export function computeAllEnemyThreats(state: GameState): AllEnemyThreats {
 
   for (const s of state.stealers) {
     if (!s.alive) continue;
-    const res = computeEnemyReach(state, s.x, s.y, 6, true);
+    const res = computeEnemyReach(state, s.x, s.y, RULES.stealerAp, true);
     res.reachableTiles.forEach((k) => stealerTiles.add(k));
     res.threatenedMarineIds.forEach((id) => threatenedMarineIds.add(id));
   }
 
   for (const b of state.blips) {
     if (!b.alive) continue;
-    const res = computeEnemyReach(state, b.x, b.y, 6, false);
+    const res = computeEnemyReach(state, b.x, b.y, RULES.stealerAp, false);
     res.reachableTiles.forEach((k) => blipTiles.add(k));
   }
 

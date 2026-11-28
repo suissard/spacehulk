@@ -1,5 +1,6 @@
 import { dirToAngle, getSelectedMarine } from '../game/board';
-import { getMeleeWinChance } from '../game/combat';
+import { getActionCost } from '../game/actions';
+import { getBolterHitChance, getFlamerKillChance, getMeleeWinChance } from '../game/combat';
 import { selectEnemyThreats } from '../game/derived';
 import {
   getMeleeTargetForMarine,
@@ -272,23 +273,23 @@ export function drawTargetBadges(
     let badgeText: string | null = null;
     let badgeColor = '#ef4444';
 
-    if (meleeTarget && meleeTarget.id === s.id && selMarine.ap >= 1) {
+    if (meleeTarget && meleeTarget.id === s.id && selMarine.ap >= getActionCost('MELEE')) {
       badgeText = `⚔${meleePct}%`;
       badgeColor = '#f59e0b';
     } else if (
       state.targetMode === 'FLAMER' &&
       hasLineOfSight(state, selMarine.x, selMarine.y, selMarine.dir, s.x, s.y, RULES.flamerRange)
     ) {
-      badgeText = '🔥83%';
+      badgeText = `🔥${getFlamerKillChance()}%`;
       badgeColor = '#f97316';
     } else if (
       !selMarine.isFlamer &&
       !selMarine.jammed &&
-      selMarine.ap >= 1 &&
+      selMarine.ap >= getActionCost('SHOOT') &&
       hasLineOfSight(state, selMarine.x, selMarine.y, selMarine.dir, s.x, s.y, RULES.bolterRange)
     ) {
       const isSustained = selMarine.sustainedTarget === s.id;
-      badgeText = isSustained ? '56%' : '31%';
+      badgeText = `${getBolterHitChance(isSustained)}%`;
       badgeColor = isSustained ? '#22c55e' : '#ef4444';
     }
 

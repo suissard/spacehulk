@@ -159,12 +159,34 @@ export function useAudio() {
             }
             case 'SCREECH': {
               const synth = new Tone.FMSynth({
-                modulationIndex: 14,
-                envelope: { attack: 0.01, decay: 0.25, sustain: 0 },
+                modulationIndex: 18,
+                harmonicity: 2.3,
+                envelope: { attack: 0.01, decay: 0.34, sustain: 0.05, release: 0.14 },
               }).toDestination();
-              synth.volume.value = -14;
-              synth.triggerAttackRelease('A5', '8n');
-              window.setTimeout(() => synth.dispose(), 500);
+              synth.volume.value = -13;
+              synth.triggerAttackRelease('C6', '8n');
+              synth.frequency.rampTo('E5', 0.28);
+              window.setTimeout(() => synth.dispose(), 600);
+              break;
+            }
+            case 'RICOCHET': {
+              const synth = new Tone.MetalSynth({
+                envelope: { attack: 0.001, decay: 0.09, release: 0.04 },
+                harmonicity: 6.4,
+                modulationIndex: 28,
+                octaves: 1.4,
+                resonance: 3400,
+              }).toDestination();
+              synth.volume.value = -15;
+              synth.triggerAttackRelease(1220, '32n');
+              window.setTimeout(() => {
+                try {
+                  synth.triggerAttackRelease(1620, '32n');
+                } catch {
+                  // ignore si déjà libéré
+                }
+              }, 70);
+              window.setTimeout(() => synth.dispose(), 420);
               break;
             }
           }

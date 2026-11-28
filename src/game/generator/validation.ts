@@ -1,5 +1,6 @@
 import { DIR_DX, DIR_DY, getEdgeKey } from '../board';
 import { hasLineOfSight } from '../pathfinding';
+import { RULES } from '../rules';
 import type { Door, MissionDef, Point } from '../types';
 import {
   computeDifficultyProfile,
@@ -183,7 +184,7 @@ export function validateGeneratedMission(
       x: m.x,
       y: m.y,
       dir: m.dir,
-      ap: 4,
+      ap: RULES.marineAp,
       alive: true,
       overwatch: false,
       jammed: false,
@@ -209,7 +210,7 @@ export function validateGeneratedMission(
       }
     }
     const spotted = losState.marines.some((m) =>
-      hasLineOfSight(losState, m.x, m.y, m.dir, bp.x, bp.y, 18),
+      hasLineOfSight(losState, m.x, m.y, m.dir, bp.x, bp.y, RULES.bolterRange),
     );
     if (spotted) {
       violations.push(`blip initial (${bp.x},${bp.y}) visible au tour 1`);

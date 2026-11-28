@@ -1,5 +1,6 @@
 import { DIR_DX, DIR_DY, getEdgeKey } from '../board';
 import { hasLineOfSight } from '../pathfinding';
+import { RULES } from '../rules';
 import type { SeededRng } from '../rng';
 import type {
   Direction,
@@ -705,7 +706,7 @@ export function synthesizeCandidate(
       x: m.x,
       y: m.y,
       dir: m.dir,
-      ap: 4,
+      ap: RULES.marineAp,
       alive: true,
       overwatch: false,
       jammed: false,
@@ -719,7 +720,7 @@ export function synthesizeCandidate(
   };
 
   const isVisibleAtTurn1 = (pt: Point): boolean =>
-    losState.marines.some((m) => hasLineOfSight(losState, m.x, m.y, m.dir, pt.x, pt.y, 18));
+    losState.marines.some((m) => hasLineOfSight(losState, m.x, m.y, m.dir, pt.x, pt.y, RULES.bolterRange));
 
   const blipCandidates: { pt: Point; priority: number }[] = [];
   for (let y = 0; y < rows; y++) {

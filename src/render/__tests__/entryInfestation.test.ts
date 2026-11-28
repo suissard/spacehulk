@@ -6,6 +6,7 @@ import { MISSIONS } from '../../game/missions';
 import { computeAllEnemyThreats } from '../../game/pathfinding';
 import { drawBoardLayers } from '../drawBoard';
 import { createRenderAnimState } from '../effects';
+import { drawEffects } from '../effects';
 import {
   drawDisabledEntryEyes,
   drawEntryInfestationAround,
@@ -189,5 +190,35 @@ describe('Genestealer entry point arrows and surrounding purple infestation', ()
     // Même lorsque showEnemyRange=false, le survol d'un Genestealer met sa zone atteignable en valeur en violet
     expect(strokeStyles).toContain('rgba(216, 180, 254, 0.92)');
     expect(strokeStyles).toContain('#e9d5ff');
+  });
+
+  it('renders yellow multi-bullet bursts and wall-impact spark flashes', () => {
+    const ctx = makeMockCtx();
+    const effect = {
+      type: 'LASER' as const,
+      x1: 4,
+      y1: 8,
+      x2: 9,
+      y2: 8,
+      color: '#facc15',
+      hit: false,
+      start: 1000,
+      expires: 1340,
+      burst: [
+        { ex: 18.9, ey: 8.3, delay: 0, hitWall: true, hitTarget: false },
+        { ex: 18.9, ey: 8.6, delay: 0.08, hitWall: true, hitTarget: false },
+      ],
+    };
+
+    // En plein vol (p ≈ 0.25) : traînées jaunes multiples
+    drawEffects(ctx, [effect], 32, 1085);
+    expect(ctx.moveTo).toHaveBeenCalled();
+    expect(ctx.lineTo).toHaveBeenCalled();
+
+    // À l'impact sur le mur (p ≈ 0.85) : éclats d'impact métallique
+    const impactCtx = makeMockCtx();
+    drawEffects(impactCtx, [effect], 32, 1290);
+    expect(impactCtx.arc).toHaveBeenCalled();
+    expect(impactCtx.stroke).toHaveBeenCalled();
   });
 });
