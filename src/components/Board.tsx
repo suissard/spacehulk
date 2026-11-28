@@ -18,6 +18,7 @@ export function Board() {
   const {
     state,
     visuals,
+    paused,
     paintConfig,
     terminatorVariantKeys,
     turnBanner,
@@ -298,6 +299,22 @@ export function Board() {
           className="absolute top-2 left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-full bg-purple-950/95 border border-purple-400 text-purple-100 font-orbitron text-xs font-bold shadow-lg pointer-events-none z-20"
         >
           PHASE GENESTEALER…
+        </div>
+      )}
+
+      {/* Partie en pause : sablier et IA suspendus */}
+      {paused && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="absolute inset-0 flex items-center justify-center bg-slate-950/55 z-30 pointer-events-none"
+        >
+          <div className="px-5 py-3 rounded-xl bg-slate-900/95 border border-[var(--amber-400)] text-center shadow-2xl">
+            <div className="font-orbitron text-sm font-black tracking-widest text-[var(--amber-200)]">
+              ⏸ PAUSE
+            </div>
+            <div className="text-xs text-slate-300 font-semibold">Appuyez sur P pour reprendre</div>
+          </div>
         </div>
       )}
 

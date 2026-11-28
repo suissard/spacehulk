@@ -11,7 +11,16 @@ export function Hud() {
     openPaint,
     openRules,
     openLog,
+    paused,
+    togglePause,
+    aiSpeed,
+    cycleAiSpeed,
+    skippingAi,
+    skipAiTurn,
+    abandonMission,
   } = useGame();
+
+  const inPlay = state.started && (state.phase === 'MARINES' || state.phase === 'STEALERS');
 
   const objText = getObjectiveSummary(state);
 
@@ -115,6 +124,41 @@ export function Hud() {
           </div>
 
           <nav aria-label="Outils de mission" className="flex items-center gap-1">
+            {inPlay && (
+              <button
+                type="button"
+                onClick={togglePause}
+                aria-label={paused ? 'Reprendre la partie' : 'Mettre la partie en pause'}
+                aria-pressed={paused}
+                title={paused ? 'Reprendre (P)' : 'Pause (P)'}
+                className="hud-icon-btn"
+              >
+                <span aria-hidden="true">{paused ? '▶️' : '⏸️'}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={cycleAiSpeed}
+              aria-label={`Vitesse du tour Genestealer : ×${aiSpeed}`}
+              title={`Vitesse IA ×${aiSpeed}`}
+              className="hud-icon-btn font-orbitron text-[11px] font-bold"
+            >
+              ×{aiSpeed}
+            </button>
+
+            {state.phase === 'STEALERS' && !skippingAi && (
+              <button
+                type="button"
+                onClick={skipAiTurn}
+                aria-label="Accélérer la fin du tour Genestealer"
+                title="Passer l'animation du tour Xenos"
+                className="hud-icon-btn"
+              >
+                <span aria-hidden="true">⏩</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => dispatch({ type: 'TOGGLE_ENEMY_RANGE' })}
@@ -170,6 +214,18 @@ export function Hud() {
             >
               <span aria-hidden="true">{audioEnabled ? '🔊' : '🔇'}</span>
             </button>
+
+            {inPlay && (
+              <button
+                type="button"
+                onClick={abandonMission}
+                aria-label="Abandonner la mission"
+                title="Abandonner la mission"
+                className="hud-icon-btn"
+              >
+                <span aria-hidden="true">🏳️</span>
+              </button>
+            )}
 
             <button
               type="button"

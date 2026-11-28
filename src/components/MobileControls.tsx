@@ -16,7 +16,7 @@ import {
 } from '../utils/uxHelpers';
 
 export function MobileControls() {
-  const { state, dispatch, notify } = useGame();
+  const { state, dispatch, notify, canUndo, undo, requestEndTurn } = useGame();
   const m = getSelectedMarine(state);
 
   const canAct = state.phase === 'MARINES' && !state.isAnimating && m !== null;
@@ -272,7 +272,7 @@ export function MobileControls() {
         </div>
 
         {/* Barre de Commandement & Fin de Tour */}
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className="grid grid-cols-[1fr_auto_1fr] gap-1.5">
           <button
             type="button"
             aria-disabled={cpUnavailable}
@@ -290,12 +290,22 @@ export function MobileControls() {
 
           <button
             type="button"
+            aria-disabled={!canUndo}
+            aria-label="Annuler la dernière action (U ou Ctrl+Z)"
+            title="Annuler (U / Ctrl+Z)"
+            onClick={undo}
+            className={`tac-btn font-orbitron text-xs px-3 ${canUndo ? '' : 'opacity-50'}`}
+          >
+            <span aria-hidden="true">↶</span>
+            <span className="text-[11px] font-sans font-semibold text-slate-100">Annuler</span>
+          </button>
+
+          <button
+            type="button"
             aria-disabled={endTurnUnavailable}
             aria-label={`Terminer le tour des Marines (${squadApLeft} PA restants dans l'escouade)`}
             onClick={() =>
-              runOrExplain('END_TURN', endTurnUnavailable, () =>
-                dispatch({ type: 'END_MARINE_TURN' }),
-              )
+              runOrExplain('END_TURN', endTurnUnavailable, requestEndTurn)
             }
             className={`tac-btn font-orbitron text-xs ${
               readyToEndTurn ? 'tac-btn-green tac-btn-active' : 'tac-btn-red'

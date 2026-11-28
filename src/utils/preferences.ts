@@ -1,0 +1,56 @@
+import { RULES } from '../game/rules';
+
+/** Multiplicateur de vitesse d'animation du tour Genestealer. */
+export type AiSpeed = 1 | 2 | 4;
+export const AI_SPEEDS: readonly AiSpeed[] = [1, 2, 4];
+
+/** Durées de sablier proposées (secondes). */
+export const TIMER_PRESETS: readonly number[] = [90, 180, 300, 600];
+
+const AI_SPEED_KEY = 'spacehulk_ai_speed_v1';
+const TIMER_SECONDS_KEY = 'spacehulk_timer_seconds_v1';
+
+function read(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function write(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Stockage indisponible : préférence non persistée.
+  }
+}
+
+export function loadAiSpeed(): AiSpeed {
+  const n = Number(read(AI_SPEED_KEY));
+  return (AI_SPEEDS as readonly number[]).includes(n) ? (n as AiSpeed) : 1;
+}
+
+export function saveAiSpeed(speed: AiSpeed): void {
+  write(AI_SPEED_KEY, String(speed));
+}
+
+export function nextAiSpeed(speed: AiSpeed): AiSpeed {
+  const i = AI_SPEEDS.indexOf(speed);
+  return AI_SPEEDS[(i + 1) % AI_SPEEDS.length];
+}
+
+export function loadTimerSeconds(): number {
+  const n = Number(read(TIMER_SECONDS_KEY));
+  return TIMER_PRESETS.includes(n) ? n : RULES.turnTimerSeconds;
+}
+
+export function saveTimerSeconds(seconds: number): void {
+  write(TIMER_SECONDS_KEY, String(seconds));
+}
+
+export function formatTimerPreset(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return s === 0 ? `${m} min` : `${m} min ${s}`;
+}

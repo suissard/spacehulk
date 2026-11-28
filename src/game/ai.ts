@@ -186,7 +186,7 @@ export function beginMarineTurnCore(
     isAnimating: false,
     targetMode: null,
     cp,
-    timeLeft: RULES.turnTimerSeconds,
+    timeLeft: state.turnTimeLimit,
     ai: null,
     marines: state.marines.map((m) =>
       m.alive

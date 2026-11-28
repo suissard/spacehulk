@@ -210,6 +210,8 @@ export interface GameState {
   turn: number;
   cp: number;
   timerEnabled: boolean;
+  /** Durée du sablier choisie pour la partie (secondes). */
+  turnTimeLimit: number;
   timeLeft: number;
   kills: number;
   isAnimating: boolean;
@@ -279,6 +281,8 @@ export type GameAction =
       customNames?: Record<string, string>;
       /** Graine de la partie (dés). Fournie hors reducer pour garder celui-ci pur. */
       seed?: number;
+      /** Durée du sablier par tour (secondes, défaut `RULES.turnTimerSeconds`). */
+      timerSeconds?: number;
     }
   | { type: 'APPLY_TERMINATOR_NAMES'; namesByCode: Record<string, string> }
   | { type: 'SELECT_MARINE'; marineId: string }
@@ -294,4 +298,5 @@ export type GameAction =
   | { type: 'END_MARINE_TURN' }
   | { type: 'TICK_TIMER' }
   | { type: 'TOGGLE_ENEMY_RANGE' }
-  | { type: 'SET_TIMER_ENABLED'; enabled: boolean };
+  | { type: 'SET_TIMER_ENABLED'; enabled: boolean }
+  | { type: 'ABANDON_MISSION' };

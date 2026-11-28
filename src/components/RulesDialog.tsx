@@ -92,9 +92,13 @@ export function RulesDialog() {
         </p>
         <div className="pt-2 border-t border-[var(--border-subtle)] text-xs text-[var(--text-muted)]">
           <strong className="text-[var(--text-secondary)]">Raccourcis clavier :</strong>{' '}
-          <code>Z/S/Q/D</code> ou Flèches (mouvement/pivot), <code>1–5</code> (Marine),{' '}
+          <code>Z/S/Q/D</code> ou Flèches (mouvement/pivot), <code>A</code>/<code>R</code>{' '}
+          (diagonale gauche/droite), <code>1–5</code> ou <code>Tab</code> (Marine),{' '}
           <code>F</code> (tir/CàC), <code>O</code> (Alerte), <code>E</code> (porte), <code>G</code>{' '}
-          (Garde), <code>Espace</code> (fin du tour), <code>Échap</code> (annuler ciblage / fermer).
+          (Garde), <code>C</code> (+1 PA contre 1 PC), <code>V</code> (portées Xenos),{' '}
+          <code>U</code> ou <code>Ctrl+Z</code> (annuler), <code>P</code> (pause),{' '}
+          <code>Espace</code> (fin du tour, deux fois s&apos;il reste des PA), <code>Échap</code>{' '}
+          (annuler ciblage / fermer).
         </div>
       </div>
     </ModalDialog>

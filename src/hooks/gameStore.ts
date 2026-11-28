@@ -1,0 +1,162 @@
+import { appendLog } from '../game/combat';
+import { applyAiStep, applyGameAction, createInitialState } from '../game/engine';
+import type { GameAction, GameState, SoundId, ToastTone } from '../game/types';
+import { createVisualTimeline, pushFxEvents, type VisualTimeline } from '../render/effects';
+
+/** Nombre maximal d'actions annulables conservées. */
+export const UNDO_LIMIT = 30;
+
+/**
+ * État complet du store React. Tout ce qui est ici est produit par un reducer pur :
+ * `now` (horloge) et `seed` (dés) arrivent dans les actions, jamais lus dans le reducer.
+ */
+export interface StoreState {
+  game: GameState;
+  /** Effets visuels horodatés et secousse en cours (purement cosmétique). */
+  visuals: VisualTimeline;
+  /** Instantanés annulables du tour Marine en cours (le plus récent en dernier). */
+  history: GameState[];
+  lastSounds: SoundId[];
+  lastToast: string | null;
+  lastToastTone: ToastTone;
+  eventSeq: number;
+  aiDelayMs: number;
+}
+
+export type StoreAction =
+  | { kind: 'GAME'; action: GameAction; now: number }
+  | { kind: 'STEP_AI'; now: number }
+  | { kind: 'UNDO' }
+  | { kind: 'RESTORE'; game: GameState };
+
+export function createStore(game: GameState = createInitialState(0)): StoreState {
+  return {
+    game,
+    visuals: createVisualTimeline(),
+    history: [],
+    lastSounds: [],
+    lastToast: null,
+    lastToastTone: 'info',
+    eventSeq: 0,
+    aiDelayMs: 0,
+  };
+}
+
+/**
+ * Une action est irréversible si elle a lancé des dés, révélé ou modifié des Xenos,
+ * ou changé de phase : l'annuler permettrait de relancer un jet ou d'oublier une information.
+ */
+function isIrreversible(prev: GameState, next: GameState): boolean {
+  return (
+    next.rngState !== prev.rngState ||
+    next.phase !== prev.phase ||
+    next.stealers !== prev.stealers ||
+    next.blips !== prev.blips ||
+    next.gameOver !== prev.gameOver
+  );
+}
+
+/** Changement de plateau qui mérite un point d'annulation (pas la sélection ni le ciblage). */
+function isUndoableChange(prev: GameState, next: GameState): boolean {
+  return (
+    next.marines !== prev.marines ||
+    next.doors !== prev.doors ||
+    next.cp !== prev.cp ||
+    next.catPos !== prev.catPos
+  );
+}
+
+function nextHistory(prev: StoreState, action: GameAction, next: GameState): GameState[] {
+  if (
+    action.type === 'START_MISSION' ||
+    action.type === 'PREVIEW_MISSION' ||
+    action.type === 'ABANDON_MISSION'
+  ) {
+    return [];
+  }
+  if (prev.game.phase !== 'MARINES') return [];
+  if (next === prev.game) return prev.history;
+  if (isIrreversible(prev.game, next)) return [];
+  if (isUndoableChange(prev.game, next)) {
+    return [...prev.history, prev.game].slice(-UNDO_LIMIT);
+  }
+  return prev.history;
+}
+
+export function canUndo(store: StoreState): boolean {
+  return store.game.phase === 'MARINES' && !store.game.isAnimating && store.history.length > 0;
+}
+
+export function storeReducer(prev: StoreState, act: StoreAction): StoreState {
+  switch (act.kind) {
+    case 'STEP_AI': {
+      const res = applyAiStep(prev.game);
+      return {
+        ...prev,
+        game: res.state,
+        visuals: pushFxEvents(prev.visuals, res.fx, act.now),
+        history: [],
+        lastSounds: res.sounds,
+        lastToast: null,
+        eventSeq: prev.eventSeq + 1,
+        aiDelayMs: res.delayMs,
+      };
+    }
+
+    case 'GAME': {
+      const res = applyGameAction(prev.game, act.action);
+      return {
+        ...prev,
+        game: res.state,
+        visuals: pushFxEvents(prev.visuals, res.fx, act.now),
+        history: nextHistory(prev, act.action, res.state),
+        lastSounds: res.sounds,
+        lastToast: res.toast,
+        lastToastTone: res.toastTone ?? 'warning',
+        eventSeq: prev.eventSeq + 1,
+        aiDelayMs: act.action.type === 'END_MARINE_TURN' ? 50 : 0,
+      };
+    }
+
+    case 'UNDO': {
+      if (!canUndo(prev)) {
+        return {
+          ...prev,
+          lastSounds: [],
+          lastToast: 'Rien à annuler (les jets de dés et révélations sont définitifs).',
+          lastToastTone: 'info',
+          eventSeq: prev.eventSeq + 1,
+        };
+      }
+      const snapshot = prev.history[prev.history.length - 1];
+      // On garde ce qui n'est pas une action de jeu : temps écoulé, préférences d'affichage
+      // et numérotation du journal (clés React stables).
+      const restored = appendLog(
+        {
+          ...snapshot,
+          timeLeft: prev.game.timeLeft,
+          timerEnabled: prev.game.timerEnabled,
+          showEnemyRange: prev.game.showEnemyRange,
+          nextLogId: prev.game.nextLogId,
+        },
+        '↶ Dernière action annulée.',
+        'muted',
+      );
+      return {
+        ...prev,
+        game: restored,
+        history: prev.history.slice(0, -1),
+        lastSounds: [],
+        lastToast: null,
+        eventSeq: prev.eventSeq + 1,
+        aiDelayMs: 0,
+      };
+    }
+
+    case 'RESTORE':
+      return {
+        ...createStore({ ...act.game, fx: [] }),
+        eventSeq: prev.eventSeq + 1,
+      };
+  }
+}

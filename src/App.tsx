@@ -21,6 +21,9 @@ function SpaceHulkShell() {
     showRules,
     showLog,
     showEndModal,
+    undo,
+    togglePause,
+    requestEndTurn,
   } = useGame();
 
   useKeyboard({
@@ -29,7 +32,11 @@ function SpaceHulkShell() {
     disabled: showOnboarding || showMissions || showPaint || showRules || showLog || showEndModal,
     targetMode: state.targetMode,
     marines: state.marines,
+    selectedMarineId: state.selectedMarineId,
     dispatch,
+    onUndo: undo,
+    onTogglePause: togglePause,
+    onEndTurn: requestEndTurn,
   });
 
   return (

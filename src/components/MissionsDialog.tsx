@@ -4,6 +4,7 @@ import { CLASSIC_MISSIONS, getProceduralMission } from '../game/missions';
 import type { MissionDef, WinType } from '../game/types';
 import { useGame } from '../hooks/useGame';
 import { formatTextWithTerminatorNames } from '../paint/storage';
+import { TIMER_PRESETS, formatTimerPreset } from '../utils/preferences';
 import {
   formatCompletionDate,
   getClassicProgressKey,
@@ -46,6 +47,8 @@ export function MissionsDialog() {
     openPaint,
     dispatch,
     startSelectedMission,
+    timerSeconds,
+    setTimerSeconds,
   } = useGame();
 
   const [tab, setTab] = useState<PickerTab>(() =>
@@ -466,22 +469,36 @@ export function MissionsDialog() {
           )}
         </div>
 
-        <label className="flex items-center justify-between gap-3 min-h-[52px] p-3 rounded-lg bg-slate-800/75 border border-[var(--border-default)] cursor-pointer">
-          <div>
+        <div className="flex items-center justify-between gap-3 min-h-[52px] p-3 rounded-lg bg-slate-800/75 border border-[var(--border-default)]">
+          <label htmlFor="timer-enabled" className="flex-1 cursor-pointer">
             <div className="text-sm font-bold text-[var(--text-primary)]">
-              ⏱ Sablier Strict (3 min / tour)
+              ⏱ Sablier Strict ({formatTimerPreset(timerSeconds)} / tour)
             </div>
             <div className="text-xs text-[var(--text-muted)]">
               Fin automatique du tour Marine si le temps expire
             </div>
-          </div>
+          </label>
+          <select
+            aria-label="Durée du sablier par tour"
+            value={timerSeconds}
+            disabled={!timerChecked}
+            onChange={(e) => setTimerSeconds(Number(e.target.value))}
+            className="min-h-[36px] rounded-md bg-slate-900 border border-[var(--border-default)] text-xs text-[var(--text-primary)] px-2 disabled:opacity-50"
+          >
+            {TIMER_PRESETS.map((sec) => (
+              <option key={sec} value={sec}>
+                {formatTimerPreset(sec)}
+              </option>
+            ))}
+          </select>
           <input
+            id="timer-enabled"
             type="checkbox"
             checked={timerChecked}
             onChange={(e) => setTimerChecked(e.target.checked)}
             className="w-5 h-5 accent-amber-500 shrink-0"
           />
-        </label>
+        </div>
 
         <button
           type="button"

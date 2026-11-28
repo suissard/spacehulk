@@ -10,9 +10,9 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { applyAiStep, applyGameAction, createInitialState } from '../game/engine';
+import { createInitialState } from '../game/engine';
 import { getProceduralMission } from '../game/missions';
-import type { GameAction, GameState, MissionDef, SoundId, ToastTone } from '../game/types';
+import type { GameAction, GameState, MissionDef, ToastTone } from '../game/types';
 import {
   buildTerminatorPaletteHashes,
   getTerminatorNamesByCode,
@@ -20,8 +20,16 @@ import {
   saveSquadPaintConfig,
   type SquadPaintConfig,
 } from '../paint/storage';
-import { createVisualTimeline, pushFxEvents, type VisualTimeline } from '../render/effects';
+import type { VisualTimeline } from '../render/effects';
 import { makeSpriteVariantKey, preloadTerminatorVariants } from '../render/sprites';
+import {
+  loadAiSpeed,
+  loadTimerSeconds,
+  nextAiSpeed,
+  saveAiSpeed,
+  saveTimerSeconds,
+  type AiSpeed,
+} from '../utils/preferences';
 import {
   getMissionProgressKey,
   loadProgression,
@@ -29,7 +37,10 @@ import {
   saveProgression,
   type ProgressionData,
 } from '../utils/progression';
+import { clearSavedGame, loadSavedGame, saveGame } from '../utils/savegame';
+import { canUndo as storeCanUndo, createStore, storeReducer } from './gameStore';
 import { useAudio } from './useAudio';
+import { useDocumentVisible } from './useDocumentVisible';
 import { useReducedMotion } from './useReducedMotion';
 
 export type { ToastTone } from '../game/types';
@@ -48,6 +59,10 @@ export interface TurnBannerInfo {
 }
 
 const ONBOARDING_STORAGE_KEY = 'spacehulk_onboarding_seen_v1';
+/** Fenêtre pendant laquelle un second appui confirme la fin de tour (ms). */
+const END_TURN_CONFIRM_MS = 3000;
+/** Délai de regroupement des écritures de sauvegarde automatique (ms). */
+const AUTOSAVE_DEBOUNCE_MS = 400;
 
 function readOnboardingSeen(): boolean {
   try {
@@ -65,23 +80,6 @@ function writeOnboardingSeen(): void {
   }
 }
 
-interface ReducerState {
-  game: GameState;
-  /** Effets visuels horodatés (tirs, flammes, textes flottants, secousse). */
-  visuals: VisualTimeline;
-  lastSounds: SoundId[];
-  lastToast: string | null;
-  lastToastTone: ToastTone;
-  eventSeq: number;
-  aiDelayMs: number;
-}
-
-// `now` (et la graine de START_MISSION) sont capturés AVANT le dispatch :
-// le reducer reste pur et peut être rejoué sans effet (StrictMode, undo, replay).
-type InternalAction =
-  | { kind: 'GAME'; action: GameAction; now: number }
-  | { kind: 'STEP_AI'; now: number };
-
 function newGameSeed(): number {
   try {
     return crypto.getRandomValues(new Uint32Array(1))[0];
@@ -90,31 +88,8 @@ function newGameSeed(): number {
   }
 }
 
-function reducer(prev: ReducerState, act: InternalAction): ReducerState {
-  if (act.kind === 'STEP_AI') {
-    const res = applyAiStep(prev.game);
-    return {
-      ...prev,
-      game: res.state,
-      visuals: pushFxEvents(prev.visuals, res.fx, act.now),
-      lastSounds: res.sounds,
-      lastToast: null,
-      eventSeq: prev.eventSeq + 1,
-      aiDelayMs: res.delayMs,
-    };
-  }
-
-  const res = applyGameAction(prev.game, act.action);
-  return {
-    ...prev,
-    game: res.state,
-    visuals: pushFxEvents(prev.visuals, res.fx, act.now),
-    lastSounds: res.sounds,
-    lastToast: res.toast,
-    lastToastTone: res.toastTone ?? 'warning',
-    eventSeq: prev.eventSeq + 1,
-    aiDelayMs: act.action.type === 'END_MARINE_TURN' ? 50 : 0,
-  };
+function remainingSquadAp(game: GameState): number {
+  return game.marines.reduce((acc, m) => acc + (m.alive ? m.ap : 0), 0);
 }
 
 interface GameContextValue {
@@ -134,8 +109,23 @@ interface GameContextValue {
   showLog: boolean;
   showEndModal: boolean;
   canReopenEndModal: boolean;
+  /** Pause manuelle (sablier et IA suspendus, actions bloquées). */
+  paused: boolean;
+  /** Sablier et IA suspendus (pause, modale ouverte ou onglet masqué). */
+  halted: boolean;
+  canUndo: boolean;
+  aiSpeed: AiSpeed;
+  skippingAi: boolean;
+  timerSeconds: number;
   dispatch: (action: GameAction) => void;
   notify: (text: string, tone?: ToastTone) => void;
+  undo: () => void;
+  togglePause: () => void;
+  cycleAiSpeed: () => void;
+  skipAiTurn: () => void;
+  requestEndTurn: () => void;
+  abandonMission: () => void;
+  setTimerSeconds: (seconds: number) => void;
   toggleAudio: () => void;
   openOnboarding: () => void;
   completeOnboarding: (openMissionPicker?: boolean) => void;
@@ -154,6 +144,7 @@ interface GameContextValue {
     missionIndex: number,
     timerEnabled: boolean,
     mission?: MissionDef,
+    timerSeconds?: number,
   ) => void;
   replayMission: () => void;
   startNextProceduralMission: () => void;
@@ -163,18 +154,17 @@ interface GameContextValue {
 const GameContext = createContext<GameContextValue | null>(null);
 
 export function GameProvider({ children }: { children: ReactNode }) {
-  const [store, rawDispatch] = useReducer(reducer, undefined, (): ReducerState => ({
-    game: createInitialState(0),
-    visuals: createVisualTimeline(),
-    lastSounds: [],
-    lastToast: null,
-    lastToastTone: 'info',
-    eventSeq: 0,
-    aiDelayMs: 0,
-  }));
+  // Lecture unique au montage : partie sauvegardée et onboarding déjà vu.
+  const [initialSave] = useState<GameState | null>(() => loadSavedGame());
+  const [initialSeen] = useState(() => readOnboardingSeen());
+
+  const [store, rawDispatch] = useReducer(storeReducer, undefined, () =>
+    createStore(initialSave ?? createInitialState(0)),
+  );
 
   const { audioEnabled, initAudio, playSounds, toggleAudio, updateAmbientTension } = useAudio();
   const reducedMotion = useReducedMotion();
+  const docVisible = useDocumentVisible();
   const [progression, setProgression] = useState<ProgressionData>(() => loadProgression());
   const [paintConfig, setPaintConfig] = useState<SquadPaintConfig>(() => loadSquadPaintConfig());
   const victoryRecordedRef = useRef(false);
@@ -188,14 +178,30 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const prevPhaseRef = useRef<string>(store.game.phase);
   const prevTurnRef = useRef<number>(store.game.turn);
 
-  const initialSeen = readOnboardingSeen();
-  const [showOnboarding, setShowOnboarding] = useState(!initialSeen);
-  const [showMissions, setShowMissions] = useState(initialSeen);
+  const [showOnboarding, setShowOnboarding] = useState(!initialSeen && !initialSave);
+  const [showMissions, setShowMissions] = useState(initialSeen && !initialSave);
   const [showPaint, setShowPaint] = useState(false);
   const paintReturnToRef = useRef<'missions' | 'onboarding' | null>(null);
   const [showRules, setShowRules] = useState(false);
   const [showLog, setShowLog] = useState(false);
   const [endDismissed, setEndDismissed] = useState(false);
+
+  const [paused, setPaused] = useState(false);
+  const pausedRef = useRef(paused);
+  const [aiSpeed, setAiSpeed] = useState<AiSpeed>(() => loadAiSpeed());
+  const [skippingAi, setSkippingAi] = useState(false);
+  const [timerSeconds, setTimerSecondsState] = useState(() => loadTimerSeconds());
+  const endTurnConfirmUntilRef = useRef(0);
+
+  // Références lues par les callbacks stables (mises à jour après chaque rendu validé)
+  const gameRef = useRef(store.game);
+  useEffect(() => {
+    pausedRef.current = paused;
+    gameRef.current = store.game;
+  }, [paused, store.game]);
+
+  const modalOpen = showOnboarding || showMissions || showPaint || showRules || showLog;
+  const halted = paused || modalOpen || !docVisible;
 
   // Clés de cache précalculées (hors boucle rAF) et préchargement des variantes peintes
   const terminatorVariantKeys = useMemo<Readonly<Record<string, string | null>>>(() => {
@@ -208,9 +214,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   }, [paintConfig]);
 
   useEffect(() => {
-    preloadTerminatorVariants(
-      Object.values(paintConfig.terminators).map((t) => t.palette),
-    );
+    preloadTerminatorVariants(Object.values(paintConfig.terminators).map((t) => t.palette));
   }, [paintConfig]);
 
   const notify = useCallback((text: string, tone: ToastTone = 'info') => {
@@ -251,6 +255,16 @@ export function GameProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // Annonce de reprise de partie sauvegardée
+  useEffect(() => {
+    if (initialSave) {
+      notify(
+        `💾 Partie reprise : ${initialSave.mission.code}, tour ${initialSave.turn}.`,
+        'success',
+      );
+    }
+  }, [initialSave, notify]);
+
   // Déclencher les sons et toasts après chaque transition d'état
   useEffect(() => {
     if (store.eventSeq === 0) return;
@@ -282,6 +296,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
       flashBanner('PHASE GENESTEALER', 'Les Xenos progressent dans les coursives…', 'stealers');
     }
   }, [store.game, flashBanner]);
+
+  // Le saut d'animation ne vaut que pour le tour Genestealer en cours
+  useEffect(() => {
+    if (store.game.phase !== 'STEALERS') setSkippingAi(false);
+  }, [store.game.phase]);
 
   // Synchronisation de la musique d'ambiance 8-bit avec le nombre de Genestealers actifs
   const visibleStealers =
@@ -317,32 +336,108 @@ export function GameProvider({ children }: { children: ReactNode }) {
     });
   }, [store.game]);
 
-  // Sablier du tour Marine (3 min)
+  // Sauvegarde automatique de la partie en cours (effacée en fin de partie)
   useEffect(() => {
-    if (store.game.phase !== 'MARINES' || !store.game.timerEnabled) return;
+    if (!store.game.started) return;
+    const id = window.setTimeout(() => saveGame(store.game), AUTOSAVE_DEBOUNCE_MS);
+    return () => window.clearTimeout(id);
+  }, [store.game]);
+  useEffect(() => {
+    const flush = () => {
+      if (gameRef.current.started) saveGame(gameRef.current);
+    };
+    window.addEventListener('pagehide', flush);
+    return () => window.removeEventListener('pagehide', flush);
+  }, []);
+
+  // Sablier du tour Marine (suspendu en pause, modale ouverte ou onglet masqué)
+  useEffect(() => {
+    if (store.game.phase !== 'MARINES' || !store.game.timerEnabled || halted) return;
     const id = window.setInterval(() => {
       rawDispatch({ kind: 'GAME', action: { type: 'TICK_TIMER' }, now: Date.now() });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [store.game.phase, store.game.timerEnabled]);
+  }, [store.game.phase, store.game.timerEnabled, halted]);
 
   // Boucle pas-à-pas de la phase IA Genestealer
   useEffect(() => {
-    if (store.game.phase !== 'STEALERS' || !store.game.ai) return;
-    const delay = Math.max(0, store.aiDelayMs);
+    if (store.game.phase !== 'STEALERS' || !store.game.ai || halted) return;
+    const delay = skippingAi ? 0 : Math.max(0, store.aiDelayMs) / aiSpeed;
     const id = window.setTimeout(() => {
       rawDispatch({ kind: 'STEP_AI', now: Date.now() });
     }, delay);
     return () => window.clearTimeout(id);
-  }, [store.game.phase, store.game.ai, store.eventSeq, store.aiDelayMs]);
+  }, [
+    store.game.phase,
+    store.game.ai,
+    store.eventSeq,
+    store.aiDelayMs,
+    halted,
+    aiSpeed,
+    skippingAi,
+  ]);
 
   const dispatch = useCallback(
     (action: GameAction) => {
       initAudio();
+      if (pausedRef.current && action.type !== 'TOGGLE_ENEMY_RANGE') {
+        notify('⏸ Jeu en pause — appuyez sur P pour reprendre.', 'info');
+        return;
+      }
+      if (action.type !== 'END_MARINE_TURN') endTurnConfirmUntilRef.current = 0;
       rawDispatch({ kind: 'GAME', action, now: Date.now() });
     },
-    [initAudio],
+    [initAudio, notify],
   );
+
+  const undo = useCallback(() => {
+    if (pausedRef.current) return;
+    rawDispatch({ kind: 'UNDO' });
+  }, []);
+
+  const togglePause = useCallback(() => {
+    setPaused((p) => !p);
+  }, []);
+
+  const cycleAiSpeed = useCallback(() => {
+    setAiSpeed((s) => {
+      const next = nextAiSpeed(s);
+      saveAiSpeed(next);
+      return next;
+    });
+  }, []);
+
+  const skipAiTurn = useCallback(() => setSkippingAi(true), []);
+
+  const setTimerSeconds = useCallback((seconds: number) => {
+    setTimerSecondsState(seconds);
+    saveTimerSeconds(seconds);
+  }, []);
+
+  const requestEndTurn = useCallback(() => {
+    const game = gameRef.current;
+    if (game.phase !== 'MARINES' || game.isAnimating) return;
+    const now = Date.now();
+    const ap = remainingSquadAp(game);
+    if (ap > 0 && now > endTurnConfirmUntilRef.current) {
+      endTurnConfirmUntilRef.current = now + END_TURN_CONFIRM_MS;
+      notify(`Il reste ${ap} PA à l'escouade — confirmez pour terminer le tour.`, 'warning');
+      return;
+    }
+    endTurnConfirmUntilRef.current = 0;
+    dispatch({ type: 'END_MARINE_TURN' });
+  }, [dispatch, notify]);
+
+  const abandonMission = useCallback(() => {
+    const game = gameRef.current;
+    if (!game.started || game.phase === 'GAMEOVER') return;
+    if (!window.confirm('Abandonner la mission en cours ? Elle sera comptée comme une défaite.')) {
+      return;
+    }
+    setPaused(false);
+    rawDispatch({ kind: 'GAME', action: { type: 'ABANDON_MISSION' }, now: Date.now() });
+    clearSavedGame();
+  }, []);
 
   const completeOnboarding = useCallback((openMissionPicker = false) => {
     writeOnboardingSeen();
@@ -386,7 +481,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   );
 
   const startSelectedMission = useCallback(
-    (missionIndex: number, timerEnabled: boolean, mission?: MissionDef) => {
+    (missionIndex: number, timerEnabled: boolean, mission?: MissionDef, seconds?: number) => {
       initAudio();
       writeOnboardingSeen();
       victoryRecordedRef.current = false;
@@ -394,6 +489,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       setShowOnboarding(false);
       setShowMissions(false);
       setShowPaint(false);
+      setPaused(false);
       paintReturnToRef.current = null;
       rawDispatch({
         kind: 'GAME',
@@ -404,11 +500,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
           mission,
           customNames: getTerminatorNamesByCode(paintConfig),
           seed: newGameSeed(),
+          timerSeconds: seconds ?? timerSeconds,
         },
         now: Date.now(),
       });
     },
-    [initAudio, paintConfig],
+    [initAudio, paintConfig, timerSeconds],
   );
 
   const replayMission = useCallback(() => {
@@ -416,8 +513,15 @@ export function GameProvider({ children }: { children: ReactNode }) {
       store.game.missionIndex,
       store.game.timerEnabled,
       store.game.mission.isProcedural ? store.game.mission : undefined,
+      store.game.turnTimeLimit,
     );
-  }, [startSelectedMission, store.game.missionIndex, store.game.timerEnabled, store.game.mission]);
+  }, [
+    startSelectedMission,
+    store.game.missionIndex,
+    store.game.timerEnabled,
+    store.game.mission,
+    store.game.turnTimeLimit,
+  ]);
 
   const startNextProceduralMission = useCallback(() => {
     const nextNumber =
@@ -425,61 +529,138 @@ export function GameProvider({ children }: { children: ReactNode }) {
         ? store.game.mission.missionNumber + 1
         : 1;
     const nextMission = getProceduralMission(nextNumber);
-    startSelectedMission(nextNumber - 1, store.game.timerEnabled, nextMission);
-  }, [startSelectedMission, store.game.mission, store.game.timerEnabled]);
+    startSelectedMission(
+      nextNumber - 1,
+      store.game.timerEnabled,
+      nextMission,
+      store.game.turnTimeLimit,
+    );
+  }, [startSelectedMission, store.game.mission, store.game.timerEnabled, store.game.turnTimeLimit]);
 
   const openMissionsFromEnd = useCallback(() => {
     setEndDismissed(true);
     setShowMissions(true);
   }, []);
 
+  const openOnboarding = useCallback(() => setShowOnboarding(true), []);
+  const openMissions = useCallback(() => setShowMissions(true), []);
+  const closeMissions = useCallback(() => setShowMissions(false), []);
+  const openRules = useCallback(() => setShowRules(true), []);
+  const closeRules = useCallback(() => setShowRules(false), []);
+  const openLog = useCallback(() => setShowLog(true), []);
+  const closeLog = useCallback(() => setShowLog(false), []);
+  const dismissEndModal = useCallback(() => setEndDismissed(true), []);
+  const reopenEndModal = useCallback(() => setEndDismissed(false), []);
+
   const isGameOver = store.game.phase === 'GAMEOVER' && store.game.gameOver !== null;
   const showEndModal = isGameOver && !endDismissed;
   const canReopenEndModal = isGameOver && endDismissed;
+  const canUndo = storeCanUndo(store) && !paused;
 
-  return createElement(
-    GameContext.Provider,
-    {
-      value: {
-        state: store.game,
-        visuals: store.visuals,
-        progression,
-        paintConfig,
-        terminatorVariantKeys,
-        toast,
-        turnBanner,
-        audioEnabled,
-        showOnboarding,
-        showMissions,
-        showPaint,
-        showRules,
-        showLog,
-        showEndModal,
-        canReopenEndModal,
-        dispatch,
-        notify,
-        toggleAudio,
-        openOnboarding: () => setShowOnboarding(true),
-        completeOnboarding,
-        openMissions: () => setShowMissions(true),
-        closeMissions: () => setShowMissions(false),
-        openPaint,
-        closePaint,
-        applyPaintConfig,
-        openRules: () => setShowRules(true),
-        closeRules: () => setShowRules(false),
-        openLog: () => setShowLog(true),
-        closeLog: () => setShowLog(false),
-        dismissEndModal: () => setEndDismissed(true),
-        reopenEndModal: () => setEndDismissed(false),
-        startSelectedMission,
-        replayMission,
-        startNextProceduralMission,
-        openMissionsFromEnd,
-      },
-    },
-    children,
+  const value = useMemo<GameContextValue>(
+    () => ({
+      state: store.game,
+      visuals: store.visuals,
+      progression,
+      paintConfig,
+      terminatorVariantKeys,
+      toast,
+      turnBanner,
+      audioEnabled,
+      showOnboarding,
+      showMissions,
+      showPaint,
+      showRules,
+      showLog,
+      showEndModal,
+      canReopenEndModal,
+      paused,
+      halted,
+      canUndo,
+      aiSpeed,
+      skippingAi,
+      timerSeconds,
+      dispatch,
+      notify,
+      undo,
+      togglePause,
+      cycleAiSpeed,
+      skipAiTurn,
+      requestEndTurn,
+      abandonMission,
+      setTimerSeconds,
+      toggleAudio,
+      openOnboarding,
+      completeOnboarding,
+      openMissions,
+      closeMissions,
+      openPaint,
+      closePaint,
+      applyPaintConfig,
+      openRules,
+      closeRules,
+      openLog,
+      closeLog,
+      dismissEndModal,
+      reopenEndModal,
+      startSelectedMission,
+      replayMission,
+      startNextProceduralMission,
+      openMissionsFromEnd,
+    }),
+    [
+      store.game,
+      store.visuals,
+      progression,
+      paintConfig,
+      terminatorVariantKeys,
+      toast,
+      turnBanner,
+      audioEnabled,
+      showOnboarding,
+      showMissions,
+      showPaint,
+      showRules,
+      showLog,
+      showEndModal,
+      canReopenEndModal,
+      paused,
+      halted,
+      canUndo,
+      aiSpeed,
+      skippingAi,
+      timerSeconds,
+      dispatch,
+      notify,
+      undo,
+      togglePause,
+      cycleAiSpeed,
+      skipAiTurn,
+      requestEndTurn,
+      abandonMission,
+      setTimerSeconds,
+      toggleAudio,
+      openOnboarding,
+      completeOnboarding,
+      openMissions,
+      closeMissions,
+      openPaint,
+      closePaint,
+      applyPaintConfig,
+      openRules,
+      closeRules,
+      openLog,
+      closeLog,
+      dismissEndModal,
+      reopenEndModal,
+      startSelectedMission,
+      replayMission,
+      startNextProceduralMission,
+      openMissionsFromEnd,
+    ],
   );
+
+  return createElement(GameContext.Provider, { value }, children);
 }
 
 export function useGame(): GameContextValue {

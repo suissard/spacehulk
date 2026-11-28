@@ -15,6 +15,7 @@ import {
 import {
   appendLog,
   checkVictory,
+  triggerGameOver,
   fireBolterAt,
   fireFlamerAt,
   resolveCloseAssault,
@@ -59,6 +60,15 @@ function ok(
 /** Coût en PA d'un pivot de 90° d'un Terminator. */
 export const TURN_COST = RULES.turnCost;
 
+/** Bornes du sablier configurable (secondes). */
+export const TIMER_MIN_SECONDS = 30;
+export const TIMER_MAX_SECONDS = 900;
+
+export function clampTimerSeconds(seconds: number | undefined): number {
+  if (seconds === undefined || !Number.isFinite(seconds)) return RULES.turnTimerSeconds;
+  return Math.min(TIMER_MAX_SECONDS, Math.max(TIMER_MIN_SECONDS, Math.round(seconds)));
+}
+
 export function createInitialState(
   missionIndex = 0,
   missionOverride?: MissionDef,
@@ -75,6 +85,7 @@ export function createInitialState(
     turn: 1,
     cp: 0,
     timerEnabled: true,
+    turnTimeLimit: RULES.turnTimerSeconds,
     timeLeft: RULES.turnTimerSeconds,
     kills: 0,
     isAnimating: false,
@@ -128,8 +139,10 @@ export function startMission(
   deps: EngineDeps = {},
   missionOverride?: MissionDef,
   customNames?: Record<string, string>,
+  timerSeconds?: number,
 ): ActionResult {
   const rng = deps.rng ?? Math.random;
+  const turnTimeLimit = clampTimerSeconds(timerSeconds);
   const mission = missionOverride ?? getMissionByIndex(missionIndex);
   const board = buildBoardFromMission(mission);
   const maxBlipSize = mission.balance?.maxBlipSize ?? 3;
@@ -163,7 +176,8 @@ export function startMission(
     turn: 1,
     cp: 0,
     timerEnabled,
-    timeLeft: RULES.turnTimerSeconds,
+    turnTimeLimit,
+    timeLeft: turnTimeLimit,
     kills: 0,
     isAnimating: false,
     targetMode: null,
@@ -607,6 +621,18 @@ export function tickTimer(state: GameState): ActionResult {
   return ok({ ...state, timeLeft });
 }
 
+export function abandonMission(state: GameState): ActionResult {
+  if (!state.started || state.phase === 'GAMEOVER' || state.phase === 'MENU') return ok(state);
+  const logged = appendLog(state, '🏳️ Mission abandonnée sur ordre du commandement.', 'danger');
+  return ok(
+    triggerGameOver(
+      logged,
+      false,
+      "Mission abandonnée : l'escouade a été téléportée hors du Space Hulk.",
+    ),
+  );
+}
+
 export function dispatchGameAction(
   state: GameState,
   action: GameAction,
@@ -623,6 +649,7 @@ export function dispatchGameAction(
         deps,
         action.mission,
         action.customNames,
+        action.timerSeconds,
       );
     case 'APPLY_TERMINATOR_NAMES':
       return applyTerminatorNames(state, action.namesByCode);
@@ -661,6 +688,8 @@ export function dispatchGameAction(
     }
     case 'SET_TIMER_ENABLED':
       return ok({ ...state, timerEnabled: action.enabled });
+    case 'ABANDON_MISSION':
+      return abandonMission(state);
   }
 }
 
