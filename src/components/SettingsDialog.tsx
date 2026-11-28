@@ -6,7 +6,26 @@ import {
   type ServiceWorkerStatus,
 } from '../pwa/pwaHelpers';
 import { usePwa } from '../pwa/usePwa';
+import type { CleanModePref } from '../utils/preferences';
 import { ModalDialog } from './ModalDialog';
+
+const CLEAN_MODE_OPTIONS: readonly { value: CleanModePref; label: string; desc: string }[] = [
+  {
+    value: 'auto',
+    label: 'Auto (mobile)',
+    desc: 'Épuré automatiquement sur petit écran (≤ 480 px ou petites cases), complet sur desktop.',
+  },
+  {
+    value: 'on',
+    label: 'Activé',
+    desc: 'Force le mode épuré même sur grand écran (masque pastilles, coûts PA et portées permanentes).',
+  },
+  {
+    value: 'off',
+    label: 'Désactivé',
+    desc: 'Affiche toutes les pastilles, initiales, coûts en PA et portées ennemies sur tous les écrans.',
+  },
+];
 
 function swBadgeClass(status: ServiceWorkerStatus): string {
   switch (status) {
@@ -24,7 +43,7 @@ function swBadgeClass(status: ServiceWorkerStatus): string {
 }
 
 export function SettingsDialog() {
-  const { showSettings, closeSettings, notify } = useGame();
+  const { showSettings, closeSettings, notify, cleanModePref, setCleanModePref } = useGame();
   const {
     version,
     buildDate,
@@ -94,6 +113,50 @@ export function SettingsDialog() {
       </div>
 
       <div className="p-4 overflow-y-auto space-y-4 text-sm text-[var(--text-secondary)] leading-relaxed">
+        <section aria-labelledby="settings-display-heading" className="space-y-2.5">
+          <h3
+            id="settings-display-heading"
+            className="font-orbitron text-xs font-bold uppercase tracking-wider text-[var(--amber-200)]"
+          >
+            Affichage du plateau — Mode épuré
+          </h3>
+          <div className="p-3 rounded-lg bg-slate-900/80 border border-[var(--border-subtle)] space-y-2.5">
+            <p className="text-xs text-[var(--text-secondary)]">
+              Allège le plateau en masquant les pastilles secondaires (initiales, coûts PA, portées
+              ennemies permanentes, textes flottants) tout en conservant la sélection, l&apos;objectif
+              et le bouton rapide « Détails ».
+            </p>
+            <div
+              role="radiogroup"
+              aria-label="Mode épuré du plateau"
+              className="grid grid-cols-3 gap-1.5"
+            >
+              {CLEAN_MODE_OPTIONS.map((opt) => {
+                const selected = cleanModePref === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => setCleanModePref(opt.value)}
+                    className={`min-h-[40px] px-2 py-1.5 rounded-lg border text-xs font-bold cursor-pointer transition-colors ${
+                      selected
+                        ? 'bg-amber-950/90 border-amber-400 text-amber-200'
+                        : 'bg-slate-800 border-[var(--border-default)] text-[var(--text-secondary)] hover:bg-slate-700'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[11px] text-[var(--text-muted)]">
+              {CLEAN_MODE_OPTIONS.find((o) => o.value === cleanModePref)?.desc}
+            </p>
+          </div>
+        </section>
+
         <section aria-labelledby="settings-app-heading" className="space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h3

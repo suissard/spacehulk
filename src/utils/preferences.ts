@@ -10,9 +10,18 @@ export const TIMER_PRESETS: readonly number[] = [90, 180, 300, 600];
 /** Meilleur temps disponible par tour (secondes). */
 export const BEST_TIMER_SECONDS: number = Math.max(...TIMER_PRESETS);
 
+/** Mode d'affichage épuré du plateau (masque les pastilles/surcouches secondaires). */
+export type CleanModePref = 'auto' | 'on' | 'off';
+export const CLEAN_MODE_PREFS: readonly CleanModePref[] = ['auto', 'on', 'off'];
+/** Seuil de largeur viewport (px) en dessous duquel le mode épuré s'active en mode `auto`. */
+export const CLEAN_MODE_VIEWPORT_MAX = 480;
+/** Seuil de taille de case (px) en dessous duquel le mode épuré s'active en mode `auto`. */
+export const CLEAN_MODE_TILE_MIN = 26;
+
 const AI_SPEED_KEY = 'spacehulk_ai_speed_v1';
 const TIMER_SECONDS_KEY = 'spacehulk_timer_seconds_v1';
 const TIMER_ENABLED_KEY = 'spacehulk_timer_enabled_v1';
+const CLEAN_MODE_KEY = 'spacehulk_clean_mode_v1';
 
 function read(key: string): string | null {
   try {
@@ -65,4 +74,27 @@ export function formatTimerPreset(seconds: number): string {
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
   return s === 0 ? `${m} min` : `${m} min ${s}`;
+}
+
+export function loadCleanMode(): CleanModePref {
+  const v = read(CLEAN_MODE_KEY);
+  return v === 'on' || v === 'off' || v === 'auto' ? v : 'auto';
+}
+
+export function saveCleanMode(mode: CleanModePref): void {
+  write(CLEAN_MODE_KEY, mode);
+}
+
+/**
+ * Détermine si le mode épuré doit être actif selon la préférence joueur,
+ * la largeur d'écran et la taille effective d'une case du plateau.
+ */
+export function resolveCleanMode(
+  pref: CleanModePref,
+  viewportWidth: number,
+  tileSize: number,
+): boolean {
+  if (pref === 'on') return true;
+  if (pref === 'off') return false;
+  return viewportWidth <= CLEAN_MODE_VIEWPORT_MAX || tileSize < CLEAN_MODE_TILE_MIN;
 }

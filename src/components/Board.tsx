@@ -20,6 +20,7 @@ import {
   type RenderUiOverlay,
 } from '../render/effects';
 import { preloadSquadTerminatorVariants, preloadUnitSprites } from '../render/sprites';
+import { resolveCleanMode } from '../utils/preferences';
 import { explainCanvasClick, hasTacticalPrompt } from '../utils/uxHelpers';
 import { TacticalPrompts } from './TacticalPrompts';
 import { Toasts } from './Toasts';
@@ -34,11 +35,25 @@ export function Board() {
     turnBanner,
     canReopenEndModal,
     reopenEndModal,
+    cleanModePref,
     dispatch,
     notify,
   } = useGame();
   const reducedMotion = useReducedMotion();
   const [zoomLevel, setZoomLevel] = useState<ZoomLevel>(0);
+  const [layoutMetrics, setLayoutMetrics] = useState<{ viewportW: number; tileSize: number }>(() => ({
+    viewportW: typeof window !== 'undefined' ? window.innerWidth : 1024,
+    tileSize: 32,
+  }));
+  const [detailsPeek, setDetailsPeek] = useState(false);
+
+  const autoCleanMode = resolveCleanMode(
+    cleanModePref,
+    layoutMetrics.viewportW,
+    layoutMetrics.tileSize,
+  );
+  const effectiveCleanMode = autoCleanMode && !detailsPeek;
+  const cleanModeRef = useRef(effectiveCleanMode);
   const wrapperRef = useRef<HTMLElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -95,6 +110,14 @@ export function Board() {
     reducedMotionRef.current = reducedMotion;
   }, [reducedMotion]);
 
+  useEffect(() => {
+    cleanModeRef.current = effectiveCleanMode;
+  }, [effectiveCleanMode]);
+
+  useEffect(() => {
+    setDetailsPeek(false);
+  }, [cleanModePref]);
+
   // Dimensionnement responsive HiDPI du canvas selon la taille de la grille
   useEffect(() => {
     const resize = () => {
@@ -119,6 +142,11 @@ export function Board() {
       tileSizeRef.current = layout.tileSize;
       dprRef.current = layout.dpr;
       cssSizeRef.current = { width: layout.cssWidth, height: layout.cssHeight };
+      setLayoutMetrics((prev) =>
+        prev.viewportW === window.innerWidth && prev.tileSize === layout.tileSize
+          ? prev
+          : { viewportW: window.innerWidth, tileSize: layout.tileSize },
+      );
 
       canvas.width = layout.backingWidth;
       canvas.height = layout.backingHeight;
@@ -190,6 +218,7 @@ export function Board() {
           overlay.hoverTile = hoverTileRef.current;
           overlay.clickFeedback = clickFeedbackRef.current;
           overlay.reducedMotion = rm;
+          overlay.cleanMode = cleanModeRef.current;
           overlay.terminatorVariantKeys = variantKeysRef.current;
           overlay.visuals = visualsRef.current;
 
@@ -345,6 +374,32 @@ export function Board() {
           }`}
         />
       </div>
+
+      {/* Bouton rapide « Détails » quand le mode épuré est actif (permet d'afficher temporairement toutes les pastilles/portées) */}
+      {autoCleanMode && (
+        <button
+          type="button"
+          onClick={() => setDetailsPeek((v) => !v)}
+          aria-pressed={detailsPeek}
+          aria-label={
+            detailsPeek
+              ? 'Revenir au mode épuré (masquer les pastilles secondaires)'
+              : 'Afficher les détails du plateau (initiales, coûts PA, portées Xenos)'
+          }
+          data-tooltip={
+            detailsPeek
+              ? 'Revenir à la vue épurée du plateau'
+              : 'Afficher temporairement les pastilles, coûts en PA et portées ennemies'
+          }
+          className={`absolute bottom-2.5 left-2.5 z-20 min-h-[36px] px-2.5 py-1 rounded-xl border shadow-xl backdrop-blur-sm font-orbitron text-[11px] font-bold cursor-pointer ${
+            detailsPeek
+              ? 'bg-amber-950/90 border-amber-400 text-amber-200'
+              : 'bg-slate-900/90 border-[var(--border-strong)] text-[var(--text-secondary)] hover:text-white'
+          }`}
+        >
+          {detailsPeek ? '👁 Épuré' : '👁 Détails'}
+        </button>
+      )}
 
       {/* Contrôles de zoom/dézoom (3 crans) */}
       <div

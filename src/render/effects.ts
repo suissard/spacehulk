@@ -58,6 +58,8 @@ export interface RenderUiOverlay {
   visuals?: VisualTimeline;
   clickFeedback: ClickFeedback | null;
   reducedMotion: boolean;
+  /** Mode épuré (mobile ou préférence) : masque les pastilles et surcouches secondaires. */
+  cleanMode?: boolean;
   /** Clés précalculées `(kind, hashPalette)` par code Terminator (null = palette par défaut). */
   terminatorVariantKeys?: Readonly<Record<string, string | null>>;
 }
@@ -169,6 +171,7 @@ export function drawEffects(
   effects: readonly VisualEffect[],
   tileSize: number,
   now: number,
+  cleanMode = false,
 ): void {
   for (const ef of effects) {
     if (ef.expires <= now) continue;
@@ -336,6 +339,7 @@ export function drawEffects(
       ctx.stroke();
       ctx.restore();
     } else if (ef.type === 'TEXT') {
+      if (cleanMode) continue;
       ctx.save();
       ctx.globalAlpha = 1 - p;
       ctx.fillStyle = ef.color;

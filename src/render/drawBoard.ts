@@ -151,6 +151,7 @@ export function drawBoardLayers(
   overlay?: RenderUiOverlay,
 ): void {
   const reducedMotion = overlay?.reducedMotion ?? false;
+  const cleanMode = overlay?.cleanMode ?? false;
   ctx.fillStyle = '#05080f';
   ctx.fillRect(0, 0, canvasWidth, canvasHeight);
 
@@ -298,8 +299,8 @@ export function drawBoardLayers(
     }
   }
 
-  // 1a. Aperçu discret de l'arc de tir frontal 90° du Marine sélectionné
-  if (isMarineActive && !state.targetMode && !selMarine.jammed && !selMarine.overwatch) {
+  // 1a. Aperçu discret de l'arc de tir frontal 90° du Marine sélectionné (masqué en mode épuré)
+  if (!cleanMode && isMarineActive && !state.targetMode && !selMarine.jammed && !selMarine.overwatch) {
     const arcTiles = selectFiringArcTiles(state);
     ctx.save();
     ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
@@ -365,7 +366,7 @@ export function drawBoardLayers(
         ) ?? null
       : null;
 
-  if (state.showEnemyRange && state.started) {
+  if (state.showEnemyRange && state.started && !cleanMode) {
     ctx.save();
     for (const key of threats.blipTiles) {
       if (threats.stealerTiles.has(key)) continue;
@@ -583,7 +584,7 @@ export function drawBoardLayers(
       ctx.lineWidth = isHovered ? 2.5 : 1.8;
       ctx.strokeRect(px + 2.5, py + 2.5, tileSize - 5, tileSize - 5);
 
-      if (tileSize >= 20) {
+      if (!cleanMode && tileSize >= 20) {
         const fontSize = Math.max(9, Math.floor(tileSize * 0.3));
         ctx.font = `bold ${fontSize}px Orbitron`;
         ctx.textAlign = 'center';

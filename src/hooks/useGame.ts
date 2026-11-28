@@ -34,13 +34,16 @@ import {
 } from '../render/sprites';
 import {
   loadAiSpeed,
+  loadCleanMode,
   loadTimerEnabled,
   loadTimerSeconds,
   nextAiSpeed,
   saveAiSpeed,
+  saveCleanMode,
   saveTimerEnabled,
   saveTimerSeconds,
   type AiSpeed,
+  type CleanModePref,
 } from '../utils/preferences';
 import {
   getMissionProgressKey,
@@ -133,6 +136,7 @@ interface GameContextValue {
   skippingAi: boolean;
   timerEnabled: boolean;
   timerSeconds: number;
+  cleanModePref: CleanModePref;
   dispatch: (action: GameAction) => void;
   notify: (text: string, tone?: ToastTone) => void;
   undo: () => void;
@@ -143,6 +147,7 @@ interface GameContextValue {
   abandonMission: () => void;
   setTimerEnabled: (enabled: boolean) => void;
   setTimerSeconds: (seconds: number) => void;
+  setCleanModePref: (pref: CleanModePref) => void;
   toggleAudio: () => void;
   openOnboarding: () => void;
   completeOnboarding: (openMissionPicker?: boolean) => void;
@@ -217,6 +222,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [skippingAi, setSkippingAi] = useState(false);
   const [timerEnabled, setTimerEnabledState] = useState(() => loadTimerEnabled());
   const [timerSeconds, setTimerSecondsState] = useState(() => loadTimerSeconds());
+  const [cleanModePref, setCleanModePrefState] = useState<CleanModePref>(() => loadCleanMode());
   const endTurnConfirmUntilRef = useRef(0);
 
   // Références lues par les callbacks stables (mises à jour après chaque rendu validé)
@@ -457,6 +463,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
     saveTimerSeconds(seconds);
   }, []);
 
+  const setCleanModePref = useCallback((pref: CleanModePref) => {
+    setCleanModePrefState(pref);
+    saveCleanMode(pref);
+  }, []);
+
   const requestEndTurn = useCallback(() => {
     const game = gameRef.current;
     if (game.phase !== 'MARINES' || game.isAnimating) return;
@@ -672,6 +683,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       skippingAi,
       timerEnabled,
       timerSeconds,
+      cleanModePref,
       dispatch,
       notify,
       undo,
@@ -682,6 +694,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       abandonMission,
       setTimerEnabled,
       setTimerSeconds,
+      setCleanModePref,
       toggleAudio,
       openOnboarding,
       completeOnboarding,
@@ -730,6 +743,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       skippingAi,
       timerEnabled,
       timerSeconds,
+      cleanModePref,
       dispatch,
       notify,
       undo,
@@ -740,6 +754,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       abandonMission,
       setTimerEnabled,
       setTimerSeconds,
+      setCleanModePref,
       toggleAudio,
       openOnboarding,
       completeOnboarding,
