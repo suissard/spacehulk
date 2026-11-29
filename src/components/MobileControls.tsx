@@ -8,7 +8,7 @@ import {
   getFrontClosedDoor,
   type MarineActionKind,
 } from '../game/actions';
-import { getFrontDoorForMarine, getSelectedMarine } from '../game/board';
+import { getActionableDoorsForMarine, getSelectedMarine } from '../game/board';
 import {
   getMeleeWinChance,
   getOverwatchHitChance,
@@ -89,7 +89,7 @@ function ControlAccordionSection({
 }
 
 export function MobileControls() {
-  const { state, dispatch, notify, canUndo, undo, requestEndTurn } = useGame();
+  const { state, dispatch, notify, canUndo, undo, requestEndTurn, requestToggleDoor } = useGame();
   const [openGroup, setOpenGroup] = useState<ControlAccordionId | null>('combat');
   const m = getSelectedMarine(state);
 
@@ -105,7 +105,8 @@ export function MobileControls() {
   const unit = inReaction ? 'PC' : 'PA';
   const pa = (kind: MarineActionKind) => `${getActionCost(kind)} ${unit}`;
 
-  const frontDoor = canAct ? getFrontDoorForMarine(state, m) : null;
+  const actionableDoors = canAct ? getActionableDoorsForMarine(state, m) : [];
+  const frontDoor = actionableDoors[0] ?? null;
   const meleeTarget = canAct ? getMeleeTargetForMarine(state, m) : null;
   const visibleStealers = canAct ? getVisibleStealersForMarine(state, m) : [];
   const squadApLeft = getSquadRemainingAp(state);
@@ -450,18 +451,30 @@ export function MobileControls() {
               type="button"
               aria-disabled={doorUnavailable}
               aria-label={`${
-                frontDoor ? (frontDoor.door.open ? 'Fermer la porte' : 'Ouvrir la porte') : 'Porte'
+                actionableDoors.length > 1
+                  ? `Choisir parmi ${actionableDoors.length} portes`
+                  : frontDoor
+                    ? frontDoor.door.open
+                      ? 'Fermer la porte'
+                      : 'Ouvrir la porte'
+                    : 'Porte'
               }, ${pa('DOOR')}, raccourci E`}
-              onClick={() =>
-                runOrExplain('DOOR', doorUnavailable, () =>
-                  dispatch({ type: 'TOGGLE_DOOR', doorKey: null }),
-                )
-              }
+              onClick={() => runOrExplain('DOOR', doorUnavailable, requestToggleDoor)}
               className="tac-btn tac-btn-cyan"
-              data-tooltip={`Ouvrir ou fermer la porte blindée devant le Terminator (${pa('DOOR')}) [E]`}
+              data-tooltip={
+                actionableDoors.length > 1
+                  ? `Choisir quelle porte blindée actionner (${actionableDoors.length} à portée, ${pa('DOOR')}) [E]`
+                  : `Ouvrir ou fermer la porte blindée devant le Terminator (${pa('DOOR')}) [E]`
+              }
             >
               <span className="text-xs font-bold leading-none">
-                {frontDoor ? (frontDoor.door.open ? '🚪 Fermer' : '🚪 Ouvrir') : '🚪 Porte'}
+                {actionableDoors.length > 1
+                  ? `🚪 Portes (${actionableDoors.length})`
+                  : frontDoor
+                    ? frontDoor.door.open
+                      ? '🚪 Fermer'
+                      : '🚪 Ouvrir'
+                    : '🚪 Porte'}
               </span>
               <span className="text-[11px] text-cyan-100">{pa('DOOR')}</span>
             </button>

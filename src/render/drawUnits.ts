@@ -172,6 +172,7 @@ export function drawTerminator(
   reducedMotion = false,
   sprites: UnitSpriteStore = getUnitSpriteStore(),
   variantKey?: string | null,
+  cleanMode = false,
 ): void {
   const cx = (rx + 0.5) * tileSize;
   const cy = (ry + 0.5) * tileSize;
@@ -242,23 +243,25 @@ export function drawTerminator(
       ctx.drawImage(frame, -half, -half, rect.size, rect.size);
     }
 
-    // Pastille d'initiale (coin supérieur gauche) pour préserver l'identification sans masquer le sprite
-    const codeBadgeR = Math.max(4, tileSize * 0.14);
-    const codeX = -tileSize * 0.34;
-    const codeY = -tileSize * 0.34;
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-    ctx.strokeStyle = ROLE_COLORS[m.role] ?? '#fca5a5';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.arc(codeX, codeY, codeBadgeR, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    // Pastille d'initiale (coin supérieur gauche) — masquée en mode épuré (visible dans SquadBar)
+    if (!cleanMode) {
+      const codeBadgeR = Math.max(4, tileSize * 0.14);
+      const codeX = -tileSize * 0.34;
+      const codeY = -tileSize * 0.34;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+      ctx.strokeStyle = ROLE_COLORS[m.role] ?? '#fca5a5';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(codeX, codeY, codeBadgeR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
 
-    ctx.fillStyle = '#ffffff';
-    ctx.font = `bold ${Math.max(6, Math.floor(codeBadgeR * 1.3))}px Orbitron`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(m.code, codeX, codeY + 0.5);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `bold ${Math.max(6, Math.floor(codeBadgeR * 1.3))}px Orbitron`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(m.code, codeX, codeY + 0.5);
+    }
   } else {
     // Repli procédural : armure Terminator Blood Angels + flèche directionnelle + initiale centrée
     ctx.fillStyle = m.isFlamer ? '#c2410c' : '#b91c1c';
@@ -281,17 +284,19 @@ export function drawTerminator(
     ctx.fill();
     ctx.restore();
 
-    // Initiale du Marine (L, Z, G, D, N)
-    ctx.fillStyle = '#ffffff';
-    ctx.font = `bold ${Math.max(9, Math.floor(tileSize * 0.34))}px Orbitron`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(m.code, 0, 1);
+    // Initiale du Marine (L, Z, G, D, N) — masquée en mode épuré
+    if (!cleanMode) {
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `bold ${Math.max(9, Math.floor(tileSize * 0.34))}px Orbitron`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(m.code, 0, 1);
+    }
   }
 
-  // Pictogramme d'équipement (coin inférieur gauche)
+  // Pictogramme d'équipement (coin inférieur gauche) — masqué en mode épuré
   const glyph = ROLE_GLYPHS[m.role];
-  if (glyph && tileSize >= 18) {
+  if (!cleanMode && glyph && tileSize >= 18) {
     const gr = Math.max(4, tileSize * 0.13);
     const gx = -tileSize * 0.34;
     const gy = tileSize * 0.32;
@@ -321,9 +326,10 @@ export function drawTerminator(
   }
 
   // Pastille d'état accessible (couleur + lettre : !, A, G, C)
+  // En mode épuré, seul le porteur du C.A.T. (objectif de mission) garde un repère discret.
   const statusInfo = getMarineStatusInfo(m);
-  if (statusInfo.canvasColor) {
-    const badgeR = Math.max(6, tileSize * 0.2);
+  if (statusInfo.canvasColor && (!cleanMode || m.hasCat)) {
+    const badgeR = cleanMode ? Math.max(4, tileSize * 0.14) : Math.max(6, tileSize * 0.2);
     const bx = r * 0.78;
     const by = -r * 0.78;
     ctx.fillStyle = statusInfo.canvasColor;
@@ -334,7 +340,7 @@ export function drawTerminator(
     ctx.fill();
     ctx.stroke();
 
-    if (statusInfo.canvasSymbol && tileSize >= 18) {
+    if (!cleanMode && statusInfo.canvasSymbol && tileSize >= 18) {
       ctx.fillStyle = '#ffffff';
       ctx.font = `bold ${Math.max(7, Math.floor(badgeR * 1.25))}px Orbitron`;
       ctx.textAlign = 'center';
@@ -351,6 +357,7 @@ export function drawTargetBadges(
   state: GameState,
   anim: RenderAnimState,
   tileSize: number,
+  cleanMode = false,
 ): void {
   const selMarine = getSelectedMarine(state);
   if (!selMarine || !canMarineAct(state)) return;
@@ -417,23 +424,25 @@ export function drawTargetBadges(
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Badge de probabilité
-      const py = pos.y * tileSize - 2;
-      const fontSize = Math.max(8, Math.floor(tileSize * 0.28));
-      ctx.font = `bold ${fontSize}px Orbitron`;
-      const tw = ctx.measureText(badgeText).width + 6;
-      const th = fontSize + 4;
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
-      ctx.strokeStyle = badgeColor;
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.roundRect(cx - tw / 2, py - th / 2, tw, th, 4);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#ffffff';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(badgeText, cx, py + 0.5);
+      // Badge de probabilité (masqué en mode épuré pour ne pas recouvrir les cases voisines)
+      if (!cleanMode) {
+        const py = pos.y * tileSize - 2;
+        const fontSize = Math.max(8, Math.floor(tileSize * 0.28));
+        ctx.font = `bold ${fontSize}px Orbitron`;
+        const tw = ctx.measureText(badgeText).width + 6;
+        const th = fontSize + 4;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+        ctx.strokeStyle = badgeColor;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.roundRect(cx - tw / 2, py - th / 2, tw, th, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(badgeText, cx, py + 0.5);
+      }
       ctx.restore();
     }
   }
@@ -453,13 +462,14 @@ export function renderGameCanvas(
   if (!state.grid || state.grid.length === 0) return;
 
   const reducedMotion = overlay?.reducedMotion ?? false;
+  const cleanMode = overlay?.cleanMode ?? false;
   ctx.clearRect(0, 0, canvasWidth, canvasHeight);
   ctx.save();
   const visuals = overlay?.visuals ?? createVisualTimeline();
   applyShakeTransform(ctx, visuals, now, reducedMotion);
 
   const threats: AllEnemyThreats =
-    state.showEnemyRange && state.started
+    state.showEnemyRange && state.started && !cleanMode
       ? selectEnemyThreats(state)
       : {
           stealerTiles: new Set<string>(),
@@ -502,14 +512,15 @@ export function renderGameCanvas(
       reducedMotion,
       sprites,
       variantKey,
+      cleanMode,
     );
   }
 
   // 8b. Réticules et badges de pourcentage au-dessus des cibles valides
-  drawTargetBadges(ctx, state, anim, tileSize);
+  drawTargetBadges(ctx, state, anim, tileSize, cleanMode);
 
   // 9. Effets visuels animés & retour de clic plateau
-  drawEffects(ctx, visuals.effects, tileSize, now);
+  drawEffects(ctx, visuals.effects, tileSize, now, cleanMode);
   drawClickFeedback(ctx, overlay?.clickFeedback ?? null, tileSize, now, reducedMotion);
 
   ctx.restore();

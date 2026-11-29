@@ -115,6 +115,14 @@ export const MISSIONS: MissionDef[] = [
     squad: { N: 'LIBRARIAN' },
     winTarget: 1,
     catPos: { x: 14, y: 6 },
+    extractionZone: [
+      { x: 1, y: 5 },
+      { x: 2, y: 5 },
+      { x: 1, y: 6 },
+      { x: 2, y: 6 },
+      { x: 1, y: 7 },
+      { x: 2, y: 7 },
+    ],
     map: [
       [0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 5, 0, 0],
       [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0],

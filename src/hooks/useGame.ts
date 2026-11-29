@@ -10,6 +10,11 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import {
+  getActionableDoorsForMarine,
+  getSelectedMarine,
+  type ActionableDoor,
+} from '../game/board';
 import { createInitialState } from '../game/engine';
 import { getProceduralMission } from '../game/missions';
 import { RULES } from '../game/rules';
@@ -40,13 +45,16 @@ import {
 } from '../render/sprites';
 import {
   loadAiSpeed,
+  loadCleanMode,
   loadTimerEnabled,
   loadTimerSeconds,
   nextAiSpeed,
   saveAiSpeed,
+  saveCleanMode,
   saveTimerEnabled,
   saveTimerSeconds,
   type AiSpeed,
+  type CleanModePref,
 } from '../utils/preferences';
 import {
   getMissionProgressKey,
@@ -128,6 +136,7 @@ interface GameContextValue {
   showMissions: boolean;
   showPaint: boolean;
   showRules: boolean;
+  showSettings: boolean;
   showLog: boolean;
   showEndModal: boolean;
   canReopenEndModal: boolean;
@@ -140,6 +149,8 @@ interface GameContextValue {
   skippingAi: boolean;
   timerEnabled: boolean;
   timerSeconds: number;
+  cleanModePref: CleanModePref;
+  doorPickerChoices: ActionableDoor[] | null;
   dispatch: (action: GameAction) => void;
   notify: (text: string, tone?: ToastTone) => void;
   undo: () => void;
@@ -147,9 +158,14 @@ interface GameContextValue {
   cycleAiSpeed: () => void;
   skipAiTurn: () => void;
   requestEndTurn: () => void;
+  requestToggleDoor: () => void;
+  openDoorPicker: (choices: ActionableDoor[]) => void;
+  closeDoorPicker: () => void;
+  selectDoorFromPicker: (doorKey: string) => void;
   abandonMission: () => void;
   setTimerEnabled: (enabled: boolean) => void;
   setTimerSeconds: (seconds: number) => void;
+  setCleanModePref: (pref: CleanModePref) => void;
   toggleAudio: () => void;
   openOnboarding: () => void;
   completeOnboarding: (openMissionPicker?: boolean) => void;
@@ -161,6 +177,8 @@ interface GameContextValue {
   applySquadEditorConfig: (nextPaint: SquadPaintConfig, nextLoadouts: SquadLoadoutMap | null) => void;
   openRules: () => void;
   closeRules: () => void;
+  openSettings: () => void;
+  closeSettings: () => void;
   openLog: () => void;
   closeLog: () => void;
   dismissEndModal: () => void;
@@ -217,6 +235,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [paintTargetMission, setPaintTargetMission] = useState<MissionDef | null>(null);
   const paintReturnToRef = useRef<'missions' | 'onboarding' | null>(null);
   const [showRules, setShowRules] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [showLog, setShowLog] = useState(false);
   const [endDismissed, setEndDismissed] = useState(false);
 
@@ -226,6 +245,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [skippingAi, setSkippingAi] = useState(false);
   const [timerEnabled, setTimerEnabledState] = useState(() => loadTimerEnabled());
   const [timerSeconds, setTimerSecondsState] = useState(() => loadTimerSeconds());
+  const [cleanModePref, setCleanModePrefState] = useState<CleanModePref>(() => loadCleanMode());
+  const [doorPickerChoices, setDoorPickerChoices] = useState<ActionableDoor[] | null>(null);
   const endTurnConfirmUntilRef = useRef(0);
 
   // Références lues par les callbacks stables (mises à jour après chaque rendu validé)
@@ -236,7 +257,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
     progressionRef.current = progression;
   }, [paused, store.game, progression]);
 
-  const modalOpen = showOnboarding || showMissions || showPaint || showRules || showLog;
+  const modalOpen =
+    showOnboarding || showMissions || showPaint || showRules || showSettings || showLog;
   const halted = paused || modalOpen || !docVisible;
 
   // Clés de cache précalculées (hors boucle rAF) et préchargement des variantes par équipement + chapitre
@@ -468,6 +490,44 @@ export function GameProvider({ children }: { children: ReactNode }) {
     saveTimerSeconds(seconds);
   }, []);
 
+  // Fermer automatiquement le sélecteur de porte si l'état du jeu change
+  useEffect(() => {
+    setDoorPickerChoices(null);
+  }, [store.game]);
+
+  const setCleanModePref = useCallback((pref: CleanModePref) => {
+    setCleanModePrefState(pref);
+    saveCleanMode(pref);
+  }, []);
+
+  const openDoorPicker = useCallback((choices: ActionableDoor[]) => {
+    setDoorPickerChoices(choices.length > 0 ? choices : null);
+  }, []);
+
+  const closeDoorPicker = useCallback(() => {
+    setDoorPickerChoices(null);
+  }, []);
+
+  const selectDoorFromPicker = useCallback(
+    (doorKey: string) => {
+      setDoorPickerChoices(null);
+      dispatch({ type: 'TOGGLE_DOOR', doorKey });
+    },
+    [dispatch],
+  );
+
+  const requestToggleDoor = useCallback(() => {
+    const game = gameRef.current;
+    const sel = getSelectedMarine(game);
+    const doors = getActionableDoorsForMarine(game, sel);
+    if (doors.length > 1) {
+      setDoorPickerChoices(doors);
+      return;
+    }
+    setDoorPickerChoices(null);
+    dispatch({ type: 'TOGGLE_DOOR', doorKey: doors.length === 1 ? doors[0].key : null });
+  }, [dispatch]);
+
   const requestEndTurn = useCallback(() => {
     const game = gameRef.current;
     if (game.phase !== 'MARINES' || game.isAnimating) return;
@@ -668,6 +728,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const closeMissions = useCallback(() => setShowMissions(false), []);
   const openRules = useCallback(() => setShowRules(true), []);
   const closeRules = useCallback(() => setShowRules(false), []);
+  const openSettings = useCallback(() => setShowSettings(true), []);
+  const closeSettings = useCallback(() => setShowSettings(false), []);
   const openLog = useCallback(() => setShowLog(true), []);
   const closeLog = useCallback(() => setShowLog(false), []);
   const dismissEndModal = useCallback(() => setEndDismissed(true), []);
@@ -696,6 +758,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       showMissions,
       showPaint,
       showRules,
+      showSettings,
       showLog,
       showEndModal,
       canReopenEndModal,
@@ -706,6 +769,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       skippingAi,
       timerEnabled,
       timerSeconds,
+      cleanModePref,
+      doorPickerChoices,
       dispatch,
       notify,
       undo,
@@ -713,9 +778,14 @@ export function GameProvider({ children }: { children: ReactNode }) {
       cycleAiSpeed,
       skipAiTurn,
       requestEndTurn,
+      requestToggleDoor,
+      openDoorPicker,
+      closeDoorPicker,
+      selectDoorFromPicker,
       abandonMission,
       setTimerEnabled,
       setTimerSeconds,
+      setCleanModePref,
       toggleAudio,
       openOnboarding,
       completeOnboarding,
@@ -727,6 +797,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       applySquadEditorConfig,
       openRules,
       closeRules,
+      openSettings,
+      closeSettings,
       openLog,
       closeLog,
       dismissEndModal,
@@ -755,6 +827,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       showMissions,
       showPaint,
       showRules,
+      showSettings,
       showLog,
       showEndModal,
       canReopenEndModal,
@@ -765,6 +838,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       skippingAi,
       timerEnabled,
       timerSeconds,
+      cleanModePref,
+      doorPickerChoices,
       dispatch,
       notify,
       undo,
@@ -772,9 +847,14 @@ export function GameProvider({ children }: { children: ReactNode }) {
       cycleAiSpeed,
       skipAiTurn,
       requestEndTurn,
+      requestToggleDoor,
+      openDoorPicker,
+      closeDoorPicker,
+      selectDoorFromPicker,
       abandonMission,
       setTimerEnabled,
       setTimerSeconds,
+      setCleanModePref,
       toggleAudio,
       openOnboarding,
       completeOnboarding,
@@ -786,6 +866,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       applySquadEditorConfig,
       openRules,
       closeRules,
+      openSettings,
+      closeSettings,
       openLog,
       closeLog,
       dismissEndModal,

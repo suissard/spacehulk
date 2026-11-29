@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { computeDifficultyProfile } from '../game/generator';
 import { CLASSIC_MISSIONS, getProceduralMission } from '../game/missions';
 import { LOADOUT_CATALOG, resolveSquadTemplates } from '../game/squad';
@@ -13,10 +13,12 @@ import { useGame } from '../hooks/useGame';
 import { formatTextWithTerminatorNames } from '../paint/storage';
 import { TIMER_PRESETS, formatTimerPreset } from '../utils/preferences';
 import {
+  buildProceduralMissionDropdownOptions,
   formatCompletionDate,
   getClassicProgressKey,
   getCompletedLevelsCount,
   getCompletedTutorialsCount,
+  getNextUncompletedMission,
   getProceduralProgressKey,
   getTutorialProgressKey,
   type MissionCompletionRecord,
@@ -67,6 +69,11 @@ export function MissionsDialog() {
     setTimerSeconds,
   } = useGame();
 
+  const nextUncompleted = useMemo(
+    () => getNextUncompletedMission(progression),
+    [progression],
+  );
+
   const [tab, setTab] = useState<PickerTab>(() => {
     if (state.started && state.mission.isTutorial) return 'tutorial';
     if (state.started && !state.mission.isProcedural) return 'classic';
@@ -87,11 +94,29 @@ export function MissionsDialog() {
       : 0,
   );
   const [procNumber, setProcNumber] = useState(() =>
-    state.mission.isProcedural && state.mission.missionNumber ? state.mission.missionNumber : 1,
+    state.started && state.mission.isProcedural && state.mission.missionNumber
+      ? state.mission.missionNumber
+      : nextUncompleted,
   );
   const [seedInput, setSeedInput] = useState(() => String(procNumber));
   const [pageStart, setPageStart] = useState(() =>
     Math.floor((procNumber - 1) / PAGE_SIZE) * PAGE_SIZE + 1,
+  );
+
+  const prevShowMissionsRef = useRef(showMissions);
+  useEffect(() => {
+    const justOpened = showMissions && !prevShowMissionsRef.current;
+    prevShowMissionsRef.current = showMissions;
+    if (justOpened && !state.started) {
+      setProcNumber(nextUncompleted);
+      setSeedInput(String(nextUncompleted));
+      setPageStart(Math.floor((nextUncompleted - 1) / PAGE_SIZE) * PAGE_SIZE + 1);
+    }
+  }, [showMissions, nextUncompleted, state.started]);
+
+  const dropdownOptions = useMemo(
+    () => buildProceduralMissionDropdownOptions(progression, procNumber),
+    [progression, procNumber],
   );
 
   const selectedTutorialMission = TUTORIAL_MISSIONS[tutorialIdx] ?? TUTORIAL_MISSIONS[0];
@@ -395,6 +420,53 @@ export function MissionsDialog() {
           </div>
         ) : tab === 'procedural' ? (
           <div className="space-y-2.5">
+            {/* Prochaine mission non terminée + menu déroulant d'accès direct */}
+            <div className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg bg-slate-900/85 border border-[var(--border-default)]">
+              <button
+                type="button"
+                onClick={() => handleSelectProcedural(nextUncompleted)}
+                className={`min-h-[40px] px-2.5 py-1 rounded-lg border text-xs font-orbitron font-bold cursor-pointer transition ${
+                  procNumber === nextUncompleted
+                    ? 'bg-amber-950/90 border-amber-400 text-amber-200'
+                    : 'bg-slate-800 hover:bg-slate-700 border-amber-500/60 text-amber-300'
+                }`}
+              >
+                ★ Prochaine mission : #{nextUncompleted}
+              </button>
+
+              <div className="flex items-center gap-1.5 flex-1 min-w-[180px] justify-end">
+                <label
+                  htmlFor="mission-quick-select"
+                  className="text-xs font-semibold text-[var(--text-muted)] shrink-0"
+                >
+                  Aller à :
+                </label>
+                <select
+                  id="mission-quick-select"
+                  aria-label="Choisir une mission procédurale dans la liste"
+                  value={String(procNumber)}
+                  onChange={(e) => {
+                    const parsed = Number.parseInt(e.target.value, 10);
+                    if (!Number.isNaN(parsed)) {
+                      handleSelectProcedural(parsed);
+                    }
+                  }}
+                  className="min-h-[40px] max-w-[240px] flex-1 rounded-lg bg-slate-950 border border-[var(--border-strong)] px-2.5 text-xs font-semibold text-[var(--text-primary)] cursor-pointer"
+                >
+                  {dropdownOptions.map((opt) => (
+                    <option key={opt.missionNumber} value={String(opt.missionNumber)}>
+                      #{opt.missionNumber} —{' '}
+                      {opt.completed
+                        ? '✓ Réussie'
+                        : opt.isNextUncompleted
+                          ? '★ Prochaine mission'
+                          : 'Non réussie'}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
             {/* Saisie directe de numéro de mission + raccourcis de palier */}
             <form
               onSubmit={handleSeedSubmit}

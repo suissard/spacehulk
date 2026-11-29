@@ -8,9 +8,11 @@ import { MobileControls } from './components/MobileControls';
 import { OnboardingDialog } from './components/OnboardingDialog';
 import { PaintWorkshopDialog } from './components/PaintWorkshopDialog';
 import { RulesDialog } from './components/RulesDialog';
+import { SettingsDialog } from './components/SettingsDialog';
 import { SquadBar } from './components/SquadBar';
 import { GameProvider, useGame } from './hooks/useGame';
 import { useKeyboard } from './hooks/useKeyboard';
+import { PwaProvider } from './pwa/usePwa';
 
 function SpaceHulkShell() {
   const {
@@ -20,11 +22,16 @@ function SpaceHulkShell() {
     showMissions,
     showPaint,
     showRules,
+    showSettings,
     showLog,
     showEndModal,
+    doorPickerChoices,
     undo,
     togglePause,
     requestEndTurn,
+    requestToggleDoor,
+    selectDoorFromPicker,
+    closeDoorPicker,
   } = useGame();
 
   useKeyboard({
@@ -37,14 +44,25 @@ function SpaceHulkShell() {
           ? 'REACTION_CP'
           : 'REACTION_OVERWATCH'
         : null,
-    disabled: showOnboarding || showMissions || showPaint || showRules || showLog || showEndModal,
+    disabled:
+      showOnboarding ||
+      showMissions ||
+      showPaint ||
+      showRules ||
+      showSettings ||
+      showLog ||
+      showEndModal,
     targetMode: state.targetMode,
     marines: state.marines,
     selectedMarineId: state.selectedMarineId,
+    doorPickerChoices,
     dispatch,
     onUndo: undo,
     onTogglePause: togglePause,
     onEndTurn: requestEndTurn,
+    onRequestToggleDoor: requestToggleDoor,
+    onSelectDoorFromPicker: selectDoorFromPicker,
+    onCloseDoorPicker: closeDoorPicker,
   });
 
   return (
@@ -64,6 +82,7 @@ function SpaceHulkShell() {
       <MissionsDialog />
       <PaintWorkshopDialog />
       <RulesDialog />
+      <SettingsDialog />
       <LogDialog />
       <EndDialog />
       <ButtonTooltips />
@@ -73,9 +92,11 @@ function SpaceHulkShell() {
 
 export function App() {
   return (
-    <GameProvider>
-      <SpaceHulkShell />
-    </GameProvider>
+    <PwaProvider>
+      <GameProvider>
+        <SpaceHulkShell />
+      </GameProvider>
+    </PwaProvider>
   );
 }
 

@@ -114,6 +114,19 @@ export function buildGuaranteedFallbackMission(
         ? `Survivre ${winTarget} tours`
         : textMeta.shortObj;
 
+  const extractionZone: Point[] | undefined =
+    winType === 'CAT_RETRIEVAL'
+      ? (() => {
+          const pts: Point[] = [];
+          for (let y = 0; y < rows; y++) {
+            for (let x = 0; x < cols; x++) {
+              if (grid[y][x] === 4) pts.push({ x, y });
+            }
+          }
+          return pts;
+        })()
+      : undefined;
+
   return {
     id: `proc-${missionNumber}`,
     code: `MISSION #${missionNumber}`,
@@ -123,6 +136,7 @@ export function buildGuaranteedFallbackMission(
     winType,
     winTarget,
     catPos,
+    ...(extractionZone ? { extractionZone } : {}),
     map: grid,
     doors,
     marines,

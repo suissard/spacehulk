@@ -228,3 +228,64 @@ export function formatCompletionDate(iso: string): string {
     return iso.slice(0, 10);
   }
 }
+
+/**
+ * Retourne le plus petit numéro de mission procédurale (>= 1) non présent dans `progression.completed`.
+ * Ignore les missions classiques (`classic:*`).
+ */
+export function getNextUncompletedMission(progression: ProgressionData): number {
+  let n = 1;
+  while (progression.completed[getProceduralProgressKey(n)]) {
+    n += 1;
+  }
+  return n;
+}
+
+export interface ProceduralDropdownOption {
+  missionNumber: number;
+  completed: boolean;
+  isNextUncompleted: boolean;
+}
+
+/**
+ * Construit la liste triée (ordre croissant, sans doublon) des options du menu déroulant
+ * des missions procédurales : inclut les missions de base, toutes les missions déjà réussies,
+ * la prochaine non terminée, et l'éventuelle mission actuellement sélectionnée.
+ */
+export function buildProceduralMissionDropdownOptions(
+  progression: ProgressionData,
+  currentSelected?: number,
+  minBaseCount = 10,
+): ProceduralDropdownOption[] {
+  const nextUncompleted = getNextUncompletedMission(progression);
+  const numbers = new Set<number>();
+
+  const baseMax = Math.max(minBaseCount, nextUncompleted);
+  for (let n = 1; n <= baseMax; n++) {
+    numbers.add(n);
+  }
+
+  for (const [key, rec] of Object.entries(progression.completed)) {
+    if (!key.startsWith('proc:')) continue;
+    const parsed = rec.missionNumber ?? Number.parseInt(key.slice(5), 10);
+    if (Number.isFinite(parsed) && parsed >= 1) {
+      numbers.add(Math.floor(parsed));
+    }
+  }
+
+  if (
+    currentSelected !== undefined &&
+    Number.isFinite(currentSelected) &&
+    currentSelected >= 1
+  ) {
+    numbers.add(Math.floor(currentSelected));
+  }
+
+  return Array.from(numbers)
+    .sort((a, b) => a - b)
+    .map((missionNumber) => ({
+      missionNumber,
+      completed: Boolean(progression.completed[getProceduralProgressKey(missionNumber)]),
+      isNextUncompleted: missionNumber === nextUncompleted,
+    }));
+}

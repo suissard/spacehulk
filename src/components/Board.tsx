@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState, type MouseEvent, type WheelEvent } from 'react';
-import { getSelectedMarine } from '../game/board';
+import { canMarineAct } from '../game/actions';
+import {
+  findHitActionableDoors,
+  getActionableDoorsForMarine,
+  getSelectedMarine,
+} from '../game/board';
 import type { Point } from '../game/types';
 import { useGame } from '../hooks/useGame';
 import { useReducedMotion } from '../hooks/useReducedMotion';
@@ -10,6 +15,7 @@ import {
   clampZoomLevel,
   computeCanvasLayout,
   pointerToTile,
+  pointerToTileFloat,
   type ZoomLevel,
 } from '../render/canvasMetrics';
 import { renderGameCanvas } from '../render/drawUnits';
@@ -20,6 +26,7 @@ import {
   type RenderUiOverlay,
 } from '../render/effects';
 import { preloadSquadTerminatorVariants, preloadUnitSprites } from '../render/sprites';
+import { resolveCleanMode } from '../utils/preferences';
 import { explainCanvasClick, hasTacticalPrompt } from '../utils/uxHelpers';
 import { TacticalPrompts } from './TacticalPrompts';
 import { Toasts } from './Toasts';
@@ -34,11 +41,30 @@ export function Board() {
     turnBanner,
     canReopenEndModal,
     reopenEndModal,
+    cleanModePref,
+    doorPickerChoices,
+    openDoorPicker,
+    closeDoorPicker,
+    selectDoorFromPicker,
     dispatch,
     notify,
   } = useGame();
   const reducedMotion = useReducedMotion();
   const [zoomLevel, setZoomLevel] = useState<ZoomLevel>(0);
+  const [layoutMetrics, setLayoutMetrics] = useState<{ viewportW: number; tileSize: number }>(() => ({
+    viewportW: typeof window !== 'undefined' ? window.innerWidth : 1024,
+    tileSize: 32,
+  }));
+  const [detailsPeek, setDetailsPeek] = useState(false);
+
+  const autoCleanMode = resolveCleanMode(
+    cleanModePref,
+    layoutMetrics.viewportW,
+    layoutMetrics.tileSize,
+  );
+  const effectiveCleanMode = autoCleanMode && !detailsPeek;
+  const cleanModeRef = useRef(effectiveCleanMode);
+  const doorPickerOpenRef = useRef(Boolean(doorPickerChoices && doorPickerChoices.length > 0));
   const wrapperRef = useRef<HTMLElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -95,6 +121,18 @@ export function Board() {
     reducedMotionRef.current = reducedMotion;
   }, [reducedMotion]);
 
+  useEffect(() => {
+    cleanModeRef.current = effectiveCleanMode;
+  }, [effectiveCleanMode]);
+
+  useEffect(() => {
+    doorPickerOpenRef.current = Boolean(doorPickerChoices && doorPickerChoices.length > 0);
+  }, [doorPickerChoices]);
+
+  useEffect(() => {
+    setDetailsPeek(false);
+  }, [cleanModePref]);
+
   // Dimensionnement responsive HiDPI du canvas selon la taille de la grille
   useEffect(() => {
     const resize = () => {
@@ -119,6 +157,11 @@ export function Board() {
       tileSizeRef.current = layout.tileSize;
       dprRef.current = layout.dpr;
       cssSizeRef.current = { width: layout.cssWidth, height: layout.cssHeight };
+      setLayoutMetrics((prev) =>
+        prev.viewportW === window.innerWidth && prev.tileSize === layout.tileSize
+          ? prev
+          : { viewportW: window.innerWidth, tileSize: layout.tileSize },
+      );
 
       canvas.width = layout.backingWidth;
       canvas.height = layout.backingHeight;
@@ -190,6 +233,8 @@ export function Board() {
           overlay.hoverTile = hoverTileRef.current;
           overlay.clickFeedback = clickFeedbackRef.current;
           overlay.reducedMotion = rm;
+          overlay.cleanMode = cleanModeRef.current;
+          overlay.doorPickerOpen = doorPickerOpenRef.current;
           overlay.terminatorVariantKeys = variantKeysRef.current;
           overlay.visuals = visualsRef.current;
 
@@ -211,6 +256,32 @@ export function Board() {
     rafId = window.requestAnimationFrame(loop);
     return () => window.cancelAnimationFrame(rafId);
   }, []);
+
+  const getTileFloatFromPointer = (e: MouseEvent<HTMLCanvasElement>): Point | null => {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    const dpr = dprRef.current;
+    const cssW = cssSizeRef.current.width || canvas.width / dpr;
+    const cssH = cssSizeRef.current.height || canvas.height / dpr;
+    return pointerToTileFloat(
+      e.clientX,
+      e.clientY,
+      {
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height,
+        clientLeft: canvas.clientLeft,
+        clientTop: canvas.clientTop,
+        clientWidth: canvas.clientWidth,
+        clientHeight: canvas.clientHeight,
+      },
+      cssW,
+      cssH,
+      tileSizeRef.current,
+    );
+  };
 
   const getTileFromPointer = (e: MouseEvent<HTMLCanvasElement>): Point | null => {
     const canvas = canvasRef.current;
@@ -293,10 +364,100 @@ export function Board() {
       suppressClickRef.current = false;
       return;
     }
-    const pt = getTileFromPointer(e);
-    if (!pt) return;
+    const floatPt = getTileFloatFromPointer(e);
+    if (!floatPt) return;
+    const pt = { x: Math.floor(floatPt.x), y: Math.floor(floatPt.y) };
     const now = Date.now();
-    const diag = explainCanvasClick(stateRef.current, pt.x, pt.y);
+    const current = stateRef.current;
+    const sel = getSelectedMarine(current);
+
+    // 1. Si le sélecteur de porte est ouvert, un clic/toucher sur une porte proposée l'actionne
+    if (doorPickerChoices && doorPickerChoices.length > 0) {
+      const hitInPicker = findHitActionableDoors(floatPt.x, floatPt.y, doorPickerChoices, 0.55);
+      if (hitInPicker.length >= 1) {
+        clickFeedbackRef.current = {
+          x: pt.x,
+          y: pt.y,
+          accepted: true,
+          start: now,
+          expires: now + 380,
+        };
+        selectDoorFromPicker(hitInPicker[0].key);
+        return;
+      }
+      const tileMatches = doorPickerChoices.filter(
+        ({ door }) =>
+          (door.x1 === pt.x && door.y1 === pt.y) || (door.x2 === pt.x && door.y2 === pt.y),
+      );
+      if (tileMatches.length === 1) {
+        clickFeedbackRef.current = {
+          x: pt.x,
+          y: pt.y,
+          accepted: true,
+          start: now,
+          expires: now + 380,
+        };
+        selectDoorFromPicker(tileMatches[0].key);
+        return;
+      }
+      closeDoorPicker();
+    }
+
+    // 2. Hit-testing direct sur l'arête dessinée d'une porte actionnable (alignement rendu ↔ interaction)
+    if (canMarineAct(current) && sel && !current.targetMode && !current.placement) {
+      const actionableDoors = getActionableDoorsForMarine(current, sel);
+      if (actionableDoors.length > 0) {
+        const edgeHits = findHitActionableDoors(floatPt.x, floatPt.y, actionableDoors, 0.32);
+        if (edgeHits.length === 1) {
+          clickFeedbackRef.current = {
+            x: pt.x,
+            y: pt.y,
+            accepted: true,
+            start: now,
+            expires: now + 380,
+          };
+          dispatch({ type: 'TOGGLE_DOOR', doorKey: edgeHits[0].key });
+          return;
+        }
+        if (edgeHits.length > 1) {
+          clickFeedbackRef.current = {
+            x: pt.x,
+            y: pt.y,
+            accepted: true,
+            start: now,
+            expires: now + 380,
+          };
+          openDoorPicker(edgeHits);
+          return;
+        }
+      }
+    }
+
+    // 3. Diagnostic et résolution par case (inclut le cas des portes ambiguës bordant la case)
+    const diag = explainCanvasClick(current, pt.x, pt.y);
+    if (diag.doorChoices && diag.doorChoices.length > 1) {
+      clickFeedbackRef.current = {
+        x: pt.x,
+        y: pt.y,
+        accepted: true,
+        start: now,
+        expires: now + 380,
+      };
+      openDoorPicker(diag.doorChoices);
+      return;
+    }
+    if (diag.doorChoices && diag.doorChoices.length === 1) {
+      clickFeedbackRef.current = {
+        x: pt.x,
+        y: pt.y,
+        accepted: true,
+        start: now,
+        expires: now + 380,
+      };
+      dispatch({ type: 'TOGGLE_DOOR', doorKey: diag.doorChoices[0].key });
+      return;
+    }
+
     clickFeedbackRef.current = {
       x: pt.x,
       y: pt.y,
@@ -345,6 +506,32 @@ export function Board() {
           }`}
         />
       </div>
+
+      {/* Bouton rapide « Détails » quand le mode épuré est actif (permet d'afficher temporairement toutes les pastilles/portées) */}
+      {autoCleanMode && (
+        <button
+          type="button"
+          onClick={() => setDetailsPeek((v) => !v)}
+          aria-pressed={detailsPeek}
+          aria-label={
+            detailsPeek
+              ? 'Revenir au mode épuré (masquer les pastilles secondaires)'
+              : 'Afficher les détails du plateau (initiales, coûts PA, portées Xenos)'
+          }
+          data-tooltip={
+            detailsPeek
+              ? 'Revenir à la vue épurée du plateau'
+              : 'Afficher temporairement les pastilles, coûts en PA et portées ennemies'
+          }
+          className={`absolute bottom-2.5 left-2.5 z-20 min-h-[36px] px-2.5 py-1 rounded-xl border shadow-xl backdrop-blur-sm font-orbitron text-[11px] font-bold cursor-pointer ${
+            detailsPeek
+              ? 'bg-amber-950/90 border-amber-400 text-amber-200'
+              : 'bg-slate-900/90 border-[var(--border-strong)] text-[var(--text-secondary)] hover:text-white'
+          }`}
+        >
+          {detailsPeek ? '👁 Épuré' : '👁 Détails'}
+        </button>
+      )}
 
       {/* Contrôles de zoom/dézoom (3 crans) */}
       <div
@@ -411,7 +598,10 @@ export function Board() {
       <TacticalPrompts />
 
       {/* Bannière de transition de tour (temporaire) */}
-      {turnBanner && state.targetMode !== 'FLAMER' && !hasTacticalPrompt(state) && (
+      {turnBanner &&
+        state.targetMode !== 'FLAMER' &&
+        !hasTacticalPrompt(state) &&
+        !(doorPickerChoices && doorPickerChoices.length > 0) && (
         <div
           key={turnBanner.id}
           role="status"

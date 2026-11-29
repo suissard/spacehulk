@@ -181,6 +181,8 @@ export interface MissionDef {
   winType: WinType;
   winTarget: number;
   catPos: Point | null;
+  /** Cases de la zone d'extraction / dépôt (missions `CAT_RETRIEVAL` uniquement). */
+  extractionZone?: Point[];
   map: TileType[][];
   doors: [number, number, number, number][];
   marines: MissionMarineSpawn[];

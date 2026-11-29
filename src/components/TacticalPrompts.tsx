@@ -14,9 +14,53 @@ const BUTTON =
  * Phase de Commandement, ciblage psychique.
  */
 export function TacticalPrompts() {
-  const { state, turnBanner, dispatch } = useGame();
+  const {
+    state,
+    turnBanner,
+    dispatch,
+    doorPickerChoices,
+    selectDoorFromPicker,
+    closeDoorPicker,
+  } = useGame();
   const [coachCollapsed, setCoachCollapsed] = useState(false);
   if (state.phase === 'GAMEOVER' || !state.started) return null;
+
+  if (doorPickerChoices && doorPickerChoices.length > 0) {
+    const costUnit = state.reaction?.stage === 'CP' ? 'PC' : 'PA';
+    return (
+      <div
+        role="region"
+        aria-label="Sélection de porte blindée"
+        className={`${PANEL} bg-cyan-950/95 border-cyan-400 text-cyan-50`}
+      >
+        <span className="text-xs sm:text-sm font-bold leading-tight">
+          🚪 Plusieurs portes sont à portée ({RULES.marineCosts.door} {costUnit}) : choisissez
+          laquelle actionner ou touchez-la sur le plateau.
+        </span>
+        <div className="flex flex-wrap gap-1.5 justify-end">
+          {doorPickerChoices.map((opt, idx) => (
+            <button
+              key={opt.key}
+              type="button"
+              onClick={() => selectDoorFromPicker(opt.key)}
+              data-tooltip={`${opt.actionLabel} — ${opt.label} [${idx + 1}]`}
+              className={`${BUTTON} bg-cyan-800 hover:bg-cyan-700 border-cyan-200`}
+            >
+              [{idx + 1}] {opt.actionLabel} · {opt.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={closeDoorPicker}
+            data-tooltip="Fermer la sélection de porte [Échap]"
+            className={`${BUTTON} bg-slate-900 hover:bg-slate-800 border-cyan-300/60`}
+          >
+            Annuler
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   const placement = state.placement;
   if (placement) {

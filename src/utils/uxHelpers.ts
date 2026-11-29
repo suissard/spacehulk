@@ -1,10 +1,12 @@
 import {
   DIR_DX,
   DIR_DY,
+  getActionableDoorsTouchingTile,
   getDoorBetween,
   getSelectedMarine,
   inBounds,
   sameSection,
+  type ActionableDoor,
 } from '../game/board';
 import {
   checkFireButton,
@@ -35,6 +37,8 @@ export interface CanvasClickDiagnostic {
   accepted: boolean;
   /** Message de refus à afficher (null si accepté ou si le moteur émet déjà son propre toast). */
   reason: string | null;
+  /** Portes actionnables touchées par le clic lorsqu'un choix explicite (ou une porte diagonale) est proposé. */
+  doorChoices?: ActionableDoor[];
 }
 
 export type TacticalActionKind =
@@ -153,6 +157,43 @@ export function getSquadRemainingAp(state: Pick<GameState, 'marines'>): number {
   return total;
 }
 
+export type CatRetrievalFocus =
+  | { kind: 'NONE' }
+  | { kind: 'PICKUP_CAT'; catPos: Point; extractionZone: readonly Point[] }
+  | { kind: 'DELIVER_CAT'; carrierId: string; carrierCode: string; extractionZone: readonly Point[] };
+
+/**
+ * Détermine la cible visuelle prioritaire d'une mission `CAT_RETRIEVAL` :
+ * - tant que le C.A.T. est au sol → `PICKUP_CAT` (mettre en avant le colis) ;
+ * - une fois porté par un Terminator vivant → `DELIVER_CAT` (mettre en avant la zone de dépôt) ;
+ * - pour tout autre type de mission → `NONE` (zone ignorée).
+ */
+export function getCatRetrievalFocus(
+  state: Pick<GameState, 'mission' | 'catPos' | 'marines'>,
+): CatRetrievalFocus {
+  if (state.mission.winType !== 'CAT_RETRIEVAL') {
+    return { kind: 'NONE' };
+  }
+  const extractionZone = state.mission.extractionZone ?? [];
+  const carrier = state.marines.find((m) => m.alive && m.hasCat);
+  if (carrier) {
+    return {
+      kind: 'DELIVER_CAT',
+      carrierId: carrier.id,
+      carrierCode: carrier.code,
+      extractionZone,
+    };
+  }
+  if (state.catPos) {
+    return {
+      kind: 'PICKUP_CAT',
+      catPos: state.catPos,
+      extractionZone,
+    };
+  }
+  return { kind: 'NONE' };
+}
+
 export function getObjectiveSummary(
   state: Pick<GameState, 'mission' | 'kills' | 'turn' | 'marines'>,
 ): string {
@@ -164,7 +205,9 @@ export function getObjectiveSummary(
   }
   if (state.mission.winType === 'CAT_RETRIEVAL') {
     const carrier = state.marines.find((m) => m.alive && m.hasCat);
-    return carrier ? `Extraire C.A.T. (${carrier.code}) vers Ouest` : state.mission.shortObj;
+    return carrier
+      ? `Extraire C.A.T. (${carrier.code}) — Porter le C.A.T. vers la zone`
+      : state.mission.shortObj;
   }
   return state.mission.shortObj;
 }
@@ -246,6 +289,15 @@ export function explainCanvasClick(
       return { accepted: true, reason: null };
     case 'NONE':
       break;
+  }
+
+  // Si la case cliquée borde des portes actionnables (ex. porte frontale diagonale ou plusieurs portes ambiguës),
+  // proposer le choix explicite au lieu d'un refus muet.
+  if (!state.targetMode && state.grid[y][x] !== 0) {
+    const touchingDoors = getActionableDoorsTouchingTile(state, sel, x, y);
+    if (touchingDoors.length > 0) {
+      return { accepted: false, reason: null, doorChoices: touchingDoors };
+    }
   }
 
   // Aucun effet : on explique pourquoi.

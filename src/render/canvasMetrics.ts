@@ -86,11 +86,10 @@ export function computeCanvasLayout(
 }
 
 /**
- * Convertit une coordonnée pointeur (`clientX`, `clientY`) en coordonnées de case
- * de la grille, indépendamment du DPR du backing store et d'un éventuel
- * redimensionnement CSS ou bordure du `<canvas>`.
+ * Convertit une coordonnée pointeur (`clientX`, `clientY`) en coordonnées flottantes
+ * en unités de case (permet le hit-testing précis sur les arêtes de portes).
  */
-export function pointerToTile(
+export function pointerToTileFloat(
   clientX: number,
   clientY: number,
   rect: CanvasPointerRect,
@@ -124,8 +123,28 @@ export function pointerToTile(
 
   const scaleX = cssWidth / Math.max(1, contentWidth);
   const scaleY = cssHeight / Math.max(1, contentHeight);
-  const x = Math.floor(((clientX - (rect.left + borderLeft)) * scaleX) / tileSize);
-  const y = Math.floor(((clientY - (rect.top + borderTop)) * scaleY) / tileSize);
+  const x = ((clientX - (rect.left + borderLeft)) * scaleX) / tileSize;
+  const y = ((clientY - (rect.top + borderTop)) * scaleY) / tileSize;
 
+  return { x, y };
+}
+
+/**
+ * Convertit une coordonnée pointeur (`clientX`, `clientY`) en coordonnées de case
+ * de la grille, indépendamment du DPR du backing store et d'un éventuel
+ * redimensionnement CSS ou bordure du `<canvas>`.
+ */
+export function pointerToTile(
+  clientX: number,
+  clientY: number,
+  rect: CanvasPointerRect,
+  cssWidth: number,
+  cssHeight: number,
+  tileSize: number,
+): Point | null {
+  const flt = pointerToTileFloat(clientX, clientY, rect, cssWidth, cssHeight, tileSize);
+  if (!flt) return null;
+  const x = Math.floor(flt.x);
+  const y = Math.floor(flt.y);
   return { x: x === 0 ? 0 : x, y: y === 0 ? 0 : y };
 }

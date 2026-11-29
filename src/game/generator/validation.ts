@@ -281,6 +281,9 @@ export function validateGeneratedMission(
         violations.push(`C.A.T. inaccessible ou trop proche (BFS=${catDist ?? '∞'})`);
       }
     }
+    if (!mission.extractionZone || mission.extractionZone.length === 0) {
+      violations.push("zone d'extraction C.A.T. manquante");
+    }
   }
 
   return {

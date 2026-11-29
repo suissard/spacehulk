@@ -793,6 +793,18 @@ export function synthesizeCandidate(
   const finalBlips = initialBlips.map(transformPoint);
   const finalCatPos = catPos ? transformPoint(catPos) : null;
   const finalPurgeCenter = purgeRoomCenter ? transformPoint(purgeRoomCenter) : null;
+  const extractionZone: Point[] | undefined =
+    winType === 'CAT_RETRIEVAL'
+      ? (() => {
+          const pts: Point[] = [];
+          for (let y = 0; y < rows; y++) {
+            for (let x = 0; x < cols; x++) {
+              if (finalMap[y][x] === 4) pts.push({ x, y });
+            }
+          }
+          return pts;
+        })()
+      : undefined;
 
   // 11. Objectif, limites de tours et textes
   const textMeta = makeMissionTitle(missionNumber, winType, rng);
@@ -840,6 +852,7 @@ export function synthesizeCandidate(
     winType,
     winTarget,
     catPos: finalCatPos,
+    ...(extractionZone ? { extractionZone } : {}),
     map: finalMap,
     doors: finalDoors,
     marines: finalMarines,
