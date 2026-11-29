@@ -16,8 +16,22 @@ import {
   type ActionableDoor,
 } from '../game/board';
 import { createInitialState } from '../game/engine';
+import { computeDifficultyProfile } from '../game/generator';
 import { getProceduralMission } from '../game/missions';
 import { RULES } from '../game/rules';
+import {
+  applyWeaponFinishToPalette,
+  calculateMissionReward,
+  creditCurrency,
+  getPurchasedLoadoutIds,
+  loadEconomy,
+  purchaseShopItem,
+  saveEconomy,
+  type EconomyData,
+  type MissionRewardBreakdown,
+  type PurchaseResult,
+  type WeaponFinishDef,
+} from '../game/shop';
 import {
   loadSquadLoadoutConfig,
   saveSquadLoadoutConfig,
@@ -30,7 +44,9 @@ import {
 } from '../game/tutorial';
 import type { GameAction, GameState, LoadoutId, MissionDef, ToastTone } from '../game/types';
 import { getNewlyUnlockedLoadouts, getUnlockedLoadoutList } from '../game/unlocks';
+import type { ChapterPreset } from '../paint/palette';
 import {
+  cloneSquadPaintConfig,
   getTerminatorConfig,
   getTerminatorNamesByCode,
   loadSquadPaintConfig,
@@ -90,14 +106,6 @@ const END_TURN_CONFIRM_MS = 3000;
 /** Délai de regroupement des écritures de sauvegarde automatique (ms). */
 const AUTOSAVE_DEBOUNCE_MS = 400;
 
-function readOnboardingSeen(): boolean {
-  try {
-    return window.localStorage.getItem(ONBOARDING_STORAGE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
 function writeOnboardingSeen(): void {
   try {
     window.localStorage.setItem(ONBOARDING_STORAGE_KEY, '1');
@@ -123,11 +131,17 @@ export interface LocatorPing {
   marineId: string;
 }
 
+export type AppScreen = 'home' | 'game';
+
 interface GameContextValue {
   state: GameState;
+  activeScreen: AppScreen;
   /** Effets visuels horodatés (tirs, flammes, textes flottants, secousse). */
   visuals: VisualTimeline;
   progression: ProgressionData;
+  economy: EconomyData;
+  purchasedLoadouts: readonly LoadoutId[];
+  lastVictoryReward: MissionRewardBreakdown | null;
   unlockedLoadouts: readonly LoadoutId[];
   newlyUnlockedLoadouts: readonly LoadoutId[];
   paintConfig: SquadPaintConfig;
@@ -140,6 +154,7 @@ interface GameContextValue {
   audioEnabled: boolean;
   showOnboarding: boolean;
   showMissions: boolean;
+  showShop: boolean;
   showPaint: boolean;
   showRules: boolean;
   showSettings: boolean;
@@ -174,11 +189,21 @@ interface GameContextValue {
   setTimerSeconds: (seconds: number) => void;
   setCleanModePref: (pref: CleanModePref) => void;
   toggleAudio: () => void;
+  goHome: () => void;
+  resumeGame: () => void;
   openOnboarding: () => void;
   completeOnboarding: (openMissionPicker?: boolean) => void;
   openMissions: () => void;
   closeMissions: () => void;
-  openPaint: (returnTo?: 'missions' | 'onboarding' | null, targetMission?: MissionDef | null) => void;
+  openShop: () => void;
+  closeShop: () => void;
+  buyShopItem: (itemId: string) => PurchaseResult;
+  equipChapterToSquad: (preset: ChapterPreset) => void;
+  equipWeaponFinishToSquad: (finish: WeaponFinishDef) => void;
+  openPaint: (
+    returnTo?: 'missions' | 'onboarding' | 'shop' | null,
+    targetMission?: MissionDef | null,
+  ) => void;
   closePaint: () => void;
   applyPaintConfig: (next: SquadPaintConfig) => void;
   applySquadEditorConfig: (nextPaint: SquadPaintConfig, nextLoadouts: SquadLoadoutMap | null) => void;
@@ -206,12 +231,15 @@ interface GameContextValue {
 const GameContext = createContext<GameContextValue | null>(null);
 
 export function GameProvider({ children }: { children: ReactNode }) {
-  // Lecture unique au montage : partie sauvegardée et onboarding déjà vu.
+  // Lecture unique au montage : partie sauvegardée.
   const [initialSave] = useState<GameState | null>(() => loadSavedGame());
-  const [initialSeen] = useState(() => readOnboardingSeen());
 
   const [store, rawDispatch] = useReducer(storeReducer, undefined, () =>
     createStore(initialSave ?? createInitialState(0)),
+  );
+
+  const [activeScreen, setActiveScreen] = useState<AppScreen>(() =>
+    initialSave && initialSave.started && initialSave.phase !== 'GAMEOVER' ? 'game' : 'home',
   );
 
   const { audioEnabled, initAudio, playSounds, toggleAudio, updateAmbientTension } = useAudio();
@@ -219,8 +247,15 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const docVisible = useDocumentVisible();
   const [progression, setProgression] = useState<ProgressionData>(() => loadProgression());
   const progressionRef = useRef(progression);
+  const [economy, setEconomy] = useState<EconomyData>(() => loadEconomy());
+  const economyRef = useRef(economy);
+  const purchasedLoadouts = useMemo(() => getPurchasedLoadoutIds(economy), [economy]);
+  const [lastVictoryReward, setLastVictoryReward] = useState<MissionRewardBreakdown | null>(null);
   const [newlyUnlockedLoadouts, setNewlyUnlockedLoadouts] = useState<readonly LoadoutId[]>([]);
-  const unlockedLoadouts = useMemo(() => getUnlockedLoadoutList(progression), [progression]);
+  const unlockedLoadouts = useMemo(
+    () => getUnlockedLoadoutList(progression, purchasedLoadouts),
+    [progression, purchasedLoadouts],
+  );
   const [paintConfig, setPaintConfig] = useState<SquadPaintConfig>(() => loadSquadPaintConfig());
   const [squadLoadouts, setSquadLoadouts] = useState<SquadLoadoutMap | null>(() =>
     loadSquadLoadoutConfig(),
@@ -240,11 +275,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const prevPhaseRef = useRef<string>(store.game.phase);
   const prevTurnRef = useRef<number>(store.game.turn);
 
-  const [showOnboarding, setShowOnboarding] = useState(!initialSeen && !initialSave);
-  const [showMissions, setShowMissions] = useState(initialSeen && !initialSave);
+  const [showOnboarding, setShowOnboarding] = useState(false);
+  const [showMissions, setShowMissions] = useState(false);
+  const [showShop, setShowShop] = useState(false);
   const [showPaint, setShowPaint] = useState(false);
   const [paintTargetMission, setPaintTargetMission] = useState<MissionDef | null>(null);
-  const paintReturnToRef = useRef<'missions' | 'onboarding' | null>(null);
+  const paintReturnToRef = useRef<'missions' | 'onboarding' | 'shop' | null>(null);
   const [showRules, setShowRules] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showLog, setShowLog] = useState(false);
@@ -266,11 +302,18 @@ export function GameProvider({ children }: { children: ReactNode }) {
     pausedRef.current = paused;
     gameRef.current = store.game;
     progressionRef.current = progression;
-  }, [paused, store.game, progression]);
+    economyRef.current = economy;
+  }, [paused, store.game, progression, economy]);
 
   const modalOpen =
-    showOnboarding || showMissions || showPaint || showRules || showSettings || showLog;
-  const halted = paused || modalOpen || !docVisible;
+    showOnboarding ||
+    showMissions ||
+    showShop ||
+    showPaint ||
+    showRules ||
+    showSettings ||
+    showLog;
+  const halted = paused || modalOpen || activeScreen === 'home' || !docVisible;
 
   // Clés de cache précalculées (hors boucle rAF) et préchargement des variantes par équipement + chapitre
   const terminatorVariantKeys = useMemo<Readonly<Record<string, string | null>>>(() => {
@@ -415,7 +458,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     updateAmbientTension(visibleStealers, reducedMotion);
   }, [visibleStealers, reducedMotion, updateAmbientTension]);
 
-  // Enregistrement robuste de la progression en localStorage à chaque victoire
+  // Enregistrement robuste de la progression et des récompenses en localStorage à chaque victoire
   useEffect(() => {
     if (store.game.phase !== 'GAMEOVER') {
       victoryRecordedRef.current = false;
@@ -427,7 +470,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
     const mission = store.game.mission;
     const missionKey = getMissionProgressKey(mission);
     const marinesAlive = store.game.marines.filter((m) => m.alive).length;
+    const squadTotal = store.game.marines.length || 5;
     const prevProg = progressionRef.current;
+    const isFirstClear = !prevProg.completed[missionKey];
     const nextProg = recordMissionVictory(prevProg, {
       missionKey,
       missionNumber: mission.isProcedural ? mission.missionNumber : undefined,
@@ -435,11 +480,31 @@ export function GameProvider({ children }: { children: ReactNode }) {
       kills: store.game.kills,
       marinesAlive,
     });
-    const newly = getNewlyUnlockedLoadouts(prevProg, nextProg);
+    const purchasedIds = getPurchasedLoadoutIds(economyRef.current);
+    const newly = getNewlyUnlockedLoadouts(prevProg, nextProg, purchasedIds);
     progressionRef.current = nextProg;
     saveProgression(nextProg);
     setProgression(nextProg);
     setNewlyUnlockedLoadouts(newly);
+
+    const tier =
+      mission.isProcedural && typeof mission.missionNumber === 'number'
+        ? computeDifficultyProfile(mission.missionNumber).tier
+        : 1;
+    const reward = calculateMissionReward({
+      isTutorial: mission.isTutorial,
+      isProcedural: mission.isProcedural,
+      tier,
+      isFirstClear,
+      kills: store.game.kills,
+      marinesAlive,
+      squadTotal,
+    });
+    const nextEcon = creditCurrency(economyRef.current, reward.total);
+    economyRef.current = nextEcon;
+    saveEconomy(nextEcon);
+    setEconomy(nextEcon);
+    setLastVictoryReward(reward);
   }, [store.game]);
 
   // Sauvegarde automatique de la partie en cours (effacée en fin de partie)
@@ -601,12 +666,46 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const goHome = useCallback(() => {
+    setShowOnboarding(false);
+    setShowMissions(false);
+    setShowShop(false);
+    setShowPaint(false);
+    setShowRules(false);
+    setShowSettings(false);
+    setShowLog(false);
+    setActiveScreen('home');
+  }, []);
+
+  const resumeGame = useCallback(() => {
+    setShowOnboarding(false);
+    setShowMissions(false);
+    setShowShop(false);
+    setShowPaint(false);
+    setShowRules(false);
+    setShowSettings(false);
+    setShowLog(false);
+    setActiveScreen('game');
+  }, []);
+
+  const openShop = useCallback(() => {
+    setShowShop(true);
+  }, []);
+
+  const closeShop = useCallback(() => {
+    setShowShop(false);
+  }, []);
+
   const openPaint = useCallback(
-    (returnTo: 'missions' | 'onboarding' | null = null, targetMission: MissionDef | null = null) => {
+    (
+      returnTo: 'missions' | 'onboarding' | 'shop' | null = null,
+      targetMission: MissionDef | null = null,
+    ) => {
       paintReturnToRef.current = returnTo;
       setPaintTargetMission(targetMission ?? null);
       if (returnTo === 'missions') setShowMissions(false);
       if (returnTo === 'onboarding') setShowOnboarding(false);
+      if (returnTo === 'shop') setShowShop(false);
       setShowPaint(true);
     },
     [],
@@ -619,6 +718,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     paintReturnToRef.current = null;
     if (target === 'missions') setShowMissions(true);
     if (target === 'onboarding') setShowOnboarding(true);
+    if (target === 'shop') setShowShop(true);
   }, []);
 
   const applyPaintConfig = useCallback(
@@ -675,18 +775,67 @@ export function GameProvider({ children }: { children: ReactNode }) {
     [notify, store.game.marines, store.game.started, store.game.phase],
   );
 
+  const buyShopItem = useCallback(
+    (itemId: string): PurchaseResult => {
+      const result = purchaseShopItem(economyRef.current, itemId, progressionRef.current);
+      if (result.ok) {
+        economyRef.current = result.economy;
+        saveEconomy(result.economy);
+        setEconomy(result.economy);
+        notify(`🛒 ${result.message}`, 'success');
+      } else {
+        notify(result.message, 'warning');
+      }
+      return result;
+    },
+    [notify],
+  );
+
+  const equipChapterToSquad = useCallback(
+    (preset: ChapterPreset) => {
+      const next = cloneSquadPaintConfig(paintConfig);
+      for (const code of Object.keys(next.terminators)) {
+        next.terminators[code] = {
+          ...next.terminators[code],
+          palette: { ...preset.palette },
+        };
+      }
+      applyPaintConfig(next);
+      notify(`🎨 Chapitre « ${preset.name} » appliqué à toute l’escouade.`, 'success');
+    },
+    [applyPaintConfig, notify, paintConfig],
+  );
+
+  const equipWeaponFinishToSquad = useCallback(
+    (finish: WeaponFinishDef) => {
+      const next = cloneSquadPaintConfig(paintConfig);
+      for (const code of Object.keys(next.terminators)) {
+        next.terminators[code] = {
+          ...next.terminators[code],
+          palette: applyWeaponFinishToPalette(next.terminators[code].palette, finish),
+        };
+      }
+      applyPaintConfig(next);
+      notify(`✨ Finition « ${finish.name} » appliquée aux armes de l’escouade.`, 'success');
+    },
+    [applyPaintConfig, notify, paintConfig],
+  );
+
   const startSelectedMission = useCallback(
     (missionIndex: number, useTimer?: boolean, mission?: MissionDef, seconds?: number) => {
       initAudio();
       writeOnboardingSeen();
       victoryRecordedRef.current = false;
+      setLastVictoryReward(null);
       setNewlyUnlockedLoadouts([]);
       setEndDismissed(false);
       setShowOnboarding(false);
       setShowMissions(false);
+      setShowShop(false);
       setShowPaint(false);
       setPaintTargetMission(null);
       setPaused(false);
+      setActiveScreen('game');
       paintReturnToRef.current = null;
       const effectiveTimerEnabled =
         useTimer !== undefined ? useTimer : mission?.isTutorial ? false : timerEnabled;
@@ -699,7 +848,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
           mission,
           customNames: getTerminatorNamesByCode(paintConfig),
           customLoadouts: squadLoadouts ?? undefined,
-          unlockedLoadouts: getUnlockedLoadoutList(progressionRef.current),
+          unlockedLoadouts: getUnlockedLoadoutList(
+            progressionRef.current,
+            getPurchasedLoadoutIds(economyRef.current),
+          ),
           seed: newGameSeed(),
           timerSeconds: seconds ?? timerSeconds,
         },
@@ -783,8 +935,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const value = useMemo<GameContextValue>(
     () => ({
       state: store.game,
+      activeScreen,
       visuals: store.visuals,
       progression,
+      economy,
+      purchasedLoadouts,
+      lastVictoryReward,
       unlockedLoadouts,
       newlyUnlockedLoadouts,
       paintConfig,
@@ -797,6 +953,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       audioEnabled,
       showOnboarding,
       showMissions,
+      showShop,
       showPaint,
       showRules,
       showSettings,
@@ -829,10 +986,17 @@ export function GameProvider({ children }: { children: ReactNode }) {
       setTimerSeconds,
       setCleanModePref,
       toggleAudio,
+      goHome,
+      resumeGame,
       openOnboarding,
       completeOnboarding,
       openMissions,
       closeMissions,
+      openShop,
+      closeShop,
+      buyShopItem,
+      equipChapterToSquad,
+      equipWeaponFinishToSquad,
       openPaint,
       closePaint,
       applyPaintConfig,
@@ -854,8 +1018,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }),
     [
       store.game,
+      activeScreen,
       store.visuals,
       progression,
+      economy,
+      purchasedLoadouts,
+      lastVictoryReward,
       unlockedLoadouts,
       newlyUnlockedLoadouts,
       paintConfig,
@@ -868,6 +1036,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       audioEnabled,
       showOnboarding,
       showMissions,
+      showShop,
       showPaint,
       showRules,
       showSettings,
@@ -900,10 +1069,17 @@ export function GameProvider({ children }: { children: ReactNode }) {
       setTimerSeconds,
       setCleanModePref,
       toggleAudio,
+      goHome,
+      resumeGame,
       openOnboarding,
       completeOnboarding,
       openMissions,
       closeMissions,
+      openShop,
+      closeShop,
+      buyShopItem,
+      equipChapterToSquad,
+      equipWeaponFinishToSquad,
       openPaint,
       closePaint,
       applyPaintConfig,

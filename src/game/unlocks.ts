@@ -73,10 +73,25 @@ export function getRoleUnlockRule(loadoutId: LoadoutId): RoleUnlockRule {
   return RULE_BY_LOADOUT[loadoutId];
 }
 
-export function isLoadoutUnlocked(loadoutId: LoadoutId, progression: ProgressionData): boolean {
+function toPurchasedSet(
+  purchasedLoadouts?: ReadonlySet<LoadoutId> | readonly LoadoutId[],
+): ReadonlySet<LoadoutId> | null {
+  if (!purchasedLoadouts) return null;
+  return purchasedLoadouts instanceof Set ? purchasedLoadouts : new Set(purchasedLoadouts);
+}
+
+export function isLoadoutUnlocked(
+  loadoutId: LoadoutId,
+  progression: ProgressionData,
+  purchasedLoadouts?: ReadonlySet<LoadoutId> | readonly LoadoutId[],
+): boolean {
   const rule = RULE_BY_LOADOUT[loadoutId];
   if (!rule) return true;
   if (rule.minLevelsCompleted <= 0) return true;
+  const purchased = toPurchasedSet(purchasedLoadouts);
+  if (purchased?.has(loadoutId)) {
+    return true;
+  }
   if (
     rule.altTutorialId &&
     Boolean(progression.completed[getTutorialProgressKey(rule.altTutorialId)])
@@ -86,20 +101,26 @@ export function isLoadoutUnlocked(loadoutId: LoadoutId, progression: Progression
   return getCompletedLevelsCount(progression) >= rule.minLevelsCompleted;
 }
 
-export function getUnlockedLoadouts(progression: ProgressionData): Set<LoadoutId> {
+export function getUnlockedLoadouts(
+  progression: ProgressionData,
+  purchasedLoadouts?: ReadonlySet<LoadoutId> | readonly LoadoutId[],
+): Set<LoadoutId> {
   const set = new Set<LoadoutId>();
   for (const rule of ROLE_UNLOCK_SCHEDULE) {
-    if (isLoadoutUnlocked(rule.loadoutId, progression)) {
+    if (isLoadoutUnlocked(rule.loadoutId, progression, purchasedLoadouts)) {
       set.add(rule.loadoutId);
     }
   }
   return set;
 }
 
-export function getUnlockedLoadoutList(progression: ProgressionData): LoadoutId[] {
-  return ROLE_UNLOCK_SCHEDULE.filter((r) => isLoadoutUnlocked(r.loadoutId, progression)).map(
-    (r) => r.loadoutId,
-  );
+export function getUnlockedLoadoutList(
+  progression: ProgressionData,
+  purchasedLoadouts?: ReadonlySet<LoadoutId> | readonly LoadoutId[],
+): LoadoutId[] {
+  return ROLE_UNLOCK_SCHEDULE.filter((r) =>
+    isLoadoutUnlocked(r.loadoutId, progression, purchasedLoadouts),
+  ).map((r) => r.loadoutId);
 }
 
 export interface NextUnlockInfo {
@@ -111,10 +132,13 @@ export interface NextUnlockInfo {
 }
 
 /** Prochain rôle verrouillé dans l'ordre de progression, ou `null` si tout est débloqué. */
-export function getNextRoleUnlock(progression: ProgressionData): NextUnlockInfo | null {
+export function getNextRoleUnlock(
+  progression: ProgressionData,
+  purchasedLoadouts?: ReadonlySet<LoadoutId> | readonly LoadoutId[],
+): NextUnlockInfo | null {
   const levelsCompleted = getCompletedLevelsCount(progression);
   for (const rule of ROLE_UNLOCK_SCHEDULE) {
-    if (!isLoadoutUnlocked(rule.loadoutId, progression)) {
+    if (!isLoadoutUnlocked(rule.loadoutId, progression, purchasedLoadouts)) {
       return {
         loadoutId: rule.loadoutId,
         levelsCompleted,
@@ -131,11 +155,15 @@ export function getNextRoleUnlock(progression: ProgressionData): NextUnlockInfo 
 export function getNewlyUnlockedLoadouts(
   before: ProgressionData,
   after: ProgressionData,
+  purchasedLoadouts?: ReadonlySet<LoadoutId> | readonly LoadoutId[],
 ): LoadoutId[] {
-  const unlockedBefore = getUnlockedLoadouts(before);
+  const unlockedBefore = getUnlockedLoadouts(before, purchasedLoadouts);
   const newly: LoadoutId[] = [];
   for (const rule of ROLE_UNLOCK_SCHEDULE) {
-    if (!unlockedBefore.has(rule.loadoutId) && isLoadoutUnlocked(rule.loadoutId, after)) {
+    if (
+      !unlockedBefore.has(rule.loadoutId) &&
+      isLoadoutUnlocked(rule.loadoutId, after, purchasedLoadouts)
+    ) {
       newly.push(rule.loadoutId);
     }
   }
@@ -146,12 +174,16 @@ export function getNewlyUnlockedLoadouts(
 export function describeLoadoutUnlockRequirement(
   loadoutId: LoadoutId,
   progression: ProgressionData,
+  purchasedLoadouts?: ReadonlySet<LoadoutId> | readonly LoadoutId[],
 ): string {
   const rule = RULE_BY_LOADOUT[loadoutId];
   if (!rule || rule.minLevelsCompleted <= 0) return 'Disponible dès le début.';
+  if (toPurchasedSet(purchasedLoadouts)?.has(loadoutId)) {
+    return 'Acquis en boutique.';
+  }
   const done = getCompletedLevelsCount(progression);
   if (rule.altTutorialId) {
-    return `Débloqué en terminant le Tutoriel IV ou après ${rule.minLevelsCompleted} niveau réussi (${done}/${rule.minLevelsCompleted}) — prêté automatiquement sur les missions Purge.`;
+    return `Débloqué en terminant le Tutoriel IV, après ${rule.minLevelsCompleted} niveau réussi (${done}/${rule.minLevelsCompleted}), ou en boutique.`;
   }
-  return `Débloqué après ${rule.minLevelsCompleted} niveaux réussis hors tutoriel (actuellement ${done}/${rule.minLevelsCompleted}).`;
+  return `Débloqué après ${rule.minLevelsCompleted} niveaux réussis hors tutoriel (${done}/${rule.minLevelsCompleted}), ou en boutique.`;
 }
