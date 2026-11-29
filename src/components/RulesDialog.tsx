@@ -1,6 +1,7 @@
 import { RULES } from '../game/rules';
 import { useGame } from '../hooks/useGame';
 import { getTerminatorConfig } from '../paint/storage';
+import { ActionButton } from './ActionButton';
 import { ModalDialog } from './ModalDialog';
 
 export function RulesDialog() {
@@ -26,26 +27,26 @@ export function RulesDialog() {
           CODEX — RÈGLES STRICTES
         </h2>
         <div className="flex items-center gap-1.5">
-          <button
-            type="button"
+          <ActionButton
+            variant="neutre"
+            size="md"
             data-tooltip="Ouvrir le guide rapide de démarrage"
             onClick={() => {
               closeRules();
               openOnboarding();
             }}
-            className="min-h-[44px] px-3 rounded-lg bg-slate-900 hover:bg-slate-700 border border-[var(--border-default)] text-xs font-semibold text-[var(--text-secondary)] cursor-pointer"
           >
-            Guide rapide
-          </button>
-          <button
-            type="button"
+            🎓 Camp
+          </ActionButton>
+          <ActionButton
+            variant="neutre"
+            size="icon"
             onClick={closeRules}
             aria-label="Fermer le Codex des règles"
             data-tooltip="Fermer le Codex des règles"
-            className="hud-icon-btn text-sm font-bold"
           >
             ✕
-          </button>
+          </ActionButton>
         </div>
       </div>
 

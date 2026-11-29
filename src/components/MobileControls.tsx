@@ -13,11 +13,17 @@ import {
 import { getVisibleStealersForMarine } from '../game/pathfinding';
 import { RULES } from '../game/rules';
 import { useGame } from '../hooks/useGame';
+import {
+  getActionVariant,
+  getFireActionKey,
+  type ActionVariant,
+} from '../utils/actionVariants';
 import { logToneClass } from '../utils/logTones';
 import {
   getSquadRemainingAp,
   getVisibleControlIds,
 } from '../utils/uxHelpers';
+import { ActionButton } from './ActionButton';
 
 interface ActionBtnSpec {
   key: string;
@@ -26,7 +32,9 @@ interface ActionBtnSpec {
   tooltip: string;
   ariaLabel?: string;
   ariaPressed?: boolean;
-  cls: string;
+  variant: ActionVariant;
+  active?: boolean;
+  warn?: boolean;
   onClick: () => void;
 }
 
@@ -101,9 +109,9 @@ export function MobileControls() {
       sublabel: fireCost,
       ariaLabel: `${fireTitle}, ${fireCost}, raccourci F`,
       ariaPressed: state.targetMode === 'FLAMER',
-      cls: `tac-btn tac-btn-red ${fireWarn ? 'tac-btn-warn' : ''} ${
-        state.targetMode === 'FLAMER' ? 'tac-btn-active' : ''
-      }`,
+      variant: getActionVariant(getFireActionKey(fireMode, cancelFlamer)),
+      warn: fireWarn,
+      active: state.targetMode === 'FLAMER',
       tooltip:
         fireMode === 'UNJAM'
           ? `Désenrayer le Fulgurant bloqué lors d'un tir d'Alerte (${pa('UNJAM')}) [F]`
@@ -122,6 +130,8 @@ export function MobileControls() {
 
   if (visible.has('shoot-melee') && m) {
     const flamerActive = weapon === 'HEAVY_FLAMER' && state.targetMode === 'FLAMER';
+    const semantic =
+      weapon === 'HEAVY_FLAMER' ? (flamerActive ? 'cancel' : 'shoot-flamer') : 'shoot-melee';
     contextualActions.push({
       key: 'shoot-melee',
       label:
@@ -135,7 +145,8 @@ export function MobileControls() {
           ? `${pa('FLAMER')} · ${m.ammo}/${RULES.flamerAmmo}`
           : shootCost,
       ariaPressed: flamerActive,
-      cls: `tac-btn tac-btn-cyan ${flamerActive ? 'tac-btn-active' : ''}`,
+      variant: getActionVariant(semantic),
+      active: flamerActive,
       tooltip:
         weapon === 'HEAVY_FLAMER'
           ? 'Embraser la section du Genestealer devant vous au Lance-Flammes (2 PA) [T]'
@@ -149,7 +160,7 @@ export function MobileControls() {
       key: 'melee-alt',
       label: '⚔ Assaut',
       sublabel: `${pa('MELEE')} · ${getMeleeWinChance(m)}%`,
-      cls: 'tac-btn tac-btn-red',
+      variant: getActionVariant('melee-alt'),
       tooltip: `Engager un assaut au corps-à-corps contre le Genestealer devant vous même si le Fulgurant est enrayé (${pa('MELEE')})`,
       onClick: () => dispatch({ type: 'MELEE_BUTTON' }),
     });
@@ -165,7 +176,7 @@ export function MobileControls() {
       label: '👁 Alerte',
       sublabel: `${pa('OVERWATCH')} · ${owChance}%`,
       ariaLabel: `État d'Alerte, ${pa('OVERWATCH')}, raccourci O`,
-      cls: 'tac-btn tac-btn-amber',
+      variant: getActionVariant('overwatch'),
       tooltip: `Passer en État d'Alerte : tire automatiquement pendant le tour Xenos sur toute cible en vue (${pa('OVERWATCH')}) [O]`,
       onClick: () => dispatch({ type: 'OVERWATCH' }),
     });
@@ -183,7 +194,7 @@ export function MobileControls() {
       label: doorLabel,
       sublabel: pa('DOOR'),
       ariaLabel: `${doorLabel}, ${pa('DOOR')}, raccourci E`,
-      cls: 'tac-btn tac-btn-cyan',
+      variant: getActionVariant('door'),
       tooltip:
         actionableDoors.length > 1
           ? `Choisir quelle porte blindée actionner (${actionableDoors.length} à portée, ${pa('DOOR')}) [E]`
@@ -197,7 +208,7 @@ export function MobileControls() {
       key: 'attack-door',
       label: '🪓 Enfoncer',
       sublabel: `${pa('ATTACK_DOOR')} · ${m.melee === 'CHAINFIST' ? 'auto' : '6 requis'}`,
-      cls: 'tac-btn tac-btn-cyan',
+      variant: getActionVariant('attack-door'),
       tooltip: `Détruire définitivement la porte fermée devant vous au corps-à-corps (${m.melee === 'CHAINFIST' ? 'réussite auto' : 'sur 6'}) (${pa('ATTACK_DOOR')})`,
       onClick: () => dispatch({ type: 'ATTACK_DOOR' }),
     });
@@ -209,7 +220,7 @@ export function MobileControls() {
       label: '🛡 Garde',
       sublabel: `${pa('GUARD')} · ${getMeleeWinChance(m, true)}%`,
       ariaLabel: `Position de Garde, ${pa('GUARD')}, raccourci G`,
-      cls: 'tac-btn',
+      variant: getActionVariant('guard'),
       tooltip: `Position de Garde : protège contre les attaques de flanc/dos et permet de lancer 2D6 au corps-à-corps (${pa('GUARD')}) [G]`,
       onClick: () => dispatch({ type: 'GUARD' }),
     });
@@ -220,7 +231,7 @@ export function MobileControls() {
       key: 'reroll-cp',
       label: '🎲 Retirer PC',
       sublabel: `${state.cp} PC actuels`,
-      cls: 'tac-btn tac-btn-amber',
+      variant: getActionVariant('reroll-cp'),
       tooltip:
         'Pouvoir du Sergent : relancer les Points de Commandement du tour avant la 1re action (le 2e jet est conservé)',
       onClick: () => dispatch({ type: 'REROLL_CP' }),
@@ -232,7 +243,7 @@ export function MobileControls() {
       key: 'reload',
       label: '🔄 Recharger',
       sublabel: `${pa('RELOAD')} · +${RULES.cannonReloadAmmo} tirs`,
-      cls: 'tac-btn tac-btn-cyan',
+      variant: getActionVariant('reload'),
       tooltip: `Recharger le Canon d'Assaut (+${RULES.cannonReloadAmmo} tirs, 1× par partie ; un triple provoque une explosion) (${pa('RELOAD')})`,
       onClick: () => dispatch({ type: 'RELOAD' }),
     });
@@ -243,7 +254,7 @@ export function MobileControls() {
       key: 'give',
       label: '🤝 Donner C.A.T.',
       sublabel: pa('GIVE'),
-      cls: 'tac-btn tac-btn-cyan',
+      variant: getActionVariant('give'),
       tooltip: `Transférer l'unité C.A.T. au Terminator allié placé juste devant vous (${pa('GIVE')})`,
       onClick: () => dispatch({ type: 'GIVE_ITEM' }),
     });
@@ -254,7 +265,7 @@ export function MobileControls() {
       key: 'psi-prescience',
       label: '🔮 Prescience',
       sublabel: `${RULES.psi.prescience} Psi · +1 PC`,
-      cls: 'tac-btn tac-btn-violet',
+      variant: getActionVariant('psi-prescience'),
       tooltip: `Pouvoir psychique : récupérer 1 Point de Commandement déjà dépensé ce tour (${RULES.psi.prescience} Psi, 0 PA)`,
       onClick: () => dispatch({ type: 'PSI_PRESCIENCE' }),
     });
@@ -267,7 +278,8 @@ export function MobileControls() {
       label: active ? '✕ Annuler Psi' : '🛡 Barrière',
       sublabel: `${RULES.psi.barrier} Psi`,
       ariaPressed: active,
-      cls: `tac-btn tac-btn-violet ${active ? 'tac-btn-active' : ''}`,
+      variant: getActionVariant(active ? 'cancel' : 'psi-barrier'),
+      active,
       tooltip: `Pouvoir psychique : dresser une barrière infranchissable sur une case vide jusqu'à la fin du tour (${RULES.psi.barrier} Psi, 0 PA)`,
       onClick: () => dispatch({ type: 'PSI_TARGET', mode: 'PSI_BARRIER' }),
     });
@@ -280,7 +292,8 @@ export function MobileControls() {
       label: active ? '✕ Annuler Psi' : '🌀 Tempête',
       sublabel: `${RULES.psi.storm} Psi · 2+`,
       ariaPressed: active,
-      cls: `tac-btn tac-btn-violet ${active ? 'tac-btn-active' : ''}`,
+      variant: getActionVariant(active ? 'cancel' : 'psi-storm'),
+      active,
       tooltip: `Pouvoir psychique : foudroyer un Genestealer ou Blip jusqu'à ${RULES.psi.stormRange} cases, détruit sur 2+ (${RULES.psi.storm} Psi, 0 PA)`,
       onClick: () => dispatch({ type: 'PSI_TARGET', mode: 'PSI_STORM' }),
     });
@@ -293,7 +306,8 @@ export function MobileControls() {
       label: active ? '✕ Annuler Psi' : '🌀 Section',
       sublabel: `${RULES.psi.storm} Psi · 4+`,
       ariaPressed: active,
-      cls: `tac-btn tac-btn-violet ${active ? 'tac-btn-active' : ''}`,
+      variant: getActionVariant(active ? 'cancel' : 'psi-storm-section'),
+      active,
       tooltip: `Pouvoir psychique : frapper toute une section du vaisseau, chaque Xenos détruit sur 4+ (${RULES.psi.storm} Psi, 0 PA)`,
       onClick: () => dispatch({ type: 'PSI_TARGET', mode: 'PSI_STORM_SECTION' }),
     });
@@ -308,231 +322,219 @@ export function MobileControls() {
 
   return (
     <>
-      <div className="p-2 flex flex-col gap-1.5">
+      <div className="p-2 min-h-[176px] lg:min-h-[212px] flex flex-col justify-between gap-1.5">
         {/* Cas 1 : Phase Genestealer hors réaction -> uniquement les contrôles utiles du tour Xenos */}
         {visible.has('skip-ai') ? (
-          <div className="p-2 rounded-lg bg-purple-950/50 border border-purple-500/50 flex items-center justify-between gap-2">
+          <div className="min-h-[112px] p-2.5 rounded-lg bg-purple-950/50 border border-purple-500/50 flex items-center justify-between gap-2">
             <span className="font-orbitron text-xs font-bold text-purple-200 truncate">
               👾 Mouvement Xenos…
             </span>
             <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
+              <ActionButton
+                variant={getActionVariant('ai-speed')}
+                size="sm"
                 onClick={cycleAiSpeed}
                 data-tooltip={`Changer la vitesse d'animation du tour Xenos (actuellement ×${aiSpeed})`}
-                className="tac-btn px-2.5 min-h-[38px] font-orbitron text-xs"
+                className="font-orbitron sh-tabular"
               >
                 ×{aiSpeed}
-              </button>
+              </ActionButton>
               {!skippingAi && (
-                <button
-                  type="button"
+                <ActionButton
+                  variant={getActionVariant('skip-ai')}
+                  size="sm"
                   onClick={skipAiTurn}
                   data-tooltip="Passer immédiatement la fin des déplacements Xenos"
-                  className="tac-btn tac-btn-violet px-3 min-h-[38px] font-orbitron text-xs"
+                  className="font-orbitron"
                 >
                   ⏩ Accélérer
-                </button>
+                </ActionButton>
               )}
             </div>
           </div>
         ) : state.phase === 'GAMEOVER' || !state.started ? (
           /* Cas 2 : Partie terminée ou non démarrée -> uniquement rouvrir le bilan ou choisir mission */
-          <div className="grid grid-cols-2 gap-1.5">
-            {canReopenEndModal && (
-              <button
-                type="button"
-                onClick={reopenEndModal}
-                className="tac-btn tac-btn-amber font-orbitron text-xs"
-              >
-                <span>🏆 Bilan</span>
-                <span className="text-[11px] font-sans text-amber-100">Voir résultats</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={openMissions}
-              className={`tac-btn tac-btn-red font-orbitron text-xs ${
-                canReopenEndModal ? '' : 'col-span-2'
-              }`}
-            >
-              <span>🗺️ Missions</span>
-              <span className="text-[11px] font-sans text-red-100">Déployer</span>
-            </button>
+          <div className="min-h-[112px] flex items-center">
+            <div className="grid grid-cols-2 gap-1.5 w-full">
+              {canReopenEndModal && (
+                <ActionButton
+                  variant={getActionVariant('view-summary')}
+                  size="tac"
+                  onClick={reopenEndModal}
+                  label="🏆 Bilan"
+                  sublabel="Voir résultats"
+                  className="font-orbitron text-xs"
+                />
+              )}
+              <ActionButton
+                variant={getActionVariant('deploy-mission')}
+                size="tac"
+                onClick={openMissions}
+                label="🗺️ Missions"
+                sublabel="Déployer"
+                className={`font-orbitron text-xs ${canReopenEndModal ? '' : 'col-span-2'}`}
+              />
+            </div>
           </div>
         ) : (
-          /* Cas 3 : Tour Marine ou Réaction CP -> affichage strictement limité aux boutons utilisables */
+          /* Cas 3 : Tour Marine ou Réaction CP -> zones à hauteur réservée pour zéro saut du plateau */
           <>
-            {(showTurns || showLadder) && (
-              <div
-                className={`grid gap-1.5 ${
-                  showTurns && showLadder
-                    ? 'grid-cols-3'
-                    : showTurns
-                      ? 'grid-cols-2'
-                      : 'grid-cols-1'
-                }`}
-                role="group"
-                aria-label="Orientation et échelle"
-              >
-                {showTurns && (
-                  <button
-                    type="button"
-                    aria-label={`Pivoter à gauche de 90 degrés, ${pa('TURN')}, raccourci Q`}
-                    onClick={() => dispatch({ type: 'TURN_MARINE', deltaDir: -1 })}
-                    className="tac-btn"
-                    data-tooltip={`Pivoter de 90° à gauche pour orienter le champ de vision (${pa('TURN')}) [Q / ←]`}
-                  >
-                    <span className="text-base leading-none" aria-hidden="true">
-                      ↺
-                    </span>
-                    <span className="text-[11px] text-[var(--text-secondary)]">
-                      90° G ({pa('TURN')})
-                    </span>
-                  </button>
-                )}
+            <div className="min-h-[112px] flex flex-col gap-1.5">
+              {(showTurns || showLadder) && (
+                <div
+                  className={`grid gap-1.5 ${
+                    showTurns && showLadder
+                      ? 'grid-cols-3'
+                      : showTurns
+                        ? 'grid-cols-2'
+                        : 'grid-cols-1'
+                  }`}
+                  role="group"
+                  aria-label="Orientation et échelle"
+                >
+                  {showTurns && (
+                    <ActionButton
+                      variant={getActionVariant('turn-left')}
+                      size="tac"
+                      aria-label={`Pivoter à gauche de 90 degrés, ${pa('TURN')}, raccourci Q`}
+                      onClick={() => dispatch({ type: 'TURN_MARINE', deltaDir: -1 })}
+                      data-tooltip={`Pivoter de 90° à gauche pour orienter le champ de vision (${pa('TURN')}) [Q / ←]`}
+                      label="↺ 90° G"
+                      sublabel={pa('TURN')}
+                      className="text-xs"
+                    />
+                  )}
 
-                {showLadder && (
-                  <button
-                    type="button"
-                    aria-label={`Emprunter l'échelle, ${pa('LADDER')}`}
-                    onClick={() => dispatch({ type: 'MOVE_MARINE', moveType: 'LADDER' })}
-                    className="tac-btn tac-btn-cyan"
-                    data-tooltip={`Changer de niveau via l'échelle située sous le Terminator (${pa('LADDER')})`}
-                  >
-                    <span className="text-base leading-none" aria-hidden="true">
-                      ⇅
-                    </span>
-                    <span className="text-[11px] text-cyan-100">Échelle ({pa('LADDER')})</span>
-                  </button>
-                )}
+                  {showLadder && (
+                    <ActionButton
+                      variant={getActionVariant('ladder')}
+                      size="tac"
+                      aria-label={`Emprunter l'échelle, ${pa('LADDER')}`}
+                      onClick={() => dispatch({ type: 'MOVE_MARINE', moveType: 'LADDER' })}
+                      data-tooltip={`Changer de niveau via l'échelle située sous le Terminator (${pa('LADDER')})`}
+                      label="⇅ Échelle"
+                      sublabel={pa('LADDER')}
+                      className="text-xs"
+                    />
+                  )}
 
-                {showTurns && (
-                  <button
-                    type="button"
-                    aria-label={`Pivoter à droite de 90 degrés, ${pa('TURN')}, raccourci D`}
-                    onClick={() => dispatch({ type: 'TURN_MARINE', deltaDir: 1 })}
-                    className="tac-btn"
-                    data-tooltip={`Pivoter de 90° à droite pour orienter le champ de vision (${pa('TURN')}) [D / →]`}
-                  >
-                    <span className="text-base leading-none" aria-hidden="true">
-                      ↻
-                    </span>
-                    <span className="text-[11px] text-[var(--text-secondary)]">
-                      90° D ({pa('TURN')})
-                    </span>
-                  </button>
-                )}
-              </div>
-            )}
+                  {showTurns && (
+                    <ActionButton
+                      variant={getActionVariant('turn-right')}
+                      size="tac"
+                      aria-label={`Pivoter à droite de 90 degrés, ${pa('TURN')}, raccourci D`}
+                      onClick={() => dispatch({ type: 'TURN_MARINE', deltaDir: 1 })}
+                      data-tooltip={`Pivoter de 90° à droite pour orienter le champ de vision (${pa('TURN')}) [D / →]`}
+                      label="↻ 90° D"
+                      sublabel={pa('TURN')}
+                      className="text-xs"
+                    />
+                  )}
+                </div>
+              )}
 
-            {contextualActions.length > 0 ? (
-              <div
-                className={`grid gap-1.5 ${
-                  contextualActions.length === 1 ? 'grid-cols-1' : 'grid-cols-2'
-                }`}
-                role="group"
-                aria-label="Actions tactiques disponibles"
-              >
-                {contextualActions.map((act) => (
-                  <button
-                    key={act.key}
-                    type="button"
-                    aria-label={act.ariaLabel}
-                    aria-pressed={act.ariaPressed}
-                    data-tooltip={act.tooltip}
-                    onClick={act.onClick}
-                    className={act.cls}
-                  >
-                    <span className="text-xs font-bold leading-none">{act.label}</span>
-                    <span className="text-[11px] opacity-90">{act.sublabel}</span>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              !showTurns &&
-              !showLadder &&
-              !state.placement && (
-                <p className="px-2.5 py-1.5 rounded-lg bg-slate-900/80 border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] text-center leading-snug">
-                  {showSpendCp
-                    ? `${m?.name ?? 'Ce Terminator'} est à 0 PA — dépensez 1 PC (+1 PA) ou sélectionnez un autre Marine.`
-                    : squadApLeft > 0
-                      ? `${m?.name ?? 'Ce Terminator'} a terminé son activation — sélectionnez un autre frère.`
-                      : "Plus d'action disponible ce tour — lancez Fin du tour."}
-                </p>
-              )
-            )}
+              {contextualActions.length > 0 ? (
+                <div
+                  className={`grid gap-1.5 ${
+                    contextualActions.length === 1 ? 'grid-cols-1' : 'grid-cols-2'
+                  }`}
+                  role="group"
+                  aria-label="Actions tactiques disponibles"
+                >
+                  {contextualActions.map((act) => (
+                    <ActionButton
+                      key={act.key}
+                      variant={act.variant}
+                      size="tac"
+                      active={act.active}
+                      warn={act.warn}
+                      aria-label={act.ariaLabel}
+                      aria-pressed={act.ariaPressed}
+                      data-tooltip={act.tooltip}
+                      title={`${act.label} — ${act.sublabel}`}
+                      onClick={act.onClick}
+                      label={act.label}
+                      sublabel={act.sublabel}
+                      className="text-xs"
+                    />
+                  ))}
+                </div>
+              ) : (
+                !showTurns &&
+                !showLadder &&
+                !state.placement && (
+                  <p className="min-h-[50px] px-2.5 py-1.5 rounded-lg bg-slate-900/80 border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] text-center leading-snug flex items-center justify-center">
+                    {showSpendCp
+                      ? `${m?.name ?? 'Ce Terminator'} est à 0 PA — dépensez 1 PC (+1 PA) ou sélectionnez un autre Marine.`
+                      : squadApLeft > 0
+                        ? `${m?.name ?? 'Ce Terminator'} a terminé son activation — sélectionnez un autre frère.`
+                        : "Plus d'action disponible ce tour — lancez Fin du tour."}
+                  </p>
+                )
+              )}
+            </div>
 
-            {(showSpendCp || showUndo || showEndTurn || showReactionPass) && (
-              <div
-                className="flex items-stretch gap-1.5"
-                role="group"
-                aria-label="Commandement et fin de tour"
-              >
-                {showSpendCp && (
-                  <button
-                    type="button"
-                    aria-label={`Dépenser 1 point de commandement pour ajouter ${RULES.apPerCommandPoint} PA (${state.cp} PC restants)`}
-                    data-tooltip={`Convertir 1 Point de Commandement en +${RULES.apPerCommandPoint} PA pour le Terminator sélectionné [C]`}
-                    onClick={() => dispatch({ type: 'SPEND_CP' })}
-                    className="tac-btn tac-btn-amber font-orbitron text-xs flex-1"
-                  >
-                    <span>⚡ +{RULES.apPerCommandPoint} PA</span>
-                    <span className="text-[11px] font-sans font-semibold text-amber-100">
-                      {state.cp} PC dispo
-                    </span>
-                  </button>
-                )}
+            <div
+              className="min-h-[50px] flex items-stretch gap-1.5"
+              role="group"
+              aria-label="Commandement et fin de tour"
+            >
+              {showSpendCp && (
+                <ActionButton
+                  variant={getActionVariant('spend-cp')}
+                  size="tac"
+                  aria-label={`Dépenser 1 point de commandement pour ajouter ${RULES.apPerCommandPoint} PA (${state.cp} PC restants)`}
+                  data-tooltip={`Convertir 1 Point de Commandement en +${RULES.apPerCommandPoint} PA pour le Terminator sélectionné [C]`}
+                  onClick={() => dispatch({ type: 'SPEND_CP' })}
+                  label={`⚡ +${RULES.apPerCommandPoint} PA`}
+                  sublabel={`${state.cp} PC dispo`}
+                  className="font-orbitron text-xs flex-1 min-w-0"
+                />
+              )}
 
-                {showUndo && (
-                  <button
-                    type="button"
-                    aria-label="Annuler la dernière action (U ou Ctrl+Z)"
-                    data-tooltip="Annuler la dernière action sans lancer de dé (mouvement, pivot, porte) [U / Ctrl+Z]"
-                    onClick={undo}
-                    className="tac-btn font-orbitron text-xs px-3 shrink-0"
-                  >
-                    <span aria-hidden="true">↶</span>
-                    <span className="text-[11px] font-sans font-semibold text-slate-100">
-                      Annuler
-                    </span>
-                  </button>
-                )}
+              {showUndo && (
+                <ActionButton
+                  variant={getActionVariant('undo')}
+                  size="tac"
+                  aria-label="Annuler la dernière action (U ou Ctrl+Z)"
+                  data-tooltip="Annuler la dernière action sans lancer de dé (mouvement, pivot, porte) [U / Ctrl+Z]"
+                  onClick={undo}
+                  label="↶"
+                  sublabel="Annuler"
+                  className="font-orbitron text-xs px-3 shrink-0"
+                />
+              )}
 
-                {showReactionPass && (
-                  <button
-                    type="button"
-                    onClick={() => dispatch({ type: 'REACTION_PASS' })}
-                    data-tooltip="Ne pas dépenser de PC en réaction et reprendre le tour Genestealer [Espace]"
-                    className="tac-btn tac-btn-red font-orbitron text-xs flex-1"
-                  >
-                    <span>PASSER ⏭</span>
-                    <span className="text-[11px] font-sans font-semibold text-slate-100">
-                      Fin réaction
-                    </span>
-                  </button>
-                )}
+              {showReactionPass && (
+                <ActionButton
+                  variant={getActionVariant('reaction-pass')}
+                  size="tac"
+                  onClick={() => dispatch({ type: 'REACTION_PASS' })}
+                  data-tooltip="Ne pas dépenser de PC en réaction et reprendre le tour Genestealer [Espace]"
+                  label="PASSER ⏭"
+                  sublabel="Fin réaction"
+                  className="font-orbitron text-xs flex-1 min-w-0"
+                />
+              )}
 
-                {showEndTurn && (
-                  <button
-                    type="button"
-                    aria-label={`Terminer le tour des Marines (${squadApLeft} PA restants dans l'escouade)`}
-                    data-tooltip="Clore le tour des Terminators et lancer l'activation des Genestealers [Espace]"
-                    onClick={requestEndTurn}
-                    className={`tac-btn font-orbitron text-xs flex-1 ${
-                      readyToEndTurn ? 'tac-btn-green tac-btn-active' : 'tac-btn-red'
-                    }`}
-                  >
-                    <span>FIN DU TOUR ⏭</span>
-                    <span className="text-[11px] font-sans font-semibold text-slate-100">
-                      {readyToEndTurn
-                        ? 'Escouade prête'
-                        : `${squadApLeft} PA restant${squadApLeft > 1 ? 's' : ''}`}
-                    </span>
-                  </button>
-                )}
-              </div>
-            )}
+              {showEndTurn && (
+                <ActionButton
+                  variant={getActionVariant('end-turn')}
+                  size="tac"
+                  active={readyToEndTurn}
+                  aria-label={`Terminer le tour des Marines (${squadApLeft} PA restants dans l'escouade)`}
+                  data-tooltip="Clore le tour des Terminators et lancer l'activation des Genestealers [Espace]"
+                  onClick={requestEndTurn}
+                  label="FIN DU TOUR ⏭"
+                  sublabel={
+                    readyToEndTurn
+                      ? 'Escouade prête'
+                      : `${squadApLeft} PA restant${squadApLeft > 1 ? 's' : ''}`
+                  }
+                  className="font-orbitron text-xs flex-1 min-w-0"
+                />
+              )}
+            </div>
           </>
         )}
       </div>
@@ -546,7 +548,7 @@ export function MobileControls() {
           <span className="font-orbitron text-xs font-bold text-[var(--auspex-400)] tracking-wider">
             JOURNAL AUSPEX
           </span>
-          <span className="text-xs text-[var(--xenos-300)] font-semibold">
+          <span className="text-xs text-[var(--xenos-300)] font-semibold sh-tabular">
             Xenos : {state.kills}
           </span>
         </div>

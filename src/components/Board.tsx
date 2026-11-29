@@ -28,6 +28,7 @@ import {
 import { preloadSquadTerminatorVariants, preloadUnitSprites } from '../render/sprites';
 import { resolveCleanMode } from '../utils/preferences';
 import { explainCanvasClick, hasTacticalPrompt } from '../utils/uxHelpers';
+import { ActionButton } from './ActionButton';
 import { TacticalPrompts } from './TacticalPrompts';
 import { Toasts } from './Toasts';
 
@@ -550,25 +551,30 @@ export function Board() {
         </button>
       )}
 
-      {/* Contrôles de zoom/dézoom (n'affiche que les boutons réellement utilisables) */}
+      {/* Contrôles de zoom/dézoom stables (les 3 boutons restent montés pour ne rien déplacer) */}
       <div
         role="group"
         aria-label="Zoom de la carte"
-        className="absolute bottom-2.5 right-2.5 z-20 flex items-center gap-0.5 p-1 rounded-xl bg-slate-900/90 border border-[var(--border-strong)] shadow-xl backdrop-blur-sm"
+        className="absolute bottom-2.5 right-2.5 z-20 flex items-center gap-1 p-1 rounded-xl bg-slate-900/90 border border-[var(--border-strong)] shadow-xl backdrop-blur-sm"
       >
-        {zoomLevel > 0 && (
-          <button
-            type="button"
-            onClick={() => setZoomLevel((z) => clampZoomLevel(z - 1))}
-            aria-label="Dézoomer la carte"
-            data-tooltip="Dézoomer la carte d'un cran pour voir plus large"
-            className="min-h-[36px] min-w-[36px] px-2 rounded-lg bg-slate-800 hover:bg-slate-700 font-orbitron text-sm font-black text-[var(--text-primary)] cursor-pointer"
-          >
-            −
-          </button>
-        )}
-        <button
-          type="button"
+        <ActionButton
+          variant="neutre"
+          size="sm"
+          ariaDisabled={zoomLevel <= 0}
+          onClick={() => {
+            if (zoomLevel > 0) setZoomLevel((z) => clampZoomLevel(z - 1));
+          }}
+          aria-label="Dézoomer la carte"
+          data-tooltip={
+            zoomLevel > 0 ? 'Dézoomer la carte d’un cran' : 'Niveau de zoom minimal atteint (×1)'
+          }
+          className="min-w-[40px] min-h-[38px] font-orbitron text-sm font-black px-0"
+        >
+          −
+        </ActionButton>
+        <ActionButton
+          variant="neutre"
+          size="sm"
           onClick={() => setZoomLevel((z) => (z === 0 ? 1 : 0))}
           aria-label={`Niveau de zoom ${zoomLevel + 1} sur ${ZOOM_SCALES.length} (${ZOOM_SCALES[zoomLevel]}×)`}
           data-tooltip={
@@ -576,21 +582,27 @@ export function Board() {
               ? 'Zoomer sur le Terminator sélectionné (×1.4)'
               : 'Réinitialiser le zoom pour afficher toute la carte (×1)'
           }
-          className="min-h-[36px] px-2 rounded-lg hover:bg-slate-800 font-orbitron text-[11px] font-bold text-[var(--amber-300)] cursor-pointer"
+          className="min-w-[46px] min-h-[38px] px-2 font-orbitron text-[11px] font-bold text-[var(--amber-300)] sh-tabular"
         >
           {ZOOM_SCALES[zoomLevel]}×
-        </button>
-        {zoomLevel < ZOOM_SCALES.length - 1 && (
-          <button
-            type="button"
-            onClick={() => setZoomLevel((z) => clampZoomLevel(z + 1))}
-            aria-label="Zoomer sur la carte"
-            data-tooltip="Zoomer sur la carte pour mieux voir les détails (3 crans max)"
-            className="min-h-[36px] min-w-[36px] px-2 rounded-lg bg-slate-800 hover:bg-slate-700 font-orbitron text-sm font-black text-[var(--text-primary)] cursor-pointer"
-          >
-            +
-          </button>
-        )}
+        </ActionButton>
+        <ActionButton
+          variant="neutre"
+          size="sm"
+          ariaDisabled={zoomLevel >= ZOOM_SCALES.length - 1}
+          onClick={() => {
+            if (zoomLevel < ZOOM_SCALES.length - 1) setZoomLevel((z) => clampZoomLevel(z + 1));
+          }}
+          aria-label="Zoomer sur la carte"
+          data-tooltip={
+            zoomLevel < ZOOM_SCALES.length - 1
+              ? 'Zoomer sur la carte (3 crans max)'
+              : 'Niveau de zoom maximal atteint'
+          }
+          className="min-w-[40px] min-h-[38px] font-orbitron text-sm font-black px-0"
+        >
+          +
+        </ActionButton>
       </div>
 
       {/* Bandeau persistant du mode ciblage Lance-Flammes */}
@@ -601,16 +613,17 @@ export function Board() {
           className="absolute top-2 left-1/2 -translate-x-1/2 max-w-[95%] flex items-center gap-2 px-3 py-1.5 rounded-xl bg-orange-950/95 border border-orange-400 text-orange-100 shadow-xl z-20"
         >
           <span className="text-xs sm:text-sm font-bold leading-tight">
-            🔥 Ciblage Lance-Flammes : touchez une case orange (toute sa section s'embrase)
+            🔥 Ciblage Lance-Flammes : touchez une case orange (toute sa section s&apos;embrase)
           </span>
-          <button
-            type="button"
+          <ActionButton
+            variant="neutre"
+            size="md"
             onClick={() => dispatch({ type: 'FIRE_BUTTON' })}
             data-tooltip="Annuler le tir de Lance-Flammes et revenir aux actions normales [Échap]"
-            className="min-h-[44px] px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-orange-300/60 text-xs font-orbitron font-bold text-white shrink-0 cursor-pointer"
+            className="font-orbitron shrink-0"
           >
             Annuler
-          </button>
+          </ActionButton>
         </div>
       )}
 
@@ -667,14 +680,15 @@ export function Board() {
 
       {/* Bouton pour rouvrir le bilan après inspection du plateau final */}
       {canReopenEndModal && state.gameOver && (
-        <button
-          type="button"
+        <ActionButton
+          variant="neutre"
+          size="md"
           onClick={reopenEndModal}
           data-tooltip="Réouvrir la fenêtre de bilan et statistiques de fin de mission"
-          className="absolute top-2 right-2 min-h-[44px] px-3.5 py-2 rounded-lg bg-slate-900/95 hover:bg-slate-800 border border-[var(--amber-400)] font-orbitron text-xs font-bold text-[var(--amber-200)] shadow-xl z-20 cursor-pointer"
+          className="absolute top-2 right-2 font-orbitron z-20"
         >
           {state.gameOver.victory ? '🏆 Voir le bilan' : '☠️ Voir le bilan'}
-        </button>
+        </ActionButton>
       )}
 
       <Toasts />

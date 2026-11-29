@@ -16,7 +16,7 @@ export function Toasts() {
       role="status"
       aria-live="polite"
       aria-atomic="true"
-      className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 max-w-[92%] z-30"
+      className="pointer-events-none absolute bottom-14 sm:bottom-3 left-1/2 -translate-x-1/2 w-[min(92%,28rem)] min-h-[38px] flex items-center justify-center z-30"
     >
       {toast && (
         <div

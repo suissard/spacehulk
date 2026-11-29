@@ -1,12 +1,11 @@
 import { useState } from 'react';
-import { useGame } from '../hooks/useGame';
 import { RULES } from '../game/rules';
 import { getTutorialCoachTip } from '../game/tutorial';
+import { useGame } from '../hooks/useGame';
+import { ActionButton } from './ActionButton';
 
 const PANEL =
   'absolute top-2 left-1/2 -translate-x-1/2 w-[min(95%,34rem)] flex flex-col gap-2 px-3 py-2 rounded-xl border shadow-2xl z-20';
-const BUTTON =
-  'min-h-[44px] px-3 py-1 rounded-lg border text-xs font-orbitron font-bold text-white shrink-0 cursor-pointer';
 
 /**
  * Bandeaux d'interaction du cahier des charges, par ordre de priorité :
@@ -39,24 +38,26 @@ export function TacticalPrompts() {
         </span>
         <div className="flex flex-wrap gap-1.5 justify-end">
           {doorPickerChoices.map((opt, idx) => (
-            <button
+            <ActionButton
               key={opt.key}
-              type="button"
+              variant="deplacement"
+              size="md"
               onClick={() => selectDoorFromPicker(opt.key)}
               data-tooltip={`${opt.actionLabel} — ${opt.label} [${idx + 1}]`}
-              className={`${BUTTON} bg-cyan-800 hover:bg-cyan-700 border-cyan-200`}
+              className="font-orbitron shrink-0"
             >
               [{idx + 1}] {opt.actionLabel} · {opt.label}
-            </button>
+            </ActionButton>
           ))}
-          <button
-            type="button"
+          <ActionButton
+            variant="neutre"
+            size="md"
             onClick={closeDoorPicker}
             data-tooltip="Fermer la sélection de porte [Échap]"
-            className={`${BUTTON} bg-slate-900 hover:bg-slate-800 border-cyan-300/60`}
+            className="font-orbitron shrink-0"
           >
             Annuler
-          </button>
+          </ActionButton>
         </div>
       </div>
     );
@@ -72,14 +73,15 @@ export function TacticalPrompts() {
           le Xenos choisit son orientation).
         </span>
         <div className="flex gap-2 justify-end">
-          <button
-            type="button"
+          <ActionButton
+            variant="neutre"
+            size="md"
             onClick={() => dispatch({ type: 'AUTO_PLACE_STEALERS' })}
             data-tooltip="Placer automatiquement les Genestealers révélés hors de vue des Terminators"
-            className={`${BUTTON} bg-slate-900 hover:bg-slate-800 border-fuchsia-300/60`}
+            className="font-orbitron shrink-0"
           >
             Placement auto
-          </button>
+          </ActionButton>
         </div>
       </div>
     );
@@ -91,17 +93,18 @@ export function TacticalPrompts() {
       <div role="status" aria-live="polite" className={`${PANEL} bg-amber-950/95 border-amber-400 text-amber-50`}>
         <span className="text-xs sm:text-sm font-bold leading-tight">
           ⚡ Réaction : un Genestealer agit en vue. Dépensez des PC ({state.cp} dispo) pour UNE
-          action de n'importe quel Terminator : sélectionnez-le puis agissez (1 PC = 1 PA).
+          action de n&apos;importe quel Terminator : sélectionnez-le puis agissez (1 PC = 1 PA).
         </span>
         <div className="flex gap-2 justify-end">
-          <button
-            type="button"
+          <ActionButton
+            variant="neutre"
+            size="md"
             onClick={() => dispatch({ type: 'REACTION_PASS' })}
             data-tooltip="Ne pas dépenser de PC en réaction et poursuivre le tour Genestealer [Espace]"
-            className={`${BUTTON} bg-slate-900 hover:bg-slate-800 border-amber-300/60`}
+            className="font-orbitron shrink-0"
           >
             Passer [Espace]
-          </button>
+          </ActionButton>
         </div>
       </div>
     );
@@ -119,26 +122,29 @@ export function TacticalPrompts() {
             if (!m) return null;
             const on = reaction.selectedIds.includes(id);
             return (
-              <button
+              <ActionButton
                 key={id}
-                type="button"
+                variant={on ? 'defense' : 'neutre'}
+                size="md"
+                active={on}
                 aria-pressed={on}
                 data-tooltip={`Activer ou désactiver le tir d'Alerte de ${m.name} sur cette cible`}
                 onClick={() => dispatch({ type: 'REACTION_TOGGLE_SHOOTER', marineId: id })}
-                className={`${BUTTON} ${on ? 'bg-sky-700 border-sky-200' : 'bg-slate-900 border-slate-600 opacity-70'}`}
+                className="font-orbitron shrink-0"
               >
                 {on ? '✓' : '○'} {m.name}
-              </button>
+              </ActionButton>
             );
           })}
-          <button
-            type="button"
+          <ActionButton
+            variant="combat"
+            size="md"
             data-tooltip="Résoudre les tirs d'Alerte sélectionnés [Espace]"
             onClick={() => dispatch({ type: 'REACTION_CONFIRM_SHOOTERS' })}
-            className={`${BUTTON} bg-red-800 hover:bg-red-700 border-red-300`}
+            className="font-orbitron shrink-0"
           >
             Feu ! [Espace]
-          </button>
+          </ActionButton>
         </div>
       </div>
     );
@@ -156,14 +162,15 @@ export function TacticalPrompts() {
       <div role="status" aria-live="polite" className={`${PANEL} bg-violet-950/95 border-violet-400 text-violet-50`}>
         <span className="text-xs sm:text-sm font-bold leading-tight">{label}</span>
         <div className="flex gap-2 justify-end">
-          <button
-            type="button"
+          <ActionButton
+            variant="neutre"
+            size="md"
             data-tooltip="Annuler le ciblage du pouvoir psychique [Échap]"
             onClick={() => dispatch({ type: 'PSI_TARGET', mode })}
-            className={`${BUTTON} bg-slate-900 hover:bg-slate-800 border-violet-300/60`}
+            className="font-orbitron shrink-0"
           >
             Annuler
-          </button>
+          </ActionButton>
         </div>
       </div>
     );

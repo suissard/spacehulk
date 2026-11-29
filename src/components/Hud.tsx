@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { useGame } from '../hooks/useGame';
 import { usePwa } from '../pwa/usePwa';
 import { getHudLayoutConfig, resolveHudLayoutMode } from '../utils/hudLayout';
+import { formatTabularCounter } from '../utils/layoutStability';
 import { getCatRetrievalFocus, getObjectiveSummary } from '../utils/uxHelpers';
+import { ActionButton } from './ActionButton';
 
 const MENU_ITEM_CLS =
   'min-h-[44px] w-full px-2.5 py-1.5 rounded-md flex items-center justify-between gap-2 text-left text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition cursor-pointer';
@@ -13,6 +15,8 @@ export function Hud() {
     audioEnabled,
     dispatch,
     toggleAudio,
+    goHome,
+    openShop,
     openMissions,
     openPaint,
     openRules,
@@ -22,8 +26,6 @@ export function Hud() {
     togglePause,
     aiSpeed,
     cycleAiSpeed,
-    skippingAi,
-    skipAiTurn,
     abandonMission,
   } = useGame();
   const { isOnline, needRefresh } = usePwa();
@@ -119,8 +121,19 @@ export function Hud() {
   return (
     <header
       data-hud-mode={layoutMode}
-      className="shrink-0 bg-[var(--surface-panel)] border-b border-[var(--border-default)] z-20 safe-top safe-x py-1.5"
+      className="relative shrink-0 bg-[var(--surface-panel)] border-b border-[var(--border-default)] z-20 safe-top safe-x py-1.5"
     >
+      {!isOnline && (
+        <span
+          role="status"
+          aria-label="Hors ligne — votre partie continue de fonctionner normalement"
+          title="Hors ligne — votre partie continue de fonctionner normalement"
+          className="pointer-events-none absolute top-0.5 right-1 px-1.5 py-0.5 rounded-full border border-amber-400/70 bg-amber-950/90 text-[10px] font-semibold text-amber-200 z-30 leading-none"
+        >
+          Hors ligne
+        </span>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
         {/* Identité mission + phase active */}
         <div
@@ -130,24 +143,25 @@ export function Hud() {
               : 'flex items-center gap-2 min-w-[260px] flex-1'
           }
         >
+          <ActionButton
+            variant="neutre"
+            size="icon"
+            onClick={goHome}
+            aria-label="Revenir à l'écran d'accueil"
+            data-tooltip="Revenir à l'écran d'accueil (la partie reste sauvegardée)"
+          >
+            <span aria-hidden="true">🏠</span>
+          </ActionButton>
+
           <span
             title={phaseMeta.label}
             aria-label={phaseMeta.label}
-            className={`px-2 py-1 rounded-md border font-orbitron text-[11px] font-bold tracking-wide shrink-0 whitespace-nowrap ${phaseMeta.cls}`}
+            className={`px-2 py-1 rounded-md border font-orbitron text-[11px] font-bold tracking-wide shrink-0 whitespace-nowrap text-center ${
+              layout.phaseLabelStyle === 'full' ? 'min-w-[106px]' : 'min-w-[82px]'
+            } ${phaseMeta.cls}`}
           >
             {phaseText}
           </span>
-
-          {!isOnline && (
-            <span
-              role="status"
-              aria-label="Hors ligne — votre partie continue de fonctionner normalement"
-              title="Hors ligne — votre partie continue de fonctionner normalement"
-              className="px-2 py-0.5 rounded-full border border-amber-400/70 bg-amber-950/85 text-[11px] font-semibold text-amber-200 shrink-0 whitespace-nowrap"
-            >
-              Hors ligne
-            </span>
-          )}
 
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5 min-w-0">
@@ -174,7 +188,7 @@ export function Hud() {
           </div>
         </div>
 
-        {/* Compteurs critiques (lisibles à 1 m) + actions utilitaires >= 44px */}
+        {/* Compteurs critiques (chiffres tabulaires + largeurs fixes) + actions utilitaires >= 44px */}
         <div
           className={
             layout.forceTwoRows
@@ -186,27 +200,29 @@ export function Hud() {
             className="flex items-center gap-1.5 shrink-0"
             aria-label={`Tour ${state.turn}, ${state.cp} points de commandement, sablier ${timerLabel}`}
           >
-            <div className="px-2 py-1 rounded-md bg-slate-800 border border-[var(--border-default)] text-center min-w-[46px] whitespace-nowrap">
+            <div className="min-h-[40px] px-2 py-1 rounded-md bg-slate-800 border border-[var(--border-default)] text-center min-w-[54px] whitespace-nowrap flex flex-col justify-center">
               <div className="text-[11px] font-semibold text-[var(--text-muted)] uppercase leading-none">
                 Tour
               </div>
-              <div className="font-orbitron text-sm font-bold text-[var(--text-primary)] leading-tight">
-                {state.mission.maxTurns ? `${state.turn}/${state.mission.maxTurns}` : state.turn}
+              <div className="font-orbitron text-sm font-bold text-[var(--text-primary)] leading-tight sh-tabular">
+                {state.mission.maxTurns
+                  ? formatTabularCounter(state.turn, state.mission.maxTurns)
+                  : formatTabularCounter(state.turn)}
               </div>
             </div>
 
-            <div className="px-2 py-1 rounded-md bg-amber-950/75 border border-amber-500/70 text-center min-w-[46px] whitespace-nowrap">
+            <div className="min-h-[40px] px-2 py-1 rounded-md bg-amber-950/75 border border-amber-500/70 text-center min-w-[48px] whitespace-nowrap flex flex-col justify-center">
               <div className="text-[11px] font-semibold text-[var(--amber-200)] uppercase leading-none">
                 PC
               </div>
-              <div className="font-orbitron text-sm font-bold text-[var(--amber-300)] leading-tight">
-                {state.cp}
+              <div className="font-orbitron text-sm font-bold text-[var(--amber-300)] leading-tight sh-tabular">
+                {formatTabularCounter(state.cp)}
               </div>
             </div>
 
             {state.timerEnabled && (
               <div
-                className={`px-2 py-1 rounded-md border text-center min-w-[54px] whitespace-nowrap ${
+                className={`min-h-[40px] px-2 py-1 rounded-md border text-center min-w-[62px] whitespace-nowrap flex flex-col justify-center ${
                   timerUrgent
                     ? 'bg-red-950/85 border-red-400'
                     : 'bg-slate-800 border-[var(--border-default)]'
@@ -216,7 +232,7 @@ export function Hud() {
                   Temps
                 </div>
                 <div
-                  className={`font-orbitron text-sm font-bold leading-tight ${
+                  className={`font-orbitron text-sm font-bold leading-tight sh-tabular ${
                     timerUrgent ? 'text-red-300 animate-pulse' : 'text-[var(--auspex-400)]'
                   }`}
                 >
@@ -228,56 +244,46 @@ export function Hud() {
 
           <nav aria-label="Outils de mission" className="flex items-center gap-1 shrink-0">
             {inPlay && (
-              <button
-                type="button"
+              <ActionButton
+                variant="neutre"
+                size="icon"
                 onClick={togglePause}
                 aria-label={paused ? 'Reprendre la partie' : 'Mettre la partie en pause'}
                 aria-pressed={paused}
+                active={paused}
                 data-tooltip={
                   paused
                     ? 'Reprendre la partie et réactiver le chrono / tour Xenos [P]'
                     : 'Mettre la partie en pause (suspend le chrono et le tour Xenos) [P]'
                 }
-                className="hud-icon-btn"
               >
                 <span aria-hidden="true">{paused ? '▶️' : '⏸️'}</span>
-              </button>
+              </ActionButton>
             )}
 
             {state.started && hasEnemiesInMission && layout.showInlineAiSpeed && (
-              <button
-                type="button"
+              <ActionButton
+                variant="neutre"
+                size="icon"
                 onClick={cycleAiSpeed}
                 aria-label={`Vitesse du tour Genestealer : ×${aiSpeed}`}
                 data-tooltip={`Accélérer ou ralentir les animations du tour Genestealer (actuellement ×${aiSpeed})`}
-                className="hud-icon-btn font-orbitron text-[11px] font-bold"
+                className="font-orbitron text-[11px] sh-tabular"
               >
                 ×{aiSpeed}
-              </button>
-            )}
-
-            {state.phase === 'STEALERS' && !skippingAi && (
-              <button
-                type="button"
-                onClick={skipAiTurn}
-                aria-label="Accélérer la fin du tour Genestealer"
-                data-tooltip="Passer rapidement les animations restantes du tour Genestealer"
-                className="hud-icon-btn"
-              >
-                <span aria-hidden="true">⏩</span>
-              </button>
+              </ActionButton>
             )}
 
             {state.started && layout.showLogButton && (
-              <button
-                type="button"
+              <ActionButton
+                variant="neutre"
+                size="icon"
                 onClick={openLog}
                 aria-label="Ouvrir le journal Auspex"
                 data-tooltip="Ouvrir le journal complet des actions et lancers de dés"
-                className="hud-icon-btn"
               >
                 <span aria-hidden="true">📜</span>
-              </button>
+              </ActionButton>
             )}
 
             {layout.showInlineSecondaryTools ? (
@@ -321,25 +327,35 @@ export function Hud() {
                   </>
                 )}
 
-                <button
-                  type="button"
+                <ActionButton
+                  variant="neutre"
+                  size="icon"
+                  onClick={openShop}
+                  aria-label="Ouvrir la boutique"
+                  data-tooltip="Boutique : débloquer des rôles, armes et chapitres"
+                >
+                  <span aria-hidden="true">🛒</span>
+                </ActionButton>
+
+                <ActionButton
+                  variant="neutre"
+                  size="icon"
                   onClick={() => openPaint(null)}
                   aria-label="Ouvrir l'Éditeur d'escouade (rôles, armes et peinture)"
                   data-tooltip="Éditeur d'escouade : composer les rôles/armes (ou aléatoire), noms et couleurs d'armure"
-                  className="hud-icon-btn"
                 >
                   <span aria-hidden="true">⚔️</span>
-                </button>
+                </ActionButton>
 
-                <button
-                  type="button"
+                <ActionButton
+                  variant="neutre"
+                  size="icon"
                   onClick={openMissions}
                   aria-label="Choisir une mission"
                   data-tooltip="Choisir une autre mission classique ou procédurale"
-                  className="hud-icon-btn"
                 >
                   <span aria-hidden="true">🗺️</span>
-                </button>
+                </ActionButton>
 
                 <button
                   type="button"
@@ -359,29 +375,30 @@ export function Hud() {
                 </button>
 
                 {inPlay && (
-                  <button
-                    type="button"
+                  <ActionButton
+                    variant="combat"
+                    size="icon"
                     onClick={abandonMission}
                     aria-label="Abandonner la mission"
                     data-tooltip="Abandonner la mission en cours (compte comme une défaite)"
-                    className="hud-icon-btn"
                   >
                     <span aria-hidden="true">🏳️</span>
-                  </button>
+                  </ActionButton>
                 )}
 
-                <button
-                  type="button"
+                <ActionButton
+                  variant="neutre"
+                  size="icon"
                   onClick={openRules}
                   aria-label="Ouvrir le Codex des règles"
                   data-tooltip="Consulter le Codex des règles et la liste des raccourcis clavier"
-                  className="hud-icon-btn"
                 >
                   <span aria-hidden="true">📖</span>
-                </button>
+                </ActionButton>
 
-                <button
-                  type="button"
+                <ActionButton
+                  variant="neutre"
+                  size="icon"
                   onClick={openSettings}
                   aria-label={
                     needRefresh
@@ -393,7 +410,7 @@ export function Hud() {
                       ? "Paramètres de l'application — une mise à jour est disponible"
                       : "Paramètres de l'application (version, installation, cache et rechargement serveur)"
                   }
-                  className="hud-icon-btn relative"
+                  className="relative"
                 >
                   <span aria-hidden="true">⚙️</span>
                   {needRefresh && (
@@ -402,7 +419,7 @@ export function Hud() {
                       className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[var(--amber-400)] ring-2 ring-[var(--surface-elevated)]"
                     />
                   )}
-                </button>
+                </ActionButton>
               </>
             ) : (
               <div ref={moreMenuRef} className="relative">
@@ -498,6 +515,18 @@ export function Hud() {
                         }`}
                       >
                         {state.showEnemyRange ? 'Affiché' : 'Masqué'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => runAndCloseMenu(openShop)}
+                      className={MENU_ITEM_CLS}
+                    >
+                      <span className="flex items-center gap-2">
+                        <span aria-hidden="true" className="w-5 text-center">🛒</span>
+                        <span>Boutique du Chapitre</span>
                       </span>
                     </button>
 

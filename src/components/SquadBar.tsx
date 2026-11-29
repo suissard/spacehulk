@@ -2,6 +2,7 @@ import { getSelectedMarine } from '../game/board';
 import { useGame } from '../hooks/useGame';
 import { getTerminatorConfig } from '../paint/storage';
 import { getMarineLoadoutId } from '../paint/terminatorSvg';
+import { formatTabularCounter, getFixedApPipCount } from '../utils/layoutStability';
 import {
   ROLE_WEAPON_ACCENT,
   formatMarineWeapon,
@@ -27,15 +28,17 @@ export function SquadBar() {
   const selLoadout = sel ? getMarineLoadoutId(sel) : 'SERGEANT_SWORD';
 
   const apCount = sel ? sel.ap : 4;
-  const pipSlots = Math.max(4, apCount);
+  const apPips = getFixedApPipCount(apCount, 4);
+  const activeName = sel?.name ?? activePaint.name;
+  const activeWeapon = sel ? formatMarineWeapon(sel) : 'Fulgurant';
 
   return (
     <section
       aria-label="Escouade Blood Angels"
       className="px-2.5 py-2 border-b border-[var(--border-subtle)] bg-[var(--surface-panel)] space-y-2"
     >
-      {/* Fiche du Terminator actif avec icône SVG de son arme/classe */}
-      <div className="flex items-center justify-between gap-2">
+      {/* Fiche du Terminator actif avec hauteur et largeurs réservées */}
+      <div className="min-h-[44px] flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <span
             aria-hidden="true"
@@ -49,49 +52,60 @@ export function SquadBar() {
           </span>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 min-w-0">
-              <span className="font-orbitron text-xs sm:text-sm font-bold text-[var(--text-primary)] leading-tight truncate">
-                {sel?.name ?? activePaint.name}
+              <span
+                title={activeName}
+                className="font-orbitron text-xs sm:text-sm font-bold text-[var(--text-primary)] leading-tight truncate"
+              >
+                {activeName}
               </span>
               <span className="text-[10px] font-orbitron font-bold px-1 rounded bg-slate-800 border border-[var(--border-subtle)] text-[var(--text-muted)] shrink-0">
                 {sel?.code ?? 'L'}
               </span>
             </div>
-            <div className="text-xs font-semibold text-[var(--amber-300)] leading-tight truncate">
-              {sel ? formatMarineWeapon(sel) : 'Fulgurant'}
+            <div
+              title={activeWeapon}
+              className="text-xs font-semibold text-[var(--amber-300)] leading-tight truncate"
+            >
+              {activeWeapon}
             </div>
           </div>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
           <span
-            className={`text-[11px] px-2 py-0.5 rounded border font-bold tracking-wide ${STATUS_BADGE_CLASSES[statusInfo.tone]}`}
+            title={statusInfo.label}
+            className={`min-w-[88px] max-w-[88px] text-center truncate text-[11px] px-1.5 py-0.5 rounded border font-bold tracking-wide ${STATUS_BADGE_CLASSES[statusInfo.tone]}`}
           >
             {statusInfo.shortIcon ? `${statusInfo.shortIcon} ` : ''}
             {statusInfo.label}
           </span>
 
           <div
-            className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-emerald-950/90 border border-emerald-500/70"
+            className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-emerald-950/90 border border-emerald-500/70 min-h-[30px]"
             aria-label={`${apCount} points d'action restants`}
           >
-            <span className="hidden sm:inline-flex items-center gap-0.5" aria-hidden="true">
-              {Array.from({ length: Math.min(6, pipSlots) }).map((_, i) => (
+            <span className="hidden sm:inline-flex items-center gap-0.5 shrink-0" aria-hidden="true">
+              {Array.from({ length: apPips.total }).map((_, i) => (
                 <span
                   key={i}
                   className={`w-1.5 h-3 rounded-xs ${
-                    i < apCount ? 'bg-emerald-400' : 'bg-slate-700'
+                    i < apPips.filled
+                      ? apPips.overflow > 0
+                        ? 'bg-amber-400'
+                        : 'bg-emerald-400'
+                      : 'bg-slate-700'
                   }`}
                 />
               ))}
             </span>
-            <span className="font-orbitron text-xs sm:text-sm font-bold text-[var(--auspex-300)] leading-none">
-              {apCount} PA
+            <span className="font-orbitron text-xs sm:text-sm font-bold text-[var(--auspex-300)] leading-none sh-tabular min-w-[4.5ch] text-right">
+              {formatTabularCounter(apCount)} PA
             </span>
           </div>
         </div>
       </div>
 
-      {/* Sélecteur rapide des Terminators déployés avec dessin SVG de classe et repérage pointillé */}
+      {/* Sélecteur rapide des Terminators déployés à hauteur fixe */}
       <div
         className="grid gap-1.5"
         style={{
@@ -131,20 +145,20 @@ export function SquadBar() {
                   dispatch({ type: 'SELECT_MARINE', marineId: u.id });
                 }
               }}
-              className="squad-chip px-1.5 py-1 flex flex-col items-center justify-between gap-0.5 min-h-[50px]"
+              className="squad-chip px-1.5 py-1 flex flex-col items-center justify-between gap-0.5 h-[54px]"
             >
               <div className="w-full flex items-center justify-between text-[11px] font-orbitron font-bold leading-none">
                 <span className={!u.alive ? 'line-through' : ''}>{u.code}</span>
                 <span
-                  className={
+                  className={`sh-tabular min-w-[1.5ch] text-right ${
                     !u.alive
                       ? 'text-[var(--text-muted)]'
                       : u.ap > 0
                         ? 'text-[var(--auspex-400)]'
                         : 'text-[var(--text-muted)]'
-                  }
+                  }`}
                 >
-                  {u.alive ? `${u.ap}` : '☠'}
+                  {u.alive ? formatTabularCounter(u.ap) : '☠'}
                 </span>
               </div>
 
@@ -153,7 +167,7 @@ export function SquadBar() {
                   <RoleWeaponIcon loadout={uLoadout} className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
                 </span>
                 <span
-                  className={`text-[11px] ${
+                  className={`w-4 h-4 inline-flex items-center justify-center text-[11px] ${
                     u.jammed
                       ? 'text-amber-300 font-bold'
                       : u.overwatch

@@ -7,6 +7,7 @@ import {
 } from '../pwa/pwaHelpers';
 import { usePwa } from '../pwa/usePwa';
 import type { CleanModePref } from '../utils/preferences';
+import { ActionButton } from './ActionButton';
 import { ModalDialog } from './ModalDialog';
 
 const CLEAN_MODE_OPTIONS: readonly { value: CleanModePref; label: string; desc: string }[] = [
@@ -100,16 +101,16 @@ export function SettingsDialog() {
         >
           PARAMÈTRES
         </h2>
-        <button
-          type="button"
+        <ActionButton
+          variant="neutre"
+          size="icon"
           onClick={handleClose}
           disabled={isReloadingFromServer}
           aria-label="Fermer les paramètres"
           data-tooltip="Fermer les paramètres"
-          className="hud-icon-btn text-sm font-bold disabled:opacity-40 disabled:cursor-not-allowed"
         >
           ✕
-        </button>
+        </ActionButton>
       </div>
 
       <div className="p-4 overflow-y-auto space-y-4 text-sm text-[var(--text-secondary)] leading-relaxed">
@@ -233,15 +234,17 @@ export function SettingsDialog() {
                 <strong className="text-amber-200">Nouvelle version disponible.</strong> Activez la
                 mise à jour pour recharger l&apos;application avec les derniers fichiers.
               </p>
-              <button
-                type="button"
+              <ActionButton
+                variant="defense"
+                size="md"
+                fullWidth
                 onClick={() => void applyUpdate()}
                 disabled={isUpdating || isReloadingFromServer}
                 aria-busy={isUpdating}
-                className="w-full min-h-[44px] px-4 py-2 rounded-lg border border-amber-400 bg-amber-600 hover:bg-amber-500 text-slate-950 font-orbitron text-xs font-bold tracking-wide cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                className="font-orbitron tracking-wide"
               >
                 {isUpdating ? 'Mise à jour en cours…' : 'Mettre à jour'}
-              </button>
+              </ActionButton>
             </div>
           )}
 
@@ -252,15 +255,16 @@ export function SettingsDialog() {
                 Installez Space Hulk sur votre appareil pour le lancer en plein écran et y jouer
                 hors ligne.
               </p>
-              <button
-                type="button"
+              <ActionButton
+                variant="valider"
+                size="md"
+                fullWidth
                 onClick={() => void handleInstall()}
                 disabled={isReloadingFromServer}
                 data-tooltip="Installer l'application sur cet appareil"
-                className="w-full min-h-[44px] px-4 py-2 rounded-lg border border-emerald-500/75 bg-emerald-900/70 hover:bg-emerald-800/80 text-emerald-100 font-semibold text-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Installer l&apos;application
-              </button>
+              </ActionButton>
             </div>
           )}
 
@@ -285,18 +289,19 @@ export function SettingsDialog() {
             </div>
 
             {!confirmForceReload ? (
-              <button
-                type="button"
+              <ActionButton
+                variant="combat"
+                size="md"
+                fullWidth
                 onClick={() => {
                   clearServerReloadError();
                   setConfirmForceReload(true);
                 }}
                 disabled={isReloadingFromServer}
                 data-tooltip="Vider le cache de l'application et recharger depuis le serveur"
-                className="w-full min-h-[44px] px-4 py-2 rounded-lg border border-red-500/75 bg-red-950/80 hover:bg-red-900/80 text-red-100 font-semibold text-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Forcer le rechargement depuis le serveur
-              </button>
+              </ActionButton>
             ) : (
               <div
                 role="region"
@@ -313,25 +318,26 @@ export function SettingsDialog() {
                   </p>
                 )}
                 <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
+                  <ActionButton
+                    variant="combat"
+                    size="md"
                     onClick={() => void triggerForceServerReload()}
                     disabled={isReloadingFromServer}
                     aria-busy={isReloadingFromServer}
-                    className="flex-1 min-h-[44px] px-3 py-2 rounded-lg border border-red-400 bg-red-700 hover:bg-red-600 text-white font-semibold text-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="flex-1"
                   >
                     {isReloadingFromServer
                       ? 'Rechargement en cours…'
                       : 'Confirmer le rechargement'}
-                  </button>
-                  <button
-                    type="button"
+                  </ActionButton>
+                  <ActionButton
+                    variant="neutre"
+                    size="md"
                     onClick={() => setConfirmForceReload(false)}
                     disabled={isReloadingFromServer}
-                    className="min-h-[44px] px-3 py-2 rounded-lg border border-[var(--border-default)] bg-slate-800 hover:bg-slate-700 text-[var(--text-secondary)] font-semibold text-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Annuler
-                  </button>
+                  </ActionButton>
                 </div>
               </div>
             )}
