@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { MISSIONS, SQUAD_SLOTS } from '../game/missions';
 import {
+  applyWeaponFinishToPalette,
+  getPurchasedChapterPresets,
+  getPurchasedWeaponFinishes,
+  type WeaponFinishDef,
+} from '../game/shop';
+import {
   LOADOUT_CATALOG,
   LOADOUT_ORDER,
   enforceMissionSquadRequirements,
@@ -34,6 +40,7 @@ import {
 import { composeTerminatorSvg } from '../paint/terminatorSvg';
 import { buildSpriteUrl, SPRITE_FILES } from '../render/sprites';
 import { ROLE_WEAPON_ACCENT } from '../utils/uxHelpers';
+import { ActionButton } from './ActionButton';
 import { ModalDialog } from './ModalDialog';
 import { RoleWeaponIcon } from './RoleWeaponIcon';
 
@@ -44,9 +51,12 @@ export function PaintWorkshopDialog() {
   const {
     state,
     progression,
+    economy,
+    purchasedLoadouts,
     unlockedLoadouts,
     showPaint,
     closePaint,
+    openShop,
     paintConfig,
     squadLoadouts,
     squadEditorMission,
@@ -103,13 +113,22 @@ export function PaintWorkshopDialog() {
   const displayedLoadoutId: LoadoutId = inspectedLoadoutId ?? activeLoadoutId;
   const activeMeta = LOADOUT_CATALOG[activeLoadoutId];
   const displayedMeta = LOADOUT_CATALOG[displayedLoadoutId];
-  const displayedUnlocked = isLoadoutUnlocked(displayedLoadoutId, progression);
-  const nextUnlock = getNextRoleUnlock(progression);
+  const displayedUnlocked = isLoadoutUnlocked(displayedLoadoutId, progression, purchasedLoadouts);
+  const nextUnlock = getNextRoleUnlock(progression, purchasedLoadouts);
+
+  const availableChapters = useMemo(
+    () => [...CHAPTER_PRESETS, ...getPurchasedChapterPresets(economy)],
+    [economy],
+  );
+  const availableWeaponFinishes = useMemo(
+    () => getPurchasedWeaponFinishes(economy),
+    [economy],
+  );
 
   const activePaletteHash = useMemo(() => hashPalette(activeEntry.palette), [activeEntry.palette]);
   const activeChapter = useMemo(
-    () => CHAPTER_PRESETS.find((p) => hashPalette(p.palette) === activePaletteHash) ?? null,
-    [activePaletteHash],
+    () => availableChapters.find((p) => hashPalette(p.palette) === activePaletteHash) ?? null,
+    [availableChapters, activePaletteHash],
   );
 
   const constraints = useMemo(
@@ -178,7 +197,7 @@ export function PaintWorkshopDialog() {
   };
 
   const handleSelectLoadout = (id: LoadoutId) => {
-    const unlocked = isLoadoutUnlocked(id, progression);
+    const unlocked = isLoadoutUnlocked(id, progression, purchasedLoadouts);
     if (!unlocked) {
       // Permet d'inspecter la fiche mécanique et l'aperçu d'un rôle verrouillé sans l'équiper
       setInspectedLoadoutId(id);
@@ -187,6 +206,19 @@ export function PaintWorkshopDialog() {
     setInspectedLoadoutId(null);
     setLoadoutDraft((prev) => ({ ...prev, [activeCode]: id }));
     setIsCustomLoadout(true);
+  };
+
+  const handleApplyWeaponFinishToCurrent = (finish: WeaponFinishDef) => {
+    setPaintDraft((prev) => ({
+      ...prev,
+      terminators: {
+        ...prev.terminators,
+        [activeCode]: {
+          ...prev.terminators[activeCode],
+          palette: applyWeaponFinishToPalette(prev.terminators[activeCode].palette, finish),
+        },
+      },
+    }));
   };
 
   const handleRandomSquad = () => {
@@ -305,15 +337,29 @@ export function PaintWorkshopDialog() {
             Équipez les rôles débloqués, personnalisez les noms et le Chapitre de vos Terminators
           </p>
         </div>
-        <button
-          type="button"
-          onClick={closePaint}
-          aria-label="Annuler et fermer l'Éditeur d'escouade"
-          data-tooltip="Fermer l'éditeur sans enregistrer"
-          className="hud-icon-btn text-sm font-bold shrink-0"
-        >
-          ✕
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <ActionButton
+            variant="neutre"
+            size="sm"
+            onClick={() => {
+              closePaint();
+              openShop();
+            }}
+            data-tooltip="Ouvrir la boutique pour débloquer des rôles, finitions et chapitres"
+            className="font-orbitron"
+          >
+            🛒 Boutique
+          </ActionButton>
+          <ActionButton
+            variant="neutre"
+            size="icon"
+            onClick={closePaint}
+            aria-label="Annuler et fermer l'Éditeur d'escouade"
+            data-tooltip="Fermer l'éditeur sans enregistrer"
+          >
+            ✕
+          </ActionButton>
+        </div>
       </div>
 
       {/* Contenu défilable */}
@@ -363,22 +409,23 @@ export function PaintWorkshopDialog() {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
-            <button
-              type="button"
+            <ActionButton
+              variant="special"
+              size="sm"
               onClick={handleRandomSquad}
               data-tooltip="Tirer une composition aléatoire parmi vos rôles débloqués (en respectant les armes requises par la mission)"
-              className="min-h-[42px] px-3 rounded-lg bg-gradient-to-r from-indigo-700 to-purple-800 hover:from-indigo-600 hover:to-purple-700 border border-indigo-300/70 text-xs font-orbitron font-bold text-white cursor-pointer transition shadow"
+              className="font-orbitron"
             >
               🎲 Aléatoire
-            </button>
-            <button
-              type="button"
+            </ActionButton>
+            <ActionButton
+              variant="neutre"
+              size="sm"
               onClick={handleResetDefaultLoadouts}
               data-tooltip="Rétablir la dotation par défaut selon vos rôles actuellement débloqués"
-              className="min-h-[42px] px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-[var(--border-default)] text-xs font-semibold text-[var(--text-secondary)] cursor-pointer transition"
             >
               ↺ Défaut
-            </button>
+            </ActionButton>
           </div>
         </div>
 
@@ -426,7 +473,7 @@ export function PaintWorkshopDialog() {
             const assignedId = loadoutDraft[slot.code] ?? 'STORM_BOLTER';
             const meta = LOADOUT_CATALOG[assignedId];
             const isReq = mandatoryIds.has(assignedId);
-            const isLoan = !isLoadoutUnlocked(assignedId, progression);
+            const isLoan = !isLoadoutUnlocked(assignedId, progression, purchasedLoadouts);
 
             return (
               <button
@@ -568,7 +615,7 @@ export function PaintWorkshopDialog() {
             {LOADOUT_ORDER.map((id) => {
               const meta = LOADOUT_CATALOG[id];
               const rule = getRoleUnlockRule(id);
-              const unlocked = isLoadoutUnlocked(id, progression);
+              const unlocked = isLoadoutUnlocked(id, progression, purchasedLoadouts);
               const equipped = id === activeLoadoutId;
               const inspected = id === displayedLoadoutId && !equipped;
               const isMandatory = mandatoryIds.has(id);
@@ -585,7 +632,7 @@ export function PaintWorkshopDialog() {
                       : `🔒 Verrouillé (${rule.shortRequirement}) — Cliquez pour prévisualiser ${meta.roleLabel}`
                   }
                   onClick={() => handleSelectLoadout(id)}
-                  className={`min-h-[56px] p-2 rounded-lg border text-left transition cursor-pointer flex flex-col justify-between gap-1 ${
+                  className={`h-[64px] p-2 rounded-lg border text-left transition cursor-pointer flex flex-col justify-between gap-1 ${
                     equipped
                       ? 'bg-red-950/90 border-[var(--amber-400)] shadow-[var(--shadow-glow-amber)]'
                       : inspected
@@ -610,7 +657,7 @@ export function PaintWorkshopDialog() {
                         Prêt
                       </span>
                     ) : !unlocked ? (
-                      <span className="px-1 py-0.5 rounded bg-slate-950 border border-[var(--border-default)] text-[9px] font-bold text-amber-300 shrink-0">
+                      <span className="px-1 py-0.5 rounded bg-slate-950 border border-[var(--border-default)] text-[9px] font-bold text-amber-300 shrink-0 sh-tabular">
                         {rule.shortRequirement}
                       </span>
                     ) : isMandatory ? (
@@ -619,7 +666,7 @@ export function PaintWorkshopDialog() {
                       </span>
                     ) : null}
                   </div>
-                  <div className="text-[11px] text-[var(--text-secondary)] leading-tight line-clamp-2">
+                  <div className="text-[11px] text-[var(--text-secondary)] leading-tight truncate">
                     {meta.weaponLabel}
                   </div>
                 </button>
@@ -628,7 +675,7 @@ export function PaintWorkshopDialog() {
           </div>
 
           {/* Descriptif détaillé des mécaniques et condition de déblocage */}
-          <div className="p-3 rounded-xl bg-slate-950/90 border border-[var(--border-default)] space-y-2.5">
+          <div className="min-h-[180px] p-3 rounded-xl bg-slate-950/90 border border-[var(--border-default)] space-y-2.5">
             <div className="flex items-center justify-between gap-2 flex-wrap border-b border-[var(--border-subtle)] pb-2">
               <div className="font-orbitron text-xs sm:text-sm font-bold text-[var(--text-primary)]">
                 {displayedMeta.icon} {displayedMeta.roleLabel} — {displayedMeta.weaponLabel}
@@ -645,8 +692,20 @@ export function PaintWorkshopDialog() {
             </div>
 
             {!displayedUnlocked && (
-              <div className="px-2.5 py-2 rounded-lg bg-amber-950/55 border border-amber-500/60 text-xs text-amber-100 font-semibold">
-                🔒 {describeLoadoutUnlockRequirement(displayedLoadoutId, progression)}
+              <div className="px-2.5 py-2 rounded-lg bg-amber-950/55 border border-amber-500/60 text-xs text-amber-100 font-semibold flex items-center justify-between gap-2 flex-wrap">
+                <span>
+                  🔒 {describeLoadoutUnlockRequirement(displayedLoadoutId, progression, purchasedLoadouts)}
+                </span>
+                <ActionButton
+                  variant="valider"
+                  size="sm"
+                  onClick={() => {
+                    closePaint();
+                    openShop();
+                  }}
+                >
+                  🛒 Boutique
+                </ActionButton>
               </div>
             )}
 
@@ -695,9 +754,9 @@ export function PaintWorkshopDialog() {
               <span className="font-orbitron text-xs font-bold text-[var(--amber-300)] tracking-wide">
                 CHAPITRE SPACE MARINE (OPTIONNEL)
               </span>
-              <span className="text-[11px] text-[var(--text-muted)] hidden sm:inline">
+              <span className="text-[11px] text-[var(--text-muted)] hidden sm:inline sh-tabular">
                 {activeChapter ? `${activeChapter.name} · ` : ''}
-                {CHAPTER_PRESETS.length} Chapitres disponibles
+                {availableChapters.length} Chapitres disponibles
               </span>
             </div>
             <span className="text-xs font-bold text-[var(--text-secondary)] shrink-0">
@@ -715,7 +774,7 @@ export function PaintWorkshopDialog() {
                 role="radiogroup"
                 aria-label="Chapitres Space Marine"
               >
-                {CHAPTER_PRESETS.map((preset) => {
+                {availableChapters.map((preset) => {
                   const isCurrent = activeChapter?.id === preset.id;
                   return (
                     <button
@@ -759,52 +818,80 @@ export function PaintWorkshopDialog() {
                 })}
               </div>
 
+              {availableWeaponFinishes.length > 0 && (
+                <div className="space-y-1.5 pt-2 border-t border-[var(--border-subtle)]">
+                  <div className="text-[11px] font-orbitron font-bold text-[var(--amber-200)] uppercase">
+                    ✨ Finitions d&apos;armes acquises
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {availableWeaponFinishes.map((finish) => (
+                      <ActionButton
+                        key={finish.id}
+                        variant="deplacement"
+                        size="sm"
+                        onClick={() => handleApplyWeaponFinishToCurrent(finish)}
+                        data-tooltip={`Appliquer la finition ${finish.name} aux armes de ${activeSlot.code}`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="w-3 h-3 rounded-full border shrink-0"
+                          style={{ backgroundColor: finish.swatch, borderColor: finish.accent }}
+                        />
+                        <span>{finish.name}</span>
+                      </ActionButton>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center gap-2 pt-1">
-                <button
-                  type="button"
+                <ActionButton
+                  variant="deplacement"
+                  size="sm"
                   data-tooltip="Appliquer le Chapitre du Terminator sélectionné aux 5 Terminators de l'escouade"
                   onClick={handleApplyPaletteToSquad}
-                  className="min-h-[40px] px-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-[var(--border-default)] text-xs font-semibold text-[var(--text-primary)] cursor-pointer"
                 >
                   Appliquer ce Chapitre aux 5 Marines
-                </button>
-                <button
-                  type="button"
+                </ActionButton>
+                <ActionButton
+                  variant="neutre"
+                  size="sm"
                   data-tooltip={`Rétablir Blood Angels et le nom d'origine de ${activeSlot.code}`}
                   onClick={handleResetCurrentPaint}
-                  className="min-h-[40px] px-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-[var(--border-default)] text-xs font-semibold text-[var(--amber-200)] cursor-pointer"
                 >
                   Rétablir {activeSlot.code}
-                </button>
+                </ActionButton>
               </div>
             </div>
           )}
         </section>
 
         <div className="flex justify-end">
-          <button
-            type="button"
+          <ActionButton
+            variant="combat"
+            size="sm"
             data-tooltip="Rétablir les rôles par défaut, les couleurs Blood Angels et les noms de toute l'escouade"
             onClick={handleResetAll}
-            className="min-h-[40px] px-3 rounded-lg bg-red-950/70 hover:bg-red-900/70 border border-red-700/70 text-xs font-semibold text-red-200 cursor-pointer"
           >
             Tout réinitialiser (armes, noms &amp; Chapitre)
-          </button>
+          </ActionButton>
         </div>
       </div>
 
       {/* Pied de page fixe : Annuler / Appliquer */}
       <div className="p-3 sm:p-4 bg-slate-950/90 border-t border-[var(--border-default)] grid grid-cols-2 gap-2 shrink-0">
-        <button
-          type="button"
+        <ActionButton
+          variant="neutre"
+          size="lg"
           data-tooltip="Fermer l'éditeur sans enregistrer les modifications"
           onClick={closePaint}
-          className="min-h-[46px] py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-[var(--border-default)] font-orbitron text-xs sm:text-sm font-bold text-[var(--text-secondary)] cursor-pointer"
+          className="font-orbitron"
         >
           ANNULER
-        </button>
-        <button
-          type="button"
+        </ActionButton>
+        <ActionButton
+          variant="valider"
+          size="lg"
           disabled={!validation.valid}
           data-tooltip={
             validation.valid
@@ -812,10 +899,10 @@ export function PaintWorkshopDialog() {
               : "Corrigez la composition indiquée ci-dessus pour valider"
           }
           onClick={handleApply}
-          className="min-h-[46px] py-2.5 rounded-xl bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 disabled:opacity-45 disabled:cursor-not-allowed border border-amber-300/80 font-orbitron text-xs sm:text-sm font-bold text-slate-950 tracking-wider shadow-lg cursor-pointer"
+          className="font-orbitron tracking-wider"
         >
           ✓ APPLIQUER L&apos;ESCOUADE
-        </button>
+        </ActionButton>
       </div>
     </ModalDialog>
   );

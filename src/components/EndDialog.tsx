@@ -2,12 +2,16 @@ import { LOADOUT_CATALOG } from '../game/squad';
 import { getNextTutorialMission } from '../game/tutorial';
 import { getNextRoleUnlock } from '../game/unlocks';
 import { useGame } from '../hooks/useGame';
+import { formatCurrencyAmount, formatTabularCounter } from '../utils/layoutStability';
+import { ActionButton } from './ActionButton';
 import { ModalDialog } from './ModalDialog';
 
 export function EndDialog() {
   const {
     state,
     progression,
+    purchasedLoadouts,
+    lastVictoryReward,
     newlyUnlockedLoadouts,
     showEndModal,
     dismissEndModal,
@@ -15,6 +19,7 @@ export function EndDialog() {
     startNextTutorialMission,
     startNextProceduralMission,
     openMissionsFromEnd,
+    goHome,
   } = useGame();
   const gameOver = state.gameOver;
   const victory = gameOver?.victory ?? false;
@@ -26,7 +31,7 @@ export function EndDialog() {
     state.mission.isProcedural && typeof state.mission.missionNumber === 'number'
       ? state.mission.missionNumber + 1
       : null;
-  const nextRoleUnlock = getNextRoleUnlock(progression);
+  const nextRoleUnlock = getNextRoleUnlock(progression, purchasedLoadouts);
 
   return (
     <ModalDialog
@@ -65,23 +70,45 @@ export function EndDialog() {
           <div className="grid grid-cols-3 gap-2">
             <div className="p-2.5 rounded-lg bg-slate-950 border border-[var(--border-subtle)]">
               <div className="text-[11px] uppercase text-[var(--text-muted)]">Tours</div>
-              <div className="font-orbitron text-base font-bold text-[var(--text-primary)]">
-                {state.turn}
+              <div className="font-orbitron text-base font-bold text-[var(--text-primary)] sh-tabular">
+                {formatTabularCounter(state.turn)}
               </div>
             </div>
             <div className="p-2.5 rounded-lg bg-slate-950 border border-[var(--border-subtle)]">
               <div className="text-[11px] uppercase text-[var(--text-muted)]">Xenos</div>
-              <div className="font-orbitron text-base font-bold text-[var(--xenos-300)]">
-                {state.kills}
+              <div className="font-orbitron text-base font-bold text-[var(--xenos-300)] sh-tabular">
+                {formatTabularCounter(state.kills)}
               </div>
             </div>
             <div className="p-2.5 rounded-lg bg-slate-950 border border-[var(--border-subtle)]">
               <div className="text-[11px] uppercase text-[var(--text-muted)]">Marines</div>
-              <div className="font-orbitron text-base font-bold text-[var(--auspex-400)]">
-                {aliveCount}/{squadTotal}
+              <div className="font-orbitron text-base font-bold text-[var(--auspex-400)] sh-tabular">
+                {formatTabularCounter(aliveCount, squadTotal)}
               </div>
             </div>
           </div>
+
+          {victory && lastVictoryReward && (
+            <div className="p-2.5 rounded-xl bg-emerald-950/60 border border-emerald-500/70 text-xs flex items-center justify-between gap-2">
+              <div className="text-left min-w-0">
+                <div className="font-orbitron font-bold text-emerald-200">
+                  Sceaux de Pureté gagnés
+                </div>
+                <div className="text-[11px] text-emerald-100/85 truncate sh-tabular">
+                  Base {lastVictoryReward.base}
+                  {lastVictoryReward.intactBonus > 0
+                    ? ` · Escouade intacte +${lastVictoryReward.intactBonus}`
+                    : ''}
+                  {lastVictoryReward.killsBonus > 0
+                    ? ` · Xenos +${lastVictoryReward.killsBonus}`
+                    : ''}
+                </div>
+              </div>
+              <span className="font-orbitron text-sm font-black text-[var(--amber-300)] shrink-0 sh-tabular">
+                +{formatCurrencyAmount(lastVictoryReward.total)}
+              </span>
+            </div>
+          )}
 
           {/* Célébration de déblocage d'un nouveau rôle Terminator */}
           {victory && newlyUnlockedLoadouts.length > 0 && (
@@ -106,7 +133,7 @@ export function EndDialog() {
           )}
 
           {victory && newlyUnlockedLoadouts.length === 0 && nextRoleUnlock && !isTutorial && (
-            <div className="px-2.5 py-1.5 rounded-lg bg-slate-950/90 border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]">
+            <div className="px-2.5 py-1.5 rounded-lg bg-slate-950/90 border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] sh-tabular">
               🔓 Prochain rôle :{' '}
               <strong className="text-[var(--amber-300)]">
                 {LOADOUT_CATALOG[nextRoleUnlock.loadoutId].icon}{' '}
@@ -117,60 +144,80 @@ export function EndDialog() {
           )}
 
           {victory && isTutorial && (
-            <button
-              type="button"
+            <ActionButton
+              variant="valider"
+              size="lg"
+              fullWidth
               data-tooltip={
                 nextTutorial
                   ? `Passer au chapitre suivant : ${nextTutorial.code} — ${nextTutorial.title}`
                   : 'Le tutoriel est terminé ! Lancer la première mission procédurale'
               }
               onClick={startNextTutorialMission}
-              className="w-full min-h-[46px] py-2.5 rounded-lg bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-500 hover:to-emerald-600 border border-emerald-300/80 font-orbitron text-xs font-bold text-white tracking-wide cursor-pointer"
+              className="font-orbitron tracking-wide"
             >
               {nextTutorial
                 ? `🎓 ${nextTutorial.code} : ${nextTutorial.title} →`
                 : '⚔️ LANCER MISSION #1 →'}
-            </button>
+            </ActionButton>
           )}
 
           {victory && !isTutorial && nextMissionNum !== null && (
-            <button
-              type="button"
+            <ActionButton
+              variant="valider"
+              size="lg"
+              fullWidth
               data-tooltip={`Déployer immédiatement l'escouade dans la mission procédurale #${nextMissionNum}`}
               onClick={startNextProceduralMission}
-              className="w-full min-h-[46px] py-2.5 rounded-lg bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 border border-amber-300/80 font-orbitron text-xs font-bold text-slate-950 tracking-wide cursor-pointer"
+              className="font-orbitron tracking-wide"
             >
               MISSION #{nextMissionNum} →
-            </button>
+            </ActionButton>
           )}
 
           <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
+            <ActionButton
+              variant="combat"
+              size="md"
               data-tooltip="Recommencer la même mission depuis le début"
               onClick={replayMission}
-              className="min-h-[46px] py-2.5 rounded-lg bg-red-700 hover:bg-red-600 border border-red-500/80 font-orbitron text-xs font-bold text-white cursor-pointer"
+              className="font-orbitron"
             >
               REJOUER
-            </button>
-            <button
-              type="button"
+            </ActionButton>
+            <ActionButton
+              variant="neutre"
+              size="md"
               data-tooltip="Ouvrir la liste des tutoriels, missions classiques et procédurales"
               onClick={openMissionsFromEnd}
-              className="min-h-[46px] py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-[var(--border-default)] font-orbitron text-xs font-bold text-white cursor-pointer"
+              className="font-orbitron"
             >
               MISSIONS
-            </button>
+            </ActionButton>
           </div>
 
-          <button
-            type="button"
-            data-tooltip="Masquer ce bilan pour examiner les positions finales sur la carte"
-            onClick={dismissEndModal}
-            className="w-full min-h-[44px] py-2 rounded-lg text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-slate-800/60 transition cursor-pointer"
-          >
-            Inspecter le plateau final
-          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <ActionButton
+              variant="neutre"
+              size="sm"
+              data-tooltip="Revenir à l'écran d'accueil"
+              onClick={() => {
+                dismissEndModal();
+                goHome();
+              }}
+              className="font-orbitron"
+            >
+              🏠 ACCUEIL
+            </ActionButton>
+            <ActionButton
+              variant="neutre"
+              size="sm"
+              data-tooltip="Masquer ce bilan pour examiner les positions finales sur la carte"
+              onClick={dismissEndModal}
+            >
+              Inspecter
+            </ActionButton>
+          </div>
         </div>
       )}
     </ModalDialog>
