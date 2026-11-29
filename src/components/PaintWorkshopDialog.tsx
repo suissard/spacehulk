@@ -1,17 +1,28 @@
 import { useEffect, useMemo, useState } from 'react';
-import { SQUAD_SLOTS } from '../game/missions';
+import { MISSIONS, SQUAD_SLOTS } from '../game/missions';
 import {
   LOADOUT_CATALOG,
   LOADOUT_ORDER,
   enforceMissionSquadRequirements,
   generateRandomSquadLoadout,
-  getEffectiveLoadoutMap,
   getMissionSquadConstraints,
   validateSquadLoadout,
 } from '../game/squad';
 import type { LoadoutId } from '../game/types';
+import {
+  ROLE_UNLOCK_SCHEDULE,
+  describeLoadoutUnlockRequirement,
+  getNextRoleUnlock,
+  getRoleUnlockRule,
+  isLoadoutUnlocked,
+} from '../game/unlocks';
 import { useGame } from '../hooks/useGame';
-import { CHAPTER_PRESETS, createDefaultPalette, hashPalette, type PaintPalette } from '../paint/palette';
+import {
+  CHAPTER_PRESETS,
+  createDefaultPalette,
+  hashPalette,
+  type PaintPalette,
+} from '../paint/palette';
 import {
   cloneSquadPaintConfig,
   createDefaultSquadPaintConfig,
@@ -30,6 +41,8 @@ const PREVIEW_DIR_LABELS = ['Nord', 'Est', 'Sud', 'Ouest'] as const;
 export function PaintWorkshopDialog() {
   const {
     state,
+    progression,
+    unlockedLoadouts,
     showPaint,
     closePaint,
     paintConfig,
@@ -38,14 +51,18 @@ export function PaintWorkshopDialog() {
     applySquadEditorConfig,
   } = useGame();
 
+  // Si l'éditeur est ouvert depuis un chapitre de tutoriel, on cible une mission standard pour l'escouade de campagne
+  const targetMission = squadEditorMission.isTutorial ? MISSIONS[0] : squadEditorMission;
+
   const [paintDraft, setPaintDraft] = useState<SquadPaintConfig>(() =>
     cloneSquadPaintConfig(paintConfig),
   );
   const [loadoutDraft, setLoadoutDraft] = useState<Record<string, LoadoutId>>(() =>
-    getEffectiveLoadoutMap(squadEditorMission, squadLoadouts),
+    enforceMissionSquadRequirements(squadLoadouts, targetMission, unlockedLoadouts),
   );
   const [isCustomLoadout, setIsCustomLoadout] = useState<boolean>(() => squadLoadouts !== null);
   const [activeCode, setActiveCode] = useState<string>(SQUAD_SLOTS[0].code);
+  const [inspectedLoadoutId, setInspectedLoadoutId] = useState<LoadoutId | null>(null);
   const [nameInput, setNameInput] = useState<string>(
     () => paintConfig.terminators[SQUAD_SLOTS[0].code]?.name ?? SQUAD_SLOTS[0].name,
   );
@@ -58,14 +75,17 @@ export function PaintWorkshopDialog() {
     if (!showPaint) return;
     const freshPaint = cloneSquadPaintConfig(paintConfig);
     setPaintDraft(freshPaint);
-    setLoadoutDraft(getEffectiveLoadoutMap(squadEditorMission, squadLoadouts));
+    setLoadoutDraft(
+      enforceMissionSquadRequirements(squadLoadouts, targetMission, unlockedLoadouts),
+    );
     setIsCustomLoadout(squadLoadouts !== null);
     const firstSlot = SQUAD_SLOTS[0];
     setActiveCode(firstSlot.code);
+    setInspectedLoadoutId(null);
     setNameInput(freshPaint.terminators[firstSlot.code]?.name ?? firstSlot.name);
     setShowChapterOptions(false);
     setPreviewDir(2);
-  }, [showPaint, paintConfig, squadLoadouts, squadEditorMission]);
+  }, [showPaint, paintConfig, squadLoadouts, targetMission, unlockedLoadouts]);
 
   const activeSlot = useMemo(
     () => SQUAD_SLOTS.find((t) => t.code === activeCode) ?? SQUAD_SLOTS[0],
@@ -78,7 +98,12 @@ export function PaintWorkshopDialog() {
   };
 
   const activeLoadoutId: LoadoutId = loadoutDraft[activeCode] ?? 'STORM_BOLTER';
+  const displayedLoadoutId: LoadoutId = inspectedLoadoutId ?? activeLoadoutId;
   const activeMeta = LOADOUT_CATALOG[activeLoadoutId];
+  const displayedMeta = LOADOUT_CATALOG[displayedLoadoutId];
+  const displayedUnlocked = isLoadoutUnlocked(displayedLoadoutId, progression);
+  const nextUnlock = getNextRoleUnlock(progression);
+
   const activePaletteHash = useMemo(() => hashPalette(activeEntry.palette), [activeEntry.palette]);
   const activeChapter = useMemo(
     () => CHAPTER_PRESETS.find((p) => hashPalette(p.palette) === activePaletteHash) ?? null,
@@ -86,13 +111,13 @@ export function PaintWorkshopDialog() {
   );
 
   const constraints = useMemo(
-    () => getMissionSquadConstraints(squadEditorMission),
-    [squadEditorMission],
+    () => getMissionSquadConstraints(targetMission),
+    [targetMission],
   );
 
   const validation = useMemo(
-    () => validateSquadLoadout(loadoutDraft, squadEditorMission),
-    [loadoutDraft, squadEditorMission],
+    () => validateSquadLoadout(loadoutDraft, targetMission, unlockedLoadouts),
+    [loadoutDraft, targetMission, unlockedLoadouts],
   );
 
   const mandatoryIds = useMemo(
@@ -100,20 +125,20 @@ export function PaintWorkshopDialog() {
     [constraints],
   );
 
-  // Générer l'aperçu SVG assemblé (équipement + rôle + chapitre) via Blob + ObjectURL
+  // Générer l'aperçu SVG assemblé (équipement inspecté/actif + rôle + chapitre)
   useEffect(() => {
     if (!showPaint || typeof Blob === 'undefined' || typeof URL === 'undefined') {
       setPreviewUrl(null);
       return;
     }
-    const composed = composeTerminatorSvg(activeLoadoutId, activeEntry.palette);
+    const composed = composeTerminatorSvg(displayedLoadoutId, activeEntry.palette);
     const blob = new Blob([composed], { type: 'image/svg+xml;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     setPreviewUrl(url);
     return () => {
       URL.revokeObjectURL(url);
     };
-  }, [showPaint, activeLoadoutId, activeEntry.palette]);
+  }, [showPaint, displayedLoadoutId, activeEntry.palette]);
 
   const handleSelectTerminator = (code: string) => {
     const committedName = sanitizeTerminatorName(nameInput, activeSlot.name);
@@ -128,6 +153,7 @@ export function PaintWorkshopDialog() {
       },
     }));
     setActiveCode(code);
+    setInspectedLoadoutId(null);
     const nextName =
       code === activeCode
         ? committedName
@@ -150,22 +176,34 @@ export function PaintWorkshopDialog() {
   };
 
   const handleSelectLoadout = (id: LoadoutId) => {
+    const unlocked = isLoadoutUnlocked(id, progression);
+    if (!unlocked) {
+      // Permet d'inspecter la fiche mécanique et l'aperçu d'un rôle verrouillé sans l'équiper
+      setInspectedLoadoutId(id);
+      return;
+    }
+    setInspectedLoadoutId(null);
     setLoadoutDraft((prev) => ({ ...prev, [activeCode]: id }));
     setIsCustomLoadout(true);
   };
 
   const handleRandomSquad = () => {
-    setLoadoutDraft(generateRandomSquadLoadout(squadEditorMission));
+    setInspectedLoadoutId(null);
+    setLoadoutDraft(generateRandomSquadLoadout(targetMission, Math.random, unlockedLoadouts));
     setIsCustomLoadout(true);
   };
 
   const handleResetDefaultLoadouts = () => {
-    setLoadoutDraft(getEffectiveLoadoutMap(squadEditorMission, null));
+    setInspectedLoadoutId(null);
+    setLoadoutDraft(enforceMissionSquadRequirements(null, targetMission, unlockedLoadouts));
     setIsCustomLoadout(false);
   };
 
   const handleEnforceMandatory = () => {
-    setLoadoutDraft((prev) => enforceMissionSquadRequirements(prev, squadEditorMission));
+    setInspectedLoadoutId(null);
+    setLoadoutDraft((prev) =>
+      enforceMissionSquadRequirements(prev, targetMission, unlockedLoadouts),
+    );
     setIsCustomLoadout(true);
   };
 
@@ -250,14 +288,19 @@ export function PaintWorkshopDialog() {
       {/* En-tête */}
       <div className="p-3 sm:p-4 bg-gradient-to-r from-red-950 via-slate-900 to-slate-900 border-b border-red-900/60 flex items-center justify-between gap-2 shrink-0">
         <div className="min-w-0">
-          <h2
-            id="paint-dialog-title"
-            className="font-orbitron text-sm sm:text-base font-black text-[var(--text-primary)] tracking-wider truncate"
-          >
-            ⚔️ ÉDITEUR D&apos;ESCOUADE
-          </h2>
+          <div className="flex items-center gap-2 flex-wrap">
+            <h2
+              id="paint-dialog-title"
+              className="font-orbitron text-sm sm:text-base font-black text-[var(--text-primary)] tracking-wider truncate"
+            >
+              ⚔️ ÉDITEUR D&apos;ESCOUADE
+            </h2>
+            <span className="px-2 py-0.5 rounded-full bg-amber-950/90 border border-amber-500/70 font-orbitron text-[11px] font-bold text-amber-200">
+              🔓 {unlockedLoadouts.length}/{ROLE_UNLOCK_SCHEDULE.length} rôles
+            </span>
+          </div>
           <p id="paint-dialog-desc" className="text-xs text-[var(--amber-300)] font-semibold">
-            Choisissez l&apos;armement, le rôle, le nom et le Chapitre de vos Terminators
+            Équipez les rôles débloqués, personnalisez les noms et le Chapitre de vos Terminators
           </p>
         </div>
         <button
@@ -273,24 +316,46 @@ export function PaintWorkshopDialog() {
 
       {/* Contenu défilable */}
       <div className="p-3 sm:p-4 overflow-y-auto flex-1 min-h-0 space-y-3">
-        {/* Bandeau mission ciblée + composition aléatoire */}
+        {squadEditorMission.isTutorial && (
+          <div className="px-3 py-2 rounded-lg bg-emerald-950/60 border border-emerald-600/60 text-xs text-emerald-200">
+            🎓 Les chapitres du <strong>Tutoriel</strong> utilisent une dotation fixe
+            d&apos;instruction. Les rôles configurés ici s&apos;appliquent aux missions Classiques
+            et Procédurales (noms et couleurs s&apos;appliquent partout).
+          </div>
+        )}
+
+        {/* Bandeau mission ciblée + progression des rôles + composition aléatoire */}
         <div className="p-2.5 rounded-xl bg-slate-950/90 border border-[var(--border-default)] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="min-w-0 space-y-1">
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="font-orbitron text-[11px] font-bold px-2 py-0.5 rounded bg-red-950/90 border border-red-700/70 text-red-100">
-                {squadEditorMission.code} · {squadEditorMission.title}
+                {targetMission.code} · {targetMission.title}
               </span>
               <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-800 border border-[var(--border-default)] text-[var(--text-secondary)]">
-                {isCustomLoadout ? 'Dotation personnalisée' : 'Dotation de mission'}
+                {isCustomLoadout ? 'Dotation personnalisée' : 'Dotation auto'}
               </span>
             </div>
-            {constraints.notes.length > 0 ? (
-              <p className="text-xs text-amber-200/95 leading-snug">
-                ⚠ {constraints.notes.join(' · ')}
+            {nextUnlock ? (
+              <p className="text-xs text-[var(--text-secondary)] leading-snug">
+                🔓 Prochain rôle débloqué :{' '}
+                <strong className="text-[var(--amber-300)]">
+                  {LOADOUT_CATALOG[nextUnlock.loadoutId].icon}{' '}
+                  {LOADOUT_CATALOG[nextUnlock.loadoutId].roleLabel}
+                </strong>{' '}
+                (
+                {nextUnlock.altTutorialId
+                  ? `Tuto IV ou ${nextUnlock.levelsCompleted}/${nextUnlock.targetLevels} niv.`
+                  : `${nextUnlock.levelsCompleted}/${nextUnlock.targetLevels} niv. réussis`}
+                )
               </p>
             ) : (
-              <p className="text-xs text-[var(--text-muted)] leading-snug">
-                Aucun équipement obligatoire imposé ; un Sergent est garanti en composition aléatoire.
+              <p className="text-xs text-emerald-300 leading-snug">
+                ✓ Arsenal complet : les 8 rôles de Terminator sont débloqués !
+              </p>
+            )}
+            {constraints.notes.length > 0 && (
+              <p className="text-xs text-amber-200/95 leading-snug">
+                ⚠ {constraints.notes.join(' · ')}
               </p>
             )}
           </div>
@@ -299,7 +364,7 @@ export function PaintWorkshopDialog() {
             <button
               type="button"
               onClick={handleRandomSquad}
-              data-tooltip="Tirer une composition aléatoire pour les 5 Terminators tout en respectant les rôles et armes imposés par la mission"
+              data-tooltip="Tirer une composition aléatoire parmi vos rôles débloqués (en respectant les armes requises par la mission)"
               className="min-h-[42px] px-3 rounded-lg bg-gradient-to-r from-indigo-700 to-purple-800 hover:from-indigo-600 hover:to-purple-700 border border-indigo-300/70 text-xs font-orbitron font-bold text-white cursor-pointer transition shadow"
             >
               🎲 Aléatoire
@@ -307,7 +372,7 @@ export function PaintWorkshopDialog() {
             <button
               type="button"
               onClick={handleResetDefaultLoadouts}
-              data-tooltip={`Rétablir l'armement prévu par défaut pour ${squadEditorMission.code}`}
+              data-tooltip="Rétablir la dotation par défaut selon vos rôles actuellement débloqués"
               className="min-h-[42px] px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-[var(--border-default)] text-xs font-semibold text-[var(--text-secondary)] cursor-pointer transition"
             >
               ↺ Défaut
@@ -322,13 +387,13 @@ export function PaintWorkshopDialog() {
             className="p-2.5 rounded-xl bg-red-950/90 border border-red-500 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
           >
             <div className="text-xs text-red-100 font-semibold leading-snug">
-              🚫 Composition invalide pour {squadEditorMission.code} :{' '}
+              🚫 Composition invalide pour {targetMission.code} :{' '}
               {validation.warnings.join(' · ')}
             </div>
             <button
               type="button"
               onClick={handleEnforceMandatory}
-              data-tooltip="Ajouter automatiquement l'équipement requis pour cette mission"
+              data-tooltip="Corriger automatiquement la composition pour respecter la mission et les rôles débloqués"
               className="min-h-[38px] px-3 rounded-lg bg-red-700 hover:bg-red-600 border border-red-300 text-xs font-orbitron font-bold text-white shrink-0 cursor-pointer"
             >
               Corriger automatiquement
@@ -359,6 +424,7 @@ export function PaintWorkshopDialog() {
             const assignedId = loadoutDraft[slot.code] ?? 'STORM_BOLTER';
             const meta = LOADOUT_CATALOG[assignedId];
             const isReq = mandatoryIds.has(assignedId);
+            const isLoan = !isLoadoutUnlocked(assignedId, progression);
 
             return (
               <button
@@ -401,10 +467,11 @@ export function PaintWorkshopDialog() {
                 </span>
                 <span
                   className={`text-[10px] w-full text-center truncate leading-tight ${
-                    isReq ? 'text-orange-300 font-bold' : 'text-[var(--text-muted)]'
+                    isReq || isLoan ? 'text-orange-300 font-bold' : 'text-[var(--text-muted)]'
                   }`}
                 >
                   {meta.shortLabel}
+                  {isLoan ? ' (Prêt)' : ''}
                 </span>
               </button>
             );
@@ -417,13 +484,18 @@ export function PaintWorkshopDialog() {
             <div className="relative w-24 h-24 sm:w-28 sm:h-28 rounded-xl bg-[radial-gradient(circle_at_center,#1e293b_0%,#05080f_82%)] border border-[var(--border-strong)] flex items-center justify-center overflow-hidden">
               <img
                 src={displayedPreviewSrc}
-                alt={`Aperçu de ${sanitizeTerminatorName(nameInput, activeSlot.name)} équipé de ${activeMeta.weaponLabel} orienté vers le ${PREVIEW_DIR_LABELS[previewDir]}`}
+                alt={`Aperçu de ${sanitizeTerminatorName(nameInput, activeSlot.name)} équipé de ${displayedMeta.weaponLabel} orienté vers le ${PREVIEW_DIR_LABELS[previewDir]}`}
                 className="w-20 h-20 sm:w-24 sm:h-24 object-contain select-none"
                 style={{
                   transform: `rotate(${PREVIEW_ROTATION_DEG[previewDir]}deg)`,
                 }}
                 draggable={false}
               />
+              {!displayedUnlocked && (
+                <span className="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-slate-950/90 border border-amber-500/70 text-[10px] font-bold text-amber-200">
+                  Aperçu 🔒
+                </span>
+              )}
             </div>
             <button
               type="button"
@@ -461,7 +533,7 @@ export function PaintWorkshopDialog() {
               <span
                 className={`px-2 py-0.5 rounded bg-slate-900 border font-bold ${activeMeta.accentClass}`}
               >
-                {activeMeta.icon} {activeMeta.roleLabel}
+                {activeMeta.icon} Équipé : {activeMeta.roleLabel}
               </span>
               <span className="text-[var(--text-secondary)] font-semibold">
                 {activeMeta.weaponLabel}
@@ -475,14 +547,14 @@ export function PaintWorkshopDialog() {
           </div>
         </div>
 
-        {/* Sélecteur d'Armement / Rôle */}
+        {/* Sélecteur d'Armement / Rôle avec état de déblocage */}
         <section aria-label="Choix du rôle et de l'armement" className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <h3 className="text-xs font-orbitron font-bold text-[var(--text-secondary)] uppercase tracking-wider">
               Armement &amp; Rôle de {sanitizeTerminatorName(nameInput, activeSlot.name)}
             </h3>
             <span className="text-[11px] text-[var(--text-muted)]">
-              L&apos;aperçu et le pion du plateau reflètent cet équipement
+              Cliquez sur un rôle verrouillé 🔒 pour consulter ses mécaniques
             </span>
           </div>
 
@@ -493,7 +565,10 @@ export function PaintWorkshopDialog() {
           >
             {LOADOUT_ORDER.map((id) => {
               const meta = LOADOUT_CATALOG[id];
-              const selected = id === activeLoadoutId;
+              const rule = getRoleUnlockRule(id);
+              const unlocked = isLoadoutUnlocked(id, progression);
+              const equipped = id === activeLoadoutId;
+              const inspected = id === displayedLoadoutId && !equipped;
               const isMandatory = mandatoryIds.has(id);
 
               return (
@@ -501,24 +576,40 @@ export function PaintWorkshopDialog() {
                   key={id}
                   type="button"
                   role="radio"
-                  aria-checked={selected}
-                  data-tooltip={`${meta.roleLabel} (${meta.weaponLabel}) — ${meta.mechanicSummary}`}
+                  aria-checked={equipped}
+                  data-tooltip={
+                    unlocked
+                      ? `${meta.roleLabel} (${meta.weaponLabel}) — ${meta.mechanicSummary}`
+                      : `🔒 Verrouillé (${rule.shortRequirement}) — Cliquez pour prévisualiser ${meta.roleLabel}`
+                  }
                   onClick={() => handleSelectLoadout(id)}
-                  className={`min-h-[54px] p-2 rounded-lg border text-left transition cursor-pointer flex flex-col justify-between gap-1 ${
-                    selected
+                  className={`min-h-[56px] p-2 rounded-lg border text-left transition cursor-pointer flex flex-col justify-between gap-1 ${
+                    equipped
                       ? 'bg-red-950/90 border-[var(--amber-400)] shadow-[var(--shadow-glow-amber)]'
-                      : 'bg-slate-800/85 border-[var(--border-default)] hover:border-[var(--border-strong)]'
+                      : inspected
+                        ? 'bg-slate-800/95 border-amber-500/70'
+                        : unlocked
+                          ? 'bg-slate-800/85 border-[var(--border-default)] hover:border-[var(--border-strong)]'
+                          : 'bg-slate-900/65 border-[var(--border-subtle)] opacity-75 hover:opacity-95'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1">
                     <span className="font-orbitron text-[11px] font-bold text-[var(--text-primary)] truncate">
-                      {meta.icon} {meta.roleLabel}
+                      {unlocked ? meta.icon : '🔒'} {meta.roleLabel}
                     </span>
-                    {isMandatory && (
+                    {!unlocked && isMandatory ? (
+                      <span className="px-1 py-0.5 rounded bg-orange-950 border border-orange-500/80 text-[9px] font-bold text-orange-200 uppercase shrink-0">
+                        Prêt
+                      </span>
+                    ) : !unlocked ? (
+                      <span className="px-1 py-0.5 rounded bg-slate-950 border border-[var(--border-default)] text-[9px] font-bold text-amber-300 shrink-0">
+                        {rule.shortRequirement}
+                      </span>
+                    ) : isMandatory ? (
                       <span className="px-1 py-0.5 rounded bg-orange-950 border border-orange-500/80 text-[9px] font-bold text-orange-200 uppercase shrink-0">
                         Requis
                       </span>
-                    )}
+                    ) : null}
                   </div>
                   <div className="text-[11px] text-[var(--text-secondary)] leading-tight line-clamp-2">
                     {meta.weaponLabel}
@@ -528,18 +619,28 @@ export function PaintWorkshopDialog() {
             })}
           </div>
 
-          {/* Descriptif détaillé des mécaniques et avantages du rôle sélectionné */}
+          {/* Descriptif détaillé des mécaniques et condition de déblocage */}
           <div className="p-3 rounded-xl bg-slate-950/90 border border-[var(--border-default)] space-y-2.5">
             <div className="flex items-center justify-between gap-2 flex-wrap border-b border-[var(--border-subtle)] pb-2">
               <div className="font-orbitron text-xs sm:text-sm font-bold text-[var(--text-primary)]">
-                {activeMeta.icon} {activeMeta.roleLabel} — {activeMeta.weaponLabel}
+                {displayedMeta.icon} {displayedMeta.roleLabel} — {displayedMeta.weaponLabel}
               </div>
-              {mandatoryIds.has(activeMeta.id) && (
+              {!displayedUnlocked ? (
+                <span className="text-[11px] px-2 py-0.5 rounded bg-amber-950 border border-amber-500/80 text-amber-200 font-semibold">
+                  🔒 Rôle verrouillé
+                </span>
+              ) : mandatoryIds.has(displayedMeta.id) ? (
                 <span className="text-[11px] px-2 py-0.5 rounded bg-orange-950 border border-orange-500/70 text-orange-200 font-semibold">
                   Arme requise par la mission
                 </span>
-              )}
+              ) : null}
             </div>
+
+            {!displayedUnlocked && (
+              <div className="px-2.5 py-2 rounded-lg bg-amber-950/55 border border-amber-500/60 text-xs text-amber-100 font-semibold">
+                🔒 {describeLoadoutUnlockRequirement(displayedLoadoutId, progression)}
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div className="space-y-1">
@@ -547,7 +648,7 @@ export function PaintWorkshopDialog() {
                   ⚙ Mécaniques
                 </div>
                 <ul className="space-y-1 text-[var(--text-secondary)] leading-snug list-disc pl-4">
-                  {activeMeta.mechanics.map((line, i) => (
+                  {displayedMeta.mechanics.map((line, i) => (
                     <li key={i}>{line}</li>
                   ))}
                 </ul>
@@ -557,7 +658,7 @@ export function PaintWorkshopDialog() {
                   ✦ Avantages tactiques
                 </div>
                 <ul className="space-y-1 text-[var(--text-secondary)] leading-snug list-disc pl-4">
-                  {activeMeta.advantages.map((line, i) => (
+                  {displayedMeta.advantages.map((line, i) => (
                     <li key={i}>{line}</li>
                   ))}
                 </ul>
@@ -575,7 +676,7 @@ export function PaintWorkshopDialog() {
             type="button"
             aria-expanded={showChapterOptions}
             aria-controls="squad-chapter-options-panel"
-            data-tooltip="Déplier ou replier la sélection des couleurs de Chapitre Space Marine (Deathwing, Ultramarines, Space Wolves...)"
+            data-tooltip="Déplier ou replier la sélection des couleurs de Chapitre Space Marine"
             onClick={() => setShowChapterOptions((open) => !open)}
             className="w-full min-h-[44px] px-3 py-2 flex items-center justify-between gap-2 text-left bg-slate-900 hover:bg-slate-800/90 cursor-pointer transition"
           >
@@ -675,7 +776,7 @@ export function PaintWorkshopDialog() {
         <div className="flex justify-end">
           <button
             type="button"
-            data-tooltip="Rétablir les rôles d'origine, les couleurs Blood Angels et les noms de toute l'escouade"
+            data-tooltip="Rétablir les rôles par défaut, les couleurs Blood Angels et les noms de toute l'escouade"
             onClick={handleResetAll}
             className="min-h-[40px] px-3 rounded-lg bg-red-950/70 hover:bg-red-900/70 border border-red-700/70 text-xs font-semibold text-red-200 cursor-pointer"
           >
@@ -700,7 +801,7 @@ export function PaintWorkshopDialog() {
           data-tooltip={
             validation.valid
               ? "Enregistrer la composition, les noms et le Chapitre de votre escouade"
-              : "Ajoutez l'équipement obligatoire indiqué ci-dessus pour valider cette composition"
+              : "Corrigez la composition indiquée ci-dessus pour valider"
           }
           onClick={handleApply}
           className="min-h-[46px] py-2.5 rounded-xl bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 disabled:opacity-45 disabled:cursor-not-allowed border border-amber-300/80 font-orbitron text-xs sm:text-sm font-bold text-slate-950 tracking-wider shadow-lg cursor-pointer"

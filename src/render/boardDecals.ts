@@ -60,7 +60,7 @@ export function generateBoardDecals(params: {
   if (catPos) excluded.add(`${catPos.x},${catPos.y}`);
   if (mission.purgeRoomCenter) {
     excluded.add(`${mission.purgeRoomCenter.x},${mission.purgeRoomCenter.y}`);
-  } else if (mission.winType === 'PURGE_ROOM') {
+  } else if (mission.winType === 'PURGE_ROOM' || mission.winType === 'REACH_EXIT') {
     let sx = 0;
     let sy = 0;
     let cnt = 0;

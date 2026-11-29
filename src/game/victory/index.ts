@@ -10,6 +10,7 @@ import { catRetrieval } from './catRetrieval';
 import { flamerLost } from './flamerLost';
 import { killCount } from './killCount';
 import { purgeRoom } from './purgeRoom';
+import { reachZone } from './reachZone';
 import { squadWiped } from './squadWiped';
 import { surviveTurns } from './surviveTurns';
 import { turnLimit } from './turnLimit';
@@ -21,6 +22,7 @@ export const END_RULES: readonly EndRule[] = [
   squadWiped,
   flamerLost,
   purgeRoom,
+  reachZone,
   killCount,
   catRetrieval,
   surviveTurns,

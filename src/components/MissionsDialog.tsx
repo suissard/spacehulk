@@ -2,19 +2,28 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { computeDifficultyProfile } from '../game/generator';
 import { CLASSIC_MISSIONS, getProceduralMission } from '../game/missions';
 import { LOADOUT_CATALOG, resolveSquadTemplates } from '../game/squad';
+import { TUTORIAL_MISSIONS } from '../game/tutorial';
 import type { MissionDef, WinType } from '../game/types';
+import {
+  ROLE_UNLOCK_SCHEDULE,
+  getNextRoleUnlock,
+  isLoadoutUnlocked,
+} from '../game/unlocks';
 import { useGame } from '../hooks/useGame';
 import { formatTextWithTerminatorNames } from '../paint/storage';
 import { TIMER_PRESETS, formatTimerPreset } from '../utils/preferences';
 import {
   formatCompletionDate,
   getClassicProgressKey,
+  getCompletedLevelsCount,
+  getCompletedTutorialsCount,
   getProceduralProgressKey,
+  getTutorialProgressKey,
   type MissionCompletionRecord,
 } from '../utils/progression';
 import { ModalDialog } from './ModalDialog';
 
-type PickerTab = 'procedural' | 'classic';
+type PickerTab = 'tutorial' | 'procedural' | 'classic';
 
 const PAGE_SIZE = 20;
 const MAX_MISSION_NUMBER = 999_999;
@@ -29,6 +38,8 @@ function getObjectiveIcon(winType: WinType): string {
       return '🤖';
     case 'SURVIVE_TURNS':
       return '🛡';
+    case 'REACH_EXIT':
+      return '🚩';
   }
 }
 
@@ -41,6 +52,7 @@ export function MissionsDialog() {
   const {
     state,
     progression,
+    unlockedLoadouts,
     paintConfig,
     squadLoadouts,
     showMissions,
@@ -55,9 +67,20 @@ export function MissionsDialog() {
     setTimerSeconds,
   } = useGame();
 
-  const [tab, setTab] = useState<PickerTab>(() =>
-    state.started && !state.mission.isProcedural ? 'classic' : 'procedural',
-  );
+  const [tab, setTab] = useState<PickerTab>(() => {
+    if (state.started && state.mission.isTutorial) return 'tutorial';
+    if (state.started && !state.mission.isProcedural) return 'classic';
+    return 'procedural';
+  });
+  const [tutorialIdx, setTutorialIdx] = useState(() => {
+    if (state.mission.isTutorial && state.mission.tutorialStep) {
+      return Math.max(0, Math.min(TUTORIAL_MISSIONS.length - 1, state.mission.tutorialStep - 1));
+    }
+    const firstUnfinished = TUTORIAL_MISSIONS.findIndex(
+      (m) => !progression.completed[getTutorialProgressKey(m.id)],
+    );
+    return firstUnfinished >= 0 ? firstUnfinished : 0;
+  });
   const [classicIdx, setClassicIdx] = useState(() =>
     state.missionIndex >= 0 && state.missionIndex < CLASSIC_MISSIONS.length
       ? state.missionIndex
@@ -71,28 +94,38 @@ export function MissionsDialog() {
     Math.floor((procNumber - 1) / PAGE_SIZE) * PAGE_SIZE + 1,
   );
 
+  const selectedTutorialMission = TUTORIAL_MISSIONS[tutorialIdx] ?? TUTORIAL_MISSIONS[0];
   const selectedProceduralMission = useMemo(
     () => getProceduralMission(procNumber),
     [procNumber],
   );
   const selectedClassicMission = CLASSIC_MISSIONS[classicIdx] ?? CLASSIC_MISSIONS[0];
-  const cur: MissionDef = tab === 'procedural' ? selectedProceduralMission : selectedClassicMission;
+  const cur: MissionDef =
+    tab === 'tutorial'
+      ? selectedTutorialMission
+      : tab === 'procedural'
+        ? selectedProceduralMission
+        : selectedClassicMission;
   const curProfile = useMemo(
     () => (tab === 'procedural' ? computeDifficultyProfile(procNumber) : null),
     [tab, procNumber],
   );
 
   const curSquad = useMemo(
-    () => resolveSquadTemplates(cur, squadLoadouts),
-    [cur, squadLoadouts],
+    () => resolveSquadTemplates(cur, squadLoadouts, unlockedLoadouts),
+    [cur, squadLoadouts, unlockedLoadouts],
   );
 
   const curRecord: MissionCompletionRecord | undefined =
-    tab === 'procedural'
-      ? progression.completed[getProceduralProgressKey(procNumber)]
-      : progression.completed[getClassicProgressKey(selectedClassicMission.id)];
+    tab === 'tutorial'
+      ? progression.completed[getTutorialProgressKey(selectedTutorialMission.id)]
+      : tab === 'procedural'
+        ? progression.completed[getProceduralProgressKey(procNumber)]
+        : progression.completed[getClassicProgressKey(selectedClassicMission.id)];
 
-  const totalCompletedCount = Object.keys(progression.completed).length;
+  const levelsCompletedCount = getCompletedLevelsCount(progression);
+  const tutorialsCompletedCount = getCompletedTutorialsCount(progression);
+  const nextUnlock = getNextRoleUnlock(progression);
 
   const gridNumbers = useMemo(
     () => Array.from({ length: PAGE_SIZE }, (_, i) => pageStart + i),
@@ -101,8 +134,20 @@ export function MissionsDialog() {
 
   const previewIfNotStarted = (missionIndex: number, mission?: MissionDef) => {
     if (!state.started) {
-      dispatch({ type: 'PREVIEW_MISSION', missionIndex, mission });
+      dispatch({
+        type: 'PREVIEW_MISSION',
+        missionIndex,
+        mission,
+        unlockedLoadouts,
+      });
     }
+  };
+
+  const handleSelectTutorial = (idx: number) => {
+    setTab('tutorial');
+    setTutorialIdx(idx);
+    const mission = TUTORIAL_MISSIONS[idx] ?? TUTORIAL_MISSIONS[0];
+    previewIfNotStarted(0, mission);
   };
 
   const handleSelectProcedural = (num: number) => {
@@ -130,7 +175,9 @@ export function MissionsDialog() {
   };
 
   const handleDeploy = () => {
-    if (tab === 'procedural') {
+    if (tab === 'tutorial') {
+      startSelectedMission(0, false, selectedTutorialMission, timerSeconds);
+    } else if (tab === 'procedural') {
       startSelectedMission(procNumber - 1, timerEnabled, selectedProceduralMission, timerSeconds);
     } else {
       startSelectedMission(classicIdx, timerEnabled, undefined, timerSeconds);
@@ -154,22 +201,27 @@ export function MissionsDialog() {
             >
               SPACE HULK
             </h1>
-            {totalCompletedCount > 0 && (
+            {levelsCompletedCount > 0 && (
               <span className="px-2 py-0.5 rounded-full bg-emerald-950/90 border border-emerald-500/70 text-[11px] font-bold text-emerald-200">
-                ✓ {totalCompletedCount} réussie{totalCompletedCount > 1 ? 's' : ''}
+                ✓ {levelsCompletedCount} niv.
+              </span>
+            )}
+            {tutorialsCompletedCount > 0 && (
+              <span className="px-2 py-0.5 rounded-full bg-sky-950/90 border border-sky-500/70 text-[11px] font-bold text-sky-200">
+                🎓 {tutorialsCompletedCount}/{TUTORIAL_MISSIONS.length} tuto
               </span>
             )}
           </div>
           <p className="text-xs text-[var(--amber-300)] font-semibold">
-            Secteurs procéduraux infinis &amp; Campagne Blood Angels
+            Tutoriel progressif, Secteurs procéduraux &amp; Campagne Blood Angels
           </p>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => openPaint('missions', cur)}
-            aria-label="Ouvrir l'Éditeur d'escouade pour cette mission"
-            data-tooltip="Configurer les rôles/armes (ou aléatoire), noms et couleurs de l'escouade pour cette mission"
+            aria-label="Ouvrir l'Éditeur d'escouade"
+            data-tooltip="Configurer les rôles débloqués, noms et couleurs de l'escouade"
             className="min-h-[44px] min-w-[44px] px-2.5 rounded-lg bg-amber-950/75 hover:bg-amber-900/80 border border-amber-500/70 text-xs font-orbitron font-bold text-amber-200 flex items-center justify-center gap-1 cursor-pointer transition"
           >
             <span aria-hidden="true" className="text-base leading-none">
@@ -183,10 +235,10 @@ export function MissionsDialog() {
               closeMissions();
               openOnboarding();
             }}
-            data-tooltip="Afficher le guide rapide des bases du jeu"
+            data-tooltip="Afficher l'écran d'accueil du tutoriel et des rôles"
             className="min-h-[44px] px-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-[var(--border-default)] text-xs font-semibold text-[var(--text-secondary)] cursor-pointer"
           >
-            ? Guide
+            ? Accueil
           </button>
           {state.started && (
             <button
@@ -203,12 +255,62 @@ export function MissionsDialog() {
       </div>
 
       <div className="p-3 sm:p-4 overflow-y-auto space-y-3">
-        {/* Onglets Procédurales / Classiques */}
+        {/* Bandeau de progression des rôles de Terminator */}
+        <div className="px-3 py-2 rounded-lg bg-slate-950/90 border border-[var(--border-default)] flex items-center justify-between gap-2 flex-wrap text-xs">
+          <div className="flex items-center gap-1.5">
+            <span className="font-orbitron font-bold text-[var(--amber-300)]">
+              🔓 Rôles : {unlockedLoadouts.length}/{ROLE_UNLOCK_SCHEDULE.length}
+            </span>
+            <span className="text-[var(--text-secondary)]">
+              {nextUnlock ? (
+                <>
+                  · Prochain :{' '}
+                  <strong className="text-[var(--text-primary)]">
+                    {LOADOUT_CATALOG[nextUnlock.loadoutId].icon}{' '}
+                    {LOADOUT_CATALOG[nextUnlock.loadoutId].roleLabel}
+                  </strong>{' '}
+                  (
+                  {nextUnlock.altTutorialId
+                    ? `Tuto IV ou ${nextUnlock.levelsCompleted}/${nextUnlock.targetLevels} niv.`
+                    : `${nextUnlock.levelsCompleted}/${nextUnlock.targetLevels} niv.`}
+                  )
+                </>
+              ) : (
+                '· Tous les rôles Terminator sont débloqués !'
+              )}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => openPaint('missions', cur)}
+            className="font-orbitron text-[11px] font-bold text-amber-300 hover:text-amber-200 underline cursor-pointer"
+          >
+            Voir rôles
+          </button>
+        </div>
+
+        {/* Onglets Tutoriel / Procédurales / Classiques */}
         <div
           role="tablist"
           aria-label="Mode de mission"
-          className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-950/90 border border-[var(--border-default)]"
+          className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-950/90 border border-[var(--border-default)]"
         >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'tutorial'}
+            onClick={() => {
+              setTab('tutorial');
+              previewIfNotStarted(0, selectedTutorialMission);
+            }}
+            className={`min-h-[44px] px-2 rounded-lg font-orbitron text-[11px] sm:text-xs font-bold transition cursor-pointer ${
+              tab === 'tutorial'
+                ? 'bg-emerald-900/90 text-white border border-emerald-400/80 shadow'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            🎓 TUTORIEL (I–IV)
+          </button>
           <button
             type="button"
             role="tab"
@@ -217,13 +319,13 @@ export function MissionsDialog() {
               setTab('procedural');
               previewIfNotStarted(procNumber - 1, selectedProceduralMission);
             }}
-            className={`min-h-[44px] px-3 rounded-lg font-orbitron text-xs font-bold transition cursor-pointer ${
+            className={`min-h-[44px] px-2 rounded-lg font-orbitron text-[11px] sm:text-xs font-bold transition cursor-pointer ${
               tab === 'procedural'
                 ? 'bg-red-900/90 text-white border border-amber-400/80 shadow'
                 : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
-            ∞ PROCÉDURALES (1 → ∞)
+            ∞ PROCÉDURALES
           </button>
           <button
             type="button"
@@ -233,17 +335,65 @@ export function MissionsDialog() {
               setTab('classic');
               previewIfNotStarted(classicIdx);
             }}
-            className={`min-h-[44px] px-3 rounded-lg font-orbitron text-xs font-bold transition cursor-pointer ${
+            className={`min-h-[44px] px-2 rounded-lg font-orbitron text-[11px] sm:text-xs font-bold transition cursor-pointer ${
               tab === 'classic'
                 ? 'bg-red-900/90 text-white border border-amber-400/80 shadow'
                 : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
-            ⚔ CLASSIQUES (I – IV)
+            ⚔ CLASSIQUES
           </button>
         </div>
 
-        {tab === 'procedural' ? (
+        {tab === 'tutorial' ? (
+          <div
+            className="grid grid-cols-1 sm:grid-cols-2 gap-2"
+            role="radiogroup"
+            aria-label="Chapitres du tutoriel"
+          >
+            {TUTORIAL_MISSIONS.map((mis, idx) => {
+              const active = idx === tutorialIdx;
+              const done = Boolean(progression.completed[getTutorialProgressKey(mis.id)]);
+              return (
+                <button
+                  key={mis.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => handleSelectTutorial(idx)}
+                  className={`min-h-[64px] p-2.5 rounded-lg border text-left transition cursor-pointer ${
+                    active
+                      ? 'bg-emerald-950/85 border-emerald-400 shadow'
+                      : done
+                        ? 'bg-emerald-950/35 border-emerald-600/60 hover:border-emerald-400'
+                        : 'bg-slate-800/85 border-[var(--border-default)] hover:border-[var(--border-strong)]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span
+                      className={`font-orbitron text-[11px] font-bold ${
+                        active ? 'text-emerald-300' : 'text-[var(--amber-300)]'
+                      }`}
+                    >
+                      {mis.code} · {mis.marines.length} Marine{mis.marines.length > 1 ? 's' : ''}
+                    </span>
+                    {done && (
+                      <span
+                        className="px-1.5 py-0.5 rounded bg-emerald-900/90 text-[11px] font-bold text-emerald-200"
+                        title="Chapitre validé"
+                      >
+                        ✓ Validé
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-sm font-bold text-[var(--text-primary)] truncate">
+                    {mis.title}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        ) : tab === 'procedural' ? (
           <div className="space-y-2.5">
             {/* Saisie directe de numéro de mission + raccourcis de palier */}
             <form
@@ -327,7 +477,7 @@ export function MissionsDialog() {
               </button>
             </div>
 
-            {/* Grille défilable des missions (aucun niveau verrouillé) */}
+            {/* Grille défilable des missions */}
             <div
               role="radiogroup"
               aria-label="Grille des missions procédurales"
@@ -436,6 +586,11 @@ export function MissionsDialog() {
               <span className="font-orbitron text-xs font-bold text-[var(--amber-300)]">
                 {cur.code}
               </span>
+              {cur.isTutorial && (
+                <span className="text-[11px] px-2 py-0.5 rounded bg-emerald-950 border border-emerald-600/70 text-emerald-200 font-semibold">
+                  Entraînement guidé pas-à-pas
+                </span>
+              )}
               {curProfile && (
                 <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 border border-[var(--border-default)] text-[var(--text-secondary)] font-semibold">
                   Palier {curProfile.tier} · {curProfile.tierLabel} · Budget{' '}
@@ -453,8 +608,9 @@ export function MissionsDialog() {
               {cur.title}
             </h2>
             <span className="text-xs text-[var(--text-muted)]">
-              Carte {cur.map[0]?.length}×{cur.map.length} · {cur.doors.length} portes ·{' '}
-              {cur.initialBlips.length} échos initiaux
+              Carte {cur.map[0]?.length}×{cur.map.length} · {cur.doors.length} porte
+              {cur.doors.length > 1 ? 's' : ''} · {cur.initialBlips.length} écho
+              {cur.initialBlips.length > 1 ? 's' : ''}
               {cur.maxTurns ? ` · max ${cur.maxTurns} tours` : ''}
             </span>
           </div>
@@ -470,33 +626,50 @@ export function MissionsDialog() {
               </span>
               {curSquad.map((tpl) => {
                 const meta = tpl.loadout ? LOADOUT_CATALOG[tpl.loadout] : null;
+                const loaned =
+                  !cur.isTutorial &&
+                  tpl.loadout !== undefined &&
+                  !isLoadoutUnlocked(tpl.loadout, progression);
                 return (
                   <span
                     key={tpl.code}
-                    className="px-1.5 py-0.5 rounded bg-slate-900 border border-[var(--border-default)] text-[var(--text-secondary)] font-semibold"
-                    title={`${tpl.name} — ${tpl.weapon}`}
+                    className={`px-1.5 py-0.5 rounded border font-semibold ${
+                      loaned
+                        ? 'bg-orange-950/70 border-orange-500/70 text-orange-200'
+                        : 'bg-slate-900 border-[var(--border-default)] text-[var(--text-secondary)]'
+                    }`}
+                    title={`${tpl.name} — ${tpl.weapon}${loaned ? ' (prêté pour cette mission)' : ''}`}
                   >
-                    {meta ? `${meta.icon} ${tpl.code}: ${meta.shortLabel}` : `${tpl.code}`}
+                    {meta
+                      ? `${meta.icon} ${tpl.code}: ${meta.shortLabel}${loaned ? ' (Prêt)' : ''}`
+                      : `${tpl.code}`}
                   </span>
                 );
               })}
             </div>
-            <button
-              type="button"
-              onClick={() => openPaint('missions', cur)}
-              data-tooltip="Modifier la composition de l'escouade, générer une escouade aléatoire ou peindre les armures"
-              className="text-xs font-orbitron font-bold text-[var(--amber-300)] hover:text-[var(--amber-200)] underline cursor-pointer"
-            >
-              Modifier
-            </button>
+            {cur.isTutorial ? (
+              <span className="text-[11px] text-emerald-300/90 font-semibold">
+                Dotation fixe d&apos;instruction
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openPaint('missions', cur)}
+                data-tooltip="Modifier la composition de l'escouade selon vos rôles débloqués ou peindre les armures"
+                className="text-xs font-orbitron font-bold text-[var(--amber-300)] hover:text-[var(--amber-200)] underline cursor-pointer"
+              >
+                Modifier
+              </button>
+            )}
           </div>
 
           {curRecord && (
             <div className="pt-1.5 border-t border-emerald-900/60 flex items-center justify-between gap-2 flex-wrap text-xs text-emerald-300 font-semibold">
               <span>
-                ✓ Mission réussie ({curRecord.completions}×) — Record : {curRecord.bestTurns}{' '}
-                tour{curRecord.bestTurns > 1 ? 's' : ''} · {curRecord.bestKills} Xenos ·{' '}
-                {curRecord.bestMarinesAlive}/5 Marines
+                ✓ Réussie ({curRecord.completions}×) — Record : {curRecord.bestTurns} tour
+                {curRecord.bestTurns > 1 ? 's' : ''} · {curRecord.bestKills} Xenos ·{' '}
+                {curRecord.bestMarinesAlive}/{curSquad.length} Marine
+                {curSquad.length > 1 ? 's' : ''}
               </span>
               {formatCompletionDate(curRecord.lastCompletedAt) && (
                 <span className="text-[11px] text-emerald-400/90">
@@ -507,48 +680,56 @@ export function MissionsDialog() {
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-3 min-h-[52px] p-3 rounded-lg bg-slate-800/75 border border-[var(--border-default)]">
-          <label htmlFor="turn-timer-select" className="flex-1">
-            <div className="text-sm font-bold text-[var(--text-primary)]">
-              ⏱ Durée du tour Marine
-            </div>
-            <div className="text-xs text-[var(--text-muted)]">
-              {timerEnabled
-                ? `Fin automatique du tour après ${formatTimerPreset(timerSeconds)}`
-                : 'Sans limite de temps (par défaut)'}
-            </div>
-          </label>
-          <select
-            id="turn-timer-select"
-            aria-label="Durée du tour Marine"
-            value={timerEnabled ? String(timerSeconds) : 'unlimited'}
-            onChange={(e) => {
-              const val = e.target.value;
-              if (val === 'unlimited') {
-                setTimerEnabled(false);
-              } else {
-                setTimerEnabled(true);
-                setTimerSeconds(Number(val));
-              }
-            }}
-            className="min-h-[40px] rounded-md bg-slate-900 border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-primary)] px-2.5 cursor-pointer"
-          >
-            <option value="unlimited">Illimité (∞)</option>
-            {TIMER_PRESETS.map((sec) => (
-              <option key={sec} value={String(sec)}>
-                {formatTimerPreset(sec)}
-              </option>
-            ))}
-          </select>
-        </div>
+        {!cur.isTutorial && (
+          <div className="flex items-center justify-between gap-3 min-h-[52px] p-3 rounded-lg bg-slate-800/75 border border-[var(--border-default)]">
+            <label htmlFor="turn-timer-select" className="flex-1">
+              <div className="text-sm font-bold text-[var(--text-primary)]">
+                ⏱ Durée du tour Marine
+              </div>
+              <div className="text-xs text-[var(--text-muted)]">
+                {timerEnabled
+                  ? `Fin automatique du tour après ${formatTimerPreset(timerSeconds)}`
+                  : 'Sans limite de temps (par défaut)'}
+              </div>
+            </label>
+            <select
+              id="turn-timer-select"
+              aria-label="Durée du tour Marine"
+              value={timerEnabled ? String(timerSeconds) : 'unlimited'}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (val === 'unlimited') {
+                  setTimerEnabled(false);
+                } else {
+                  setTimerEnabled(true);
+                  setTimerSeconds(Number(val));
+                }
+              }}
+              className="min-h-[40px] rounded-md bg-slate-900 border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-primary)] px-2.5 cursor-pointer"
+            >
+              <option value="unlimited">Illimité (∞)</option>
+              {TIMER_PRESETS.map((sec) => (
+                <option key={sec} value={String(sec)}>
+                  {formatTimerPreset(sec)}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         <button
           type="button"
-          data-tooltip="Lancer la mission sélectionnée avec la durée de tour choisie"
+          data-tooltip="Lancer la mission sélectionnée"
           onClick={handleDeploy}
-          className="w-full min-h-[48px] py-3 rounded-xl bg-gradient-to-r from-red-700 to-red-900 hover:from-red-600 hover:to-red-800 border border-red-400/80 font-orbitron text-sm font-bold text-white tracking-wider shadow-lg active:scale-[0.98] transition cursor-pointer"
+          className={`w-full min-h-[48px] py-3 rounded-xl border font-orbitron text-sm font-bold text-white tracking-wider shadow-lg active:scale-[0.98] transition cursor-pointer ${
+            cur.isTutorial
+              ? 'bg-gradient-to-r from-emerald-700 to-emerald-900 hover:from-emerald-600 hover:to-emerald-800 border-emerald-400/80'
+              : 'bg-gradient-to-r from-red-700 to-red-900 hover:from-red-600 hover:to-red-800 border-red-400/80'
+          }`}
         >
-          ⚔️ DÉPLOYER L&apos;ESCOUADE ({cur.code})
+          {cur.isTutorial
+            ? `🎓 LANCER L'ENTRAÎNEMENT (${cur.code})`
+            : `⚔️ DÉPLOYER L'ESCOUADE (${cur.code})`}
         </button>
       </div>
     </ModalDialog>

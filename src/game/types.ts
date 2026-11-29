@@ -138,7 +138,12 @@ export type UnitRef =
   | { type: 'STEALER'; unit: Stealer }
   | { type: 'BLIP'; unit: Blip };
 
-export type WinType = 'PURGE_ROOM' | 'KILL_COUNT' | 'CAT_RETRIEVAL' | 'SURVIVE_TURNS';
+export type WinType =
+  | 'PURGE_ROOM'
+  | 'KILL_COUNT'
+  | 'CAT_RETRIEVAL'
+  | 'SURVIVE_TURNS'
+  | 'REACH_EXIT';
 
 export interface MissionMarineSpawn {
   x: number;
@@ -193,6 +198,9 @@ export interface MissionDef {
   ladders?: [number, number, number, number][];
   /** Le premier Blip de valeur 3 révélé devient le Genestealer Alpha. */
   broodlord?: boolean;
+  /** Mission d'apprentissage guidée pas-à-pas (1..4). */
+  isTutorial?: boolean;
+  tutorialStep?: number;
 }
 
 export type GamePhase = 'MENU' | 'MARINES' | 'STEALERS' | 'GAMEOVER';
@@ -450,6 +458,7 @@ export type GameAction =
       missionIndex: number;
       mission?: MissionDef;
       customLoadouts?: Partial<Record<string, LoadoutId>>;
+      unlockedLoadouts?: readonly LoadoutId[];
     }
   | {
       type: 'START_MISSION';
@@ -458,6 +467,7 @@ export type GameAction =
       mission?: MissionDef;
       customNames?: Record<string, string>;
       customLoadouts?: Partial<Record<string, LoadoutId>>;
+      unlockedLoadouts?: readonly LoadoutId[];
       /** Graine de la partie (dés). Fournie hors reducer pour garder celui-ci pur. */
       seed?: number;
       /** Durée du sablier par tour (secondes, défaut `RULES.turnTimerSeconds`). */

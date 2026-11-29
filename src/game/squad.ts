@@ -245,34 +245,47 @@ export function getMissionSquadConstraints(
   return { requirements, notes };
 }
 
+function toUnlockedSet(
+  unlockedLoadouts?: ReadonlySet<LoadoutId> | readonly LoadoutId[],
+): ReadonlySet<LoadoutId> | null {
+  if (!unlockedLoadouts) return null;
+  return unlockedLoadouts instanceof Set ? unlockedLoadouts : new Set(unlockedLoadouts);
+}
+
 /** Calcule la dotation effective par code (`L, Z, G, D, N`) avant contrôle des contraintes. */
 export function getEffectiveLoadoutMap(
-  mission?: Pick<MissionDef, 'squad'>,
+  mission?: Pick<MissionDef, 'squad' | 'isTutorial'>,
   customLoadouts?: SquadLoadoutMap | null,
+  unlockedLoadouts?: ReadonlySet<LoadoutId> | readonly LoadoutId[],
 ): Record<string, LoadoutId> {
+  const unlocked = mission?.isTutorial ? null : toUnlockedSet(unlockedLoadouts);
+  const effectiveCustom = mission?.isTutorial ? null : customLoadouts;
   const map: Record<string, LoadoutId> = {};
   for (const slot of SQUAD_SLOTS) {
-    const custom = customLoadouts?.[slot.code];
+    const custom = effectiveCustom?.[slot.code];
     const fromMission = mission?.squad?.[slot.code];
-    map[slot.code] = isLoadoutId(custom)
+    const desired: LoadoutId = isLoadoutId(custom)
       ? custom
       : isLoadoutId(fromMission)
         ? fromMission
         : DEFAULT_SQUAD_LOADOUT[slot.code];
+    map[slot.code] = unlocked && !unlocked.has(desired) ? 'STORM_BOLTER' : desired;
   }
   return map;
 }
 
-/** Vérifie qu'une composition d'escouade satisfait les exigences minimales de la mission. */
+/** Vérifie qu'une composition d'escouade satisfait les exigences minimales et les rôles débloqués. */
 export function validateSquadLoadout(
   loadoutByCode: Partial<Record<string, LoadoutId>>,
-  mission: Pick<MissionDef, 'winType' | 'broodlord' | 'squad'>,
+  mission: Pick<MissionDef, 'winType' | 'broodlord' | 'squad' | 'isTutorial'>,
+  unlockedLoadouts?: ReadonlySet<LoadoutId> | readonly LoadoutId[],
 ): SquadValidationResult {
-  const effective = getEffectiveLoadoutMap(mission, loadoutByCode);
+  const unlocked = mission.isTutorial ? null : toUnlockedSet(unlockedLoadouts);
+  const rawMap = getEffectiveLoadoutMap(mission, loadoutByCode);
   const { requirements } = getMissionSquadConstraints(mission);
   const counts = new Map<LoadoutId, number>();
   for (const slot of SQUAD_SLOTS) {
-    const id = effective[slot.code];
+    const id = rawMap[slot.code];
     counts.set(id, (counts.get(id) ?? 0) + 1);
   }
 
@@ -292,8 +305,27 @@ export function validateSquadLoadout(
     }
   }
 
+  if (unlocked) {
+    const mandatoryMinByLoadout = new Map<LoadoutId, number>();
+    for (const req of requirements) {
+      if (req.mandatory) {
+        mandatoryMinByLoadout.set(req.loadoutId, req.minCount);
+      }
+    }
+    for (const [id, count] of counts.entries()) {
+      if (!unlocked.has(id)) {
+        const allowedLoan = mandatoryMinByLoadout.get(id) ?? 0;
+        if (count > allowedLoan) {
+          warnings.push(
+            `${LOADOUT_CATALOG[id].roleLabel} (${LOADOUT_CATALOG[id].weaponLabel}) n'est pas encore débloqué.`,
+          );
+        }
+      }
+    }
+  }
+
   return {
-    valid: missingMandatory.length === 0,
+    valid: missingMandatory.length === 0 && warnings.length === 0,
     missingMandatory,
     missingRecommended,
     warnings,
@@ -302,13 +334,17 @@ export function validateSquadLoadout(
 
 /**
  * Garantit que les rôles/armes obligatoires d'une mission (ex. Lance-Flammes Lourd
- * sur `PURGE_ROOM`) sont présents au moment du déploiement.
+ * sur `PURGE_ROOM`) sont présents au moment du déploiement (prêtés si non encore débloqués).
  */
 export function enforceMissionSquadRequirements(
-  loadoutByCode: SquadLoadoutMap,
-  mission: Pick<MissionDef, 'winType' | 'broodlord' | 'squad'>,
+  loadoutByCode: SquadLoadoutMap | null | undefined,
+  mission: Pick<MissionDef, 'winType' | 'broodlord' | 'squad' | 'isTutorial'>,
+  unlockedLoadouts?: ReadonlySet<LoadoutId> | readonly LoadoutId[],
 ): Record<string, LoadoutId> {
-  const next = getEffectiveLoadoutMap(mission, loadoutByCode);
+  if (mission.isTutorial) {
+    return getEffectiveLoadoutMap(mission, null);
+  }
+  const next = getEffectiveLoadoutMap(mission, loadoutByCode, unlockedLoadouts);
   const { requirements } = getMissionSquadConstraints(mission);
   const mandatory = requirements.filter((r) => r.mandatory);
 
@@ -336,18 +372,32 @@ export function enforceMissionSquadRequirements(
 }
 
 /**
- * Retourne les 5 modèles de Terminators d'une mission en appliquant d'éventuels
- * choix personnalisés tout en préservant les exigences minimales de la mission.
+ * Retourne les modèles de Terminators d'une mission en appliquant d'éventuels choix
+ * personnalisés, le filtre des rôles débloqués, et la taille d'escouade de la mission.
  */
 export function resolveSquadTemplates(
-  mission?: Pick<MissionDef, 'winType' | 'broodlord' | 'squad'>,
+  mission?: Pick<MissionDef, 'winType' | 'broodlord' | 'squad' | 'isTutorial' | 'marines'>,
   customLoadouts?: SquadLoadoutMap | null,
+  unlockedLoadouts?: ReadonlySet<LoadoutId> | readonly LoadoutId[],
 ): MarineTemplate[] {
-  if (!customLoadouts) return getSquadTemplates(mission);
+  const slotLimit =
+    mission?.marines && mission.marines.length > 0 && mission.marines.length < SQUAD_SLOTS.length
+      ? mission.marines.length
+      : SQUAD_SLOTS.length;
+  const activeSlots = SQUAD_SLOTS.slice(0, slotLimit);
+
+  if (mission?.isTutorial) {
+    const tutoMap = getEffectiveLoadoutMap(mission, null);
+    return activeSlots.map((slot) => buildMarineTemplate(slot, tutoMap[slot.code]));
+  }
+
+  if (!customLoadouts && !unlockedLoadouts) {
+    return getSquadTemplates(mission).slice(0, slotLimit);
+  }
   const resolved = mission
-    ? enforceMissionSquadRequirements(customLoadouts, mission)
-    : getEffectiveLoadoutMap(mission, customLoadouts);
-  return SQUAD_SLOTS.map((slot) => buildMarineTemplate(slot, resolved[slot.code]));
+    ? enforceMissionSquadRequirements(customLoadouts, mission, unlockedLoadouts)
+    : getEffectiveLoadoutMap(mission, customLoadouts, unlockedLoadouts);
+  return activeSlots.map((slot) => buildMarineTemplate(slot, resolved[slot.code]));
 }
 
 function pickRandomIndex(length: number, rng: () => number): number {
@@ -355,14 +405,15 @@ function pickRandomIndex(length: number, rng: () => number): number {
 }
 
 /**
- * Génère une composition aléatoire pour les 5 Terminators en respectant les rôles et armes
- * minimaux requis par la mission (ex. Lance-Flammes Lourd sur Purge + un Sergent d'escouade),
- * tout en évitant d'empiler plusieurs exemplaires des spécialistes uniques.
+ * Génère une composition aléatoire pour les 5 Terminators en respectant les rôles débloqués
+ * et les armes minimales requises par la mission (ex. Lance-Flammes Lourd sur Purge).
  */
 export function generateRandomSquadLoadout(
-  mission: Pick<MissionDef, 'winType' | 'broodlord' | 'squad'>,
+  mission: Pick<MissionDef, 'winType' | 'broodlord' | 'squad' | 'isTutorial'>,
   rng: () => number = Math.random,
+  unlockedLoadouts?: ReadonlySet<LoadoutId> | readonly LoadoutId[],
 ): Record<string, LoadoutId> {
+  const unlocked = toUnlockedSet(unlockedLoadouts);
   const codes = SQUAD_SLOTS.map((s) => s.code);
   // Mélange Fisher-Yates des emplacements disponibles
   for (let i = codes.length - 1; i > 0; i--) {
@@ -376,6 +427,7 @@ export function generateRandomSquadLoadout(
   const { requirements } = getMissionSquadConstraints(mission);
   const minimumQueue: LoadoutId[] = [];
   for (const req of requirements) {
+    if (!req.mandatory && unlocked && !unlocked.has(req.loadoutId)) continue;
     for (let i = 0; i < req.minCount; i++) {
       minimumQueue.push(req.loadoutId);
     }
@@ -389,18 +441,24 @@ export function generateRandomSquadLoadout(
     counts.set(reqId, (counts.get(reqId) ?? 0) + 1);
   }
 
+  const unlockedOrder = unlocked
+    ? LOADOUT_ORDER.filter((id) => unlocked.has(id))
+    : LOADOUT_ORDER;
+  const pool = unlockedOrder.length > 0 ? unlockedOrder : (['STORM_BOLTER'] as const);
+
   while (cursor < codes.length) {
     const code = codes[cursor++];
-    const candidates = LOADOUT_ORDER.filter((id) => {
+    const candidates = pool.filter((id) => {
       const cap = UNIQUE_SPECIALIST_CAPS[id];
       return cap === undefined || (counts.get(id) ?? 0) < cap;
     });
-    const chosen = candidates[pickRandomIndex(candidates.length, rng)];
+    const safeCandidates = candidates.length > 0 ? candidates : (['STORM_BOLTER'] as const);
+    const chosen = safeCandidates[pickRandomIndex(safeCandidates.length, rng)];
     assigned[code] = chosen;
     counts.set(chosen, (counts.get(chosen) ?? 0) + 1);
   }
 
-  return enforceMissionSquadRequirements(assigned, mission);
+  return enforceMissionSquadRequirements(assigned, mission, unlockedLoadouts);
 }
 
 /** Parse et nettoie une configuration de dotation stockée (retourne `null` si vide/invalide). */

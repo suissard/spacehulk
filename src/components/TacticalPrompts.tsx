@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { useGame } from '../hooks/useGame';
 import { RULES } from '../game/rules';
+import { getTutorialCoachTip } from '../game/tutorial';
 
 const PANEL =
   'absolute top-2 left-1/2 -translate-x-1/2 w-[min(95%,34rem)] flex flex-col gap-2 px-3 py-2 rounded-xl border shadow-2xl z-20';
@@ -12,7 +14,8 @@ const BUTTON =
  * Phase de Commandement, ciblage psychique.
  */
 export function TacticalPrompts() {
-  const { state, dispatch } = useGame();
+  const { state, turnBanner, dispatch } = useGame();
+  const [coachCollapsed, setCoachCollapsed] = useState(false);
   if (state.phase === 'GAMEOVER' || !state.started) return null;
 
   const placement = state.placement;
@@ -117,6 +120,78 @@ export function TacticalPrompts() {
           >
             Annuler
           </button>
+        </div>
+      </div>
+    );
+  }
+
+  const coachTip = getTutorialCoachTip(state);
+  if (coachTip) {
+    const topCenterBusy = Boolean(turnBanner) || state.phase === 'STEALERS';
+    if (coachCollapsed || topCenterBusy) {
+      return (
+        <button
+          type="button"
+          onClick={() => setCoachCollapsed(false)}
+          data-tooltip="Réafficher la consigne de l'instructeur pour ce chapitre du tutoriel"
+          className="absolute top-2 left-2 px-3 py-1.5 min-h-[38px] rounded-xl bg-emerald-950/95 hover:bg-emerald-900/95 border border-emerald-400/80 font-orbitron text-xs font-bold text-emerald-100 shadow-lg z-20 cursor-pointer flex items-center gap-1.5"
+        >
+          <span aria-hidden="true">🎓</span>
+          <span>
+            {state.mission.code} · Étape {coachTip.stepNumber}/{coachTip.totalSteps}
+          </span>
+        </button>
+      );
+    }
+
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className={`${PANEL} bg-slate-950/95 border-emerald-400/85 text-slate-100`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="px-2 py-0.5 rounded-md bg-emerald-900/90 border border-emerald-400/70 font-orbitron text-[11px] font-bold text-emerald-200 shrink-0">
+              🎓 {state.mission.code} · ÉTAPE {coachTip.stepNumber}/{coachTip.totalSteps}
+            </span>
+            <span className="font-orbitron text-xs sm:text-sm font-bold text-[var(--amber-300)] truncate">
+              {coachTip.title}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setCoachCollapsed(true)}
+            aria-label="Réduire la consigne du tutoriel"
+            data-tooltip="Masquer temporairement cette bulle pour voir les cases situées dessous"
+            className="min-h-[32px] px-2 rounded-md bg-slate-900 hover:bg-slate-800 border border-[var(--border-default)] text-[11px] font-semibold text-[var(--text-secondary)] shrink-0 cursor-pointer"
+          >
+            ▾ Réduire
+          </button>
+        </div>
+
+        <p className="text-xs sm:text-sm text-[var(--text-primary)] leading-snug">
+          {coachTip.instruction}
+        </p>
+
+        <div className="flex items-center justify-between gap-2 pt-0.5">
+          <div className="flex items-center gap-1" aria-hidden="true">
+            {Array.from({ length: coachTip.totalSteps }).map((_, idx) => (
+              <span
+                key={idx}
+                className={`h-1.5 w-5 rounded-full ${
+                  idx + 1 < coachTip.stepNumber
+                    ? 'bg-emerald-400'
+                    : idx + 1 === coachTip.stepNumber
+                      ? 'bg-amber-400'
+                      : 'bg-slate-700'
+                }`}
+              />
+            ))}
+          </div>
+          <span className="px-2.5 py-1 rounded-lg bg-emerald-950/90 border border-emerald-500/70 font-orbitron text-[11px] font-bold text-emerald-200">
+            👉 {coachTip.actionHint}
+          </span>
         </div>
       </div>
     );

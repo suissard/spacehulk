@@ -477,8 +477,8 @@ export function drawBoardLayers(
 
   drawTacticalMarkers(ctx, state, tileSize, now, reducedMotion, overlay);
 
-  // 3. Étiquette Salle de Contrôle (Mission I & missions procédurales PURGE_ROOM)
-  if (state.mission.winType === 'PURGE_ROOM') {
+  // 3. Étiquette Salle de Contrôle / Objectif (PURGE_ROOM & REACH_EXIT)
+  if (state.mission.winType === 'PURGE_ROOM' || state.mission.winType === 'REACH_EXIT') {
     let labelX = 15;
     let labelY = 1;
     if (state.mission.purgeRoomCenter) {
@@ -506,7 +506,8 @@ export function drawBoardLayers(
     ctx.font = `bold ${Math.max(8, Math.floor(tileSize * 0.3))}px Orbitron`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('PURGE', (labelX + 0.5) * tileSize, (labelY + 0.5) * tileSize);
+    const roomLabel = state.mission.winType === 'REACH_EXIT' ? 'OBJECTIF' : 'PURGE';
+    ctx.fillText(roomLabel, (labelX + 0.5) * tileSize, (labelY + 0.5) * tileSize);
   }
 
   // 4. Unité C.A.T. au sol (Mission III)

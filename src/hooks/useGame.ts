@@ -18,7 +18,13 @@ import {
   saveSquadLoadoutConfig,
   type SquadLoadoutMap,
 } from '../game/squad';
-import type { GameAction, GameState, MissionDef, ToastTone } from '../game/types';
+import {
+  TUTORIAL_MISSIONS,
+  getNextTutorialMission,
+  getTutorialMissionByStep,
+} from '../game/tutorial';
+import type { GameAction, GameState, LoadoutId, MissionDef, ToastTone } from '../game/types';
+import { getNewlyUnlockedLoadouts, getUnlockedLoadoutList } from '../game/unlocks';
 import {
   getTerminatorConfig,
   getTerminatorNamesByCode,
@@ -109,6 +115,8 @@ interface GameContextValue {
   /** Effets visuels horodatés (tirs, flammes, textes flottants, secousse). */
   visuals: VisualTimeline;
   progression: ProgressionData;
+  unlockedLoadouts: readonly LoadoutId[];
+  newlyUnlockedLoadouts: readonly LoadoutId[];
   paintConfig: SquadPaintConfig;
   squadLoadouts: SquadLoadoutMap | null;
   squadEditorMission: MissionDef;
@@ -164,6 +172,8 @@ interface GameContextValue {
     timerSeconds?: number,
   ) => void;
   replayMission: () => void;
+  startTutorialMission: (step?: number) => void;
+  startNextTutorialMission: () => void;
   startNextProceduralMission: () => void;
   openMissionsFromEnd: () => void;
 }
@@ -183,6 +193,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const reducedMotion = useReducedMotion();
   const docVisible = useDocumentVisible();
   const [progression, setProgression] = useState<ProgressionData>(() => loadProgression());
+  const progressionRef = useRef(progression);
+  const [newlyUnlockedLoadouts, setNewlyUnlockedLoadouts] = useState<readonly LoadoutId[]>([]);
+  const unlockedLoadouts = useMemo(() => getUnlockedLoadoutList(progression), [progression]);
   const [paintConfig, setPaintConfig] = useState<SquadPaintConfig>(() => loadSquadPaintConfig());
   const [squadLoadouts, setSquadLoadouts] = useState<SquadLoadoutMap | null>(() =>
     loadSquadLoadoutConfig(),
@@ -220,7 +233,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     pausedRef.current = paused;
     gameRef.current = store.game;
-  }, [paused, store.game]);
+    progressionRef.current = progression;
+  }, [paused, store.game, progression]);
 
   const modalOpen = showOnboarding || showMissions || showPaint || showRules || showLog;
   const halted = paused || modalOpen || !docVisible;
@@ -351,17 +365,19 @@ export function GameProvider({ children }: { children: ReactNode }) {
     const mission = store.game.mission;
     const missionKey = getMissionProgressKey(mission);
     const marinesAlive = store.game.marines.filter((m) => m.alive).length;
-    setProgression((prev) => {
-      const next = recordMissionVictory(prev, {
-        missionKey,
-        missionNumber: mission.isProcedural ? mission.missionNumber : undefined,
-        turns: store.game.turn,
-        kills: store.game.kills,
-        marinesAlive,
-      });
-      saveProgression(next);
-      return next;
+    const prevProg = progressionRef.current;
+    const nextProg = recordMissionVictory(prevProg, {
+      missionKey,
+      missionNumber: mission.isProcedural ? mission.missionNumber : undefined,
+      turns: store.game.turn,
+      kills: store.game.kills,
+      marinesAlive,
     });
+    const newly = getNewlyUnlockedLoadouts(prevProg, nextProg);
+    progressionRef.current = nextProg;
+    saveProgression(nextProg);
+    setProgression(nextProg);
+    setNewlyUnlockedLoadouts(newly);
   }, [store.game]);
 
   // Sauvegarde automatique de la partie en cours (effacée en fin de partie)
@@ -564,6 +580,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       initAudio();
       writeOnboardingSeen();
       victoryRecordedRef.current = false;
+      setNewlyUnlockedLoadouts([]);
       setEndDismissed(false);
       setShowOnboarding(false);
       setShowMissions(false);
@@ -571,15 +588,18 @@ export function GameProvider({ children }: { children: ReactNode }) {
       setPaintTargetMission(null);
       setPaused(false);
       paintReturnToRef.current = null;
+      const effectiveTimerEnabled =
+        useTimer !== undefined ? useTimer : mission?.isTutorial ? false : timerEnabled;
       rawDispatch({
         kind: 'GAME',
         action: {
           type: 'START_MISSION',
           missionIndex,
-          timerEnabled: useTimer ?? timerEnabled,
+          timerEnabled: effectiveTimerEnabled,
           mission,
           customNames: getTerminatorNamesByCode(paintConfig),
           customLoadouts: squadLoadouts ?? undefined,
+          unlockedLoadouts: getUnlockedLoadoutList(progressionRef.current),
           seed: newGameSeed(),
           timerSeconds: seconds ?? timerSeconds,
         },
@@ -593,7 +613,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
     startSelectedMission(
       store.game.missionIndex,
       store.game.timerEnabled,
-      store.game.mission.isProcedural ? store.game.mission : undefined,
+      store.game.mission.isProcedural || store.game.mission.isTutorial
+        ? store.game.mission
+        : undefined,
       store.game.turnTimeLimit,
     );
   }, [
@@ -603,6 +625,24 @@ export function GameProvider({ children }: { children: ReactNode }) {
     store.game.mission,
     store.game.turnTimeLimit,
   ]);
+
+  const startTutorialMission = useCallback(
+    (step = 1) => {
+      const target = getTutorialMissionByStep(step) ?? TUTORIAL_MISSIONS[0];
+      startSelectedMission(0, false, target, timerSeconds);
+    },
+    [startSelectedMission, timerSeconds],
+  );
+
+  const startNextTutorialMission = useCallback(() => {
+    const nextTuto = getNextTutorialMission(store.game.mission.id);
+    if (nextTuto) {
+      startSelectedMission(0, false, nextTuto, store.game.turnTimeLimit);
+      return;
+    }
+    const firstProc = getProceduralMission(1);
+    startSelectedMission(0, timerEnabled, firstProc, store.game.turnTimeLimit);
+  }, [startSelectedMission, store.game.mission.id, store.game.turnTimeLimit, timerEnabled]);
 
   const startNextProceduralMission = useCallback(() => {
     const nextNumber =
@@ -643,6 +683,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       state: store.game,
       visuals: store.visuals,
       progression,
+      unlockedLoadouts,
+      newlyUnlockedLoadouts,
       paintConfig,
       squadLoadouts,
       squadEditorMission: paintTargetMission ?? store.game.mission,
@@ -691,6 +733,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       reopenEndModal,
       startSelectedMission,
       replayMission,
+      startTutorialMission,
+      startNextTutorialMission,
       startNextProceduralMission,
       openMissionsFromEnd,
     }),
@@ -698,6 +742,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       store.game,
       store.visuals,
       progression,
+      unlockedLoadouts,
+      newlyUnlockedLoadouts,
       paintConfig,
       squadLoadouts,
       paintTargetMission,
@@ -746,6 +792,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       reopenEndModal,
       startSelectedMission,
       replayMission,
+      startTutorialMission,
+      startNextTutorialMission,
       startNextProceduralMission,
       openMissionsFromEnd,
     ],

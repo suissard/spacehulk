@@ -35,12 +35,19 @@ export function createEmptyProgression(): ProgressionData {
 }
 
 export function getMissionProgressKey(
-  mission: Pick<MissionDef, 'id' | 'isProcedural' | 'missionNumber'>,
+  mission: Pick<MissionDef, 'id' | 'isProcedural' | 'isTutorial' | 'missionNumber'>,
 ): string {
+  if (mission.isTutorial) {
+    return `tuto:${mission.id}`;
+  }
   if (mission.isProcedural && typeof mission.missionNumber === 'number') {
     return `proc:${mission.missionNumber}`;
   }
   return `classic:${mission.id}`;
+}
+
+export function getTutorialProgressKey(tutorialId: string): string {
+  return `tuto:${tutorialId}`;
 }
 
 export function getProceduralProgressKey(missionNumber: number): string {
@@ -49,6 +56,24 @@ export function getProceduralProgressKey(missionNumber: number): string {
 
 export function getClassicProgressKey(missionId: string): string {
   return `classic:${missionId}`;
+}
+
+/** Nombre de niveaux uniques réussis hors chapitres de tutoriel (classiques + procédurales). */
+export function getCompletedLevelsCount(data: ProgressionData): number {
+  let count = 0;
+  for (const key of Object.keys(data.completed)) {
+    if (!key.startsWith('tuto:')) count += 1;
+  }
+  return count;
+}
+
+/** Nombre de chapitres de tutoriel uniques réussis. */
+export function getCompletedTutorialsCount(data: ProgressionData): number {
+  let count = 0;
+  for (const key of Object.keys(data.completed)) {
+    if (key.startsWith('tuto:')) count += 1;
+  }
+  return count;
 }
 
 function isFiniteNonNegInt(v: unknown): v is number {

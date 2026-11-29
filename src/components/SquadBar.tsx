@@ -78,8 +78,15 @@ export function SquadBar() {
         </div>
       </div>
 
-      {/* Sélecteur rapide des 5 Terminators (cibles >= 44px) */}
-      <div className="grid grid-cols-5 gap-1.5" role="group" aria-label="Sélectionner un Terminator">
+      {/* Sélecteur rapide des Terminators déployés (1 à 5, cibles >= 44px) */}
+      <div
+        className="grid gap-1.5"
+        style={{
+          gridTemplateColumns: `repeat(${Math.max(1, state.marines.length || 5)}, minmax(0, 1fr))`,
+        }}
+        role="group"
+        aria-label="Sélectionner un Terminator"
+      >
         {state.marines.map((u, idx) => {
           const active = sel?.id === u.id;
           const uStatus = getMarineStatusInfo(u);

@@ -210,6 +210,7 @@ export function startMission(
   customNames?: Record<string, string>,
   timerSeconds?: number,
   customLoadouts?: Partial<Record<string, LoadoutId>>,
+  unlockedLoadouts?: readonly LoadoutId[],
 ): ActionResult {
   const rng = deps.rng ?? Math.random;
   const turnTimeLimit = clampTimerSeconds(timerSeconds);
@@ -217,7 +218,8 @@ export function startMission(
   const board = buildBoardFromMission(mission);
   const maxBlipSize = mission.balance?.maxBlipSize ?? RULES.maxBlipSize;
 
-  const marines: Marine[] = resolveSquadTemplates(mission, customLoadouts).map((tpl, i) => {
+  const marines: Marine[] = resolveSquadTemplates(mission, customLoadouts, unlockedLoadouts).map(
+    (tpl, i) => {
     const pos = mission.marines[i] ?? mission.marines[0];
     const weapon = tpl.ranged ?? null;
     return {
@@ -1003,6 +1005,7 @@ export function dispatchGameAction(
         action.customNames,
         action.timerSeconds,
         action.customLoadouts,
+        action.unlockedLoadouts,
       );
     case 'APPLY_TERMINATOR_NAMES':
       return applyTerminatorNames(state, action.namesByCode);

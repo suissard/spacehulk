@@ -1,22 +1,32 @@
+import { LOADOUT_CATALOG } from '../game/squad';
+import { getNextTutorialMission } from '../game/tutorial';
+import { getNextRoleUnlock } from '../game/unlocks';
 import { useGame } from '../hooks/useGame';
 import { ModalDialog } from './ModalDialog';
 
 export function EndDialog() {
   const {
     state,
+    progression,
+    newlyUnlockedLoadouts,
     showEndModal,
     dismissEndModal,
     replayMission,
+    startNextTutorialMission,
     startNextProceduralMission,
     openMissionsFromEnd,
   } = useGame();
   const gameOver = state.gameOver;
   const victory = gameOver?.victory ?? false;
   const aliveCount = state.marines.filter((u) => u.alive).length;
+  const squadTotal = state.marines.length || 5;
+  const isTutorial = Boolean(state.mission.isTutorial);
+  const nextTutorial = isTutorial ? getNextTutorialMission(state.mission.id) : null;
   const nextMissionNum =
     state.mission.isProcedural && typeof state.mission.missionNumber === 'number'
       ? state.mission.missionNumber + 1
       : null;
+  const nextRoleUnlock = getNextRoleUnlock(progression);
 
   return (
     <ModalDialog
@@ -25,12 +35,14 @@ export function EndDialog() {
       titleId="end-dialog-title"
       descriptionId="end-dialog-desc"
       maxWidthClass="max-w-sm"
-      borderClass={victory ? 'border-2 border-[var(--amber-400)]' : 'border-2 border-[var(--blood-500)]'}
+      borderClass={
+        victory ? 'border-2 border-[var(--amber-400)]' : 'border-2 border-[var(--blood-500)]'
+      }
     >
       {gameOver && (
-        <div className="p-5 text-center space-y-4">
+        <div className="p-5 text-center space-y-3.5 overflow-y-auto">
           <div className="text-4xl" aria-hidden="true">
-            {victory ? '🏆' : '☠️'}
+            {victory ? (isTutorial ? '🎓' : '🏆') : '☠️'}
           </div>
           <div className="space-y-1.5">
             <h2
@@ -39,7 +51,11 @@ export function EndDialog() {
                 victory ? 'text-[var(--amber-300)]' : 'text-[var(--blood-400)]'
               }`}
             >
-              {victory ? 'VICTOIRE IMPÉRIALE' : 'ESCOUADE ANÉANTIE'}
+              {victory
+                ? isTutorial
+                  ? `${state.mission.code} VALIDÉ`
+                  : 'VICTOIRE IMPÉRIALE'
+                : 'MISSION ÉCHOUÉE'}
             </h2>
             <p id="end-dialog-desc" className="text-sm text-[var(--text-secondary)] leading-relaxed">
               {gameOver.message}
@@ -62,18 +78,62 @@ export function EndDialog() {
             <div className="p-2.5 rounded-lg bg-slate-950 border border-[var(--border-subtle)]">
               <div className="text-[11px] uppercase text-[var(--text-muted)]">Marines</div>
               <div className="font-orbitron text-base font-bold text-[var(--auspex-400)]">
-                {aliveCount}/5
+                {aliveCount}/{squadTotal}
               </div>
             </div>
           </div>
 
-          {victory && (
-            <div className="text-xs font-semibold text-emerald-300">
-              ✓ Victoire enregistrée dans votre progression
+          {/* Célébration de déblocage d'un nouveau rôle Terminator */}
+          {victory && newlyUnlockedLoadouts.length > 0 && (
+            <div className="p-3 rounded-xl bg-amber-950/80 border border-amber-400 text-left space-y-1.5">
+              <div className="font-orbitron text-xs font-black text-amber-300 uppercase tracking-wider">
+                🔓 Nouveau{newlyUnlockedLoadouts.length > 1 ? 'x rôles débloqués' : ' rôle débloqué'} !
+              </div>
+              {newlyUnlockedLoadouts.map((id) => {
+                const meta = LOADOUT_CATALOG[id];
+                return (
+                  <div key={id} className="space-y-0.5">
+                    <div className="text-xs font-bold text-white">
+                      {meta.icon} {meta.roleLabel} — {meta.weaponLabel}
+                    </div>
+                    <div className="text-[11px] text-amber-100/90 leading-snug">
+                      {meta.mechanicSummary}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
 
-          {victory && nextMissionNum !== null && (
+          {victory && newlyUnlockedLoadouts.length === 0 && nextRoleUnlock && !isTutorial && (
+            <div className="px-2.5 py-1.5 rounded-lg bg-slate-950/90 border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]">
+              🔓 Prochain rôle :{' '}
+              <strong className="text-[var(--amber-300)]">
+                {LOADOUT_CATALOG[nextRoleUnlock.loadoutId].icon}{' '}
+                {LOADOUT_CATALOG[nextRoleUnlock.loadoutId].roleLabel}
+              </strong>{' '}
+              ({nextRoleUnlock.levelsCompleted}/{nextRoleUnlock.targetLevels} niv.)
+            </div>
+          )}
+
+          {victory && isTutorial && (
+            <button
+              type="button"
+              data-tooltip={
+                nextTutorial
+                  ? `Passer au chapitre suivant : ${nextTutorial.code} — ${nextTutorial.title}`
+                  : 'Le tutoriel est terminé ! Lancer la première mission procédurale'
+              }
+              onClick={startNextTutorialMission}
+              className="w-full min-h-[46px] py-2.5 rounded-lg bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-500 hover:to-emerald-600 border border-emerald-300/80 font-orbitron text-xs font-bold text-white tracking-wide cursor-pointer"
+            >
+              {nextTutorial
+                ? `🎓 ${nextTutorial.code} : ${nextTutorial.title} →`
+                : '⚔️ LANCER MISSION #1 →'}
+            </button>
+          )}
+
+          {victory && !isTutorial && nextMissionNum !== null && (
             <button
               type="button"
               data-tooltip={`Déployer immédiatement l'escouade dans la mission procédurale #${nextMissionNum}`}
@@ -95,7 +155,7 @@ export function EndDialog() {
             </button>
             <button
               type="button"
-              data-tooltip="Ouvrir la liste des missions classiques et procédurales"
+              data-tooltip="Ouvrir la liste des tutoriels, missions classiques et procédurales"
               onClick={openMissionsFromEnd}
               className="min-h-[46px] py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-[var(--border-default)] font-orbitron text-xs font-bold text-white cursor-pointer"
             >
