@@ -165,3 +165,160 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+/* Composant bouton sémantique unifié (6 variantes WCAG >= 4.5:1 sur repos/survol/désactivé) */
+.sh-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: var(--touch-target);
+  min-width: var(--touch-target);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--sh-btn-border, var(--btn-neutre-border));
+  background-color: var(--sh-btn-bg, var(--btn-neutre-bg));
+  color: var(--sh-btn-text, var(--btn-neutre-text));
+  font-weight: 700;
+  line-height: 1.15;
+  box-shadow: var(--shadow-btn);
+  padding: 0.4rem 0.75rem;
+  cursor: pointer;
+  position: relative;
+  overflow: hidden;
+  transition:
+    background-color var(--dur-normal) ease,
+    border-color var(--dur-normal) ease,
+    transform var(--dur-fast) ease,
+    box-shadow var(--dur-normal) ease;
+}
+
+.sh-btn--sm {
+  min-height: 40px;
+  padding: 0.3rem 0.65rem;
+  font-size: var(--text-xs);
+}
+
+.sh-btn--md {
+  min-height: var(--touch-target);
+  padding: 0.45rem 0.85rem;
+  font-size: var(--text-xs);
+}
+
+.sh-btn--lg {
+  min-height: 48px;
+  padding: 0.6rem 1rem;
+  font-size: var(--text-sm);
+}
+
+.sh-btn--tac {
+  min-height: 50px;
+  height: 50px;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0.25rem 0.4rem;
+}
+
+.sh-btn--icon {
+  min-width: var(--touch-target);
+  min-height: var(--touch-target);
+  width: var(--touch-target);
+  height: var(--touch-target);
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.sh-btn--combat {
+  --sh-btn-bg: var(--btn-combat-bg);
+  --sh-btn-hover: var(--btn-combat-hover);
+  --sh-btn-border: var(--btn-combat-border);
+  --sh-btn-text: var(--btn-combat-text);
+  --sh-btn-dis-bg: var(--btn-combat-disabled-bg);
+  --sh-btn-dis-border: var(--btn-combat-disabled-border);
+  --sh-btn-dis-text: var(--btn-combat-disabled-text);
+}
+
+.sh-btn--deplacement {
+  --sh-btn-bg: var(--btn-deplacement-bg);
+  --sh-btn-hover: var(--btn-deplacement-hover);
+  --sh-btn-border: var(--btn-deplacement-border);
+  --sh-btn-text: var(--btn-deplacement-text);
+  --sh-btn-dis-bg: var(--btn-deplacement-disabled-bg);
+  --sh-btn-dis-border: var(--btn-deplacement-disabled-border);
+  --sh-btn-dis-text: var(--btn-deplacement-disabled-text);
+}
+
+.sh-btn--defense {
+  --sh-btn-bg: var(--btn-defense-bg);
+  --sh-btn-hover: var(--btn-defense-hover);
+  --sh-btn-border: var(--btn-defense-border);
+  --sh-btn-text: var(--btn-defense-text);
+  --sh-btn-dis-bg: var(--btn-defense-disabled-bg);
+  --sh-btn-dis-border: var(--btn-defense-disabled-border);
+  --sh-btn-dis-text: var(--btn-defense-disabled-text);
+}
+
+.sh-btn--special {
+  --sh-btn-bg: var(--btn-special-bg);
+  --sh-btn-hover: var(--btn-special-hover);
+  --sh-btn-border: var(--btn-special-border);
+  --sh-btn-text: var(--btn-special-text);
+  --sh-btn-dis-bg: var(--btn-special-disabled-bg);
+  --sh-btn-dis-border: var(--btn-special-disabled-border);
+  --sh-btn-dis-text: var(--btn-special-disabled-text);
+}
+
+.sh-btn--valider {
+  --sh-btn-bg: var(--btn-valider-bg);
+  --sh-btn-hover: var(--btn-valider-hover);
+  --sh-btn-border: var(--btn-valider-border);
+  --sh-btn-text: var(--btn-valider-text);
+  --sh-btn-dis-bg: var(--btn-valider-disabled-bg);
+  --sh-btn-dis-border: var(--btn-valider-disabled-border);
+  --sh-btn-dis-text: var(--btn-valider-disabled-text);
+}
+
+.sh-btn--neutre {
+  --sh-btn-bg: var(--btn-neutre-bg);
+  --sh-btn-hover: var(--btn-neutre-hover);
+  --sh-btn-border: var(--btn-neutre-border);
+  --sh-btn-text: var(--btn-neutre-text);
+  --sh-btn-dis-bg: var(--btn-neutre-disabled-bg);
+  --sh-btn-dis-border: var(--btn-neutre-disabled-border);
+  --sh-btn-dis-text: var(--btn-neutre-disabled-text);
+}
+
+@media (hover: hover) {
+  .sh-btn:hover:not(:disabled):not([aria-disabled='true']) {
+    background-color: var(--sh-btn-hover, var(--btn-neutre-hover));
+  }
+}
+
+.sh-btn:active:not(:disabled):not([aria-disabled='true']) {
+  transform: scale(0.97);
+}
+
+.sh-btn:disabled,
+.sh-btn[aria-disabled='true'] {
+  background-color: var(--sh-btn-dis-bg, var(--btn-neutre-disabled-bg));
+  border-color: var(--sh-btn-dis-border, var(--btn-neutre-disabled-border));
+  color: var(--sh-btn-dis-text, var(--btn-neutre-disabled-text));
+  border-style: dashed;
+  box-shadow: none;
+}
+
+.sh-btn:disabled {
+  cursor: not-allowed;
+}
+
+.sh-btn[aria-disabled='true'] {
+  cursor: help;
+}
+
+.sh-btn--active {
+  border-color: var(--amber-300) !important;
+  box-shadow: var(--shadow-glow-amber) !important;
+}
+
+.sh-btn--warn {
+  animation: pulseWarn 1.2s infinite ease-in-out;
+}

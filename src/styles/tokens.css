@@ -99,4 +99,53 @@
   /* Durées d'animation */
   --dur-fast: 90ms;
   --dur-normal: 160ms;
+
+  /* Tokens sémantiques des boutons (repos / survol-focus / désactivé, contraste >= 4.5:1) */
+  --btn-combat-bg: #991b1b;
+  --btn-combat-hover: #b91c1c;
+  --btn-combat-border: #ef4444;
+  --btn-combat-text: #ffffff;
+  --btn-combat-disabled-bg: #2e1215;
+  --btn-combat-disabled-border: #7f1d1d;
+  --btn-combat-disabled-text: #e5a3a8;
+
+  --btn-deplacement-bg: #1e40af;
+  --btn-deplacement-hover: #1d4ed8;
+  --btn-deplacement-border: #60a5fa;
+  --btn-deplacement-text: #ffffff;
+  --btn-deplacement-disabled-bg: #13203b;
+  --btn-deplacement-disabled-border: #1e3a8a;
+  --btn-deplacement-disabled-text: #a9c5f5;
+
+  --btn-defense-bg: #92400e;
+  --btn-defense-hover: #b45309;
+  --btn-defense-border: #f59e0b;
+  --btn-defense-text: #ffffff;
+  --btn-defense-disabled-bg: #33200e;
+  --btn-defense-disabled-border: #78350f;
+  --btn-defense-disabled-text: #ecc794;
+
+  --btn-special-bg: #6d28d9;
+  --btn-special-hover: #7c3aed;
+  --btn-special-border: #a78bfa;
+  --btn-special-text: #ffffff;
+  --btn-special-disabled-bg: #24163d;
+  --btn-special-disabled-border: #581c87;
+  --btn-special-disabled-text: #cbb5f7;
+
+  --btn-valider-bg: #166534;
+  --btn-valider-hover: #15803d;
+  --btn-valider-border: #4ade80;
+  --btn-valider-text: #ffffff;
+  --btn-valider-disabled-bg: #102b1c;
+  --btn-valider-disabled-border: #14532d;
+  --btn-valider-disabled-text: #9ad6b0;
+
+  --btn-neutre-bg: #334155;
+  --btn-neutre-hover: #475569;
+  --btn-neutre-border: #64748b;
+  --btn-neutre-text: #f8fafc;
+  --btn-neutre-disabled-bg: #1a2332;
+  --btn-neutre-disabled-border: #334155;
+  --btn-neutre-disabled-text: #9fb0c5;
 }

@@ -41,6 +41,10 @@
   font-family: var(--font-display);
 }
 
+.sh-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
 /* Gestion des safe-areas (encoches & barres gestuelles mobiles) */
 .safe-top {
   padding-top: max(var(--space-1), env(safe-area-inset-top));
