@@ -70,6 +70,11 @@ export function Hud() {
   }, [moreOpen]);
 
   const inPlay = state.started && (state.phase === 'MARINES' || state.phase === 'STEALERS');
+  const hasEnemiesInMission =
+    state.mission.initialBlips.length > 0 ||
+    state.entryPoints.length > 0 ||
+    state.blips.length > 0 ||
+    state.stealers.length > 0;
 
   const objText = getObjectiveSummary(state);
   const catDelivering = getCatRetrievalFocus(state).kind === 'DELIVER_CAT';
@@ -199,24 +204,26 @@ export function Hud() {
               </div>
             </div>
 
-            <div
-              className={`px-2 py-1 rounded-md border text-center min-w-[54px] whitespace-nowrap ${
-                timerUrgent
-                  ? 'bg-red-950/85 border-red-400'
-                  : 'bg-slate-800 border-[var(--border-default)]'
-              }`}
-            >
-              <div className="text-[11px] font-semibold text-[var(--text-muted)] uppercase leading-none">
-                Temps
-              </div>
+            {state.timerEnabled && (
               <div
-                className={`font-orbitron text-sm font-bold leading-tight ${
-                  timerUrgent ? 'text-red-300 animate-pulse' : 'text-[var(--auspex-400)]'
+                className={`px-2 py-1 rounded-md border text-center min-w-[54px] whitespace-nowrap ${
+                  timerUrgent
+                    ? 'bg-red-950/85 border-red-400'
+                    : 'bg-slate-800 border-[var(--border-default)]'
                 }`}
               >
-                {timerLabel}
+                <div className="text-[11px] font-semibold text-[var(--text-muted)] uppercase leading-none">
+                  Temps
+                </div>
+                <div
+                  className={`font-orbitron text-sm font-bold leading-tight ${
+                    timerUrgent ? 'text-red-300 animate-pulse' : 'text-[var(--auspex-400)]'
+                  }`}
+                >
+                  {timerLabel}
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
           <nav aria-label="Outils de mission" className="flex items-center gap-1 shrink-0">
@@ -237,7 +244,7 @@ export function Hud() {
               </button>
             )}
 
-            {layout.showInlineAiSpeed && (
+            {state.started && hasEnemiesInMission && layout.showInlineAiSpeed && (
               <button
                 type="button"
                 onClick={cycleAiSpeed}
@@ -261,7 +268,7 @@ export function Hud() {
               </button>
             )}
 
-            {layout.showLogButton && (
+            {state.started && layout.showLogButton && (
               <button
                 type="button"
                 onClick={openLog}
@@ -275,37 +282,44 @@ export function Hud() {
 
             {layout.showInlineSecondaryTools ? (
               <>
-                <button
-                  type="button"
-                  onClick={() =>
-                    dispatch({ type: 'SET_REACTIONS_ENABLED', enabled: !state.reactionsEnabled })
-                  }
-                  aria-label={
-                    state.reactionsEnabled
-                      ? 'Désactiver les fenêtres de réaction du tour Xenos'
-                      : 'Activer les fenêtres de réaction du tour Xenos'
-                  }
-                  aria-pressed={state.reactionsEnabled}
-                  data-tooltip="Activer ou couper les pauses de réaction (PC et Alertes croisées) pendant le tour Genestealer"
-                  className={`hud-icon-btn ${state.reactionsEnabled ? '' : 'opacity-50'}`}
-                >
-                  <span aria-hidden="true">⚡</span>
-                </button>
+                {state.started && hasEnemiesInMission && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        dispatch({
+                          type: 'SET_REACTIONS_ENABLED',
+                          enabled: !state.reactionsEnabled,
+                        })
+                      }
+                      aria-label={
+                        state.reactionsEnabled
+                          ? 'Désactiver les fenêtres de réaction du tour Xenos'
+                          : 'Activer les fenêtres de réaction du tour Xenos'
+                      }
+                      aria-pressed={state.reactionsEnabled}
+                      data-tooltip="Activer ou couper les pauses de réaction (PC et Alertes croisées) pendant le tour Genestealer"
+                      className={`hud-icon-btn ${state.reactionsEnabled ? '' : 'opacity-50'}`}
+                    >
+                      <span aria-hidden="true">⚡</span>
+                    </button>
 
-                <button
-                  type="button"
-                  onClick={() => dispatch({ type: 'TOGGLE_ENEMY_RANGE' })}
-                  aria-label={
-                    state.showEnemyRange
-                      ? 'Masquer les portées ennemies Xenos'
-                      : 'Afficher les portées ennemies Xenos'
-                  }
-                  aria-pressed={state.showEnemyRange}
-                  data-tooltip="Afficher ou masquer les cases atteignables par les Blips et Genestealers [V]"
-                  className="hud-icon-btn"
-                >
-                  <span aria-hidden="true">📡</span>
-                </button>
+                    <button
+                      type="button"
+                      onClick={() => dispatch({ type: 'TOGGLE_ENEMY_RANGE' })}
+                      aria-label={
+                        state.showEnemyRange
+                          ? 'Masquer les portées ennemies Xenos'
+                          : 'Afficher les portées ennemies Xenos'
+                      }
+                      aria-pressed={state.showEnemyRange}
+                      data-tooltip="Afficher ou masquer les cases atteignables par les Blips et Genestealers [V]"
+                      className="hud-icon-btn"
+                    >
+                      <span aria-hidden="true">📡</span>
+                    </button>
+                  </>
+                )}
 
                 <button
                   type="button"

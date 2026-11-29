@@ -10,6 +10,7 @@ import { PaintWorkshopDialog } from './components/PaintWorkshopDialog';
 import { RulesDialog } from './components/RulesDialog';
 import { SettingsDialog } from './components/SettingsDialog';
 import { SquadBar } from './components/SquadBar';
+import { TerminatorLocatorOverlay } from './components/TerminatorLocatorOverlay';
 import { GameProvider, useGame } from './hooks/useGame';
 import { useKeyboard } from './hooks/useKeyboard';
 import { PwaProvider } from './pwa/usePwa';
@@ -78,6 +79,7 @@ function SpaceHulkShell() {
         </aside>
       </main>
 
+      <TerminatorLocatorOverlay />
       <OnboardingDialog />
       <MissionsDialog />
       <PaintWorkshopDialog />

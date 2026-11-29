@@ -9,19 +9,24 @@ import {
   type ActionableDoor,
 } from '../game/board';
 import {
+  canMarineAct,
   checkFireButton,
   checkMarineAction,
   checkPhase,
   getActionCost,
+  getFireMode,
+  getFrontClosedDoor,
   type MarineActionKind,
 } from '../game/actions';
-import { resolveClickIntent } from '../game/engine';
+import { getRangedWeapon } from '../game/combat';
+import { checkPsychicPower, resolveClickIntent } from '../game/engine';
 import {
+  getMeleeTargetForMarine,
   hasLineOfSight,
   isInFrontArc,
 } from '../game/pathfinding';
 import { RULES } from '../game/rules';
-import type { GameState, Marine, Point } from '../game/types';
+import type { GameState, LoadoutId, Marine, Point } from '../game/types';
 
 export type MarineStatusTone = 'ready' | 'jammed' | 'overwatch' | 'guard' | 'cat' | 'spent';
 
@@ -501,6 +506,232 @@ export function computeTooltipPosition(
     left: Math.round(clampedCenterX),
     top: Math.round(top),
     placement,
+  };
+}
+
+export type VisibleControlId =
+  | 'turn-left'
+  | 'turn-right'
+  | 'ladder'
+  | 'fire'
+  | 'overwatch'
+  | 'door'
+  | 'guard'
+  | 'reroll-cp'
+  | 'shoot-melee'
+  | 'melee-alt'
+  | 'reload'
+  | 'attack-door'
+  | 'give'
+  | 'psi-prescience'
+  | 'psi-barrier'
+  | 'psi-storm'
+  | 'psi-storm-section'
+  | 'spend-cp'
+  | 'undo'
+  | 'end-turn'
+  | 'reaction-pass'
+  | 'skip-ai';
+
+/**
+ * Calcule l'ensemble exact des boutons de commande réellement utilisables à cet instant,
+ * afin de ne jamais encombrer l'interface avec des boutons morts ou hors contexte.
+ */
+export function getVisibleControlIds(
+  state: GameState,
+  canUndo = false,
+): Set<VisibleControlId> {
+  const visible = new Set<VisibleControlId>();
+  if (!state.started || state.phase === 'GAMEOVER' || state.phase === 'MENU') {
+    return visible;
+  }
+
+  if (state.phase === 'STEALERS' && !state.reaction && !state.placement) {
+    visible.add('skip-ai');
+    return visible;
+  }
+
+  const m = getSelectedMarine(state);
+  const canAct = canMarineAct(state) && m !== null;
+  const inReaction = state.reaction?.stage === 'CP';
+
+  if (canAct && m) {
+    if (checkMarineAction(state, m, 'TURN').ok) {
+      visible.add('turn-left');
+      visible.add('turn-right');
+    }
+    if (checkMarineAction(state, m, 'LADDER').ok) {
+      visible.add('ladder');
+    }
+
+    const fireMode = getFireMode(state, m);
+    const cancelFlamer = fireMode === 'FLAMER' && state.targetMode === 'FLAMER';
+    if (cancelFlamer || checkFireButton(state, m).ok) {
+      visible.add('fire');
+    }
+    if (checkMarineAction(state, m, 'OVERWATCH').ok) {
+      visible.add('overwatch');
+    }
+    if (checkMarineAction(state, m, 'DOOR').ok) {
+      visible.add('door');
+    }
+    if (checkMarineAction(state, m, 'GUARD').ok) {
+      visible.add('guard');
+    }
+
+    if (
+      state.phase === 'MARINES' &&
+      state.cpRerollAvailable &&
+      state.marines.some((u) => u.alive && u.role === 'SERGEANT')
+    ) {
+      visible.add('reroll-cp');
+    }
+
+    const weapon = getRangedWeapon(m);
+    const meleeTarget = getMeleeTargetForMarine(state, m);
+    if (meleeTarget && weapon !== null) {
+      if (fireMode === 'MELEE') {
+        const ok =
+          weapon === 'HEAVY_FLAMER'
+            ? state.targetMode === 'FLAMER' || checkMarineAction(state, m, 'FLAMER').ok
+            : checkMarineAction(state, m, 'SHOOT').ok;
+        if (ok) visible.add('shoot-melee');
+      } else if (fireMode === 'UNJAM' && checkMarineAction(state, m, 'MELEE').ok) {
+        visible.add('melee-alt');
+      }
+    }
+
+    if (
+      weapon === 'ASSAULT_CANNON' &&
+      m.ammo < RULES.cannonAmmo &&
+      checkMarineAction(state, m, 'RELOAD').ok
+    ) {
+      visible.add('reload');
+    }
+    if (
+      getFrontClosedDoor(state, m) &&
+      fireMode !== 'ATTACK_DOOR' &&
+      checkMarineAction(state, m, 'ATTACK_DOOR').ok
+    ) {
+      visible.add('attack-door');
+    }
+    if (m.hasCat && checkMarineAction(state, m, 'GIVE').ok) {
+      visible.add('give');
+    }
+
+    if (m.role === 'LIBRARIAN' && state.phase === 'MARINES') {
+      if (checkPsychicPower(state, RULES.psi.prescience) === null && state.cpSpent > 0) {
+        visible.add('psi-prescience');
+      }
+      if (
+        state.targetMode === 'PSI_BARRIER' ||
+        checkPsychicPower(state, RULES.psi.barrier) === null
+      ) {
+        visible.add('psi-barrier');
+      }
+      if (
+        state.targetMode === 'PSI_STORM' ||
+        checkPsychicPower(state, RULES.psi.storm) === null
+      ) {
+        visible.add('psi-storm');
+      }
+      if (
+        state.targetMode === 'PSI_STORM_SECTION' ||
+        checkPsychicPower(state, RULES.psi.storm) === null
+      ) {
+        visible.add('psi-storm-section');
+      }
+    }
+
+    if (checkMarineAction(state, m, 'SPEND_CP').ok) {
+      visible.add('spend-cp');
+    }
+  }
+
+  if (canUndo && state.phase === 'MARINES' && !state.placement) {
+    visible.add('undo');
+  }
+  if (state.phase === 'MARINES' && !state.isAnimating && !state.placement) {
+    visible.add('end-turn');
+  }
+  if (inReaction) {
+    visible.add('reaction-pass');
+  }
+
+  return visible;
+}
+
+export const ROLE_WEAPON_ACCENT: Readonly<Record<LoadoutId, string>> = {
+  SERGEANT_SWORD: 'text-amber-300',
+  HEAVY_FLAMER: 'text-orange-400',
+  ASSAULT_CANNON: 'text-sky-300',
+  STORM_BOLTER: 'text-slate-200',
+  CHAINFIST: 'text-cyan-300',
+  LIGHTNING_CLAWS: 'text-emerald-300',
+  THUNDER_HAMMER: 'text-indigo-300',
+  LIBRARIAN: 'text-purple-300',
+};
+
+export interface RectLike {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export interface LocatorSegment {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  targetRadius: number;
+}
+
+/**
+ * Calcule le segment écran reliant le bord le plus proche du bouton d'escouade (`chipRect`)
+ * au centre exact de la case `(tileX, tileY)` du Terminator sur le `<canvas>` (`canvasRect`).
+ */
+export function computeTerminatorLocatorSegment(
+  chipRect: RectLike,
+  canvasRect: RectLike,
+  cols: number,
+  rows: number,
+  tileX: number,
+  tileY: number,
+  borderPx = 1,
+): LocatorSegment | null {
+  if (
+    cols <= 0 ||
+    rows <= 0 ||
+    canvasRect.width <= borderPx * 2 ||
+    canvasRect.height <= borderPx * 2
+  ) {
+    return null;
+  }
+
+  const innerW = canvasRect.width - borderPx * 2;
+  const innerH = canvasRect.height - borderPx * 2;
+  const tileW = innerW / cols;
+  const tileH = innerH / rows;
+
+  const x2 = canvasRect.left + borderPx + (tileX + 0.5) * tileW;
+  const y2 = canvasRect.top + borderPx + (tileY + 0.5) * tileH;
+
+  const cx = chipRect.left + chipRect.width / 2;
+  const cy = chipRect.top + chipRect.height / 2;
+
+  const x1 = Math.max(chipRect.left, Math.min(chipRect.left + chipRect.width, x2));
+  const y1 = Math.max(chipRect.top, Math.min(chipRect.top + chipRect.height, y2));
+
+  const startX = Math.hypot(x2 - x1, y2 - y1) < 4 ? cx : x1;
+  const startY = Math.hypot(x2 - x1, y2 - y1) < 4 ? cy : y1;
+
+  return {
+    x1: Math.round(startX * 10) / 10,
+    y1: Math.round(startY * 10) / 10,
+    x2: Math.round(x2 * 10) / 10,
+    y2: Math.round(y2 * 10) / 10,
+    targetRadius: Math.max(13, Math.min(28, Math.round(Math.min(tileW, tileH) * 0.56))),
   };
 }
 

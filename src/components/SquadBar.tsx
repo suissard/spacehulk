@@ -1,7 +1,14 @@
 import { getSelectedMarine } from '../game/board';
 import { useGame } from '../hooks/useGame';
 import { getTerminatorConfig } from '../paint/storage';
-import { formatMarineWeapon, getMarineStatusInfo, type MarineStatusTone } from '../utils/uxHelpers';
+import { getMarineLoadoutId } from '../paint/terminatorSvg';
+import {
+  ROLE_WEAPON_ACCENT,
+  formatMarineWeapon,
+  getMarineStatusInfo,
+  type MarineStatusTone,
+} from '../utils/uxHelpers';
+import { RoleWeaponIcon } from './RoleWeaponIcon';
 
 const STATUS_BADGE_CLASSES: Record<MarineStatusTone, string> = {
   ready: 'bg-slate-800 border-[var(--border-default)] text-[var(--text-secondary)]',
@@ -13,10 +20,11 @@ const STATUS_BADGE_CLASSES: Record<MarineStatusTone, string> = {
 };
 
 export function SquadBar() {
-  const { state, paintConfig, dispatch } = useGame();
+  const { state, paintConfig, dispatch, pingMarineLocator } = useGame();
   const sel = getSelectedMarine(state);
   const statusInfo = getMarineStatusInfo(sel);
   const activePaint = getTerminatorConfig(paintConfig, sel?.code ?? 'L');
+  const selLoadout = sel ? getMarineLoadoutId(sel) : 'SERGEANT_SWORD';
 
   const apCount = sel ? sel.ap : 4;
   const pipSlots = Math.max(4, apCount);
@@ -26,22 +34,27 @@ export function SquadBar() {
       aria-label="Escouade Blood Angels"
       className="px-2.5 py-2 border-b border-[var(--border-subtle)] bg-[var(--surface-panel)] space-y-2"
     >
-      {/* Fiche du Terminator actif */}
+      {/* Fiche du Terminator actif avec icône SVG de son arme/classe */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <span
             aria-hidden="true"
-            className="w-7 h-7 rounded-md border-2 font-orbitron text-xs font-bold text-white flex items-center justify-center shrink-0"
+            className="w-8 h-8 rounded-md border-2 font-orbitron text-xs font-bold text-white flex items-center justify-center shrink-0 relative"
             style={{
               backgroundColor: activePaint.palette.tronc,
               borderColor: activePaint.palette.bordureEpauliereGauche,
             }}
           >
-            {sel?.code ?? 'L'}
+            <RoleWeaponIcon loadout={selLoadout} className="w-5 h-5" />
           </span>
           <div className="min-w-0">
-            <div className="font-orbitron text-xs sm:text-sm font-bold text-[var(--text-primary)] leading-tight truncate">
-              {sel?.name ?? activePaint.name}
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="font-orbitron text-xs sm:text-sm font-bold text-[var(--text-primary)] leading-tight truncate">
+                {sel?.name ?? activePaint.name}
+              </span>
+              <span className="text-[10px] font-orbitron font-bold px-1 rounded bg-slate-800 border border-[var(--border-subtle)] text-[var(--text-muted)] shrink-0">
+                {sel?.code ?? 'L'}
+              </span>
             </div>
             <div className="text-xs font-semibold text-[var(--amber-300)] leading-tight truncate">
               {sel ? formatMarineWeapon(sel) : 'Fulgurant'}
@@ -78,7 +91,7 @@ export function SquadBar() {
         </div>
       </div>
 
-      {/* Sélecteur rapide des Terminators déployés (1 à 5, cibles >= 44px) */}
+      {/* Sélecteur rapide des Terminators déployés avec dessin SVG de classe et repérage pointillé */}
       <div
         className="grid gap-1.5"
         style={{
@@ -90,6 +103,9 @@ export function SquadBar() {
         {state.marines.map((u, idx) => {
           const active = sel?.id === u.id;
           const uStatus = getMarineStatusInfo(u);
+          const uLoadout = getMarineLoadoutId(u);
+          const weaponAccent = ROLE_WEAPON_ACCENT[uLoadout];
+
           const ariaLabel = !u.alive
             ? `${u.name}, hors de combat`
             : `${u.name}, ${u.ap} PA${uStatus.label !== 'PRÊT' ? `, ${uStatus.label}` : ''}${
@@ -98,20 +114,26 @@ export function SquadBar() {
 
           const tooltip = !u.alive
             ? `${u.name} est hors de combat`
-            : `Sélectionner ${u.name} (${formatMarineWeapon(u)}, ${u.ap} PA restants) [${idx + 1}]`;
+            : `Sélectionner et localiser ${u.name} (${formatMarineWeapon(u)}, ${u.ap} PA) [${idx + 1}]`;
 
           return (
             <button
               key={u.id}
               type="button"
+              data-marine-chip={u.id}
               disabled={!u.alive}
               aria-pressed={active}
               aria-label={ariaLabel}
               data-tooltip={tooltip}
-              onClick={() => dispatch({ type: 'SELECT_MARINE', marineId: u.id })}
-              className="squad-chip px-1.5 py-1 flex flex-col items-center justify-center gap-0.5"
+              onClick={() => {
+                pingMarineLocator(u.id);
+                if (!active) {
+                  dispatch({ type: 'SELECT_MARINE', marineId: u.id });
+                }
+              }}
+              className="squad-chip px-1.5 py-1 flex flex-col items-center justify-between gap-0.5 min-h-[50px]"
             >
-              <div className="w-full flex items-center justify-between text-xs font-orbitron font-bold leading-none">
+              <div className="w-full flex items-center justify-between text-[11px] font-orbitron font-bold leading-none">
                 <span className={!u.alive ? 'line-through' : ''}>{u.code}</span>
                 <span
                   className={
@@ -122,13 +144,16 @@ export function SquadBar() {
                         : 'text-[var(--text-muted)]'
                   }
                 >
-                  {u.alive ? u.ap : '☠'}
+                  {u.alive ? `${u.ap}` : '☠'}
                 </span>
               </div>
-              <div className="w-full flex items-center justify-between text-[11px] leading-none">
-                <span className="hidden lg:inline text-[var(--text-muted)]">{idx + 1}</span>
+
+              <div className="w-full flex items-center justify-between leading-none pt-0.5">
+                <span className={u.alive ? weaponAccent : 'text-[var(--text-muted)] opacity-45'}>
+                  <RoleWeaponIcon loadout={uLoadout} className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+                </span>
                 <span
-                  className={
+                  className={`text-[11px] ${
                     u.jammed
                       ? 'text-amber-300 font-bold'
                       : u.overwatch
@@ -138,7 +163,7 @@ export function SquadBar() {
                           : u.hasCat
                             ? 'text-cyan-300'
                             : 'text-[var(--text-muted)]'
-                  }
+                  }`}
                 >
                   {u.alive ? uStatus.shortIcon || (u.ap > 0 ? '●' : '○') : '—'}
                 </span>

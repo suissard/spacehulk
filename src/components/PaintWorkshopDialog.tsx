@@ -33,7 +33,9 @@ import {
 } from '../paint/storage';
 import { composeTerminatorSvg } from '../paint/terminatorSvg';
 import { buildSpriteUrl, SPRITE_FILES } from '../render/sprites';
+import { ROLE_WEAPON_ACCENT } from '../utils/uxHelpers';
 import { ModalDialog } from './ModalDialog';
+import { RoleWeaponIcon } from './RoleWeaponIcon';
 
 const PREVIEW_ROTATION_DEG = [180, -90, 0, 90] as const;
 const PREVIEW_DIR_LABELS = ['Nord', 'Est', 'Sud', 'Ouest'] as const;
@@ -458,8 +460,8 @@ export function PaintWorkshopDialog() {
                   >
                     {slot.code}
                   </span>
-                  <span aria-hidden="true" className="text-sm leading-none">
-                    {meta.icon}
+                  <span className={ROLE_WEAPON_ACCENT[assignedId]}>
+                    <RoleWeaponIcon loadout={assignedId} className="w-4 h-4" />
                   </span>
                 </div>
                 <span className="text-[11px] font-semibold text-[var(--text-primary)] w-full text-center truncate leading-tight">
@@ -594,8 +596,14 @@ export function PaintWorkshopDialog() {
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1">
-                    <span className="font-orbitron text-[11px] font-bold text-[var(--text-primary)] truncate">
-                      {unlocked ? meta.icon : '🔒'} {meta.roleLabel}
+                    <span className="flex items-center gap-1 min-w-0 font-orbitron text-[11px] font-bold text-[var(--text-primary)] truncate">
+                      <span className={`shrink-0 ${ROLE_WEAPON_ACCENT[id]}`}>
+                        <RoleWeaponIcon loadout={id} className="w-4 h-4" />
+                      </span>
+                      <span className="truncate">
+                        {!unlocked ? '🔒 ' : ''}
+                        {meta.roleLabel}
+                      </span>
                     </span>
                     {!unlocked && isMandatory ? (
                       <span className="px-1 py-0.5 rounded bg-orange-950 border border-orange-500/80 text-[9px] font-bold text-orange-200 uppercase shrink-0">

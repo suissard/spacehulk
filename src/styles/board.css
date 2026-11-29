@@ -22,3 +22,35 @@ canvas {
     transform: translate(-50%, 0) scale(1);
   }
 }
+
+.sh-locator-trace {
+  animation: locatorTraceFade 950ms ease-out forwards;
+}
+
+.sh-locator-dash {
+  animation: locatorDashFlow 420ms linear infinite;
+}
+
+@keyframes locatorTraceFade {
+  0% {
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  62% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes locatorDashFlow {
+  from {
+    stroke-dashoffset: 14;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}

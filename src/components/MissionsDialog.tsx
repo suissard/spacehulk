@@ -23,7 +23,9 @@ import {
   getTutorialProgressKey,
   type MissionCompletionRecord,
 } from '../utils/progression';
+import { ROLE_WEAPON_ACCENT } from '../utils/uxHelpers';
 import { ModalDialog } from './ModalDialog';
+import { RoleWeaponIcon } from './RoleWeaponIcon';
 
 type PickerTab = 'tutorial' | 'procedural' | 'classic';
 
@@ -705,16 +707,23 @@ export function MissionsDialog() {
                 return (
                   <span
                     key={tpl.code}
-                    className={`px-1.5 py-0.5 rounded border font-semibold ${
+                    className={`px-1.5 py-0.5 rounded border font-semibold inline-flex items-center gap-1 ${
                       loaned
                         ? 'bg-orange-950/70 border-orange-500/70 text-orange-200'
                         : 'bg-slate-900 border-[var(--border-default)] text-[var(--text-secondary)]'
                     }`}
                     title={`${tpl.name} — ${tpl.weapon}${loaned ? ' (prêté pour cette mission)' : ''}`}
                   >
-                    {meta
-                      ? `${meta.icon} ${tpl.code}: ${meta.shortLabel}${loaned ? ' (Prêt)' : ''}`
-                      : `${tpl.code}`}
+                    {tpl.loadout && (
+                      <span className={ROLE_WEAPON_ACCENT[tpl.loadout]}>
+                        <RoleWeaponIcon loadout={tpl.loadout} className="w-3.5 h-3.5" />
+                      </span>
+                    )}
+                    <span>
+                      {meta
+                        ? `${tpl.code}: ${meta.shortLabel}${loaned ? ' (Prêt)' : ''}`
+                        : `${tpl.code}`}
+                    </span>
                   </span>
                 );
               })}

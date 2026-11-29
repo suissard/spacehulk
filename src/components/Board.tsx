@@ -39,6 +39,7 @@ export function Board() {
     paintConfig,
     terminatorVariantKeys,
     turnBanner,
+    locatorPing,
     canReopenEndModal,
     reopenEndModal,
     cleanModePref,
@@ -202,6 +203,22 @@ export function Board() {
       observer?.disconnect();
     };
   }, [state.cols, state.rows, zoomLevel]);
+
+  // Si la carte est zoomée, recentrer automatiquement sur le Terminator localisé
+  useEffect(() => {
+    if (!locatorPing || zoomLevel <= 0) return;
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    const target = stateRef.current.marines.find(
+      (u) => u.id === locatorPing.marineId && u.alive,
+    );
+    if (!target) return;
+    const ts = tileSizeRef.current;
+    const focusX = (target.x + 0.5) * ts;
+    const focusY = (target.y + 0.5) * ts;
+    scroller.scrollLeft = Math.max(0, focusX - scroller.clientWidth / 2);
+    scroller.scrollTop = Math.max(0, focusY - scroller.clientHeight / 2);
+  }, [locatorPing, zoomLevel]);
 
   // Boucle d'animation 60 FPS (déplacements fluides, portes, flammes, alerte et effets)
   useEffect(() => {
@@ -533,22 +550,23 @@ export function Board() {
         </button>
       )}
 
-      {/* Contrôles de zoom/dézoom (3 crans) */}
+      {/* Contrôles de zoom/dézoom (n'affiche que les boutons réellement utilisables) */}
       <div
         role="group"
         aria-label="Zoom de la carte"
         className="absolute bottom-2.5 right-2.5 z-20 flex items-center gap-0.5 p-1 rounded-xl bg-slate-900/90 border border-[var(--border-strong)] shadow-xl backdrop-blur-sm"
       >
-        <button
-          type="button"
-          disabled={zoomLevel <= 0}
-          onClick={() => setZoomLevel((z) => clampZoomLevel(z - 1))}
-          aria-label="Dézoomer la carte"
-          data-tooltip="Dézoomer la carte d'un cran pour voir plus large"
-          className="min-h-[36px] min-w-[36px] px-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 font-orbitron text-sm font-black text-[var(--text-primary)] cursor-pointer disabled:cursor-not-allowed"
-        >
-          −
-        </button>
+        {zoomLevel > 0 && (
+          <button
+            type="button"
+            onClick={() => setZoomLevel((z) => clampZoomLevel(z - 1))}
+            aria-label="Dézoomer la carte"
+            data-tooltip="Dézoomer la carte d'un cran pour voir plus large"
+            className="min-h-[36px] min-w-[36px] px-2 rounded-lg bg-slate-800 hover:bg-slate-700 font-orbitron text-sm font-black text-[var(--text-primary)] cursor-pointer"
+          >
+            −
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setZoomLevel((z) => (z === 0 ? 1 : 0))}
@@ -562,16 +580,17 @@ export function Board() {
         >
           {ZOOM_SCALES[zoomLevel]}×
         </button>
-        <button
-          type="button"
-          disabled={zoomLevel >= ZOOM_SCALES.length - 1}
-          onClick={() => setZoomLevel((z) => clampZoomLevel(z + 1))}
-          aria-label="Zoomer sur la carte"
-          data-tooltip="Zoomer sur la carte pour mieux voir les détails (3 crans max)"
-          className="min-h-[36px] min-w-[36px] px-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 font-orbitron text-sm font-black text-[var(--text-primary)] cursor-pointer disabled:cursor-not-allowed"
-        >
-          +
-        </button>
+        {zoomLevel < ZOOM_SCALES.length - 1 && (
+          <button
+            type="button"
+            onClick={() => setZoomLevel((z) => clampZoomLevel(z + 1))}
+            aria-label="Zoomer sur la carte"
+            data-tooltip="Zoomer sur la carte pour mieux voir les détails (3 crans max)"
+            className="min-h-[36px] min-w-[36px] px-2 rounded-lg bg-slate-800 hover:bg-slate-700 font-orbitron text-sm font-black text-[var(--text-primary)] cursor-pointer"
+          >
+            +
+          </button>
+        )}
       </div>
 
       {/* Bandeau persistant du mode ciblage Lance-Flammes */}

@@ -118,6 +118,11 @@ function remainingSquadAp(game: GameState): number {
   return game.marines.reduce((acc, m) => acc + (m.alive ? m.ap : 0), 0);
 }
 
+export interface LocatorPing {
+  seq: number;
+  marineId: string;
+}
+
 interface GameContextValue {
   state: GameState;
   /** Effets visuels horodatés (tirs, flammes, textes flottants, secousse). */
@@ -131,6 +136,7 @@ interface GameContextValue {
   terminatorVariantKeys: Readonly<Record<string, string | null>>;
   toast: ToastMessage | null;
   turnBanner: TurnBannerInfo | null;
+  locatorPing: LocatorPing | null;
   audioEnabled: boolean;
   showOnboarding: boolean;
   showMissions: boolean;
@@ -152,6 +158,7 @@ interface GameContextValue {
   cleanModePref: CleanModePref;
   doorPickerChoices: ActionableDoor[] | null;
   dispatch: (action: GameAction) => void;
+  pingMarineLocator: (marineId: string) => void;
   notify: (text: string, tone?: ToastTone) => void;
   undo: () => void;
   togglePause: () => void;
@@ -226,6 +233,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [turnBanner, setTurnBanner] = useState<TurnBannerInfo | null>(null);
   const bannerTimerRef = useRef<number | null>(null);
   const bannerSeqRef = useRef(0);
+  const [locatorPing, setLocatorPing] = useState<LocatorPing | null>(null);
+  const locatorTimerRef = useRef<number | null>(null);
+  const locatorSeqRef = useRef(0);
+  const prevSelectedMarineRef = useRef<string>(store.game.selectedMarineId);
   const prevPhaseRef = useRef<string>(store.game.phase);
   const prevTurnRef = useRef<number>(store.game.turn);
 
@@ -308,6 +319,32 @@ export function GameProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const pingMarineLocator = useCallback((marineId: string) => {
+    locatorSeqRef.current += 1;
+    setLocatorPing({ seq: locatorSeqRef.current, marineId });
+    if (locatorTimerRef.current !== null) {
+      window.clearTimeout(locatorTimerRef.current);
+    }
+    locatorTimerRef.current = window.setTimeout(() => {
+      setLocatorPing(null);
+      locatorTimerRef.current = null;
+    }, 950);
+  }, []);
+
+  useEffect(() => {
+    const prevId = prevSelectedMarineRef.current;
+    const nextId = store.game.selectedMarineId;
+    prevSelectedMarineRef.current = nextId;
+    if (
+      prevId !== nextId &&
+      store.game.started &&
+      store.game.phase !== 'GAMEOVER' &&
+      store.game.phase !== 'MENU'
+    ) {
+      pingMarineLocator(nextId);
+    }
+  }, [store.game.selectedMarineId, store.game.started, store.game.phase, pingMarineLocator]);
+
   useEffect(() => {
     return () => {
       if (toastTimerRef.current !== null) {
@@ -315,6 +352,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
       }
       if (bannerTimerRef.current !== null) {
         window.clearTimeout(bannerTimerRef.current);
+      }
+      if (locatorTimerRef.current !== null) {
+        window.clearTimeout(locatorTimerRef.current);
       }
     };
   }, []);
@@ -753,6 +793,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       terminatorVariantKeys,
       toast,
       turnBanner,
+      locatorPing,
       audioEnabled,
       showOnboarding,
       showMissions,
@@ -772,6 +813,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       cleanModePref,
       doorPickerChoices,
       dispatch,
+      pingMarineLocator,
       notify,
       undo,
       togglePause,
@@ -822,6 +864,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       terminatorVariantKeys,
       toast,
       turnBanner,
+      locatorPing,
       audioEnabled,
       showOnboarding,
       showMissions,
@@ -841,6 +884,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       cleanModePref,
       doorPickerChoices,
       dispatch,
+      pingMarineLocator,
       notify,
       undo,
       togglePause,
