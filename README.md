@@ -76,6 +76,18 @@ npm run lint     # Vérification ESLint
 npm run preview  # Prévisualiser le build production
 ```
 
+### Variantes de build (`VITE_APP_BASE`)
+
+Le chemin de base (`base`, `start_url`/`scope` du manifest PWA et `navigateFallback` du service worker) est configurable au build via `VITE_APP_BASE` (normalisé pour commencer et finir par `/`) :
+
+```bash
+# Défaut : déploiement sous le préfixe /spacehulk/
+npm run build
+
+# Racine d'un sous-domaine dédié (ex. https://spacehulk.clavier.dev/)
+VITE_APP_BASE=/ npm run build
+```
+
 ## Conservé et adapté par rapport à l'origine
 
 - **Conservé à l'identique** :

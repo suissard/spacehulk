@@ -4,11 +4,19 @@ import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import pkg from './package.json';
 
-const BASE = '/spacehulk/';
+declare const process: { env: Record<string, string | undefined> };
+
+function normalizeBase(raw: string): string {
+  const stripped = raw.trim().replace(/^\/+|\/+$/g, '');
+  return stripped ? `/${stripped}/` : '/';
+}
+
+const BASE = normalizeBase(process.env.VITE_APP_BASE ?? '/spacehulk/');
 
 export default defineConfig({
-  // Le jeu est exposé sous https://<hôte>/spacehulk/ : les assets doivent être
-  // demandés au même préfixe, sinon ils tombent sur l'application servie à la racine.
+  // Base configurable via VITE_APP_BASE (défaut '/spacehulk/' pour déploiement
+  // sous préfixe, ou '/' pour la racine d'un sous-domaine dédié). Source unique
+  // pour les assets, le manifest PWA et le navigateFallback du service worker.
   base: BASE,
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
