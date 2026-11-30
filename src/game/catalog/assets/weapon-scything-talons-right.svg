@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="arme-droite">
+    <!-- Griffes Tranchantes Alpha droites centrées sur (96, 264) -->
+    <path d="M 86 254 L 110 258 L 92 332 L 72 308 Z" fill="#be185d" stroke="#090514" stroke-width="2" />
+    <path d="M 100 260 L 118 264 L 112 338 L 96 322 Z" fill="#f43f5e" stroke="#090514" stroke-width="1.8" />
+  </g>
+</svg>

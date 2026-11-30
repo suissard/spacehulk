@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <style><![CDATA[
+    svg {
+      --couleur-tronc: #b91212;
+      --couleur-casque: #b91212;
+      --couleur-epauliere-droite: #b91212;
+      --couleur-bordure-epauliere-droite: #590505;
+      --couleur-epauliere-gauche: #b91212;
+      --couleur-bordure-epauliere-gauche: #eab308;
+      --couleur-bras-droit: #b91212;
+      --couleur-bras-gauche: #b91212;
+      --couleur-jambe-droite: #9e0d0d;
+      --couleur-jambe-gauche: #b91212;
+      --couleur-arme-droite: #b91212;
+      --couleur-arme-droite-metal: #475569;
+      --couleur-arme-gauche: #b91212;
+      --couleur-arme-gauche-doigts: #dc2626;
+      --couleur-arme-gauche-energie: #38bdf8;
+      --couleur-yeux: #10b981;
+      --couleur-yeux-reflet: #a7f3d0;
+      --couleur-ornements: #eab308;
+      --couleur-contours: #240202;
+    }
+  ]]></style>
+  <defs>
+    <filter id="token-shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="8" stdDeviation="6" flood-color="#090505" flood-opacity="0.6" />
+    </filter>
+    <radialGradient id="ombrage-dome" cx="42%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.25" />
+      <stop offset="55%" stop-color="#ffffff" stop-opacity="0" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.48" />
+    </radialGradient>
+    <linearGradient id="ombrage-vertical" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#000000" stop-opacity="0.28" />
+      <stop offset="40%" stop-color="#ffffff" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.45" />
+    </linearGradient>
+    <linearGradient id="metal-acier" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#334155" />
+      <stop offset="40%" stop-color="#94a3b8" />
+      <stop offset="100%" stop-color="#1e293b" />
+    </linearGradient>
+  </defs>
+  <g id="scout-body" filter="url(#token-shadow)">
+    <!-- Jambes agiles -->
+    <rect x="156" y="210" width="24" height="44" rx="8" fill="var(--couleur-jambe-droite)" stroke="var(--couleur-contours)" stroke-width="2" />
+    <rect x="220" y="212" width="24" height="46" rx="8" fill="var(--couleur-jambe-gauche)" stroke="var(--couleur-contours)" stroke-width="2" />
+
+    <!-- Paquetage léger -->
+    <rect x="170" y="118" width="60" height="32" rx="8" fill="#1e293b" stroke="var(--couleur-contours)" stroke-width="2" />
+    <circle cx="200" cy="134" r="7" fill="var(--couleur-ornements)" stroke="var(--couleur-contours)" stroke-width="1.2" />
+
+    <!-- Bras droit et gauche avec poignets visibles aux ancrages (128, 244) et (272, 244) -->
+    <rect x="116" y="186" width="24" height="58" rx="9" fill="var(--couleur-bras-droit)" stroke="var(--couleur-contours)" stroke-width="2" />
+    <rect x="260" y="186" width="24" height="58" rx="9" fill="var(--couleur-bras-gauche)" stroke="var(--couleur-contours)" stroke-width="2" />
+    <!-- SLOT:ARME_DROITE -->
+    <!-- SLOT:ARME_GAUCHE -->
+
+    <!-- Épaulières légères -->
+    <ellipse cx="134" cy="176" rx="22" ry="30" fill="var(--couleur-epauliere-droite)" stroke="var(--couleur-bordure-epauliere-droite)" stroke-width="2.4" />
+    <ellipse cx="266" cy="176" rx="22" ry="30" fill="var(--couleur-epauliere-gauche)" stroke="var(--couleur-bordure-epauliere-gauche)" stroke-width="2.4" />
+
+    <!-- Plastron Recon -->
+    <path d="M 152 152 C 152 136, 248 136, 248 152 L 242 208 L 158 208 Z" fill="var(--couleur-tronc)" stroke="var(--couleur-contours)" stroke-width="2.4" />
+    <path d="M 152 152 C 152 136, 248 136, 248 152 L 242 208 L 158 208 Z" fill="url(#ombrage-dome)" />
+
+    <!-- Tête / Visière Auspex -->
+    <circle cx="200" cy="212" r="22" fill="var(--couleur-casque)" stroke="var(--couleur-contours)" stroke-width="2.2" />
+    <circle cx="200" cy="212" r="22" fill="url(#ombrage-dome)" />
+    <rect x="184" y="218" width="32" height="7" rx="3" fill="var(--couleur-yeux)" stroke="var(--couleur-contours)" stroke-width="1.2" />
+    <circle cx="200" cy="204" r="3" fill="var(--couleur-ornements)" />
+  </g>
+</svg>
