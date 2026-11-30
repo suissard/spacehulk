@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
+import { ActionButton } from '../components/ActionButton';
+import { RoleWeaponIcon } from '../components/RoleWeaponIcon';
 import {
-  CURRENCY_NAME,
   CURRENCY_SYMBOL,
   SHOP_CATALOG,
   getShopItemState,
@@ -9,9 +10,6 @@ import {
 } from '../game/shop';
 import { useGame } from '../hooks/useGame';
 import { formatCurrencyAmount, formatTabularCounter } from '../utils/layoutStability';
-import { ActionButton } from './ActionButton';
-import { ModalDialog } from './ModalDialog';
-import { RoleWeaponIcon } from './RoleWeaponIcon';
 
 const CATEGORIES: readonly { id: ShopCategory; label: string; icon: string }[] = [
   { id: 'roles', label: 'Rôles', icon: '⚔️' },
@@ -19,9 +17,12 @@ const CATEGORIES: readonly { id: ShopCategory; label: string; icon: string }[] =
   { id: 'apparences', label: 'Apparences', icon: '🎨' },
 ];
 
-export function ShopDialog() {
+export interface ShopPageProps {
+  inModal?: boolean;
+}
+
+export function ShopPage({ inModal = false }: ShopPageProps) {
   const {
-    showShop,
     closeShop,
     openPaint,
     economy,
@@ -29,21 +30,15 @@ export function ShopDialog() {
     buyShopItem,
     equipChapterToSquad,
     equipWeaponFinishToSquad,
+    shopCategory,
+    setShopCategory,
   } = useGame();
 
-  const [category, setCategory] = useState<ShopCategory>('roles');
   const [confirmItem, setConfirmItem] = useState<ShopItemDef | null>(null);
   const [feedback, setFeedback] = useState<{
     text: string;
     tone: 'neutral' | 'success' | 'warn';
   } | null>(null);
-
-  useEffect(() => {
-    if (!showShop) {
-      setConfirmItem(null);
-      setFeedback(null);
-    }
-  }, [showShop]);
 
   const countsByCategory = useMemo(() => {
     const counts: Record<ShopCategory, { owned: number; total: number }> = {
@@ -61,8 +56,8 @@ export function ShopDialog() {
   }, [economy, progression]);
 
   const items = useMemo(
-    () => SHOP_CATALOG.filter((item) => item.category === category),
-    [category],
+    () => SHOP_CATALOG.filter((item) => item.category === shopCategory),
+    [shopCategory],
   );
 
   const handleConfirmPurchase = () => {
@@ -99,57 +94,13 @@ export function ShopDialog() {
   };
 
   return (
-    <ModalDialog
-      open={showShop}
-      onClose={closeShop}
-      titleId="shop-dialog-title"
-      descriptionId="shop-dialog-desc"
-      maxWidthClass="max-w-3xl"
-      borderClass="border-[var(--amber-500)]"
+    <div
+      className={
+        inModal
+          ? 'flex flex-col flex-1 min-h-0 overflow-hidden'
+          : 'rounded-2xl border border-[var(--amber-500)]/60 bg-[var(--surface-panel)] overflow-hidden shadow-xl flex flex-col'
+      }
     >
-      {/* En-tête fixe */}
-      <div className="p-3 sm:p-4 bg-gradient-to-r from-red-950 via-slate-900 to-slate-900 border-b border-red-900/60 flex items-center justify-between gap-2 shrink-0">
-        <div className="min-w-0">
-          <h2
-            id="shop-dialog-title"
-            className="font-orbitron text-sm sm:text-base font-black text-[var(--text-primary)] tracking-wider truncate"
-          >
-            🛒 BOUTIQUE DU CHAPITRE
-          </h2>
-          <p id="shop-dialog-desc" className="text-xs text-[var(--amber-300)] font-semibold truncate">
-            Monnaie gagnée uniquement en mission · Zéro bonus pay-to-win
-          </p>
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          <div
-            title={`${CURRENCY_NAME} disponibles : ${economy.balance}`}
-            aria-label={`Solde : ${economy.balance} ${CURRENCY_NAME}`}
-            className="min-h-[44px] min-w-[88px] px-2.5 rounded-lg bg-slate-950/90 border border-amber-400/70 flex items-center justify-center font-orbitron text-xs sm:text-sm font-bold text-[var(--amber-300)] sh-tabular"
-          >
-            {formatCurrencyAmount(economy.balance)}
-          </div>
-          <ActionButton
-            variant="neutre"
-            size="sm"
-            onClick={() => openPaint('shop')}
-            aria-label="Ouvrir l'Éditeur d'escouade"
-            className="hidden sm:inline-flex font-orbitron"
-          >
-            ⚔️ Escouade
-          </ActionButton>
-          <ActionButton
-            variant="neutre"
-            size="icon"
-            onClick={closeShop}
-            aria-label="Fermer la boutique"
-            data-tooltip="Fermer la boutique"
-          >
-            ✕
-          </ActionButton>
-        </div>
-      </div>
-
       {/* Onglets de catégories */}
       <div className="px-3 sm:px-4 pt-3 pb-2 space-y-2 shrink-0 border-b border-[var(--border-subtle)] bg-slate-950/60">
         <div
@@ -158,7 +109,7 @@ export function ShopDialog() {
           className="grid grid-cols-3 gap-1.5"
         >
           {CATEGORIES.map((cat) => {
-            const active = cat.id === category;
+            const active = cat.id === shopCategory;
             const c = countsByCategory[cat.id];
             return (
               <button
@@ -167,7 +118,7 @@ export function ShopDialog() {
                 role="tab"
                 aria-selected={active}
                 onClick={() => {
-                  setCategory(cat.id);
+                  setShopCategory(cat.id);
                   setConfirmItem(null);
                 }}
                 className={`min-h-[44px] px-2 rounded-lg border font-orbitron text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 transition cursor-pointer ${
@@ -202,13 +153,21 @@ export function ShopDialog() {
             {feedback?.text ??
               'Tous les rôles restent aussi déblocables gratuitement via les victoires.'}
           </span>
+          <ActionButton
+            variant="neutre"
+            size="sm"
+            onClick={() => openPaint('shop')}
+            className="shrink-0 hidden sm:inline-flex font-orbitron"
+          >
+            ⚔️ Escouade
+          </ActionButton>
         </div>
       </div>
 
       {/* Catalogue en cartes de hauteur fixe */}
-      <div className="p-3 sm:p-4 overflow-y-auto flex-1 min-h-0">
+      <div className={inModal ? 'p-3 sm:p-4 overflow-y-auto flex-1 min-h-0' : 'p-3 sm:p-4'}>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          {items.map((item) => {
+          {items.map((item, idx) => {
             const evalState = getShopItemState(item, economy, progression);
             const isOwned = evalState.status === 'owned';
             const isLocked = evalState.status === 'locked';
@@ -236,7 +195,8 @@ export function ShopDialog() {
             return (
               <article
                 key={item.id}
-                className={`min-h-[196px] p-3 rounded-xl border flex flex-col justify-between gap-2 ${
+                style={{ '--stagger-index': idx } as CSSProperties}
+                className={`sh-stagger-item sh-menu-card min-h-[196px] p-3 rounded-xl border flex flex-col justify-between gap-2 ${
                   isConfirming
                     ? 'bg-emerald-950/35 border-emerald-400'
                     : isOwned
@@ -250,9 +210,7 @@ export function ShopDialog() {
                       aria-hidden="true"
                       className="w-9 h-9 rounded-lg border border-[var(--border-default)] bg-slate-950 flex items-center justify-center shrink-0 text-base"
                       style={
-                        swatch
-                          ? { backgroundColor: swatch, borderColor: accent }
-                          : undefined
+                        swatch ? { backgroundColor: swatch, borderColor: accent } : undefined
                       }
                     >
                       {item.loadoutId ? (
@@ -353,7 +311,7 @@ export function ShopDialog() {
         </div>
       </div>
 
-      {/* Pied fixe à hauteur réservée pour la confirmation d'achat (aucun saut) */}
+      {/* Pied fixe à hauteur réservée pour la confirmation d'achat */}
       <div className="min-h-[68px] p-3 bg-slate-950/95 border-t border-[var(--border-default)] flex flex-wrap items-center justify-between gap-2 shrink-0">
         {confirmItem ? (
           <>
@@ -365,18 +323,10 @@ export function ShopDialog() {
               ?
             </span>
             <div className="flex items-center gap-2 shrink-0">
-              <ActionButton
-                variant="neutre"
-                size="sm"
-                onClick={() => setConfirmItem(null)}
-              >
+              <ActionButton variant="neutre" size="sm" onClick={() => setConfirmItem(null)}>
                 Annuler
               </ActionButton>
-              <ActionButton
-                variant="valider"
-                size="sm"
-                onClick={handleConfirmPurchase}
-              >
+              <ActionButton variant="valider" size="sm" onClick={handleConfirmPurchase}>
                 ✓ Confirmer
               </ActionButton>
             </div>
@@ -386,12 +336,14 @@ export function ShopDialog() {
             <span className="text-xs text-[var(--text-muted)] truncate sh-tabular">
               Total cumulé en campagne : {formatCurrencyAmount(economy.totalEarned)}
             </span>
-            <ActionButton variant="neutre" size="sm" onClick={closeShop}>
-              Fermer
-            </ActionButton>
+            {inModal && (
+              <ActionButton variant="neutre" size="sm" onClick={closeShop}>
+                Fermer
+              </ActionButton>
+            )}
           </>
         )}
       </div>
-    </ModalDialog>
+    </div>
   );
 }

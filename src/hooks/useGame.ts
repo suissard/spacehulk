@@ -10,6 +10,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   getActionableDoorsForMarine,
   getSelectedMarine,
@@ -80,6 +81,7 @@ import {
   type ProgressionData,
 } from '../utils/progression';
 import { clearSavedGame, loadSavedGame, saveGame } from '../utils/savegame';
+import { isGameRoutePath, ROUTES } from '../router/routes';
 import { canUndo as storeCanUndo, createStore, storeReducer } from './gameStore';
 import { useAudio } from './useAudio';
 import { useDocumentVisible } from './useDocumentVisible';
@@ -132,6 +134,8 @@ export interface LocatorPing {
 }
 
 export type AppScreen = 'home' | 'game';
+export type ShopCategoryTab = 'roles' | 'armes' | 'apparences';
+export type MissionsTab = 'tutorial' | 'procedural' | 'classic';
 
 interface GameContextValue {
   state: GameState;
@@ -148,6 +152,16 @@ interface GameContextValue {
   squadLoadouts: SquadLoadoutMap | null;
   squadEditorMission: MissionDef;
   terminatorVariantKeys: Readonly<Record<string, string | null>>;
+  shopCategory: ShopCategoryTab;
+  setShopCategory: (cat: ShopCategoryTab) => void;
+  missionsTab: MissionsTab;
+  setMissionsTab: (tab: MissionsTab) => void;
+  missionsProcNumber: number;
+  setMissionsProcNumber: (num: number) => void;
+  missionsClassicIdx: number;
+  setMissionsClassicIdx: (idx: number) => void;
+  missionsTutorialIdx: number;
+  setMissionsTutorialIdx: (idx: number) => void;
   toast: ToastMessage | null;
   turnBanner: TurnBannerInfo | null;
   locatorPing: LocatorPing | null;
@@ -231,6 +245,9 @@ interface GameContextValue {
 const GameContext = createContext<GameContextValue | null>(null);
 
 export function GameProvider({ children }: { children: ReactNode }) {
+  const location = useLocation();
+  const navigate = useNavigate();
+
   // Lecture unique au montage : partie sauvegardée.
   const [initialSave] = useState<GameState | null>(() => loadSavedGame());
 
@@ -238,8 +255,29 @@ export function GameProvider({ children }: { children: ReactNode }) {
     createStore(initialSave ?? createInitialState(0)),
   );
 
-  const [activeScreen, setActiveScreen] = useState<AppScreen>(() =>
-    initialSave && initialSave.started && initialSave.phase !== 'GAMEOVER' ? 'game' : 'home',
+  const cleanPathname =
+    location.pathname.length > 1 ? location.pathname.replace(/\/+$/, '') : location.pathname || '/';
+  const inGameRoute = isGameRoutePath(cleanPathname);
+  const activeScreen: AppScreen = inGameRoute ? 'game' : 'home';
+
+  const [shopCategory, setShopCategory] = useState<ShopCategoryTab>('roles');
+  const [missionsTab, setMissionsTab] = useState<MissionsTab>(() => {
+    if (store.game.started && store.game.mission.isTutorial) return 'tutorial';
+    if (store.game.started && !store.game.mission.isProcedural) return 'classic';
+    return 'procedural';
+  });
+  const [missionsProcNumber, setMissionsProcNumber] = useState<number>(() =>
+    store.game.started && store.game.mission.isProcedural && store.game.mission.missionNumber
+      ? store.game.mission.missionNumber
+      : 1,
+  );
+  const [missionsClassicIdx, setMissionsClassicIdx] = useState<number>(() =>
+    store.game.missionIndex >= 0 && store.game.missionIndex < 4 ? store.game.missionIndex : 0,
+  );
+  const [missionsTutorialIdx, setMissionsTutorialIdx] = useState<number>(() =>
+    store.game.mission.isTutorial && store.game.mission.tutorialStep
+      ? Math.max(0, Math.min(TUTORIAL_MISSIONS.length - 1, store.game.mission.tutorialStep - 1))
+      : 0,
   );
 
   const { audioEnabled, initAudio, playSounds, toggleAudio, updateAmbientTension } = useAudio();
@@ -275,16 +313,17 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const prevPhaseRef = useRef<string>(store.game.phase);
   const prevTurnRef = useRef<number>(store.game.turn);
 
-  const [showOnboarding, setShowOnboarding] = useState(false);
-  const [showMissions, setShowMissions] = useState(false);
-  const [showShop, setShowShop] = useState(false);
-  const [showPaint, setShowPaint] = useState(false);
   const [paintTargetMission, setPaintTargetMission] = useState<MissionDef | null>(null);
   const paintReturnToRef = useRef<'missions' | 'onboarding' | 'shop' | null>(null);
-  const [showRules, setShowRules] = useState(false);
-  const [showSettings, setShowSettings] = useState(false);
-  const [showLog, setShowLog] = useState(false);
   const [endDismissed, setEndDismissed] = useState(false);
+
+  const showOnboarding = cleanPathname === ROUTES.camp || cleanPathname === ROUTES.gameCamp;
+  const showMissions = cleanPathname === ROUTES.missions || cleanPathname === ROUTES.gameMissions;
+  const showShop = cleanPathname === ROUTES.shop || cleanPathname === ROUTES.gameShop;
+  const showPaint = cleanPathname === ROUTES.squad || cleanPathname === ROUTES.gameSquad;
+  const showRules = cleanPathname === ROUTES.codex || cleanPathname === ROUTES.gameCodex;
+  const showSettings = cleanPathname === ROUTES.settings || cleanPathname === ROUTES.gameSettings;
+  const showLog = cleanPathname === ROUTES.gameLog;
 
   const [paused, setPaused] = useState(false);
   const pausedRef = useRef(paused);
@@ -305,15 +344,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
     economyRef.current = economy;
   }, [paused, store.game, progression, economy]);
 
-  const modalOpen =
-    showOnboarding ||
-    showMissions ||
-    showShop ||
-    showPaint ||
-    showRules ||
-    showSettings ||
-    showLog;
-  const halted = paused || modalOpen || activeScreen === 'home' || !docVisible;
+  const isGameOverState = store.game.phase === 'GAMEOVER' && store.game.gameOver !== null;
+  const halted =
+    paused || cleanPathname !== ROUTES.game || (isGameOverState && !endDismissed) || !docVisible;
 
   // Clés de cache précalculées (hors boucle rAF) et préchargement des variantes par équipement + chapitre
   const terminatorVariantKeys = useMemo<Readonly<Record<string, string | null>>>(() => {
@@ -658,43 +691,38 @@ export function GameProvider({ children }: { children: ReactNode }) {
     clearSavedGame();
   }, []);
 
-  const completeOnboarding = useCallback((openMissionPicker = false) => {
-    writeOnboardingSeen();
-    setShowOnboarding(false);
-    if (openMissionPicker) {
-      setShowMissions(true);
-    }
-  }, []);
+  const inGameRouteRef = useRef(inGameRoute);
+  useEffect(() => {
+    inGameRouteRef.current = inGameRoute;
+  }, [inGameRoute]);
+
+  const completeOnboarding = useCallback(
+    (openMissionPicker = false) => {
+      writeOnboardingSeen();
+      if (openMissionPicker) {
+        navigate(inGameRouteRef.current ? ROUTES.gameMissions : ROUTES.missions);
+      } else {
+        navigate(inGameRouteRef.current ? ROUTES.game : ROUTES.home);
+      }
+    },
+    [navigate],
+  );
 
   const goHome = useCallback(() => {
-    setShowOnboarding(false);
-    setShowMissions(false);
-    setShowShop(false);
-    setShowPaint(false);
-    setShowRules(false);
-    setShowSettings(false);
-    setShowLog(false);
-    setActiveScreen('home');
-  }, []);
+    navigate(ROUTES.home);
+  }, [navigate]);
 
   const resumeGame = useCallback(() => {
-    setShowOnboarding(false);
-    setShowMissions(false);
-    setShowShop(false);
-    setShowPaint(false);
-    setShowRules(false);
-    setShowSettings(false);
-    setShowLog(false);
-    setActiveScreen('game');
-  }, []);
+    navigate(ROUTES.game);
+  }, [navigate]);
 
   const openShop = useCallback(() => {
-    setShowShop(true);
-  }, []);
+    navigate(inGameRouteRef.current ? ROUTES.gameShop : ROUTES.shop);
+  }, [navigate]);
 
   const closeShop = useCallback(() => {
-    setShowShop(false);
-  }, []);
+    navigate(inGameRouteRef.current ? ROUTES.game : ROUTES.home);
+  }, [navigate]);
 
   const openPaint = useCallback(
     (
@@ -703,23 +731,30 @@ export function GameProvider({ children }: { children: ReactNode }) {
     ) => {
       paintReturnToRef.current = returnTo;
       setPaintTargetMission(targetMission ?? null);
-      if (returnTo === 'missions') setShowMissions(false);
-      if (returnTo === 'onboarding') setShowOnboarding(false);
-      if (returnTo === 'shop') setShowShop(false);
-      setShowPaint(true);
+      navigate(inGameRouteRef.current ? ROUTES.gameSquad : ROUTES.squad);
     },
-    [],
+    [navigate],
   );
 
   const closePaint = useCallback(() => {
-    setShowPaint(false);
     setPaintTargetMission(null);
     const target = paintReturnToRef.current;
     paintReturnToRef.current = null;
-    if (target === 'missions') setShowMissions(true);
-    if (target === 'onboarding') setShowOnboarding(true);
-    if (target === 'shop') setShowShop(true);
-  }, []);
+    const inGame = inGameRouteRef.current;
+    if (target === 'missions') {
+      navigate(inGame ? ROUTES.gameMissions : ROUTES.missions);
+      return;
+    }
+    if (target === 'onboarding') {
+      navigate(inGame ? ROUTES.gameCamp : ROUTES.camp);
+      return;
+    }
+    if (target === 'shop') {
+      navigate(inGame ? ROUTES.gameShop : ROUTES.shop);
+      return;
+    }
+    navigate(inGame ? ROUTES.game : ROUTES.home);
+  }, [navigate]);
 
   const applyPaintConfig = useCallback(
     (next: SquadPaintConfig) => {
@@ -829,13 +864,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       setLastVictoryReward(null);
       setNewlyUnlockedLoadouts([]);
       setEndDismissed(false);
-      setShowOnboarding(false);
-      setShowMissions(false);
-      setShowShop(false);
-      setShowPaint(false);
       setPaintTargetMission(null);
       setPaused(false);
-      setActiveScreen('game');
       paintReturnToRef.current = null;
       const effectiveTimerEnabled =
         useTimer !== undefined ? useTimer : mission?.isTutorial ? false : timerEnabled;
@@ -857,8 +887,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
         },
         now: Date.now(),
       });
+      navigate(ROUTES.game);
     },
-    [initAudio, paintConfig, squadLoadouts, timerEnabled, timerSeconds],
+    [initAudio, navigate, paintConfig, squadLoadouts, timerEnabled, timerSeconds],
   );
 
   const replayMission = useCallback(() => {
@@ -912,18 +943,39 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   const openMissionsFromEnd = useCallback(() => {
     setEndDismissed(true);
-    setShowMissions(true);
-  }, []);
+    navigate(ROUTES.gameMissions);
+  }, [navigate]);
 
-  const openOnboarding = useCallback(() => setShowOnboarding(true), []);
-  const openMissions = useCallback(() => setShowMissions(true), []);
-  const closeMissions = useCallback(() => setShowMissions(false), []);
-  const openRules = useCallback(() => setShowRules(true), []);
-  const closeRules = useCallback(() => setShowRules(false), []);
-  const openSettings = useCallback(() => setShowSettings(true), []);
-  const closeSettings = useCallback(() => setShowSettings(false), []);
-  const openLog = useCallback(() => setShowLog(true), []);
-  const closeLog = useCallback(() => setShowLog(false), []);
+  const openOnboarding = useCallback(
+    () => navigate(inGameRouteRef.current ? ROUTES.gameCamp : ROUTES.camp),
+    [navigate],
+  );
+  const openMissions = useCallback(
+    () => navigate(inGameRouteRef.current ? ROUTES.gameMissions : ROUTES.missions),
+    [navigate],
+  );
+  const closeMissions = useCallback(
+    () => navigate(inGameRouteRef.current ? ROUTES.game : ROUTES.home),
+    [navigate],
+  );
+  const openRules = useCallback(
+    () => navigate(inGameRouteRef.current ? ROUTES.gameCodex : ROUTES.codex),
+    [navigate],
+  );
+  const closeRules = useCallback(
+    () => navigate(inGameRouteRef.current ? ROUTES.game : ROUTES.home),
+    [navigate],
+  );
+  const openSettings = useCallback(
+    () => navigate(inGameRouteRef.current ? ROUTES.gameSettings : ROUTES.settings),
+    [navigate],
+  );
+  const closeSettings = useCallback(
+    () => navigate(inGameRouteRef.current ? ROUTES.game : ROUTES.home),
+    [navigate],
+  );
+  const openLog = useCallback(() => navigate(ROUTES.gameLog), [navigate]);
+  const closeLog = useCallback(() => navigate(ROUTES.game), [navigate]);
   const dismissEndModal = useCallback(() => setEndDismissed(true), []);
   const reopenEndModal = useCallback(() => setEndDismissed(false), []);
 
@@ -947,6 +999,16 @@ export function GameProvider({ children }: { children: ReactNode }) {
       squadLoadouts,
       squadEditorMission: paintTargetMission ?? store.game.mission,
       terminatorVariantKeys,
+      shopCategory,
+      setShopCategory,
+      missionsTab,
+      setMissionsTab,
+      missionsProcNumber,
+      setMissionsProcNumber,
+      missionsClassicIdx,
+      setMissionsClassicIdx,
+      missionsTutorialIdx,
+      setMissionsTutorialIdx,
       toast,
       turnBanner,
       locatorPing,
@@ -1030,6 +1092,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
       squadLoadouts,
       paintTargetMission,
       terminatorVariantKeys,
+      shopCategory,
+      missionsTab,
+      missionsProcNumber,
+      missionsClassicIdx,
+      missionsTutorialIdx,
       toast,
       turnBanner,
       locatorPing,
