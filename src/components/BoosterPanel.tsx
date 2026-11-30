@@ -1,0 +1,104 @@
+import { useState } from 'react';
+import { ActionButton } from './ActionButton';
+import { BOOSTERS, boosterWeights } from '../economy/rules';
+import { CURRENCY_SYMBOL, getShopItemById } from '../game/shop';
+import { useGame } from '../hooks/useGame';
+import { formatCurrencyAmount } from '../utils/layoutStability';
+import type { BoosterResult } from '../net/economyApi';
+
+export interface BoosterPanelProps {
+  canTransact: boolean;
+  blockedReason: string | null;
+}
+
+function dropRate(boosterId: string, itemId: string): string {
+  const booster = BOOSTERS.find((b) => b.id === boosterId);
+  if (!booster) return '';
+  const weights = boosterWeights(booster);
+  const total = weights.reduce((s, w) => s + w.weight, 0);
+  const w = weights.find((x) => x.itemId === itemId)?.weight ?? 0;
+  return `${Math.round((w / total) * 100)} %`;
+}
+
+/** Reliquaires : tirage aléatoire réalisé exclusivement par le serveur. */
+export function BoosterPanel({ canTransact, blockedReason }: BoosterPanelProps) {
+  const { economy, economyBusy, openBooster } = useGame();
+  const [last, setLast] = useState<BoosterResult | null>(null);
+
+  return (
+    <div className="mb-3 space-y-2">
+      {BOOSTERS.map((booster) => {
+        const affordable = economy.balance >= booster.price;
+        const won = last?.boosterId === booster.id ? getShopItemById(last.itemId) : null;
+        return (
+          <article
+            key={booster.id}
+            className="p-3 rounded-xl border border-amber-500/70 bg-gradient-to-br from-amber-950/60 to-slate-900/90 space-y-2"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  aria-hidden="true"
+                  className="w-9 h-9 rounded-lg border border-amber-400/70 bg-slate-950 flex items-center justify-center text-lg shrink-0"
+                >
+                  {booster.icon}
+                </span>
+                <div className="min-w-0">
+                  <h3 className="font-orbitron text-xs sm:text-sm font-bold text-[var(--text-primary)] truncate">
+                    {booster.name}
+                  </h3>
+                  <p className="text-[11px] text-[var(--text-secondary)] leading-snug">
+                    {booster.description}
+                  </p>
+                </div>
+              </div>
+              <ActionButton
+                variant="valider"
+                size="sm"
+                className="shrink-0"
+                disabled={!canTransact || !affordable || economyBusy}
+                aria-busy={economyBusy}
+                data-tooltip={
+                  !canTransact
+                    ? (blockedReason ?? undefined)
+                    : !affordable
+                      ? 'Solde insuffisant'
+                      : undefined
+                }
+                onClick={() =>
+                  void openBooster(booster.id).then((res) => {
+                    if (res.ok && res.data) setLast(res.data);
+                  })
+                }
+              >
+                {economyBusy ? 'Ouverture…' : `Ouvrir · ${booster.price} ${CURRENCY_SYMBOL}`}
+              </ActionButton>
+            </div>
+
+            <div role="status" aria-live="polite" className="min-h-[1.25rem] text-xs">
+              {won && last ? (
+                <span className={last.duplicate ? 'text-amber-200' : 'text-emerald-200'}>
+                  {last.duplicate ? '♻️ Doublon : ' : '✨ Obtenu : '}
+                  <strong>{won.name}</strong>
+                  <span className="text-[var(--text-muted)]">
+                    {' '}
+                    ({dropRate(booster.id, won.id)} de chances)
+                  </span>
+                  {last.duplicate && last.refund > 0
+                    ? ` — converti en ${formatCurrencyAmount(last.refund)}.`
+                    : ' — ajouté à votre arsenal.'}
+                </span>
+              ) : (
+                <span className="text-[var(--text-muted)]">
+                  {canTransact
+                    ? 'Tirage effectué par le serveur ; taux affichés après chaque ouverture.'
+                    : blockedReason}
+                </span>
+              )}
+            </div>
+          </article>
+        );
+      })}
+    </div>
+  );
+}

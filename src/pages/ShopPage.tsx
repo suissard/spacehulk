@@ -8,6 +8,7 @@ import {
   type ShopCategory,
   type ShopItemDef,
 } from '../game/shop';
+import { BoosterPanel } from '../components/BoosterPanel';
 import { useGame } from '../hooks/useGame';
 import { formatCurrencyAmount, formatTabularCounter } from '../utils/layoutStability';
 
@@ -26,7 +27,9 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
     closeShop,
     openPaint,
     economy,
-    progression,
+    economyMode,
+    economyBusy,
+    shopProgression: progression,
     buyShopItem,
     equipChapterToSquad,
     equipWeaponFinishToSquad,
@@ -60,9 +63,17 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
     [shopCategory],
   );
 
-  const handleConfirmPurchase = () => {
-    if (!confirmItem) return;
-    const res = buyShopItem(confirmItem.id);
+  const canTransact = economyMode === 'local' || economyMode === 'online';
+  const transactBlockedReason =
+    economyMode === 'guest'
+      ? 'Connectez-vous dans Paramètres pour gagner et dépenser des Sceaux de Pureté.'
+      : economyMode === 'offline'
+        ? 'Hors ligne : solde du dernier passage, achats indisponibles.'
+        : null;
+
+  const handleConfirmPurchase = async () => {
+    if (!confirmItem || economyBusy) return;
+    const res = await buyShopItem(confirmItem.id);
     setFeedback({
       text: res.message,
       tone: res.ok ? 'success' : 'warn',
@@ -151,6 +162,7 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
         >
           <span className="truncate" title={feedback?.text}>
             {feedback?.text ??
+              transactBlockedReason ??
               'Tous les rôles restent aussi déblocables gratuitement via les victoires.'}
           </span>
           <ActionButton
@@ -166,6 +178,9 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
 
       {/* Catalogue en cartes de hauteur fixe */}
       <div className={inModal ? 'p-3 sm:p-4 overflow-y-auto flex-1 min-h-0' : 'p-3 sm:p-4'}>
+        {shopCategory !== 'roles' && economyMode !== 'local' && (
+          <BoosterPanel canTransact={canTransact} blockedReason={transactBlockedReason} />
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           {items.map((item, idx) => {
             const evalState = getShopItemState(item, economy, progression);
@@ -209,12 +224,13 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
                     <span
                       aria-hidden="true"
                       className="w-9 h-9 rounded-lg border border-[var(--border-default)] bg-slate-950 flex items-center justify-center shrink-0 text-base"
-                      style={
-                        swatch ? { backgroundColor: swatch, borderColor: accent } : undefined
-                      }
+                      style={swatch ? { backgroundColor: swatch, borderColor: accent } : undefined}
                     >
                       {item.loadoutId ? (
-                        <RoleWeaponIcon loadout={item.loadoutId} className="w-5 h-5 text-amber-300" />
+                        <RoleWeaponIcon
+                          loadout={item.loadoutId}
+                          className="w-5 h-5 text-amber-300"
+                        />
                       ) : swatch ? null : (
                         item.icon
                       )}
@@ -277,19 +293,13 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
                         variant="neutre"
                         size="sm"
                         ariaDisabled
-                        onClick={() =>
-                          setFeedback({ text: evalState.reason, tone: 'neutral' })
-                        }
+                        onClick={() => setFeedback({ text: evalState.reason, tone: 'neutral' })}
                       >
                         Déjà possédé
                       </ActionButton>
                     )
-                  ) : evalState.canBuy ? (
-                    <ActionButton
-                      variant="valider"
-                      size="sm"
-                      onClick={() => setConfirmItem(item)}
-                    >
+                  ) : evalState.canBuy && canTransact ? (
+                    <ActionButton variant="valider" size="sm" onClick={() => setConfirmItem(item)}>
                       Acheter · {item.price} {CURRENCY_SYMBOL}
                     </ActionButton>
                   ) : (
@@ -298,10 +308,19 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
                       size="sm"
                       ariaDisabled
                       onClick={() =>
-                        setFeedback({ text: evalState.reason, tone: 'warn' })
+                        setFeedback({
+                          text: evalState.canBuy ? (transactBlockedReason ?? '') : evalState.reason,
+                          tone: 'warn',
+                        })
                       }
                     >
-                      {isInsufficient ? 'Solde insuffisant' : 'Verrouillé'}
+                      {evalState.canBuy
+                        ? economyMode === 'guest'
+                          ? 'Connexion requise'
+                          : 'Hors ligne'
+                        : isInsufficient
+                          ? 'Solde insuffisant'
+                          : 'Verrouillé'}
                     </ActionButton>
                   )}
                 </div>
@@ -326,8 +345,14 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
               <ActionButton variant="neutre" size="sm" onClick={() => setConfirmItem(null)}>
                 Annuler
               </ActionButton>
-              <ActionButton variant="valider" size="sm" onClick={handleConfirmPurchase}>
-                ✓ Confirmer
+              <ActionButton
+                variant="valider"
+                size="sm"
+                onClick={() => void handleConfirmPurchase()}
+                disabled={economyBusy}
+                aria-busy={economyBusy}
+              >
+                {economyBusy ? 'Validation…' : '✓ Confirmer'}
               </ActionButton>
             </div>
           </>

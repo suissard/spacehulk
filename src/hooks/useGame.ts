@@ -12,15 +12,14 @@ import {
 } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { CloudSyncContext, useCloudSync } from './useCloudSync';
+import { useServerEconomy, type EconomyMode } from './useServerEconomy';
+import { progressionFromKeys } from '../economy/rules';
+import type { BoosterResult } from '../net/economyApi';
 import type { SyncPayloads } from '../net/syncMerge';
-import {
-  getActionableDoorsForMarine,
-  getSelectedMarine,
-  type ActionableDoor,
-} from '../game/board';
+import { getActionableDoorsForMarine, getSelectedMarine, type ActionableDoor } from '../game/board';
 import { createInitialState } from '../game/engine';
 import { computeDifficultyProfile } from '../game/generator';
-import { getProceduralMission } from '../game/missions';
+import { getMissionByIndex, getProceduralMission } from '../game/missions';
 import { RULES } from '../game/rules';
 import {
   applyWeaponFinishToPalette,
@@ -58,10 +57,7 @@ import {
 } from '../paint/storage';
 import { getMarineLoadoutId } from '../paint/terminatorSvg';
 import type { VisualTimeline } from '../render/effects';
-import {
-  makeTerminatorLoadoutVariantKey,
-  preloadSquadTerminatorVariants,
-} from '../render/sprites';
+import { makeTerminatorLoadoutVariantKey, preloadSquadTerminatorVariants } from '../render/sprites';
 import {
   loadAiSpeed,
   loadCleanMode,
@@ -146,6 +142,13 @@ interface GameContextValue {
   visuals: VisualTimeline;
   progression: ProgressionData;
   economy: EconomyData;
+  /** Source de l'économie : locale (sans serveur), invité, en ligne ou hors ligne. */
+  economyMode: EconomyMode;
+  /** Progression servant aux prérequis de la boutique (validée serveur en mode en ligne). */
+  shopProgression: ProgressionData;
+  economyBusy: boolean;
+  /** Raison d'une victoire non récompensée (hors ligne, invité, refus serveur…). */
+  victoryRewardNote: string | null;
   purchasedLoadouts: readonly LoadoutId[];
   lastVictoryReward: MissionRewardBreakdown | null;
   unlockedLoadouts: readonly LoadoutId[];
@@ -213,7 +216,10 @@ interface GameContextValue {
   closeMissions: () => void;
   openShop: () => void;
   closeShop: () => void;
-  buyShopItem: (itemId: string) => PurchaseResult;
+  buyShopItem: (itemId: string) => Promise<{ ok: boolean; message: string }>;
+  openBooster: (
+    boosterId: string,
+  ) => Promise<{ ok: boolean; message: string; data?: BoosterResult }>;
   equipChapterToSquad: (preset: ChapterPreset) => void;
   equipWeaponFinishToSquad: (finish: WeaponFinishDef) => void;
   openPaint: (
@@ -222,7 +228,10 @@ interface GameContextValue {
   ) => void;
   closePaint: () => void;
   applyPaintConfig: (next: SquadPaintConfig) => void;
-  applySquadEditorConfig: (nextPaint: SquadPaintConfig, nextLoadouts: SquadLoadoutMap | null) => void;
+  applySquadEditorConfig: (
+    nextPaint: SquadPaintConfig,
+    nextLoadouts: SquadLoadoutMap | null,
+  ) => void;
   openRules: () => void;
   closeRules: () => void;
   openSettings: () => void;
@@ -287,15 +296,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const docVisible = useDocumentVisible();
   const [progression, setProgression] = useState<ProgressionData>(() => loadProgression());
   const progressionRef = useRef(progression);
-  const [economy, setEconomy] = useState<EconomyData>(() => loadEconomy());
-  const economyRef = useRef(economy);
-  const purchasedLoadouts = useMemo(() => getPurchasedLoadoutIds(economy), [economy]);
-  const [lastVictoryReward, setLastVictoryReward] = useState<MissionRewardBreakdown | null>(null);
-  const [newlyUnlockedLoadouts, setNewlyUnlockedLoadouts] = useState<readonly LoadoutId[]>([]);
-  const unlockedLoadouts = useMemo(
-    () => getUnlockedLoadoutList(progression, purchasedLoadouts),
-    [progression, purchasedLoadouts],
-  );
+  const [localEconomy, setLocalEconomy] = useState<EconomyData>(() => loadEconomy());
   const [paintConfig, setPaintConfig] = useState<SquadPaintConfig>(() => loadSquadPaintConfig());
   const [squadLoadouts, setSquadLoadouts] = useState<SquadLoadoutMap | null>(() =>
     loadSquadLoadoutConfig(),
@@ -324,6 +325,53 @@ export function GameProvider({ children }: { children: ReactNode }) {
       });
     },
   });
+  const [victoryRewardNote, setVictoryRewardNote] = useState<string | null>(null);
+  const notifyRef = useRef<(text: string, tone?: ToastTone) => void>(() => {});
+  const serverEconomy = useServerEconomy(cloud.userId, {
+    onLateReward: (reward) =>
+      notifyRef.current(
+        `⚜ Victoire validée : +${reward.total} Sceaux de Pureté crédités.`,
+        'success',
+      ),
+    onLegacyImported: (imported) =>
+      notifyRef.current(
+        `⚜ Anciens Sceaux importés sur votre compte : ${imported.balance} ⚜ et ${imported.itemIds.length} objet(s).`,
+        'success',
+      ),
+  });
+  const serverEconomyRef = useRef(serverEconomy);
+  serverEconomyRef.current = serverEconomy;
+  const economyMode = serverEconomy.mode;
+  const serverState = serverEconomy.state;
+  const economy = useMemo<EconomyData>(() => {
+    if ((economyMode === 'online' || economyMode === 'offline') && serverState) {
+      return {
+        version: localEconomy.version,
+        balance: serverState.balance,
+        totalEarned: serverState.totalEarned,
+        purchasedIds: serverState.inventory,
+      };
+    }
+    if (economyMode === 'online' || economyMode === 'offline') {
+      return { ...localEconomy, balance: 0, totalEarned: 0, purchasedIds: [] };
+    }
+    return localEconomy;
+  }, [economyMode, serverState, localEconomy]);
+  const economyRef = useRef(economy);
+  const shopProgression = useMemo<ProgressionData>(
+    () =>
+      (economyMode === 'online' || economyMode === 'offline') && serverState
+        ? progressionFromKeys(serverState.validatedMissions)
+        : progression,
+    [economyMode, serverState, progression],
+  );
+  const purchasedLoadouts = useMemo(() => getPurchasedLoadoutIds(economy), [economy]);
+  const [lastVictoryReward, setLastVictoryReward] = useState<MissionRewardBreakdown | null>(null);
+  const [newlyUnlockedLoadouts, setNewlyUnlockedLoadouts] = useState<readonly LoadoutId[]>([]);
+  const unlockedLoadouts = useMemo(
+    () => getUnlockedLoadoutList(progression, purchasedLoadouts),
+    [progression, purchasedLoadouts],
+  );
   const victoryRecordedRef = useRef(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -443,6 +491,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       toastTimerRef.current = null;
     }, 2600);
   }, []);
+  notifyRef.current = notify;
 
   const flashBanner = useCallback(
     (title: string, subtitle: string, tone: 'marines' | 'stealers') => {
@@ -584,6 +633,24 @@ export function GameProvider({ children }: { children: ReactNode }) {
     setProgression(nextProg);
     setNewlyUnlockedLoadouts(newly);
 
+    if (serverEconomyRef.current.mode !== 'local') {
+      // Économie serveur : la récompense n'existe que si le serveur la valide.
+      setLastVictoryReward(null);
+      setVictoryRewardNote('Validation de la récompense auprès du serveur…');
+      void serverEconomyRef.current
+        .completeMission(missionKey, {
+          kills: store.game.kills,
+          marinesAlive,
+          squadTotal,
+          turns: store.game.turn,
+        })
+        .then((res) => {
+          setLastVictoryReward(res.reward);
+          setVictoryRewardNote(res.note);
+        });
+      return;
+    }
+
     const tier =
       mission.isProcedural && typeof mission.missionNumber === 'number'
         ? computeDifficultyProfile(mission.missionNumber).tier
@@ -600,7 +667,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     const nextEcon = creditCurrency(economyRef.current, reward.total);
     economyRef.current = nextEcon;
     saveEconomy(nextEcon);
-    setEconomy(nextEcon);
+    setLocalEconomy(nextEcon);
     setLastVictoryReward(reward);
   }, [store.game]);
 
@@ -866,7 +933,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       const inPlay = store.game.started && store.game.phase !== 'GAMEOVER';
       notify(
         inPlay
-          ? "⚔️ Escouade enregistrée (couleurs/noms appliqués, armes au prochain déploiement)."
+          ? '⚔️ Escouade enregistrée (couleurs/noms appliqués, armes au prochain déploiement).'
           : "⚔️ Composition et apparence de l'escouade appliquées.",
         'success',
       );
@@ -875,17 +942,47 @@ export function GameProvider({ children }: { children: ReactNode }) {
   );
 
   const buyShopItem = useCallback(
-    (itemId: string): PurchaseResult => {
-      const result = purchaseShopItem(economyRef.current, itemId, progressionRef.current);
+    async (itemId: string): Promise<{ ok: boolean; message: string }> => {
+      const eco = serverEconomyRef.current;
+      if (eco.mode !== 'local') {
+        if (eco.mode === 'guest') {
+          const message = 'Connectez-vous (Paramètres) pour acheter avec vos Sceaux.';
+          notify(message, 'warning');
+          return { ok: false, message };
+        }
+        const res = await eco.buy(itemId);
+        notify(res.ok ? `🛒 ${res.message}` : res.message, res.ok ? 'success' : 'warning');
+        return res;
+      }
+      const result: PurchaseResult = purchaseShopItem(
+        economyRef.current,
+        itemId,
+        progressionRef.current,
+      );
       if (result.ok) {
         economyRef.current = result.economy;
         saveEconomy(result.economy);
-        setEconomy(result.economy);
+        setLocalEconomy(result.economy);
         notify(`🛒 ${result.message}`, 'success');
       } else {
         notify(result.message, 'warning');
       }
-      return result;
+      return { ok: result.ok, message: result.message };
+    },
+    [notify],
+  );
+
+  const openBooster = useCallback(
+    async (boosterId: string) => {
+      const eco = serverEconomyRef.current;
+      if (eco.mode === 'local' || eco.mode === 'guest') {
+        const message = 'Les reliquaires nécessitent un compte connecté au serveur.';
+        notify(message, 'warning');
+        return { ok: false, message };
+      }
+      const res = await eco.openBooster(boosterId);
+      if (!res.ok) notify(res.message, 'warning');
+      return res;
     },
     [notify],
   );
@@ -926,7 +1023,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
       writeOnboardingSeen();
       victoryRecordedRef.current = false;
       setLastVictoryReward(null);
+      setVictoryRewardNote(null);
       setNewlyUnlockedLoadouts([]);
+      serverEconomyRef.current.startMission(
+        getMissionProgressKey(mission ?? getMissionByIndex(missionIndex)),
+      );
       setEndDismissed(false);
       setPaintTargetMission(null);
       setPaused(false);
@@ -1055,6 +1156,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
       visuals: store.visuals,
       progression,
       economy,
+      economyMode,
+      shopProgression,
+      economyBusy: serverEconomy.busy,
+      victoryRewardNote,
       purchasedLoadouts,
       lastVictoryReward,
       unlockedLoadouts,
@@ -1121,6 +1226,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       openShop,
       closeShop,
       buyShopItem,
+      openBooster,
       equipChapterToSquad,
       equipWeaponFinishToSquad,
       openPaint,
@@ -1148,6 +1254,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
       store.visuals,
       progression,
       economy,
+      economyMode,
+      shopProgression,
+      serverEconomy.busy,
+      victoryRewardNote,
       purchasedLoadouts,
       lastVictoryReward,
       unlockedLoadouts,
@@ -1209,6 +1319,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       openShop,
       closeShop,
       buyShopItem,
+      openBooster,
       equipChapterToSquad,
       equipWeaponFinishToSquad,
       openPaint,

@@ -37,58 +37,51 @@ Ce document fixe l'architecture de stockage des données joueurs et les règles 
 
 Toutes exigent `@request.auth`, sont exécutées dans `$app.runInTransaction` et passent par le rate limiter intégré.
 
-### `POST /api/missions/start` — `{ missionId }`
-- Vérifie que la mission existe dans le catalogue serveur (et qu'elle est débloquée).
-- Crée un `mission_runs` avec `token` aléatoire et `startedAt` serveur. Renvoie `{ token }`.
-- Si l'appel échoue (hors ligne), la partie se lance quand même, simplement **sans token** → pas de récompense possible.
+Toutes les routes sont sous `/api/economy/` (`server/pb_hooks/economy.pb.js`), exigent un compte `users`, s'exécutent dans `runInTransaction` (écritures sérialisées par SQLite) et passent par le rate limiter (20 req / 10 s connecté, 5 invité). Les constantes sont dans `ECONOMY_LIMITS` (`src/economy/rules.ts`).
 
-### `POST /api/missions/complete` — `{ token, outcome: { victory, kills, marinesAlive, squadTotal } }`
-- Refuse si token inconnu, déjà consommé, appartenant à un autre joueur ou expiré (validité : 3 h, pour tolérer une coupure courte en fin de mission).
-- Refuse si durée `now - startedAt` < durée minimale plausible de la mission.
-- **Recalcule** la récompense avec le barème serveur, en bornant les valeurs du client (`kills` ≤ max de la mission, `marinesAlive` ≤ `squadTotal` ≤ taille d'escouade).
-- `firstClear` déterminé par le serveur (premier `mission_runs` victorieux pour ce `missionId`).
-- Plafond : N missions récompensées par heure et par joueur.
-- Crédite `wallets`, écrit `ledger`, renvoie `{ reward, balance }`.
+| Route | Corps | Effet |
+|---|---|---|
+| `GET /state` | — | solde, total gagné, inventaire, missions validées, import effectué |
+| `POST /missions/start` | `{ missionKey }` | abandonne les jetons actifs du joueur ; renvoie un jeton à usage unique, ou `rewardable: false` + raison |
+| `POST /missions/complete` | `{ token, outcome }` | vérifie jeton (propriétaire, actif, < 3 h), durée minimale (30 s tuto / 90 s sinon), plafond 12 victoires récompensées / h ; recalcule la récompense avec des valeurs bornées ; crédite |
+| `POST /shop/buy` | `{ itemId, idempotencyKey }` | prix et prérequis serveur (missions **validées par le serveur**) ; débit + inventaire + journal ; rejouer la même clé ne redébite pas |
+| `POST /boosters/open` | `{ boosterId, idempotencyKey }` | tirage cryptographique côté serveur ; doublon remboursé à 50 % du prix de l'objet |
+| `POST /legacy-import` | `{ economy }` | import **unique** de l'ancienne économie locale, plafonné à 2000 ⚜ (objets les moins chers d'abord, puis solde) |
 
-### `POST /api/shop/buy` — `{ itemId, idempotencyKey }`
-- Prix et prérequis lus dans le catalogue serveur.
-- Vérifie : objet connu, pas déjà possédé, prérequis remplis, solde suffisant.
-- Débite, ajoute à `inventory`, écrit `ledger`. Une `idempotencyKey` déjà vue renvoie le résultat précédent sans redébiter.
-
-### `POST /api/boosters/open` — `{ boosterId, idempotencyKey }`
-- Même schéma que l'achat ; **tirage aléatoire côté serveur** à partir des tables de drop serveur.
-- Gestion des doublons (conversion en ⚜ ou autre règle) décidée côté serveur.
-- Renvoie uniquement le résultat du tirage.
+Garde-fous complémentaires :
+- Une mission procédurale n'est récompensable que jusqu'au secteur `max(10, plus haut validé + 5)` : impossible d'enchaîner des « premières victoires » sur des secteurs lointains.
+- Un seul jeton actif par joueur : démarrer une mission invalide la précédente (pas de victoires parallèles).
+- Bonus bornés : kills ≤ 80 (bonus plafonné à 30), survivants ≤ escouade ≤ 5.
 
 ---
 
-## 4. Catalogue partagé
+## 4. Règles partagées
 
-Prix, prérequis, barème de récompenses et tables de drop doivent être identiques côté front et serveur. Le runtime JS de PocketBase (goja) n'importe pas le TypeScript du projet :
-- extraire les données pures de `src/game/shop.ts` (catalogue, barème) vers un module sans dépendance ;
-- générer au build un `pb_hooks/catalog.json` lu par les hooks, et importé tel quel par le front ;
-- un test Vitest vérifie que le JSON généré correspond au catalogue TS.
+`src/economy/rules.ts` regroupe barème, catalogue, prérequis, reliquaires et import. Il est importé par le front **et** bundlé par esbuild en CommonJS dans `server/pb_hooks/lib/economy.cjs` (`npm run build:hooks`, lancé par `npm run build`). Un test Vitest échoue si le bundle commité n'est plus à jour. `server/pb_hooks/lib/server.cjs` contient les helpers d'accès aux données côté serveur.
+
+Reliquaire du Chapitre (90 ⚜) : finitions d'armes et livrées uniquement, probabilité inversement proportionnelle au prix (taux affichés après ouverture).
 
 ---
 
 ## 5. Comportement client
 
-| Situation | Jeu | Récompenses | Boutique / boosters |
+| Mode (`economyMode`) | Jeu | Récompenses | Boutique / reliquaires |
 |---|---|---|---|
-| Connecté, serveur joignable | libre | oui (via token) | oui |
-| Connecté, serveur injoignable | libre | non (mission lancée sans token) | lecture du cache, boutons désactivés |
-| Non connecté (invité) | libre | non | lecture seule, invitation à créer un compte |
+| `online` : connecté, serveur joignable | libre | oui, validées serveur | oui |
+| `offline` : connecté, serveur injoignable | libre | non (mission lancée sans jeton) ; une victoire dont seul l'envoi final échoue est renvoyée au retour du réseau (jeton < 3 h) | solde en cache, achats désactivés |
+| `guest` : non connecté | libre | non | lecture seule, invitation à se connecter |
+| `local` : aucun `VITE_PB_URL` | libre | ancienne économie locale (mode développement, non sécurisé) | locale |
 
-- Les objets possédés sont mis en cache localement pour que les apparences/armes achetées restent utilisables hors ligne.
-- L'écran de fin de mission indique clairement « Mission non récompensée — hors connexion » quand il n'y a pas de token.
-- Le solde affiché hors ligne est le dernier connu, marqué comme tel.
+- Inventaire et solde serveur sont mis en cache localement : les apparences achetées restent utilisables hors ligne.
+- L'écran de fin de mission affiche la raison d'une victoire non récompensée.
+- Code : `src/net/economyApi.ts`, `src/hooks/useServerEconomy.ts` (branché dans `GameProvider`), `src/components/BoosterPanel.tsx`.
 
 ### Migration des données locales existantes
-`progression`, `squad_loadout` et `paint` sont importés tels quels à la première connexion. L'ancienne économie locale (`spacehulk_economy_v1`) n'est **pas** importée telle quelle : import unique plafonné (montant à fixer) ou remise à zéro, à trancher.
+`progression`, `squad_loadout` et `paint` sont synchronisés à la première connexion. L'ancienne économie locale (`spacehulk_economy_v1`) est importée **une seule fois par compte**, plafonnée à 2000 ⚜, puis supprimée du navigateur.
 
 ---
 
-## 6. Mise en route (phase 1)
+## 6. Mise en route
 
 ```bash
 ./server/pocketbase.sh superuser upsert admin@example.com 'motdepasse'   # 1er lancement
@@ -98,6 +91,7 @@ cp .env.example .env.local && npm run dev
 
 - Le script télécharge le binaire PocketBase (version figée, somme SHA-256 vérifiée) dans `server/bin/` ; les données vivent dans `server/pb_data/` (ignorés par git).
 - Migrations : `server/pb_migrations/`, appliquées automatiquement au démarrage.
+- Tests d'intégration de la sécurité de l'économie (serveur lancé) : `python3 -I server/tests/economy_api_test.py`.
 - Sans `VITE_PB_URL`, le front n'affiche aucune option de compte et reste 100 % local.
 - Synchro front : `src/net/` (client, I/O, fusion pure testée) et `src/hooks/useCloudSync.ts`, branché dans `GameProvider`. La section « Compte & sauvegarde en ligne » est dans Paramètres.
 - Résolution des conflits : progression fusionnée sans perte ; escouade et peinture en dernière écriture gagnante ; données locales d'un autre compte écrasées par le serveur, sans fusion.
@@ -106,8 +100,8 @@ cp .env.example .env.local && npm run dev
 
 ## 7. Phasage
 
-1. **Infra + confort** : binaire PocketBase, auth, collections `progression`/`squad_loadout`/`paint`, couche `storage` front (cache local + sync serveur).
-2. **Économie** : `wallets`, `inventory`, `ledger`, catalogue partagé, `/api/shop/buy`. La boutique passe en mode serveur.
-3. **Récompenses** : `mission_runs`, `/api/missions/start` + `/complete`, plafonds et rate limits.
-4. **Boosters** : tables de drop serveur, `/api/boosters/open`.
+1. ✅ **Infra + confort** : PocketBase, auth, synchro `progression`/`squad_loadout`/`paint`.
+2. ✅ **Économie** : `wallets`, `inventory`, `ledger`, règles partagées, achat serveur.
+3. ✅ **Récompenses** : `mission_runs`, jetons start/complete, plafonds et rate limits.
+4. ✅ **Reliquaires** : tirage serveur, remboursement des doublons.
 5. **Optionnel** : rejouer les parties côté serveur (replay déterministe) si un classement ou de l'argent réel arrive.

@@ -1,0 +1,295 @@
+/// <reference path="../pb_data/types.d.ts" />
+/**
+ * Routes de l'économie (Sceaux de Pureté ⚜). Le serveur fait foi :
+ * - prix, prérequis, barème et tirages viennent de `lib/economy.cjs`
+ *   (bundle de `src/economy/rules.ts`, régénéré par `npm run build:hooks`) ;
+ * - toute écriture passe par `$app.runInTransaction` (sérialisée) ;
+ * - achats et ouvertures de reliquaires sont idempotents (`idempotencyKey`).
+ *
+ * Voir docs/backend-pocketbase.md.
+ */
+
+// État économique du joueur connecté.
+routerAdd(
+  'GET',
+  '/api/economy/state',
+  (e) => {
+    const s = require(`${__hooks}/lib/server.cjs`);
+    return e.json(200, s.snapshot(e.app, s.userIdOf(e)));
+  },
+  $apis.requireAuth('users'),
+);
+
+// Démarrage de mission : délivre un jeton à usage unique (abandonne les précédents).
+routerAdd(
+  'POST',
+  '/api/economy/missions/start',
+  (e) => {
+    const s = require(`${__hooks}/lib/server.cjs`);
+    const userId = s.userIdOf(e);
+    const mission = s.rules.parseMissionKey(s.body(e).missionKey);
+    if (!mission) throw new BadRequestError('Mission inconnue.');
+
+    let out = null;
+    e.app.runInTransaction((txApp) => {
+      const active = txApp.findRecordsByFilter(
+        'mission_runs',
+        "user = {:u} && status = 'active'",
+        '',
+        100,
+        0,
+        { u: userId },
+      );
+      for (const run of active) {
+        run.set('status', 'abandoned');
+        txApp.save(run);
+      }
+
+      const eligibility = s.rules.checkMissionEligibility(
+        mission,
+        s.validatedMissionKeys(txApp, userId),
+      );
+      if (!eligibility.ok) {
+        out = { token: null, rewardable: false, reason: eligibility.reason };
+        return;
+      }
+
+      const now = Date.now();
+      const token = $security.randomString(40);
+      const run = new Record(txApp.findCollectionByNameOrId('mission_runs'));
+      run.set('user', userId);
+      run.set('missionKey', mission.key);
+      run.set('token', token);
+      run.set('status', 'active');
+      run.set('startedAt', now);
+      txApp.save(run);
+      out = {
+        token,
+        rewardable: true,
+        expiresAt: now + s.rules.ECONOMY_LIMITS.runTtlMs,
+        minDurationMs: s.rules.minRunDurationMs(mission),
+      };
+    });
+    return e.json(200, out);
+  },
+  $apis.requireAuth('users'),
+);
+
+// Fin de mission victorieuse : vérifie le jeton, recalcule et crédite la récompense.
+routerAdd(
+  'POST',
+  '/api/economy/missions/complete',
+  (e) => {
+    const s = require(`${__hooks}/lib/server.cjs`);
+    const userId = s.userIdOf(e);
+    const b = s.body(e);
+    if (typeof b.token !== 'string' || b.token.length < 24 || b.token.length > 64) {
+      throw new BadRequestError('Jeton de mission invalide.');
+    }
+
+    let status = 200;
+    let out = null;
+    e.app.runInTransaction((txApp) => {
+      const run = s.findOne(txApp, 'mission_runs', 'user = {:u} && token = {:t}', {
+        u: userId,
+        t: b.token,
+      });
+      if (!run) {
+        status = 404;
+        out = { message: 'Jeton de mission inconnu.' };
+        return;
+      }
+      if (run.getString('status') !== 'active') {
+        status = 409;
+        out = { message: 'Cette mission a déjà été clôturée ou remplacée par une autre.' };
+        return;
+      }
+      const mission = s.rules.parseMissionKey(run.getString('missionKey'));
+      const now = Date.now();
+      const elapsed = now - run.getInt('startedAt');
+      const reject = (code, message) => {
+        run.set('status', 'rejected');
+        run.set('completedAt', now);
+        txApp.save(run);
+        status = code;
+        out = { message };
+      };
+      if (!mission) return reject(400, 'Mission inconnue.');
+      if (elapsed > s.rules.ECONOMY_LIMITS.runTtlMs) {
+        return reject(410, 'Jeton expiré : mission non récompensée.');
+      }
+      if (elapsed < s.rules.minRunDurationMs(mission)) {
+        return reject(400, 'Mission terminée trop vite pour être récompensée.');
+      }
+      const recent = txApp.findRecordsByFilter(
+        'mission_runs',
+        "user = {:u} && status = 'completed' && completedAt > {:since}",
+        '',
+        s.rules.ECONOMY_LIMITS.maxRewardedRunsPerHour + 1,
+        0,
+        { u: userId, since: now - 3600 * 1000 },
+      );
+      if (recent.length >= s.rules.ECONOMY_LIMITS.maxRewardedRunsPerHour) {
+        return reject(429, 'Limite horaire de missions récompensées atteinte.');
+      }
+
+      const previousWins = txApp.findRecordsByFilter(
+        'mission_runs',
+        "user = {:u} && status = 'completed' && missionKey = {:k}",
+        '',
+        1,
+        0,
+        { u: userId, k: mission.key },
+      );
+      const firstClear = previousWins.length === 0;
+      const outcome = s.rules.sanitizeOutcome(b.outcome);
+      const reward = s.rules.computeServerReward(mission, firstClear, outcome);
+
+      run.set('status', 'completed');
+      run.set('completedAt', now);
+      run.set('reward', reward.total);
+      run.set('firstClear', firstClear);
+      run.set('outcome', outcome);
+      txApp.save(run);
+
+      const wallet = s.ensureWallet(txApp, userId);
+      s.applyDelta(txApp, wallet, reward.total, {
+        reason: 'mission',
+        refId: run.id,
+      });
+      out = { reward };
+    });
+    if (status !== 200) return e.json(status, out);
+    return e.json(200, { reward: out.reward, state: s.snapshot(e.app, userId) });
+  },
+  $apis.requireAuth('users'),
+);
+
+// Achat d'un objet de la boutique.
+routerAdd(
+  'POST',
+  '/api/economy/shop/buy',
+  (e) => {
+    const s = require(`${__hooks}/lib/server.cjs`);
+    const userId = s.userIdOf(e);
+    const b = s.body(e);
+    const idem = s.idempotencyKeyOf(b);
+
+    let status = 200;
+    let out = null;
+    e.app.runInTransaction((txApp) => {
+      const prev = s.previousResult(txApp, userId, idem);
+      if (prev) {
+        out = prev;
+        return;
+      }
+      const wallet = s.ensureWallet(txApp, userId);
+      const decision = s.rules.evaluatePurchase(
+        b.itemId,
+        wallet.getInt('balance'),
+        s.ownedItemIds(txApp, userId),
+        s.validatedMissionKeys(txApp, userId),
+      );
+      if (!decision.ok) {
+        status = 400;
+        out = { message: decision.message, code: decision.errorCode };
+        return;
+      }
+      out = { itemId: decision.item.id, message: decision.message };
+      s.addInventory(txApp, userId, decision.item.id, 'purchase');
+      s.applyDelta(txApp, wallet, -decision.price, {
+        reason: 'purchase',
+        refId: decision.item.id,
+        idempotencyKey: idem,
+        result: out,
+      });
+    });
+    if (status !== 200) return e.json(status, out);
+    return e.json(200, { purchase: out, state: s.snapshot(e.app, userId) });
+  },
+  $apis.requireAuth('users'),
+);
+
+// Ouverture d'un reliquaire : tirage côté serveur uniquement.
+routerAdd(
+  'POST',
+  '/api/economy/boosters/open',
+  (e) => {
+    const s = require(`${__hooks}/lib/server.cjs`);
+    const userId = s.userIdOf(e);
+    const b = s.body(e);
+    const idem = s.idempotencyKeyOf(b);
+    const booster = s.rules.getBoosterById(b.boosterId);
+    if (!booster) throw new BadRequestError('Reliquaire inconnu.');
+
+    let status = 200;
+    let out = null;
+    e.app.runInTransaction((txApp) => {
+      const prev = s.previousResult(txApp, userId, idem);
+      if (prev) {
+        out = prev;
+        return;
+      }
+      const wallet = s.ensureWallet(txApp, userId);
+      if (wallet.getInt('balance') < booster.price) {
+        status = 400;
+        out = { message: 'Solde insuffisant pour ce reliquaire.', code: 'INSUFFICIENT_FUNDS' };
+        return;
+      }
+      const roll = s.rules.rollBooster(booster, s.ownedItemIds(txApp, userId), s.secureRandom);
+      out = { boosterId: booster.id, itemId: roll.itemId, duplicate: roll.duplicate, refund: roll.refund };
+      s.applyDelta(txApp, wallet, -booster.price, {
+        reason: 'booster',
+        refId: booster.id,
+        idempotencyKey: idem,
+        result: out,
+      });
+      if (roll.duplicate) {
+        if (roll.refund > 0) {
+          s.applyDelta(txApp, wallet, roll.refund, { reason: 'booster_refund', refId: roll.itemId });
+        }
+      } else {
+        s.addInventory(txApp, userId, roll.itemId, 'booster');
+      }
+    });
+    if (status !== 200) return e.json(status, out);
+    return e.json(200, { booster: out, state: s.snapshot(e.app, userId) });
+  },
+  $apis.requireAuth('users'),
+);
+
+// Import unique et plafonné de l'ancienne économie locale (non vérifiable).
+routerAdd(
+  'POST',
+  '/api/economy/legacy-import',
+  (e) => {
+    const s = require(`${__hooks}/lib/server.cjs`);
+    const userId = s.userIdOf(e);
+    const b = s.body(e);
+
+    let status = 200;
+    let out = null;
+    e.app.runInTransaction((txApp) => {
+      const wallet = s.ensureWallet(txApp, userId);
+      if (wallet.getBool('legacyImported')) {
+        status = 409;
+        out = { message: 'Vos anciens Sceaux ont déjà été importés sur ce compte.' };
+        return;
+      }
+      const imported = s.rules.computeLegacyImport(b.economy);
+      const owned = s.ownedItemIds(txApp, userId);
+      for (const itemId of imported.itemIds) {
+        if (owned.indexOf(itemId) === -1) s.addInventory(txApp, userId, itemId, 'legacy');
+      }
+      wallet.set('legacyImported', true);
+      txApp.save(wallet);
+      if (imported.balance > 0) {
+        s.applyDelta(txApp, wallet, imported.balance, { reason: 'legacy_import' });
+      }
+      out = imported;
+    });
+    if (status !== 200) return e.json(status, out);
+    return e.json(200, { imported: out, state: s.snapshot(e.app, userId) });
+  },
+  $apis.requireAuth('users'),
+);

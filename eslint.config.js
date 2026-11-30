@@ -5,7 +5,8 @@ import reactRefresh from 'eslint-plugin-react-refresh';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['dist', 'legacy', 'node_modules'] },
+  // server/ : code PocketBase (runtime goja, bundle généré, types.d.ts) hors périmètre du lint front.
+  { ignores: ['dist', 'legacy', 'node_modules', 'server'] },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ['**/*.{ts,tsx}'],

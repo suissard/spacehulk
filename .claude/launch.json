@@ -4,14 +4,22 @@
     {
       "name": "spacehulk-dev",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev", "--", "--port", "5173", "--strictPort"],
+      "runtimeArgs": [
+        "run",
+        "dev",
+        "--",
+        "--port",
+        "5173",
+        "--strictPort"
+      ],
       "port": 5173
     },
     {
       "name": "pocketbase",
       "runtimeExecutable": "./server/pocketbase.sh",
       "runtimeArgs": [],
-      "port": 8091
+      "port": 8091,
+      "autoPort": false
     }
   ]
 }

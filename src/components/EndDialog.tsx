@@ -12,6 +12,7 @@ export function EndDialog() {
     progression,
     purchasedLoadouts,
     lastVictoryReward,
+    victoryRewardNote,
     newlyUnlockedLoadouts,
     showEndModal,
     dismissEndModal,
@@ -62,7 +63,10 @@ export function EndDialog() {
                   : 'VICTOIRE IMPÉRIALE'
                 : 'MISSION ÉCHOUÉE'}
             </h2>
-            <p id="end-dialog-desc" className="text-sm text-[var(--text-secondary)] leading-relaxed">
+            <p
+              id="end-dialog-desc"
+              className="text-sm text-[var(--text-secondary)] leading-relaxed"
+            >
               {gameOver.message}
             </p>
           </div>
@@ -110,11 +114,21 @@ export function EndDialog() {
             </div>
           )}
 
+          {victory && !lastVictoryReward && victoryRewardNote && (
+            <div
+              role="status"
+              className="p-2.5 rounded-xl bg-slate-900/90 border border-amber-500/60 text-xs text-amber-100 text-left"
+            >
+              ⚜ {victoryRewardNote}
+            </div>
+          )}
+
           {/* Célébration de déblocage d'un nouveau rôle Terminator */}
           {victory && newlyUnlockedLoadouts.length > 0 && (
             <div className="p-3 rounded-xl bg-amber-950/80 border border-amber-400 text-left space-y-1.5">
               <div className="font-orbitron text-xs font-black text-amber-300 uppercase tracking-wider">
-                🔓 Nouveau{newlyUnlockedLoadouts.length > 1 ? 'x rôles débloqués' : ' rôle débloqué'} !
+                🔓 Nouveau
+                {newlyUnlockedLoadouts.length > 1 ? 'x rôles débloqués' : ' rôle débloqué'} !
               </div>
               {newlyUnlockedLoadouts.map((id) => {
                 const meta = LOADOUT_CATALOG[id];

@@ -27,6 +27,7 @@ export type CloudStatus = 'disabled' | 'guest' | 'syncing' | 'synced' | 'offline
 
 export interface CloudSyncApi {
   enabled: boolean;
+  userId: string | null;
   email: string | null;
   status: CloudStatus;
   lastSyncAt: number | null;
@@ -259,9 +260,11 @@ export function useCloudSync(values: SyncPayloads, apply: Appliers): CloudSyncAp
   const syncNow = useCallback(() => void syncAll(), [syncAll]);
 
   const email = user?.email ?? null;
+  const userId = user?.id ?? null;
   return useMemo(
     () => ({
       enabled: pb !== null,
+      userId,
       email,
       status,
       lastSyncAt,
@@ -271,7 +274,7 @@ export function useCloudSync(values: SyncPayloads, apply: Appliers): CloudSyncAp
       logout,
       syncNow,
     }),
-    [email, status, lastSyncAt, error, login, register, logout, syncNow],
+    [userId, email, status, lastSyncAt, error, login, register, logout, syncNow],
   );
 }
 

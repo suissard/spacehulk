@@ -1,0 +1,111 @@
+import type PocketBase from 'pocketbase';
+import { ClientResponseError } from 'pocketbase';
+import type { MissionRewardBreakdown } from '../game/shop';
+import type { MissionOutcome } from '../economy/rules';
+
+/** État économique autoritaire renvoyé par le serveur. */
+export interface ServerEconomyState {
+  balance: number;
+  totalEarned: number;
+  legacyImported: boolean;
+  inventory: string[];
+  validatedMissions: string[];
+}
+
+export interface MissionStartResult {
+  token: string | null;
+  rewardable: boolean;
+  reason?: string;
+  expiresAt?: number;
+}
+
+export interface BoosterResult {
+  boosterId: string;
+  itemId: string;
+  duplicate: boolean;
+  refund: number;
+}
+
+/** Erreur métier lisible (message serveur en français) ou réseau. */
+export class EconomyError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code?: string,
+  ) {
+    super(message);
+    this.name = 'EconomyError';
+  }
+
+  get isNetwork(): boolean {
+    return this.status === 0;
+  }
+}
+
+function toEconomyError(err: unknown): EconomyError {
+  if (err instanceof ClientResponseError) {
+    if (err.status === 0) {
+      return new EconomyError('Serveur injoignable : action impossible hors connexion.', 0);
+    }
+    const data = (err.response ?? {}) as { message?: string; code?: string };
+    return new EconomyError(
+      data.message || 'Le serveur a refusé l’opération.',
+      err.status,
+      data.code,
+    );
+  }
+  return new EconomyError('Serveur injoignable : action impossible hors connexion.', 0);
+}
+
+async function send<T>(client: PocketBase, path: string, body?: unknown): Promise<T> {
+  try {
+    return await client.send<T>(path, {
+      method: body === undefined ? 'GET' : 'POST',
+      body: body === undefined ? undefined : body,
+    });
+  } catch (err) {
+    throw toEconomyError(err);
+  }
+}
+
+/** Clé d'idempotence : un double clic ou un renvoi réseau ne débite qu'une fois. */
+export function newIdempotencyKey(): string {
+  const bytes = new Uint8Array(12);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export const economyApi = {
+  state: (client: PocketBase) => send<ServerEconomyState>(client, '/api/economy/state'),
+
+  buy: (client: PocketBase, itemId: string, idempotencyKey: string) =>
+    send<{ purchase: { itemId: string; message: string }; state: ServerEconomyState }>(
+      client,
+      '/api/economy/shop/buy',
+      { itemId, idempotencyKey },
+    ),
+
+  openBooster: (client: PocketBase, boosterId: string, idempotencyKey: string) =>
+    send<{ booster: BoosterResult; state: ServerEconomyState }>(
+      client,
+      '/api/economy/boosters/open',
+      { boosterId, idempotencyKey },
+    ),
+
+  startMission: (client: PocketBase, missionKey: string) =>
+    send<MissionStartResult>(client, '/api/economy/missions/start', { missionKey }),
+
+  completeMission: (client: PocketBase, token: string, outcome: MissionOutcome) =>
+    send<{ reward: MissionRewardBreakdown; state: ServerEconomyState }>(
+      client,
+      '/api/economy/missions/complete',
+      { token, outcome },
+    ),
+
+  legacyImport: (client: PocketBase, economy: unknown) =>
+    send<{ imported: { itemIds: string[]; balance: number }; state: ServerEconomyState }>(
+      client,
+      '/api/economy/legacy-import',
+      { economy },
+    ),
+};

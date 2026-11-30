@@ -1,0 +1,322 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { pb } from '../net/pocketbase';
+import {
+  EconomyError,
+  economyApi,
+  newIdempotencyKey,
+  type BoosterResult,
+  type ServerEconomyState,
+} from '../net/economyApi';
+import { ECONOMY_STORAGE_KEY, parseEconomy, type MissionRewardBreakdown } from '../game/shop';
+import type { MissionOutcome } from '../economy/rules';
+
+/**
+ * - `local`   : aucun serveur configuré, ancienne économie locale (mode développement).
+ * - `guest`   : serveur configuré, joueur non connecté → ni gains ni achats.
+ * - `online`  : connecté et serveur joignable → économie serveur.
+ * - `offline` : connecté mais serveur injoignable → solde en cache, ni gains ni achats.
+ */
+export type EconomyMode = 'local' | 'guest' | 'online' | 'offline';
+
+const STATE_CACHE_KEY = 'spacehulk_economy_server_v1';
+const RUN_KEY = 'spacehulk_mission_run_v1';
+
+interface MissionRunEntry {
+  userId: string | null;
+  missionKey: string;
+  token: string | null;
+  /** Raison pour laquelle la mission ne sera pas récompensée (si token null). */
+  note: string | null;
+  /** Victoire en attente d'envoi (coupure réseau à la fin). */
+  pendingOutcome?: MissionOutcome;
+}
+
+export interface CompletionResult {
+  reward: MissionRewardBreakdown | null;
+  note: string | null;
+}
+
+export interface ActionResult<T = undefined> {
+  ok: boolean;
+  message: string;
+  data?: T;
+}
+
+export interface ServerEconomyApi {
+  mode: EconomyMode;
+  state: ServerEconomyState | null;
+  busy: boolean;
+  buy: (itemId: string) => Promise<ActionResult>;
+  openBooster: (boosterId: string) => Promise<ActionResult<BoosterResult>>;
+  startMission: (missionKey: string) => void;
+  completeMission: (missionKey: string, outcome: MissionOutcome) => Promise<CompletionResult>;
+  refresh: () => void;
+}
+
+export interface ServerEconomyCallbacks {
+  /** Récompense validée après coup (victoire envoyée au retour du réseau). */
+  onLateReward?: (reward: MissionRewardBreakdown) => void;
+  /** Ancienne économie locale importée sur le compte. */
+  onLegacyImported?: (imported: { itemIds: string[]; balance: number }) => void;
+}
+
+const NOTE_GUEST = 'Mission non récompensée : connectez-vous (Paramètres) pour gagner des Sceaux.';
+const NOTE_OFFLINE = 'Mission lancée hors connexion : aucune récompense.';
+const NOTE_LATE =
+  'Serveur injoignable : la victoire sera validée au retour de la connexion (3 h max).';
+
+function readJson<T>(key: string): T | null {
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeJson(key: string, value: unknown): void {
+  try {
+    if (value === null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // stockage indisponible
+  }
+}
+
+function loadCachedState(userId: string | null): ServerEconomyState | null {
+  const cached = readJson<{ userId: string; state: ServerEconomyState }>(STATE_CACHE_KEY);
+  return cached && userId && cached.userId === userId ? cached.state : null;
+}
+
+/** Ancienne économie locale encore présente et non vide (à importer une fois). */
+function readLegacyEconomy() {
+  try {
+    const raw = window.localStorage.getItem(ECONOMY_STORAGE_KEY);
+    if (!raw) return null;
+    const eco = parseEconomy(raw);
+    return eco.balance > 0 || eco.purchasedIds.length > 0 ? eco : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Économie autoritaire serveur : solde, inventaire, jetons de mission.
+ * Le jeu ne dépend jamais de ce hook pour être jouable : il ne gère que les gains et achats.
+ */
+export function useServerEconomy(
+  userId: string | null,
+  callbacks: ServerEconomyCallbacks = {},
+): ServerEconomyApi {
+  const [state, setState] = useState<ServerEconomyState | null>(() => loadCachedState(userId));
+  const [reachable, setReachable] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const userRef = useRef(userId);
+  userRef.current = userId;
+  const callbacksRef = useRef(callbacks);
+  callbacksRef.current = callbacks;
+  const startPromiseRef = useRef<Promise<void> | null>(null);
+
+  const mode: EconomyMode = !pb ? 'local' : !userId ? 'guest' : reachable ? 'online' : 'offline';
+
+  const accept = useCallback((next: ServerEconomyState) => {
+    const uid = userRef.current;
+    if (!uid) return;
+    setState(next);
+    setReachable(true);
+    writeJson(STATE_CACHE_KEY, { userId: uid, state: next });
+  }, []);
+
+  const handleError = useCallback((err: unknown): string => {
+    const e = err instanceof EconomyError ? err : new EconomyError(String(err), 0);
+    if (e.isNetwork) setReachable(false);
+    return e.message;
+  }, []);
+
+  /** Envoie une victoire restée en attente (coupure réseau en fin de mission). */
+  const flushPendingCompletion = useCallback(async () => {
+    const client = pb;
+    const entry = readJson<MissionRunEntry>(RUN_KEY);
+    if (!client || !entry?.pendingOutcome || !entry.token || entry.userId !== userRef.current) {
+      return;
+    }
+    try {
+      const res = await economyApi.completeMission(client, entry.token, entry.pendingOutcome);
+      writeJson(RUN_KEY, null);
+      accept(res.state);
+      callbacksRef.current.onLateReward?.(res.reward);
+    } catch (err) {
+      if (!(err instanceof EconomyError && err.isNetwork)) writeJson(RUN_KEY, null);
+      handleError(err);
+    }
+  }, [accept, handleError]);
+
+  const refreshInFlightRef = useRef<Promise<void> | null>(null);
+
+  const refresh = useCallback((): Promise<void> => {
+    const client = pb;
+    if (!client || !userRef.current) return Promise.resolve();
+    // Dédoublonne les rafraîchissements simultanés (montage, retour réseau, changement de compte).
+    if (refreshInFlightRef.current) return refreshInFlightRef.current;
+    const run = (async () => {
+      try {
+        let next = await economyApi.state(client);
+        const legacy = readLegacyEconomy();
+        if (legacy && !next.legacyImported) {
+          try {
+            const res = await economyApi.legacyImport(client, legacy);
+            next = res.state;
+            callbacksRef.current.onLegacyImported?.(res.imported);
+          } catch (err) {
+            // 409 : déjà importé (autre onglet/appareil) → on oublie simplement l'ancien stock.
+            if (!(err instanceof EconomyError && err.status === 409)) throw err;
+            next = await economyApi.state(client);
+          }
+          writeJson(ECONOMY_STORAGE_KEY, null);
+        }
+        accept(next);
+        await flushPendingCompletion();
+      } catch (err) {
+        handleError(err);
+      } finally {
+        refreshInFlightRef.current = null;
+      }
+    })();
+    refreshInFlightRef.current = run;
+    return run;
+  }, [accept, flushPendingCompletion, handleError]);
+
+  // Changement de compte : cache du bon joueur puis rafraîchissement.
+  useEffect(() => {
+    setState(loadCachedState(userId));
+    setReachable(true);
+    if (userId) void refresh();
+  }, [userId, refresh]);
+
+  useEffect(() => {
+    if (!pb) return undefined;
+    const onOnline = () => void refresh();
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [refresh]);
+
+  const buy = useCallback(
+    async (itemId: string): Promise<ActionResult> => {
+      const client = pb;
+      if (!client || !userRef.current) {
+        return { ok: false, message: 'Connectez-vous (Paramètres) pour acheter.' };
+      }
+      setBusy(true);
+      try {
+        const res = await economyApi.buy(client, itemId, newIdempotencyKey());
+        accept(res.state);
+        return { ok: true, message: res.purchase.message };
+      } catch (err) {
+        return { ok: false, message: handleError(err) };
+      } finally {
+        setBusy(false);
+      }
+    },
+    [accept, handleError],
+  );
+
+  const openBooster = useCallback(
+    async (boosterId: string): Promise<ActionResult<BoosterResult>> => {
+      const client = pb;
+      if (!client || !userRef.current) {
+        return { ok: false, message: 'Connectez-vous (Paramètres) pour ouvrir un reliquaire.' };
+      }
+      setBusy(true);
+      try {
+        const res = await economyApi.openBooster(client, boosterId, newIdempotencyKey());
+        accept(res.state);
+        return { ok: true, message: '', data: res.booster };
+      } catch (err) {
+        return { ok: false, message: handleError(err) };
+      } finally {
+        setBusy(false);
+      }
+    },
+    [accept, handleError],
+  );
+
+  const startMission = useCallback(
+    (missionKey: string) => {
+      const client = pb;
+      const uid = userRef.current;
+      if (!client) return;
+      // Une victoire encore en attente d'envoi est abandonnée par le nouveau départ.
+      if (!uid) {
+        writeJson(RUN_KEY, { userId: null, missionKey, token: null, note: NOTE_GUEST });
+        startPromiseRef.current = null;
+        return;
+      }
+      writeJson(RUN_KEY, { userId: uid, missionKey, token: null, note: NOTE_OFFLINE });
+      startPromiseRef.current = economyApi
+        .startMission(client, missionKey)
+        .then((res) => {
+          setReachable(true);
+          writeJson(RUN_KEY, {
+            userId: uid,
+            missionKey,
+            token: res.token,
+            note: res.token ? null : (res.reason ?? 'Mission non récompensable.'),
+          });
+        })
+        .catch((err: unknown) => {
+          handleError(err);
+        });
+    },
+    [handleError],
+  );
+
+  const completeMission = useCallback(
+    async (missionKey: string, outcome: MissionOutcome): Promise<CompletionResult> => {
+      const client = pb;
+      if (!client) return { reward: null, note: null };
+      if (startPromiseRef.current) await startPromiseRef.current;
+      const entry = readJson<MissionRunEntry>(RUN_KEY);
+      if (!entry || entry.missionKey !== missionKey || entry.userId !== userRef.current) {
+        return {
+          reward: null,
+          note: userRef.current ? NOTE_OFFLINE : NOTE_GUEST,
+        };
+      }
+      if (!entry.token) {
+        writeJson(RUN_KEY, null);
+        return { reward: null, note: entry.note ?? NOTE_OFFLINE };
+      }
+      try {
+        const res = await economyApi.completeMission(client, entry.token, outcome);
+        writeJson(RUN_KEY, null);
+        accept(res.state);
+        return { reward: res.reward, note: null };
+      } catch (err) {
+        const message = handleError(err);
+        if (err instanceof EconomyError && err.isNetwork) {
+          writeJson(RUN_KEY, { ...entry, pendingOutcome: outcome });
+          return { reward: null, note: NOTE_LATE };
+        }
+        writeJson(RUN_KEY, null);
+        return { reward: null, note: `Mission non récompensée : ${message}` };
+      }
+    },
+    [accept, handleError],
+  );
+
+  const refreshNow = useCallback(() => void refresh(), [refresh]);
+
+  return useMemo(
+    () => ({
+      mode,
+      state,
+      busy,
+      buy,
+      openBooster,
+      startMission,
+      completeMission,
+      refresh: refreshNow,
+    }),
+    [mode, state, busy, buy, openBooster, startMission, completeMission, refreshNow],
+  );
+}
