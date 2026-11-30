@@ -9,6 +9,9 @@ import {
   computeSpriteDrawRect,
   computeSpriteFraming,
   DEFAULT_SPRITE_RASTER_SIZE,
+  getComposedUnitFrame,
+  getUnitSpriteFrame,
+  hasVisibleRasterPixels,
   makeSpriteVariantKey,
   MAX_SPRITE_RASTER_SIZE,
   MAX_SPRITE_VARIANT_CACHE_ENTRIES,
@@ -16,6 +19,9 @@ import {
   MOBILE_SPRITE_TILE_SCALE,
   normalizeAngleDelta,
   orientationToAngleIndex,
+  preloadTerminatorLoadoutVariant,
+  preloadUnitComposition,
+  rasterizeSpriteAngles,
   SPRITE_ANGLE_COUNT,
   SPRITE_CONTENT_BOUNDS,
   SPRITE_SILHOUETTE_FRAME_FILL,
@@ -492,5 +498,126 @@ describe('bounded LRU sprite variant cache', () => {
     expect(evicted[3]).toBe(makeSpriteVariantKey('terminator', 'hash_3'));
     expect(cache.has(makeSpriteVariantKey('terminator', 'hash_0'))).toBe(false);
     expect(cache.has(makeSpriteVariantKey('terminator', `hash_${total - 1}`))).toBe(true);
+  });
+});
+
+describe('rasterization non-empty guard and null fallback on image failure', () => {
+  it('rejects all-transparent rasters so getFrame never serves an empty canvas instead of procedural fallback', () => {
+    const emptyPixels = new Uint8ClampedArray(16 * 16 * 4); // tous les alphas à 0
+    const opaquePixels = new Uint8ClampedArray(16 * 16 * 4);
+    opaquePixels[3] = 255; // un pixel opaque
+
+    const makeMockOffscreen = (pixels: Uint8ClampedArray) =>
+      class MockOffscreenCanvas {
+        width: number;
+        height: number;
+        constructor(w: number, h: number) {
+          this.width = w;
+          this.height = h;
+        }
+        getContext() {
+          return {
+            clearRect: vi.fn(),
+            save: vi.fn(),
+            restore: vi.fn(),
+            translate: vi.fn(),
+            rotate: vi.fn(),
+            drawImage: vi.fn(),
+            imageSmoothingEnabled: true,
+            imageSmoothingQuality: 'high',
+            getImageData: () => ({ data: pixels }),
+          };
+        }
+      };
+
+    const prevOffscreen = globalThis.OffscreenCanvas;
+    try {
+      // 1. Canvas entièrement transparent -> hasVisibleRasterPixels=false et rasterizeSpriteAngles retourne null
+      (globalThis as unknown as { OffscreenCanvas: unknown }).OffscreenCanvas =
+        makeMockOffscreen(emptyPixels);
+      const emptyCanvas = new OffscreenCanvas(16, 16) as unknown as RasterizedSpriteFrame;
+      expect(hasVisibleRasterPixels(emptyCanvas)).toBe(false);
+      expect(
+        rasterizeSpriteAngles({} as CanvasImageSource, 16, SPRITE_CONTENT_BOUNDS.terminator),
+      ).toBeNull();
+
+      // 2. Canvas avec pixels non transparents -> hasVisibleRasterPixels=true et 4 frames retournées
+      (globalThis as unknown as { OffscreenCanvas: unknown }).OffscreenCanvas =
+        makeMockOffscreen(opaquePixels);
+      const filledCanvas = new OffscreenCanvas(16, 16) as unknown as RasterizedSpriteFrame;
+      expect(hasVisibleRasterPixels(filledCanvas)).toBe(true);
+      const frames = rasterizeSpriteAngles(
+        {} as CanvasImageSource,
+        16,
+        SPRITE_CONTENT_BOUNDS.terminator,
+      );
+      expect(frames).not.toBeNull();
+      expect(frames).toHaveLength(SPRITE_ANGLE_COUNT);
+    } finally {
+      (globalThis as unknown as { OffscreenCanvas: unknown }).OffscreenCanvas = prevOffscreen;
+    }
+  });
+
+  it('returns null from getUnitSpriteFrame and getComposedUnitFrame when Image loading fails', () => {
+    const prevImage = globalThis.Image;
+    const prevCreateObjectUrl = URL.createObjectURL;
+    const prevRevokeObjectUrl = URL.revokeObjectURL;
+
+    class FailingImage {
+      decoding = 'async';
+      naturalWidth = 0;
+      naturalHeight = 0;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_value: string) {
+        if (this.onerror) this.onerror();
+      }
+    }
+
+    try {
+      (globalThis as unknown as { Image: unknown }).Image = FailingImage;
+      URL.createObjectURL = vi.fn(() => 'blob:mock-failed-svg');
+      URL.revokeObjectURL = vi.fn();
+
+      const variantKey = preloadTerminatorLoadoutVariant('STORM_BOLTER', {
+        tronc: '#112233',
+        casque: '#112233',
+        epauliereDroite: '#112233',
+        bordureEpauliereDroite: '#112233',
+        epauliereGauche: '#112233',
+        bordureEpauliereGauche: '#112233',
+        brasDroit: '#112233',
+        brasGauche: '#112233',
+        jambeDroite: '#112233',
+        jambeGauche: '#112233',
+        armeDroite: '#112233',
+        armeDroiteMetal: '#112233',
+        armeGauche: '#112233',
+        armeGaucheDoigts: '#112233',
+        armeGaucheEnergie: '#112233',
+        yeux: '#112233',
+        yeuxReflet: '#112233',
+        ornements: '#112233',
+        contours: '#112233',
+      });
+      expect(getUnitSpriteFrame('terminator', 1, variantKey)).toBeNull();
+
+      const angleKeys = preloadUnitComposition(
+        {
+          bodyId: 'terminator_indomitus',
+          roleId: 'TEST_FAIL',
+          equipment: { right: 'storm_bolter', left: 'power_fist' },
+        },
+        null,
+      );
+      for (const k of angleKeys) {
+        expect(getComposedUnitFrame(k)).toBeNull();
+      }
+      expect(URL.revokeObjectURL).toHaveBeenCalled();
+    } finally {
+      (globalThis as unknown as { Image: unknown }).Image = prevImage;
+      URL.createObjectURL = prevCreateObjectUrl;
+      URL.revokeObjectURL = prevRevokeObjectUrl;
+    }
   });
 });

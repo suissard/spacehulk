@@ -348,6 +348,44 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const halted =
     paused || cleanPathname !== ROUTES.game || (isGameOverState && !endDismissed) || !docVisible;
 
+  // Auto-déploiement en cas d'accès direct sur /jeu (ou sous-route /jeu/*) sans partie démarrée
+  const autoStartTriggeredRef = useRef(false);
+  useEffect(() => {
+    if (!inGameRoute) {
+      autoStartTriggeredRef.current = false;
+      return;
+    }
+    if (store.game.started || store.game.phase !== 'MENU') return;
+    if (autoStartTriggeredRef.current) return;
+    autoStartTriggeredRef.current = true;
+    rawDispatch({
+      kind: 'GAME',
+      action: {
+        type: 'START_MISSION',
+        missionIndex: store.game.missionIndex,
+        timerEnabled,
+        customNames: getTerminatorNamesByCode(paintConfig),
+        customLoadouts: squadLoadouts ?? undefined,
+        unlockedLoadouts: getUnlockedLoadoutList(
+          progressionRef.current,
+          getPurchasedLoadoutIds(economyRef.current),
+        ),
+        seed: newGameSeed(),
+        timerSeconds,
+      },
+      now: Date.now(),
+    });
+  }, [
+    inGameRoute,
+    store.game.started,
+    store.game.phase,
+    store.game.missionIndex,
+    paintConfig,
+    squadLoadouts,
+    timerEnabled,
+    timerSeconds,
+  ]);
+
   // Clés de cache précalculées (hors boucle rAF) et préchargement des variantes par équipement + chapitre
   const terminatorVariantKeys = useMemo<Readonly<Record<string, string | null>>>(() => {
     const keys: Record<string, string | null> = {};

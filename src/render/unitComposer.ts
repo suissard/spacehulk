@@ -133,12 +133,86 @@ export function computeAnchoredLayerTransform(
 }
 
 export function extractSvgInner(rawSvg: string): string {
-  const openEnd = rawSvg.indexOf('>');
+  const openStart = rawSvg.indexOf('<svg');
+  if (openStart === -1) return rawSvg.trim();
+  const openEnd = rawSvg.indexOf('>', openStart);
   const closeStart = rawSvg.lastIndexOf('</svg>');
   if (openEnd === -1 || closeStart === -1 || closeStart <= openEnd) {
     return rawSvg.trim();
   }
   return rawSvg.slice(openEnd + 1, closeStart).trim();
+}
+
+function hasValidSvgEnvelope(rawSvg: string | null | undefined): rawSvg is string {
+  if (!rawSvg) return false;
+  const openStart = rawSvg.indexOf('<svg');
+  if (openStart === -1) return false;
+  const openEnd = rawSvg.indexOf('>', openStart);
+  const closeStart = rawSvg.lastIndexOf('</svg>');
+  return openEnd !== -1 && closeStart > openEnd;
+}
+
+const SVG_ID_ATTR_RE = /\bid="([^"]+)"/g;
+
+function escapeRegexChars(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function collectSvgIds(svg: string): Set<string> {
+  const ids = new Set<string>();
+  SVG_ID_ATTR_RE.lastIndex = 0;
+  let match: RegExpExecArray | null = SVG_ID_ATTR_RE.exec(svg);
+  while (match !== null) {
+    ids.add(match[1]);
+    match = SVG_ID_ATTR_RE.exec(svg);
+  }
+  return ids;
+}
+
+/**
+ * Renomme de manière déterministe tout `id` défini dans un fragment SVG qui entre en
+ * conflit avec `usedIds` (corps ou couches déjà injectées), en mettant à jour les
+ * références internes (`url(#...)`, `href="#..."`, `xlink:href="#..."`) du fragment.
+ * Les références vers les `<defs>` partagés du corps (non redéfinis dans le fragment)
+ * restent intactes.
+ */
+export function scopeConflictingSvgIds(
+  fragment: string,
+  usedIds: Set<string>,
+  prefix: string,
+): string {
+  if (!fragment) return fragment;
+  const localIds = collectSvgIds(fragment);
+  const renames = new Map<string, string>();
+
+  for (const id of localIds) {
+    if (usedIds.has(id)) {
+      let candidate = `${prefix}${id}`;
+      let suffix = 2;
+      while (usedIds.has(candidate) || localIds.has(candidate)) {
+        candidate = `${prefix}${id}-${suffix}`;
+        suffix += 1;
+      }
+      renames.set(id, candidate);
+      usedIds.add(candidate);
+    } else {
+      usedIds.add(id);
+    }
+  }
+
+  if (renames.size === 0) return fragment;
+
+  let scoped = fragment;
+  for (const [oldId, newId] of renames) {
+    const escaped = escapeRegexChars(oldId);
+    scoped = scoped.replace(new RegExp(`\\bid="${escaped}"`, 'g'), `id="${newId}"`);
+    scoped = scoped.replace(new RegExp(`url\\(#${escaped}\\)`, 'g'), `url(#${newId})`);
+    scoped = scoped.replace(
+      new RegExp(`((?:xlink:)?href=")#${escaped}(")`, 'g'),
+      `$1#${newId}$2`,
+    );
+  }
+  return scoped;
 }
 
 /**
@@ -207,6 +281,8 @@ function renderEquipmentLayerSvg(
   bodyAnchor: SpriteAnchor | undefined,
   bodyHasSlotMarker: boolean,
   bodyHasSvg: boolean,
+  usedIds: Set<string>,
+  slotPrefix: string,
 ): string {
   if (!equip || !bodyAnchor) return '';
 
@@ -216,15 +292,16 @@ function renderEquipmentLayerSvg(
     return '';
   }
 
-  const rawContent = equip.svgAsset
+  const rawContent = hasValidSvgEnvelope(equip.svgAsset)
     ? extractSvgInner(equip.svgAsset)
     : buildVectorFallbackEquipmentSvg(equip, equip.anchorPoint);
+  const scopedContent = scopeConflictingSvgIds(rawContent, usedIds, slotPrefix);
 
   const transform = computeAnchoredLayerTransform(bodyAnchor, equip.anchorPoint);
   if (transform.svgTransformAttr) {
-    return `<g transform="${transform.svgTransformAttr}">${rawContent}</g>`;
+    return `<g transform="${transform.svgTransformAttr}">${scopedContent}</g>`;
   }
-  return rawContent;
+  return scopedContent;
 }
 
 function injectSlotOrAppend(
@@ -254,32 +331,41 @@ export function composeUnitSvg(
   }
 
   const { body, equipment } = composition;
-  const bodyHasSvg = Boolean(body.svgAsset && body.svgAsset.includes('<svg'));
+  const bodyHasSvg = hasValidSvgEnvelope(body.svgAsset);
   let assembled = bodyHasSvg ? (body.svgAsset as string) : buildVectorFallbackBodySvg(body);
+  const usedIds = collectSvgIds(assembled);
 
   const bpLayer = renderEquipmentLayerSvg(
     equipment.backpack,
     body.anchors.backpack,
     assembled.includes('<!-- SLOT:BACKPACK -->'),
     bodyHasSvg,
+    usedIds,
+    'slot-backpack-',
   );
   const rightLayer = renderEquipmentLayerSvg(
     equipment.right,
     body.anchors.right,
     assembled.includes('<!-- SLOT:ARME_DROITE -->'),
     bodyHasSvg,
+    usedIds,
+    'slot-right-',
   );
   const leftLayer = renderEquipmentLayerSvg(
     equipment.left,
     body.anchors.left,
     assembled.includes('<!-- SLOT:ARME_GAUCHE -->'),
     bodyHasSvg,
+    usedIds,
+    'slot-left-',
   );
   const overlayLayer = renderEquipmentLayerSvg(
     equipment.overlay,
     body.anchors.overlay,
     assembled.includes('<!-- SLOT:ROLE_OVERLAY -->'),
     bodyHasSvg,
+    usedIds,
+    'slot-overlay-',
   );
 
   assembled = injectSlotOrAppend(assembled, '<!-- SLOT:BACKPACK -->', bpLayer);

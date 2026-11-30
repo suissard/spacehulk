@@ -373,6 +373,33 @@ function createOffscreenSurface(size: number): RasterizedSpriteFrame | null {
 }
 
 /**
+ * Vérifie qu'une surface pré-rasterisée contient au moins un pixel non transparent.
+ * Permet d'éviter de mettre en cache un canvas vide lorsqu'un SVG échoue silencieusement
+ * à la rastérisation, garantissant ainsi le déclenchement du repli procédural.
+ */
+export function hasVisibleRasterPixels(surface: RasterizedSpriteFrame): boolean {
+  const ctx = surface.getContext('2d') as
+    | CanvasRenderingContext2D
+    | OffscreenCanvasRenderingContext2D
+    | null;
+  if (!ctx || typeof ctx.getImageData !== 'function') {
+    return true;
+  }
+  const width = surface.width;
+  const height = surface.height;
+  if (width <= 0 || height <= 0) return false;
+  try {
+    const data = ctx.getImageData(0, 0, width, height).data;
+    for (let i = 3; i < data.length; i += 4) {
+      if (data[i] > 0) return true;
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+/**
  * Pré-rasterise une image SVG une seule fois par orientation du jeu (4 angles :
  * Nord, Est, Sud, Ouest) afin d'éviter l'évaluation des filtres SVG (`feDropShadow`,
  * `feGaussianBlur`) dans la boucle `requestAnimationFrame`.
@@ -408,6 +435,10 @@ export function rasterizeSpriteAngles(
     ctx.rotate(angleIndexToSvgRotationRad(i as SpriteAngleIndex));
     ctx.drawImage(source, -halfDraw + offsetX, -halfDraw + offsetY, drawDim, drawDim);
     ctx.restore();
+
+    if (i === 0 && !hasVisibleRasterPixels(surface)) {
+      return null;
+    }
 
     frames[i] = surface;
   }
@@ -873,6 +904,7 @@ export function preloadUnitComposition(
       if (composedUnitSources.peek(groupKey) !== entry) return;
       if (img.naturalWidth <= 0 || img.naturalHeight <= 0) {
         entry.status = 'error';
+        for (const k of entry.angleKeys) composedFrameCache.delete(k);
         return;
       }
       entry.image = img;
@@ -887,6 +919,7 @@ export function preloadUnitComposition(
     if (composedUnitSources.peek(groupKey) !== entry) return;
     entry.status = 'error';
     entry.image = null;
+    for (const k of entry.angleKeys) composedFrameCache.delete(k);
   };
 
   img.src = urlToRevoke;

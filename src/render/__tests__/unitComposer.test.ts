@@ -22,6 +22,7 @@ import {
   drawProceduralComposedUnit,
   makeUnitCompositionAngleKeys,
   makeUnitCompositionCacheKey,
+  scopeConflictingSvgIds,
 } from '../unitComposer';
 
 function makeMockCtx() {
@@ -208,5 +209,154 @@ describe('layered unit composition & per-angle cache keys', () => {
     expect(ctxFallback.rotate).toHaveBeenCalledTimes(1);
     expect(ctxFallback.arc).toHaveBeenCalledTimes(1);
     expect(ctxFallback.fillRect).toHaveBeenCalledTimes(2);
+  });
+
+  it('produces well-formed XML SVG without duplicate IDs and with body + equipment content for all 4 unit archetypes', () => {
+    function assertValidXmlSvg(svg: string): { ids: string[] } {
+      // Vérifie les blocs CDATA équilibrés puis retire commentaires et CDATA pour parser la hiérarchie XML
+      const cdataOpens = (svg.match(/<!\[CDATA\[/g) ?? []).length;
+      const cdataCloses = (svg.match(/\]\]>/g) ?? []).length;
+      expect(cdataOpens).toBe(cdataCloses);
+
+      const stripped = svg
+        .replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '')
+        .replace(/<!--[\s\S]*?-->/g, '')
+        .trim();
+
+      const tagRe = /<(\/?)([A-Za-z_][\w:.-]*)([^>]*?)(\/?)>/g;
+      const stack: string[] = [];
+      let rootCount = 0;
+      let match: RegExpExecArray | null = tagRe.exec(stripped);
+      while (match !== null) {
+        const [, isClose, tagName, , selfClosing] = match;
+        if (isClose) {
+          const popped = stack.pop();
+          expect(popped).toBe(tagName);
+        } else {
+          if (stack.length === 0) {
+            expect(tagName).toBe('svg');
+            rootCount += 1;
+          }
+          if (!selfClosing) {
+            stack.push(tagName);
+          }
+        }
+        match = tagRe.exec(stripped);
+      }
+      expect(rootCount).toBe(1);
+      expect(stack).toEqual([]);
+
+      const ids = Array.from(stripped.matchAll(/\bid="([^"]+)"/g), (m) => m[1]);
+      return { ids };
+    }
+
+    const cases: Array<{
+      presetId: string;
+      bodyMarker: string;
+      equipmentMarkers: string[];
+    }> = [
+      {
+        presetId: 'terminator_sergeant',
+        bodyMarker: 'id="terminator"',
+        equipmentMarkers: ['id="arme-droite"', 'id="arme-gauche"', 'id="role-sergeant"'],
+      },
+      {
+        presetId: 'scout_recon',
+        bodyMarker: 'id="scout-body"',
+        equipmentMarkers: ['id="arme-droite"', 'id="arme-gauche"'],
+      },
+      {
+        presetId: 'genestealer',
+        bodyMarker: 'id="genestealer"',
+        equipmentMarkers: [],
+      },
+      {
+        presetId: 'broodlord',
+        bodyMarker: 'id="broodlord-body"',
+        equipmentMarkers: ['id="arme-droite"', 'id="arme-gauche"'],
+      },
+    ];
+
+    for (const c of cases) {
+      const comp = resolveUnitPreset(c.presetId);
+      expect(comp.ok).toBe(true);
+      const svg = composeUnitSvg(
+        comp,
+        c.presetId === 'terminator_sergeant' || c.presetId === 'scout_recon'
+          ? DEFAULT_BLOOD_ANGELS_PALETTE
+          : null,
+      );
+      const { ids } = assertValidXmlSvg(svg);
+      expect(svg).toContain(c.bodyMarker);
+      for (const marker of c.equipmentMarkers) {
+        expect(svg).toContain(marker);
+      }
+      // Aucun id en double dans le document assemblé
+      expect(new Set(ids).size).toBe(ids.length);
+    }
+  });
+
+  it('prefixes conflicting IDs in equipment layers while preserving shared body defs references', () => {
+    const used = new Set<string>(['ombrage-dome', 'geo-casque', 'arme-droite']);
+    const fragment =
+      '<g id="arme-droite"><defs><linearGradient id="ombrage-dome" /><path id="geo-casque" d="M0 0" /></defs>' +
+      '<rect fill="url(#ombrage-dome)" /><use href="#geo-casque" xlink:href="#geo-casque" /><rect fill="url(#metal-acier)" /></g>';
+
+    const scoped = scopeConflictingSvgIds(fragment, used, 'slot-right-');
+    expect(scoped).toContain('id="slot-right-arme-droite"');
+    expect(scoped).toContain('id="slot-right-ombrage-dome"');
+    expect(scoped).toContain('fill="url(#slot-right-ombrage-dome)"');
+    expect(scoped).toContain('href="#slot-right-geo-casque"');
+    expect(scoped).toContain('xlink:href="#slot-right-geo-casque"');
+    // Référence vers un <defs> du corps non redéfini localement : conservée intacte
+    expect(scoped).toContain('fill="url(#metal-acier)"');
+
+    // Vérification bout-en-bout via composeUnitSvg avec deux armes ayant des ids en conflit
+    const baseComp = resolveUnitPreset('terminator_tactical');
+    expect(baseComp.ok).toBe(true);
+    if (baseComp.ok && baseComp.equipment.right && baseComp.equipment.left) {
+      const collidingComp = {
+        ...baseComp,
+        equipment: {
+          ...baseComp.equipment,
+          right: {
+            ...baseComp.equipment.right,
+            svgAsset:
+              '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><defs><linearGradient id="ombrage-dome" /></defs><g id="geo-casque"><rect x="10" y="10" width="20" height="20" fill="url(#ombrage-dome)" /></g></svg>',
+          },
+          left: {
+            ...baseComp.equipment.left,
+            svgAsset:
+              '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><g id="geo-casque"><circle cx="20" cy="20" r="10" /></g></svg>',
+          },
+        },
+      };
+      const assembled = composeUnitSvg(collidingComp, DEFAULT_BLOOD_ANGELS_PALETTE);
+      const ids = Array.from(assembled.matchAll(/\bid="([^"]+)"/g), (m) => m[1]);
+      expect(new Set(ids).size).toBe(ids.length);
+      expect(assembled).toContain('id="slot-right-geo-casque"');
+      expect(assembled).toContain('id="slot-left-geo-casque"');
+      expect(assembled).toContain('fill="url(#slot-right-ombrage-dome)"');
+    }
+  });
+
+  it('falls back to procedural vector equipment when an equipment SVG is malformed', () => {
+    const baseComp = resolveUnitPreset('terminator_tactical');
+    expect(baseComp.ok).toBe(true);
+    if (baseComp.ok && baseComp.equipment.right) {
+      const brokenComp = {
+        ...baseComp,
+        equipment: {
+          ...baseComp.equipment,
+          right: {
+            ...baseComp.equipment.right,
+            svgAsset: '<svg broken-without-closing-tag',
+          },
+        },
+      };
+      const assembled = composeUnitSvg(brokenComp, DEFAULT_BLOOD_ANGELS_PALETTE);
+      expect(assembled).toContain('id="fallback-storm_bolter"');
+      expect(assembled).toContain('</svg>');
+    }
   });
 });
