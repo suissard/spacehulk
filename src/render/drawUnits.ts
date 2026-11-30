@@ -1,6 +1,10 @@
 import { dirToAngle, getSelectedMarine, getSpendableAp } from '../game/board';
 import { canMarineAct, getActionCost } from '../game/actions';
 import {
+  UNIT_PRESETS,
+  type ResolvedUnitComposition,
+} from '../game/catalog';
+import {
   getFlamerKillChance,
   getMeleeOdds,
   getRangedHitChance,
@@ -28,8 +32,15 @@ import {
   computeSpriteDrawRect,
   getUnitSpriteStore,
   normalizeAngleDelta,
+  orientationToAngleIndex,
   type UnitSpriteStore,
 } from './sprites';
+import {
+  drawProceduralComposedUnit,
+  makeUnitCompositionAngleKeys,
+} from './unitComposer';
+
+const BROODLORD_ANGLE_KEYS = makeUnitCompositionAngleKeys(UNIT_PRESETS.broodlord, null);
 
 export function drawBlips(
   ctx: CanvasRenderingContext2D,
@@ -71,8 +82,11 @@ export function drawGenestealer(
   tileSize: number,
   dir: Direction = 2,
   sprites: UnitSpriteStore = getUnitSpriteStore(),
+  composedAngleKey?: string | null,
 ): void {
-  const frame = sprites.getFrame('genestealer', dir);
+  const frame =
+    (composedAngleKey ? sprites.getComposedFrame?.(composedAngleKey) : null) ??
+    sprites.getFrame('genestealer', dir);
   if (frame) {
     const rect = computeSpriteDrawRect(rx, ry, tileSize);
     ctx.drawImage(frame, rect.x, rect.y, rect.size, rect.size);
@@ -448,6 +462,45 @@ export function drawTargetBadges(
   }
 }
 
+/**
+ * Dessine une unité issue du registre déclaratif (`ResolvedUnitComposition`)
+ * en utilisant la frame pré-rasterisée par `(bodyId, armes, palette, angle)`
+ * sans allocation par frame, ou un repli vectoriel en couches.
+ */
+export function drawComposedUnit(
+  ctx: CanvasRenderingContext2D,
+  composition: ResolvedUnitComposition,
+  rx: number,
+  ry: number,
+  tileSize: number,
+  dir: Direction,
+  angleRad: number,
+  angleKeys: readonly [string, string, string, string],
+  sprites: UnitSpriteStore = getUnitSpriteStore(),
+): void {
+  const angleIdx = orientationToAngleIndex(dir);
+  const frame = sprites.getComposedFrame?.(angleKeys[angleIdx]) ?? null;
+  const rect = computeSpriteDrawRect(rx, ry, tileSize);
+  if (frame) {
+    const residual = normalizeAngleDelta(angleRad - dirToAngle(dir));
+    if (Math.abs(residual) >= 0.005) {
+      ctx.save();
+      ctx.translate(rect.centerX, rect.centerY);
+      ctx.rotate(residual);
+      ctx.drawImage(frame, -rect.size / 2, -rect.size / 2, rect.size, rect.size);
+      ctx.restore();
+    } else {
+      ctx.drawImage(frame, rect.x, rect.y, rect.size, rect.size);
+    }
+    return;
+  }
+
+  ctx.save();
+  ctx.translate(rect.centerX, rect.centerY);
+  drawProceduralComposedUnit(ctx, composition, rect.size, angleRad);
+  ctx.restore();
+}
+
 export function renderGameCanvas(
   ctx: CanvasRenderingContext2D,
   canvasWidth: number,
@@ -482,12 +535,24 @@ export function renderGameCanvas(
   // 6. Blips
   drawBlips(ctx, state, anim, tileSize, now, reducedMotion);
 
-  // 7. Genestealers (l'Alpha est entouré d'une aura dorée)
+  // 7. Genestealers (l'Alpha est entouré d'une aura dorée et utilise son châssis dédié)
   for (const s of state.stealers) {
     if (!s.alive) continue;
     const pos = anim.positions[s.id] ?? { x: s.x, y: s.y };
-    if (s.broodlord) drawBroodlordAura(ctx, pos.x, pos.y, tileSize, now, reducedMotion);
-    drawGenestealer(ctx, pos.x, pos.y, tileSize, s.dir, sprites);
+    if (s.broodlord) {
+      drawBroodlordAura(ctx, pos.x, pos.y, tileSize, now, reducedMotion);
+      drawGenestealer(
+        ctx,
+        pos.x,
+        pos.y,
+        tileSize,
+        s.dir,
+        sprites,
+        BROODLORD_ANGLE_KEYS[orientationToAngleIndex(s.dir)],
+      );
+    } else {
+      drawGenestealer(ctx, pos.x, pos.y, tileSize, s.dir, sprites);
+    }
   }
 
   // 8. Terminators Blood Angels (ou personnalisés via l'Atelier de peinture)

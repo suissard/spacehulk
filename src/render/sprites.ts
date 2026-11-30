@@ -1,7 +1,15 @@
+import {
+  composeUnitSpec,
+  resolveLoadoutToUnitSpec,
+  UNIT_PRESETS,
+  type ResolvedUnitComposition,
+  type UnitSpec,
+} from '../game/catalog';
 import type { Direction, LoadoutId } from '../game/types';
 import { hashPalette, isDefaultPalette, type PaintPalette } from '../paint/palette';
 import { recolorTerminatorSvg } from '../paint/svgRecolor';
 import { composeTerminatorSvg } from '../paint/terminatorSvg';
+import { composeUnitSvg, makeUnitCompositionAngleKeys } from './unitComposer';
 
 export type SpriteKind = 'terminator' | 'genestealer';
 
@@ -17,6 +25,13 @@ export const SPRITE_ANGLE_COUNT = 4;
  * essais en cours dans l'Éditeur d'escouade tout en plafonnant la mémoire GPU.
  */
 export const MAX_SPRITE_VARIANT_CACHE_ENTRIES = 12;
+
+/**
+ * Taille maximale du cache LRU de frames composées par clé `(bodyId, armes, palette, angle)`.
+ * 48 entrées couvrent 12 compositions distinctes × 4 orientations discrètes (N/E/S/O)
+ * avec éviction LRU bornée et lecture O(1) sans allocation par frame.
+ */
+export const MAX_COMPOSED_FRAME_CACHE_ENTRIES = 48;
 
 export const SPRITE_FILES: Readonly<Record<SpriteKind, string>> = {
   terminator: 'sprites/terminator.svg',
@@ -145,6 +160,7 @@ export interface UnitSpriteStore {
     dir: number,
     variantKey?: string | null,
   ): RasterizedSpriteFrame | null;
+  getComposedFrame?(angleKey: string): RasterizedSpriteFrame | null;
   getStatus(kind: SpriteKind): SpriteStatus;
 }
 
@@ -404,6 +420,14 @@ interface InternalVariantEntry extends InternalSpriteEntry {
   palette: PaintPalette;
 }
 
+interface InternalComposedEntry {
+  status: SpriteStatus;
+  image: HTMLImageElement | null;
+  rasterSize: number;
+  bounds: SpriteContentBounds;
+  angleKeys: readonly [string, string, string, string];
+}
+
 const entries: Record<SpriteKind, InternalSpriteEntry> = {
   terminator: createEmptyEntry(),
   genestealer: createEmptyEntry(),
@@ -413,6 +437,20 @@ const variantCache = new SpriteVariantLruCache<InternalVariantEntry>(
   MAX_SPRITE_VARIANT_CACHE_ENTRIES,
   (_evictedKey, evicted) => {
     evicted.frames = [null, null, null, null];
+    evicted.image = null;
+  },
+);
+
+const composedFrameCache = new SpriteVariantLruCache<RasterizedSpriteFrame>(
+  MAX_COMPOSED_FRAME_CACHE_ENTRIES,
+);
+
+const composedUnitSources = new SpriteVariantLruCache<InternalComposedEntry>(
+  MAX_SPRITE_VARIANT_CACHE_ENTRIES,
+  (_evictedKey, evicted) => {
+    for (const k of evicted.angleKeys) {
+      composedFrameCache.delete(k);
+    }
     evicted.image = null;
   },
 );
@@ -518,6 +556,30 @@ function rasterizeVariantEntry(entry: InternalVariantEntry, rasterSize: number):
   } catch {
     entry.status = 'error';
     entry.frames = [null, null, null, null];
+    return false;
+  }
+}
+
+function rasterizeComposedEntry(entry: InternalComposedEntry, rasterSize: number): boolean {
+  if (!entry.image) return false;
+  try {
+    const frames = rasterizeSpriteAngles(entry.image, rasterSize, entry.bounds);
+    if (!frames) {
+      entry.status = 'error';
+      return false;
+    }
+    for (let i = 0; i < SPRITE_ANGLE_COUNT; i++) {
+      const frame = frames[i];
+      if (frame) {
+        composedFrameCache.set(entry.angleKeys[i], frame);
+      }
+    }
+    entry.rasterSize = rasterSize;
+    entry.status = 'ready';
+    notifySpriteListeners();
+    return true;
+  } catch {
+    entry.status = 'error';
     return false;
   }
 }
@@ -734,7 +796,101 @@ export function preloadSquadTerminatorVariants(
   }
   for (const item of items) {
     preloadTerminatorLoadoutVariant(item.loadout, item.palette);
+    preloadUnitComposition(resolveLoadoutToUnitSpec(item.loadout), item.palette);
   }
+}
+
+/**
+ * Précharge et pré-rasterise une composition d'unité déclarative (`UnitSpec`)
+ * pour les 4 angles et stocke chaque frame dans le cache LRU borné par clé
+ * `(bodyId, armes, palette, angle)`. Retourne les 4 clés précalculées.
+ */
+export function preloadUnitComposition(
+  spec: UnitSpec,
+  palette?: PaintPalette | null,
+  tileSize?: number,
+  devicePixelRatio = 1,
+): readonly [string, string, string, string] {
+  const angleKeys = makeUnitCompositionAngleKeys(spec, palette);
+
+  if (tileSize !== undefined) {
+    desiredRasterSize = computeRasterSize(tileSize, devicePixelRatio);
+  }
+
+  if (
+    typeof Image === 'undefined' ||
+    typeof Blob === 'undefined' ||
+    typeof URL === 'undefined' ||
+    typeof URL.createObjectURL !== 'function'
+  ) {
+    return angleKeys;
+  }
+
+  const groupKey = angleKeys[0];
+  const existing = composedUnitSources.get(groupKey);
+  if (existing) {
+    if (existing.status === 'ready') {
+      if (existing.rasterSize !== desiredRasterSize) {
+        rasterizeComposedEntry(existing, desiredRasterSize);
+      }
+      return existing.angleKeys;
+    }
+    if (existing.status === 'loading') {
+      return existing.angleKeys;
+    }
+  }
+
+  const composition: ResolvedUnitComposition = composeUnitSpec(spec);
+  if (!composition.ok) {
+    return angleKeys;
+  }
+
+  const entry: InternalComposedEntry = {
+    status: 'loading',
+    image: null,
+    rasterSize: 0,
+    bounds: composition.body.contentBounds,
+    angleKeys,
+  };
+  composedUnitSources.set(groupKey, entry);
+
+  let objectUrl: string | null = null;
+  try {
+    const svg = composeUnitSvg(composition, palette);
+    const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+    objectUrl = URL.createObjectURL(blob);
+  } catch {
+    entry.status = 'error';
+    return angleKeys;
+  }
+
+  const urlToRevoke = objectUrl;
+  const img = new Image();
+  img.decoding = 'async';
+
+  img.onload = () => {
+    try {
+      if (composedUnitSources.peek(groupKey) !== entry) return;
+      if (img.naturalWidth <= 0 || img.naturalHeight <= 0) {
+        entry.status = 'error';
+        return;
+      }
+      entry.image = img;
+      rasterizeComposedEntry(entry, desiredRasterSize);
+    } finally {
+      URL.revokeObjectURL(urlToRevoke);
+    }
+  };
+
+  img.onerror = () => {
+    URL.revokeObjectURL(urlToRevoke);
+    if (composedUnitSources.peek(groupKey) !== entry) return;
+    entry.status = 'error';
+    entry.image = null;
+  };
+
+  img.src = urlToRevoke;
+  return angleKeys;
 }
 
 /**
@@ -792,6 +948,18 @@ export function preloadUnitSprites(tileSize?: number, devicePixelRatio = 1): voi
       rasterizeVariantEntry(variant, desiredRasterSize);
     }
   }
+
+  // Précharger également les compositions ennemies (ex. Genestealer Alpha)
+  preloadUnitComposition(UNIT_PRESETS.broodlord, null);
+  for (const composed of composedUnitSources.values()) {
+    if (composed.status === 'ready' && composed.image && composed.rasterSize !== desiredRasterSize) {
+      rasterizeComposedEntry(composed, desiredRasterSize);
+    }
+  }
+}
+
+export function getComposedUnitFrame(angleKey: string): RasterizedSpriteFrame | null {
+  return composedFrameCache.get(angleKey) ?? null;
 }
 
 export function getUnitSpriteFrame(
@@ -818,6 +986,7 @@ export function getUnitSpriteStatus(kind: SpriteKind): SpriteStatus {
 
 const defaultSpriteStore: UnitSpriteStore = {
   getFrame: getUnitSpriteFrame,
+  getComposedFrame: getComposedUnitFrame,
   getStatus: getUnitSpriteStatus,
 };
 

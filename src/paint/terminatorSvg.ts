@@ -1,7 +1,7 @@
+import { composeUnitSpec, resolveLoadoutToUnitSpec } from '../game/catalog';
 import type { LoadoutId, Marine } from '../game/types';
+import { composeUnitSvg } from '../render/unitComposer';
 import { DEFAULT_BLOOD_ANGELS_PALETTE, type PaintPalette } from './palette';
-import { recolorTerminatorSvg } from './svgRecolor';
-import baseSvg from './terminatorParts/base.svg?raw';
 import backpackAssaultCannonSvg from './terminatorParts/backpack-assault-cannon.svg?raw';
 import backpackFlamerSvg from './terminatorParts/backpack-flamer.svg?raw';
 import leftChainfistSvg from './terminatorParts/left-chainfist.svg?raw';
@@ -97,16 +97,12 @@ export function getMarineLoadoutId(
 /**
  * Assemble un SVG complet de Terminator vue du dessus pour un `LoadoutId` donné
  * et applique la palette de couleurs du Chapitre Space Marine choisi.
+ * Délègue directement au registre extensible (`src/game/catalog/`) et au compositeur en couches.
  */
 export function composeTerminatorSvg(
   loadoutId: LoadoutId = 'STORM_BOLTER',
   palette: PaintPalette = DEFAULT_BLOOD_ANGELS_PALETTE,
 ): string {
-  const parts = LOADOUT_SVG_PARTS[loadoutId] ?? LOADOUT_SVG_PARTS.STORM_BOLTER;
-  const assembled = baseSvg
-    .replace('<!-- SLOT:BACKPACK -->', parts.backpack ?? '')
-    .replace('<!-- SLOT:ARME_DROITE -->', parts.rightWeapon)
-    .replace('<!-- SLOT:ARME_GAUCHE -->', parts.leftWeapon)
-    .replace('<!-- SLOT:ROLE_OVERLAY -->', parts.roleOverlay ?? '');
-  return recolorTerminatorSvg(assembled, palette);
+  const composition = composeUnitSpec(resolveLoadoutToUnitSpec(loadoutId));
+  return composeUnitSvg(composition, palette);
 }
