@@ -74,6 +74,8 @@ export default defineConfig({
         cacheId: 'spacehulk',
         globPatterns: ['**/*.{js,css,html,woff2,png,svg,webmanifest}'],
         navigateFallback: `${BASE}index.html`,
+        // Ne jamais servir index.html à la place des API PocketBase si elles partagent l'origine.
+        navigateFallbackDenylist: [/^\/api\//, /^\/_\//],
         cleanupOutdatedCaches: true,
         clientsClaim: false,
         skipWaiting: false,

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { AccountSection } from '../components/AccountSection';
 import { ActionButton } from '../components/ActionButton';
 import { useGame } from '../hooks/useGame';
 import {
@@ -89,6 +90,8 @@ export function SettingsPage({ inModal = false }: SettingsPageProps) {
           : 'rounded-2xl border border-[var(--border-default)] bg-[var(--surface-panel)] p-4 sm:p-5 space-y-4 text-sm text-[var(--text-secondary)] leading-relaxed shadow-xl'
       }
     >
+      <AccountSection />
+
       <section aria-labelledby="settings-display-heading" className="space-y-2.5">
         <h3
           id="settings-display-heading"

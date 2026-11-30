@@ -11,6 +11,8 @@ import {
   type ReactNode,
 } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { CloudSyncContext, useCloudSync } from './useCloudSync';
+import type { SyncPayloads } from '../net/syncMerge';
 import {
   getActionableDoorsForMarine,
   getSelectedMarine,
@@ -298,6 +300,30 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [squadLoadouts, setSquadLoadouts] = useState<SquadLoadoutMap | null>(() =>
     loadSquadLoadoutConfig(),
   );
+  const cloudValues = useMemo<SyncPayloads>(
+    () => ({ progression, squad_loadout: squadLoadouts, paint: paintConfig }),
+    [progression, squadLoadouts, paintConfig],
+  );
+  const cloud = useCloudSync(cloudValues, {
+    progression: (next) => {
+      progressionRef.current = next;
+      saveProgression(next);
+      setProgression(next);
+    },
+    squad_loadout: (next) => {
+      saveSquadLoadoutConfig(next);
+      setSquadLoadouts(next);
+    },
+    paint: (next) => {
+      saveSquadPaintConfig(next);
+      setPaintConfig(next);
+      rawDispatch({
+        kind: 'GAME',
+        action: { type: 'APPLY_TERMINATOR_NAMES', namesByCode: getTerminatorNamesByCode(next) },
+        now: Date.now(),
+      });
+    },
+  });
   const victoryRecordedRef = useRef(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -1206,7 +1232,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
     ],
   );
 
-  return createElement(GameContext.Provider, { value }, children);
+  return createElement(
+    GameContext.Provider,
+    { value },
+    createElement(CloudSyncContext.Provider, { value: cloud }, children),
+  );
 }
 
 export function useGame(): GameContextValue {

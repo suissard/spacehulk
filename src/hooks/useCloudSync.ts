@@ -1,0 +1,284 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { ClientResponseError } from 'pocketbase';
+import { pb } from '../net/pocketbase';
+import {
+  fetchRemoteDoc,
+  isNetworkError,
+  loadSyncMeta,
+  pushRemoteDoc,
+  saveSyncMeta,
+} from '../net/cloudSync';
+import { SYNC_KINDS, resolveDoc, type SyncKind, type SyncPayloads } from '../net/syncMerge';
+
+/**
+ * - `disabled` : aucun serveur configuré (VITE_PB_URL vide), jeu 100 % local.
+ * - `guest` : serveur configuré mais joueur non connecté.
+ * - `offline` : connecté mais serveur injoignable ; les modifications seront envoyées plus tard.
+ */
+export type CloudStatus = 'disabled' | 'guest' | 'syncing' | 'synced' | 'offline' | 'error';
+
+export interface CloudSyncApi {
+  enabled: boolean;
+  email: string | null;
+  status: CloudStatus;
+  lastSyncAt: number | null;
+  error: string | null;
+  login: (email: string, password: string) => Promise<boolean>;
+  register: (email: string, password: string) => Promise<boolean>;
+  logout: () => void;
+  syncNow: () => void;
+}
+
+type Appliers = { [K in SyncKind]: (value: SyncPayloads[K]) => void };
+
+/** Délai de regroupement des envois après une modification locale. */
+const PUSH_DEBOUNCE_MS = 2000;
+
+function currentUser(): { id: string; email: string | null } | null {
+  const record = pb?.authStore.isValid ? pb.authStore.record : null;
+  if (!record) return null;
+  return { id: record.id, email: typeof record.email === 'string' ? record.email : null };
+}
+
+export function describeAuthError(err: unknown, mode: 'login' | 'register'): string {
+  if (isNetworkError(err)) return 'Serveur injoignable. Réessayez une fois en ligne.';
+  if (err instanceof ClientResponseError) {
+    const data = (err.response?.data ?? {}) as Record<string, { code?: string } | undefined>;
+    if (mode === 'register') {
+      if (data.email?.code === 'validation_not_unique')
+        return 'Un compte existe déjà avec cet email.';
+      if (data.email) return 'Adresse email invalide.';
+      if (data.password) return 'Mot de passe trop court (8 caractères minimum).';
+    }
+    if (mode === 'login' && err.status === 400) return 'Email ou mot de passe incorrect.';
+    if (err.status === 429) return 'Trop de tentatives, patientez un instant.';
+  }
+  return 'Une erreur inattendue est survenue.';
+}
+
+/**
+ * Synchronise les données de confort (progression, escouade, peinture) avec PocketBase.
+ * Le jeu reste entièrement jouable sans serveur : le localStorage reste la source immédiate,
+ * le serveur sert de sauvegarde et de partage entre appareils.
+ */
+export function useCloudSync(values: SyncPayloads, apply: Appliers): CloudSyncApi {
+  const [user, setUser] = useState(currentUser);
+  const [status, setStatus] = useState<CloudStatus>(() =>
+    !pb ? 'disabled' : currentUser() ? 'syncing' : 'guest',
+  );
+  const [lastSyncAt, setLastSyncAt] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const valuesRef = useRef(values);
+  valuesRef.current = values;
+  const applyRef = useRef(apply);
+  applyRef.current = apply;
+  const prevValuesRef = useRef(values);
+  const metaRef = useRef(loadSyncMeta());
+  const applyingRemoteRef = useRef(new Set<SyncKind>());
+  const runningRef = useRef(false);
+  const rerunRef = useRef(false);
+  const timerRef = useRef<number | null>(null);
+  const userRef = useRef(user);
+  userRef.current = user;
+
+  const syncAll = useCallback(async () => {
+    const client = pb;
+    const u = userRef.current;
+    if (!client || !u) return;
+    if (runningRef.current) {
+      rerunRef.current = true;
+      return;
+    }
+    runningRef.current = true;
+    setStatus('syncing');
+    try {
+      const meta = metaRef.current;
+      const sameOwner = meta.userId === null || meta.userId === u.id;
+      for (const kind of SYNC_KINDS) {
+        const remote = await fetchRemoteDoc(client, kind, u.id);
+        const local = valuesRef.current[kind];
+        const res = resolveDoc(kind, local, meta.docs[kind], remote?.envelope ?? null, sameOwner);
+        if (res.changedLocally) {
+          applyingRemoteRef.current.add(kind);
+          (applyRef.current[kind] as (v: typeof res.value) => void)(res.value);
+          valuesRef.current = { ...valuesRef.current, [kind]: res.value };
+        }
+        let recordId = remote?.recordId ?? meta.docs[kind].recordId;
+        if (res.push) {
+          recordId = await pushRemoteDoc(
+            client,
+            kind,
+            u.id,
+            { v: 1, updatedAt: res.updatedAt, payload: res.value },
+            recordId,
+          );
+        }
+        // Modifié pendant l'aller-retour réseau : rester « dirty » pour le prochain passage.
+        const expected = res.changedLocally ? res.value : local;
+        const touchedMeanwhile = valuesRef.current[kind] !== expected;
+        meta.docs[kind] = {
+          updatedAt: touchedMeanwhile ? meta.docs[kind].updatedAt : res.updatedAt,
+          dirty: touchedMeanwhile,
+          recordId,
+        };
+      }
+      meta.userId = u.id;
+      saveSyncMeta(meta);
+      setStatus('synced');
+      setError(null);
+      setLastSyncAt(Date.now());
+    } catch (err) {
+      saveSyncMeta(metaRef.current);
+      if (isNetworkError(err)) {
+        setStatus('offline');
+      } else if (err instanceof ClientResponseError && err.status === 401) {
+        pb?.authStore.clear();
+      } else {
+        setStatus('error');
+        setError('Synchronisation impossible pour le moment.');
+      }
+    } finally {
+      runningRef.current = false;
+      if (rerunRef.current) {
+        rerunRef.current = false;
+        void syncAll();
+      }
+    }
+  }, []);
+
+  const schedulePush = useCallback(() => {
+    if (!pb || !userRef.current) return;
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      void syncAll();
+    }, PUSH_DEBOUNCE_MS);
+  }, [syncAll]);
+
+  // Modifications locales → marquer « dirty » et programmer un envoi.
+  useEffect(() => {
+    const prev = prevValuesRef.current;
+    prevValuesRef.current = values;
+    let changed = false;
+    for (const kind of SYNC_KINDS) {
+      if (values[kind] === prev[kind]) continue;
+      if (applyingRemoteRef.current.delete(kind)) continue;
+      metaRef.current.docs[kind] = {
+        ...metaRef.current.docs[kind],
+        dirty: true,
+        updatedAt: Date.now(),
+      };
+      changed = true;
+    }
+    if (changed) {
+      saveSyncMeta(metaRef.current);
+      schedulePush();
+    }
+  }, [values, schedulePush]);
+
+  // Suivi de la session PocketBase.
+  useEffect(() => {
+    if (!pb) return undefined;
+    const unsubscribe = pb.authStore.onChange(() => {
+      const next = currentUser();
+      setUser((prev) => (prev?.id === next?.id && prev?.email === next?.email ? prev : next));
+      if (!next) setStatus('guest');
+    });
+    // Valide le jeton mémorisé au démarrage (compte supprimé, jeton expiré…).
+    if (pb.authStore.isValid) {
+      pb.collection('users')
+        .authRefresh()
+        .catch((err: unknown) => {
+          if (err instanceof ClientResponseError && (err.status === 401 || err.status === 403)) {
+            pb?.authStore.clear();
+          }
+        });
+    }
+    return unsubscribe;
+  }, []);
+
+  // Connexion / changement de compte → synchro complète.
+  useEffect(() => {
+    if (user) void syncAll();
+  }, [user, syncAll]);
+
+  // Retour du réseau → renvoyer ce qui attend.
+  useEffect(() => {
+    if (!pb) return undefined;
+    const onOnline = () => void syncAll();
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    };
+  }, [syncAll]);
+
+  const login = useCallback(async (email: string, password: string) => {
+    if (!pb) return false;
+    try {
+      await pb.collection('users').authWithPassword(email.trim(), password);
+      setError(null);
+      return true;
+    } catch (err) {
+      setError(describeAuthError(err, 'login'));
+      return false;
+    }
+  }, []);
+
+  const register = useCallback(
+    async (email: string, password: string) => {
+      if (!pb) return false;
+      try {
+        await pb
+          .collection('users')
+          .create({ email: email.trim(), password, passwordConfirm: password });
+      } catch (err) {
+        setError(describeAuthError(err, 'register'));
+        return false;
+      }
+      return login(email, password);
+    },
+    [login],
+  );
+
+  const logout = useCallback(() => {
+    pb?.authStore.clear();
+    setError(null);
+    setLastSyncAt(null);
+  }, []);
+
+  const syncNow = useCallback(() => void syncAll(), [syncAll]);
+
+  const email = user?.email ?? null;
+  return useMemo(
+    () => ({
+      enabled: pb !== null,
+      email,
+      status,
+      lastSyncAt,
+      error,
+      login,
+      register,
+      logout,
+      syncNow,
+    }),
+    [email, status, lastSyncAt, error, login, register, logout, syncNow],
+  );
+}
+
+export const CloudSyncContext = createContext<CloudSyncApi | null>(null);
+
+export function useCloud(): CloudSyncApi {
+  const ctx = useContext(CloudSyncContext);
+  if (!ctx) throw new Error('useCloud must be used inside <GameProvider>');
+  return ctx;
+}
