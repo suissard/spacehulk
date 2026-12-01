@@ -77,13 +77,14 @@
 
 ### Majeur (à traiter dans le mois)
 
-#### M1. Auto-déploiement `/jeu` sans jeton de mission serveur [État & Économie]
+#### [x] M1. Auto-déploiement `/jeu` sans jeton de mission serveur [État & Économie] — `377ff0f`
 - **Constat** : `src/hooks/useGame.ts:427-461` dispatche `START_MISSION` automatiquement lors d’un accès direct à `/jeu` (rechargement ou favori), mais **n’appelle pas `serverEconomyRef.current.startMission(...)`** (contrairement à `startSelectedMission` en ligne 1028).
 - **Impact concret** : un joueur connecté qui ouvre `/jeu` directement joue toute sa mission sans jeton et reçoit 0 ⚜ à la victoire avec le message trompeur « Mission lancée hors connexion ».
 - **Correctif proposé** : factoriser le démarrage ou appeler `serverEconomyRef.current.startMission(getMissionProgressKey(getMissionByIndex(store.game.missionIndex)))` dans l’effet d’auto-déploiement (et vérifier aussi le cas d’une partie reprise via `initialSave` après expiration des 3 h).
+- **Statut** : `[x] Traité` (`377ff0f`) — démarrage factorisé dans `launchMission` (appelé par `startSelectedMission` et par l'auto-déploiement `/jeu`), horodatage `startedAt` + `inspectResumedRun` avertissant à la reprise d'une sauvegarde si le jeton est absent ou expiré (> 3 h).
 - **Effort** : S · **Risque de régression** : faible.
 
-#### M2. Courses, double-débit et perte de récompense dans `useServerEconomy` [État & Flux de données]
+#### [x] M2. Courses, double-débit et perte de récompense dans `useServerEconomy` [État & Flux de données] — `4d61d01`
 - **Constat** : quatre failles dans `src/hooks/useServerEconomy.ts` :
   1. **Idempotence cassée sur retry** (lignes 211, 231) : `newIdempotencyKey()` est régénéré à chaque appel de `buy`/`openBooster` au lieu d’être conservé tant que l’intention échoue sur erreur réseau (`status === 0`). Si un achat de reliquaire passe côté serveur mais que la réponse se perd en 4G, le second clic génère une nouvelle clé et **débite 90 ⚜ une seconde fois**. De plus, `buy`/`openBooster` n’ont pas de garde `if (busyRef.current) return` interne.
   2. **Course sur `startMission`** (lignes 243-271) : aucun numéro de séquence ni `AbortController` ; deux démarrages rapides peuvent écrire le jeton de la mission A (déjà abandonné serveur) par-dessus celui de la mission B.
@@ -91,9 +92,10 @@
   4. **Collision multi-onglets et mode `offline` figé** : `RUN_KEY` est partagé en `localStorage` sans écouteur `storage`, et `economy.pb.js:35-46` abandonne le run actif dès qu’un second onglet appelle `/missions/start` (y compris avant même de vérifier `eligibility.ok` aux lignes 48-55 !). Par ailleurs, `useServerEconomy` n’écoute que `window.online` (lignes 196-201), pas `visibilitychange` : si le serveur redémarre pendant que le Wi-Fi reste actif, le client reste bloqué en `offline`.
 - **Impact concret** : doubles débits sur boosters en mobilité, victoires perdues sans recours (HTTP 409 ou `pendingOutcome` effacé), boutique bloquée en faux mode hors ligne.
 - **Correctif proposé** : conserver la clé d’idempotence par `(itemId/boosterId)` dans une ref/storage jusqu’à réponse non-réseau ; ajouter un `seqRef` dans `startMission` ; maintenir une file distincte `pendingCompletions[]` (non écrasée par `startMission`) ; déplacer le check `eligibility.ok` *avant* l’abandon dans `economy.pb.js:35-55` ; relancer `refresh()` sur `visibilitychange` + avertir l’utilisateur en cas de session multi-onglets.
+- **Statut** : `[x] Traité` (`4d61d01`) — contrôleur pur `createServerEconomyController` (persistance de clé d'idempotence sur erreur réseau `status === 0`, garde synchrone `busy`, séquence monotone `startSeq`, file dédiée `pendingCompletions[]` purgée au `logout`, rafraîchissement sur `visibilitychange` + `online`, détection multi-onglets `storage`), contrôle `checkMissionEligibility` déplacé avant l'abandon dans `economy.pb.js`, suite de tests dédiée dans `src/hooks/__tests__/useServerEconomy.test.ts`.
 - **Effort** : M · **Risque de régression** : moyen (écrire une suite de tests dédiée pour `useServerEconomy`).
 
-#### M3. Divergence client/serveur sur les déblocages et badges boutique [État & Sécurité]
+#### [x] M3. Divergence client/serveur sur les déblocages et badges boutique [État & Sécurité] — `90750c1`
 - **Constat** :
   - `src/hooks/useGame.ts:371-374` calcule `unlockedLoadouts` à partir de `progression` (collection de confort **modifiable par le client**) au lieu de `shopProgression` (`validatedMissions` serveur).
   - `src/hooks/useGame.ts:346-359` renvoie `localEconomy` en mode `guest` (serveur activé, utilisateur non connecté), exposant un solde/inventaire local obsolète.
@@ -101,9 +103,10 @@
   - `src/economy/rules.ts:234-291` : `rollBooster` tire dans tout `COSMETIC_POOL` sans vérifier les prérequis (`requiredLevels` / `requiredLoadout`), permettant d’obtenir `skin:custodes-auramite` (220 ⚜, 5 missions) ou `weapon:warp-amethyste` (160 ⚜, Archiviste) pour 90 ⚜ dès le niveau 0.
 - **Impact concret** : un joueur peut éditer sa collection `progression` via l’API PocketBase pour débloquer tous les rôles gratuits sans jouer ; l’UI affiche des badges « 3 achetables » à un invité ou hors ligne alors que la boutique bloque l’achat.
 - **Correctif proposé** : utiliser `shopProgression` pour `unlockedLoadouts` en mode serveur, forcer une économie vide en mode `guest`, partager un sélecteur unique `selectBuyableCount(economy, shopProgression, economyMode)`, et décider explicitement (documenter ou filtrer) si les boosters doivent respecter les prérequis.
+- **Statut** : `[x] Traité` (`90750c1`) — `unlockedLoadouts` dérivé de `roleProgression` (validé serveur en `online`/`offline`), économie vide en `guest`, sélecteur unique `selectBuyableCount` partagé par `HomePage` et `AppLayouts`, filtrage des prérequis dans `boosterWeights`/`rollBooster` côté client et serveur (`economy.pb.js` + `economy.cjs`) + tests.
 - **Effort** : S · **Risque de régression** : faible.
 
-#### M4. Double pipeline de sprites et gaspillage de 50 % de la mémoire GPU/CPU [Rendu & Performance]
+#### [x] M4. Double pipeline de sprites et gaspillage de 50 % de la mémoire GPU/CPU [Rendu & Performance] — `9a46378`
 - **Constat** : `src/render/sprites.ts:820-832` appelle pour chaque Marine **à la fois** `preloadTerminatorLoadoutVariant` (remplit `variantCache`, 4 `OffscreenCanvas`) **et** `preloadUnitComposition` (remplit `composedFrameCache`, 4 autres `OffscreenCanvas`). Or `drawTerminator` (`src/render/drawUnits.ts:243-245, 567`) ne lit **jamais** `getComposedFrame` (seul le Broodlord l’utilise en ligne 544-552). De plus :
   - `useGame.ts:474-481` précharge à 128 px par défaut, puis `Board.tsx:174-181` re-rastérise à la vraie résolution `tileSize × dpr` ;
   - `Board.tsx:109-120` dépend de `state.marines` (qui change à **chaque action/PA/déplacement**) et relance `preloadSquadTerminatorVariants` constamment ;
@@ -111,9 +114,10 @@
   - Les caches cumulés atteignent jusqu’à `48 + 48 + 8 = 104` surfaces × `256×256×4` octets = **~26 Mio** de mémoire bitmap/GPU, plus les `HTMLImageElement` conservés.
 - **Impact concret** : sur smartphone d’entrée de gamme (faible RAM / GPU intégré), temps de chargement doublé, micro-freezes lors des redimensionnements et pression mémoire inutile.
 - **Correctif proposé** : unifier sur un seul pipeline (`composedFrameCache` + `drawComposedUnit`, ou supprimer `preloadUnitComposition` pour les Terminators), dériver la dépendance de préchargement d’une clé stable `loadouts + paintHash` (jamais `state.marines`), et dédoublonner `ResizeObserver` (`Board.tsx:196-205`) avec un debounce de 120 ms.
+- **Statut** : `[x] Traité` (`9a46378`) — suppression de la double rastérisation `preloadUnitComposition` dans `preloadSquadTerminatorVariants`, déduplication des paires `(loadout, palette)`, retrait du préchargement 128 px redondant dans `useGame`, dépendance de préchargement `Board.tsx` stabilisée sur `squadVariantSignature` (indépendante de `state.marines`), `ResizeObserver` dédoublonné et debouncé à 120 ms + test dans `sprites.test.ts`.
 - **Effort** : M · **Risque de régression** : moyen (couvrir `sprites.test.ts` + test visuel).
 
-#### M5. Boucle `requestAnimationFrame` 60 FPS permanente et redessin intégral sans cache [Rendu & Performance]
+#### [x] M5. Boucle `requestAnimationFrame` 60 FPS permanente et redessin intégral sans cache [Rendu & Performance] — `88d2f0c`
 - **Constat** : `src/components/Board.tsx:225-276` exécute `renderGameCanvas` **60 fois par seconde sans interruption**, même lorsque `paused === true`, qu’une modale couvre l’écran (`/jeu/*`), que l’onglet est caché, ou qu’aucune animation n’est active. À chaque frame :
   - triple effacement/remplissage plein écran (`Board.tsx:247`, `drawUnits.ts:519`, `drawBoard.ts:156`) ;
   - redessin complet de centaines de tuiles, bordures de murs, décals, infestation et brouillard de guerre (`drawBoard.ts:168-301`) + `ctx.shadowBlur` (`drawBoard.ts:97, 708`, `drawUnits.ts:206`), très coûteux en rendu logiciel ;
@@ -122,21 +126,24 @@
   - LERP dépendant du taux de rafraîchissement (`src/render/effects.ts:91-155` sans `dt`), tournant 2× trop vite sur écran 120 Hz.
 - **Impact concret** : chauffe et drain batterie continu sur mobile, chute sous 20 FPS sur téléphone d’entrée de gamme (1 vCPU / DPR 2-3) même quand le joueur réfléchit sans rien toucher.
 - **Correctif proposé** : (1) suspendre la boucle rAF quand `halted` ou `document.hidden` ; (2) rendre le plateau statique (sol, murs, décals) dans un `OffscreenCanvas` mis en cache par `(missionId, tileSize, dpr)` et le blitter en 1 `drawImage` ; (3) mémoïser `computeEnemyReach` sur `(hoveredStealer.id, state.doors, state.marines, state.stealers)` et stocker des coordonnées numériques `{x, y}` ; (4) baser le LERP sur `1 - Math.exp(-k * dt)`.
+- **Statut** : `[x] Traité` (`88d2f0c`) — boucle rAF suspendue lorsque `halted` est vrai (redessin ponctuel d'une frame sur changement d'état/peinture/zoom/taille), cache statique `OffscreenCanvas` du plateau dans `drawBoard.ts`, mémoïsation de `computeEnemyReach` au survol (`getMemoizedHoverReach`), coordonnées parsées mises en cache (`WeakMap`), suppression du `clearRect` redondant dans `drawUnits.ts`, LERP indépendant du taux de rafraîchissement (`computeFrameLerpFactor`) + tests dans `renderPerf.test.ts`.
 - **Effort** : M · **Risque de régression** : faible à moyen.
 
-#### M6. Monolithe `GameProvider` (`useGame.ts`) et cycles de dépendances [Architecture & Vélocité]
+#### [x] M6. Monolithe `GameProvider` (`useGame.ts`) et cycles de dépendances [Architecture & Vélocité] — `2f12ff6`
 - **Constat** : `src/hooks/useGame.ts` fait **1 359 lignes** et expose un seul `GameContext` contenant **97 propriétés** (`useGame.ts:1152-1344`), mêlant état de partie, économie, synchro cloud, navigation, peinture, modales, audio, toasts et préférences. À chaque tic de 1 s du sablier (`TICK_TIMER`), chaque toast ou pas IA, l’objet `value` change et force le re-render de tous les consommateurs (`Hud`, `Board`, `SquadBar`, `MobileControls`, `Toasts`, pages). L’analyse statique des imports relève **9 cycles entre modules** (`game -> paint -> game`, `game -> utils -> game`, `paint -> render -> paint`, `hooks -> router -> pages -> hooks`, etc.), et `src/game/` n’est pas pur vis-à-vis du navigateur (`src/game/shop.ts:525-572` et `src/game/squad.ts:482-503` accèdent directement à `window.localStorage`).
 - **Impact concret** : chaque nouvelle fonctionnalité oblige à modifier `useGame.ts`, augmente les re-renders inutiles, et interdit de réutiliser `src/game/` comme pur moteur côté serveur sans contournement.
 - **Correctif proposé** : scinder `GameProvider` en 4 contextes/stores cohérents (`GameStateContext` / `GameDispatchContext`, `EconomyContext`, `PreferencesAndPaintContext`, `UiOverlayContext`), déplacer les wrappers `localStorage` hors de `src/game/` vers `src/storage/` (ou `src/utils/`), et casser `game -> paint` en déplaçant `sanitizeTerminatorName` et les types `PaintPalette` dans un module de domaine neutre.
+- **Statut** : `[x] Traité` (`2f12ff6`) — `useGame.ts` réduit de 1 359 à 320 LOC (façade compatible) et découpé en 4 contextes (`useUiOverlayContext`, `usePreferencesContext`, `useEconomyContext`, `useGameSession`), consommateurs clés (`Toasts`, `BoosterPanel`, `AppLayouts`, `ShopPage`) migrés sur les hooks granulaires, 9 cycles inter-modules ramenés à **0** via `src/domain/*` et `src/paint/unitComposer.ts`, `localStorage` sorti de `src/game/` vers `src/storage/*`, garde-fous automatisés dans `src/hooks/__tests__/useGameContexts.test.ts`.
 - **Effort** : L · **Risque de régression** : moyen.
 
-#### M7. Couplage FX ↔ PRNG du moteur de jeu (`buildBolterBurst`) [Moteur de jeu]
+#### [x] M7. Couplage FX ↔ PRNG du moteur de jeu (`buildBolterBurst`) [Moteur de jeu] — `afe0a74`
 - **Constat** : `src/game/combat.ts:471-527, 614`. `fireBolterAt` passe le `rng` déterministe de la partie à `buildBolterBurst`, qui consomme 5 à 10 tirages `rng()` uniquement pour la dispersion cosmétique des 5 traceurs jaunes. Par ailleurs, `src/game/derived.ts:36-43` omet `barrierTiles`, `cp` et `reaction` des dépendances de mémoïsation (les cases de déplacement surlignées peuvent rester obsolètes lors d’une réaction PC).
 - **Impact concret** : toute modification cosmétique des effets de tir (ou un replay serveur headless qui ne calcule pas de FX) **fait diverger tous les jets de dés suivants de la partie**, brisant la promesse de replay déterministe (Phase 5 de `docs/backend-pocketbase.md:107`).
 - **Correctif proposé** : dériver un PRNG local éphémère à partir de `(marine.x, marine.y, target.x, target.y, state.nextLogId)` ou déporter le jitter de `buildBolterBurst` dans `src/render/effects.ts` ; ajouter `s.barrierTiles`, `s.cp` et `s.reaction` dans `derived.ts:36-68`.
+- **Statut** : `[x] Traité` (`afe0a74`) — `buildBolterBurst` utilise un PRNG local éphémère dérivé de `(marine.x, marine.y, target.x, target.y, nextLogId, hit)` sans consommer `state.rngState`, ajout de `s.barrierTiles`, `s.cp` et `s.reaction` aux dépendances de `derived.ts` + 2 tests dédiés dans `combat.test.ts`.
 - **Effort** : S · **Risque de régression** : faible (ajuster les snapshots/tests si besoin).
 
-#### M8. PWA : versions obsolètes durables, précache gonflé (1,72 Mio) et `navigateFallbackDenylist` fragile [PWA & Hors ligne]
+#### [x] M8. PWA : versions obsolètes durables, précache gonflé (1,72 Mio) et `navigateFallbackDenylist` fragile [PWA & Hors ligne] — `bbb08a8`
 - **Constat** :
   - `src/pwa/usePwa.ts:81-145` : `registerSW({ immediate: true })` ne planifie **aucun** `registration.update()` périodique ni sur `visibilitychange`/`online`. Dans une PWA installée naviguée en SPA (`BrowserRouter`), le navigateur ne re-télécharge presque jamais `sw.js`.
   - `vite.config.ts:23` : `__APP_BUILD__: JSON.stringify(new Date().toISOString())` rend **chaque build non reproductible** : le hash de `index-*.js` (772 Ko) change même sans aucune modification de code, forçant tous les joueurs à re-télécharger 772 Ko.
@@ -145,9 +152,10 @@
   - `src/pwa/pwaHelpers.ts:132` : `forceServerReload` appelle `getRegistrations()` sans filtrer par scope `${BASE}` et désinscrit les Service Workers d’autres applications sur la même origine.
 - **Impact concret** : joueurs bloqués sur un client obsolète incompatible avec de nouvelles règles serveur ; consommation data inutile à chaque déploiement ; risque d’interception de routes API par `index.html` si déploiement sous préfixe partagé.
 - **Correctif proposé** : appeler `registration.update()` sur `visibilitychange` (throttlé à 15 min) et `online` ; remplacer `new Date()` par `process.env.GIT_SHA` ou date de commit ; exclure `icons/icon-*512*.png` et `manifest.webmanifest` du `globPatterns` ; découper les routes (`React.lazy`) pour réduire le chunk initial ; dériver `navigateFallbackDenylist` de `BASE` + `VITE_PB_URL` ; filtrer les SW par `reg.scope.startsWith(appScope)` dans `forceServerReload`.
+- **Statut** : `[x] Traité` (`bbb08a8`) — `registration.update()` sur `visibilitychange` (throttlé 15 min) et `online` dans `usePwa.ts`, `__APP_BUILD__` déterministe (`GIT_SHA`/`GITHUB_SHA`/`BUILD_DATE`/`dev`), précache allégé (25 → 19 entrées, 1 765,58 → 1 023,00 Kio, `manifest.webmanifest` unique, PNG + Tone.js en `CacheFirst` runtime), découpage `manualChunks` (`index-*.js` 773 → 530 Ko ; `React.lazy` non retenu afin de préserver les tests SSR synchrones), `buildNavigateFallbackDenylist` dynamique (`src/pwa/pwaConfig.ts`), `forceServerReload` scopé à `appScope` + tests `pwaHelpers.test.ts`.
 - **Effort** : M · **Risque de régression** : faible.
 
-#### M9. Zones critiques sans aucun test + CI inexistante + test backend cassé [Qualité & Exploitation]
+#### [x] M9. Zones critiques sans aucun test + CI inexistante + test backend cassé [Qualité & Exploitation] — `350b7dd`
 - **Constat** :
   - **0 workflow CI** (`.github/workflows/` absent) : `tsc -b`, `eslint`, `vitest`, `build:hooks` ne sont vérifiés automatiquement nulle part.
   - `vite.config.ts:86` fixe `environment: 'node'` : aucun test DOM interactif, aucun test E2E.
@@ -156,18 +164,20 @@
   - `eslint.config.js:9` ignore entièrement `server/` : les hooks et migrations JS n’ont ni lint ni vérification de types.
 - **Impact concret** : les bugs majeurs détectés par cet audit (auto-deploy sans jeton, fuite inter-comptes, sons `CANNON`/`EXPLOSION`/`PSI` muets, tooltips `<Link>` cassés, `Tab` bloqué) passent tous 100 % des 273 tests en vert.
 - **Correctif proposé** : ajouter une GitHub Action (`lint` + `tsc -b` + `vitest` + `build` + tests API PocketBase éphémère) ; écrire des tests unitaires pour `useServerEconomy`, `useCloudSync`, `savegame`, `useKeyboard` ; ajouter 3-5 scénarios E2E Playwright (parcours connexion → mission → récompense → achat boutique → hors ligne → recharge).
+- **Statut** : `[x] Traité` (`350b7dd`) — workflow CI `.github/workflows/ci.yml` (`lint`, `tsc -b`, `vitest`, fraîcheur `economy.cjs`, `build`, job API PocketBase éphémère), ESLint étendu aux hooks `server/pb_hooks/**/*.js` + `server.cjs`, tests ajoutés pour `useServerEconomy`, `useCloudSync`, `savegame`, `useKeyboard`, `useAudio`, pages interactives et architecture M6 (**40 fichiers / 326 tests Vitest**), `server/tests/economy_api_test.py` réparé et enrichi (**27/27 OK** sur PocketBase 0.40.6 éphémère). (E2E Playwright volontairement hors périmètre de ce lot.)
 - **Effort** : M · **Risque de régression** : nul.
 
-#### M10. Scalabilité mémoire et taille du bundle serveur `pb_hooks` sur cible 458 Mio [Backend & Performance]
+#### [x] M10. Scalabilité mémoire et taille du bundle serveur `pb_hooks` sur cible 458 Mio [Backend & Performance] — `3b31462`
 - **Constat** :
   - `server/pb_hooks/lib/economy.cjs` pèse **2 111 lignes / 67 183 octets** car `src/economy/rules.ts:12, 23` importe `MISSIONS` (toutes les cartes ASCII) et `SHOP_CATALOG` (toutes les palettes 19 slots + helpers `localStorage`). PocketBase exécute chaque handler dans un runtime `goja` isolé qui charge `server.cjs` → `economy.cjs`.
   - `server/pb_hooks/lib/server.cjs:15, 65-77` charge jusqu’à **`MAX_ROWS = 10 000`** enregistrements complets `mission_runs` (avec leur champ JSON `outcome`) en mémoire JS sur **chaque appel** `/state`, `/missions/start`, `/shop/buy`, `/boosters/open` et `/missions/complete`, au lieu d’un `SELECT DISTINCT missionKey`. Au-delà de 10 000 parties, les nouvelles missions validées sont silencieusement ignorées.
   - `server/pb_migrations/1764547200_comfort_collections.js:45` autorise 256 Kio × 3 = 768 Kio de JSON arbitraire non validé par joueur, sans rate limit spécifique ni purge des `mission_runs` abandonnés/rejetés.
 - **Impact concret** : sur un mini-serveur 458 Mio (binaire PocketBase 33 Mio + SQLite page cache + pool de VMs `goja`), des requêtes concurrentes sur des comptes actifs peuvent provoquer des pics GC/RAM jusqu’à l’OOM-kill, et une croissance non bornée de `data.db`.
 - **Correctif proposé** : remplacer `validatedMissionKeys` par une requête SQL `SELECT DISTINCT missionKey FROM mission_runs WHERE user = {:u} AND status = 'completed'` (via `app.db().newQuery(...)`) ; séparer les métadonnées légères (IDs de missions, prix/prérequis) des cartes ASCII et palettes RGB afin de diviser la taille de `economy.cjs` par ~5 ; ajouter un cron PocketBase de purge des `mission_runs` `abandoned`/`rejected` > 30 jours et fixer un `GOMEMLIMIT=320MiB` dans le lanceur systemd.
+- **Statut** : `[x] Traité` (`3b31462`) — requêtes SQL ciblées `SELECT DISTINCT missionKey` et `SELECT itemId` dans `server/pb_hooks/lib/server.cjs`, extraction de `src/economy/missionMeta.ts` et `catalogMeta.ts` réduisant `economy.cjs` de 2 251 LOC / 72 763 o à **832 LOC / 27 988 o (-61,5 %)**, cron de purge nocturne `server/pb_hooks/maintenance.pb.js` (> 30 j), `GOMEMLIMIT=320MiB` par défaut dans `server/pocketbase.sh` + tests de parité/taille et test en conditions réelles sur PocketBase 0.40.6.
 - **Effort** : M · **Risque de régression** : faible.
 
-#### M11. UX & ergonomie : troncatures abusives, cibles tactiles < 44 px et signaux cassés [UX & Accessibilité]
+#### [x] M11. UX & ergonomie : troncatures abusives, cibles tactiles < 44 px et signaux cassés [UX & Accessibilité] — `71db264`
 - **Constat** :
   - **Troncatures (`truncate`) sur contenus critiques** : titre `<h1>` héro (`src/pages/HomePage.tsx:149`), `<h1>` de toutes les pages (`src/layouts/PageLayout.tsx:82`), titres et sous-titres de modales (`src/layouts/ModalLayout.tsx:130, 137`), bandeau d’erreur/statut de la boutique (`src/pages/ShopPage.tsx:163`, coupe les messages d’erreur serveur sur mobile), raisons de verrouillage (`src/pages/ShopPage.tsx:270`), pied PWA (`src/router/AppLayouts.tsx:97`).
   - **Cibles tactiles sous le standard 44 px déclaré dans `tokens.css:81`** : `.sh-btn--sm` est à `40px` (`src/styles/controls.css:196`) ; contrôles de zoom à `40×38px` (`src/components/Board.tsx:571, 585, 602`) ; bouton Détails à `36px` (`Board.tsx:544`) ; réduction tutoriel à `32px` (`src/components/TacticalPrompts.tsx:218`) ; liens du fil d’Ariane à `32px` (`PageLayout.tsx:54`).
@@ -176,6 +186,7 @@
   - **Sons manquants** : `src/hooks/useAudio.ts:81-192` n’implémente pas les `SoundId` `'CANNON'`, `'EXPLOSION'` et `'PSI'` émis par `combat.ts:600, 678` et `engine.ts:774, 814` (tous muets), ne persiste pas l’état muet et ne coupe pas la musique quand l’onglet est masqué.
 - **Impact concret** : sur mobile 360–390 px, erreurs de boutique illisibles, titres tronqués, clics ratés sur les boutons de zoom/tuto, armes lourdes et pouvoirs psychiques sans retour sonore.
 - **Correctif proposé** : retirer `truncate` sur les `<h1>`/`<h2>` et bandeaux d’erreur (autoriser le retour à la ligne `line-clamp-2` max ou wrap libre), passer `.sh-btn--sm` et les contrôles plateau à `min-h-[44px]`, restaurer `:focus-visible`, ajouter `a[data-tooltip]` dans `ButtonTooltips.tsx:63`, implémenter `CANNON`/`EXPLOSION`/`PSI` dans `useAudio.ts` + pause audio sur `!docVisible`.
+- **Statut** : `[x] Traité` (`71db264`) — `truncate` retiré des `<h1>`/`<h2>` et bandeaux critiques, cibles tactiles relevées à >= 44 px (`.sh-btn--sm`, zoom, Détails, tutoriel, fil d'Ariane), `:focus-visible` restauré (`RootLayout`, `AccountSection`), `a[data-tooltip]` activé (`ButtonTooltips.tsx`), sons `CANNON`/`EXPLOSION`/`PSI` implémentés + persistance muet + coupure sur onglet masqué (`useAudio.ts`) + tests.
 - **Effort** : S · **Risque de régression** : faible.
 
 ---
