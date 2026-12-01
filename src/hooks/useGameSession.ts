@@ -1,0 +1,632 @@
+import {
+  createContext,
+  createElement,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ROUTES } from '../domain/routes';
+import { getActionableDoorsForMarine, getSelectedMarine, type ActionableDoor } from '../game/board';
+import { createInitialState } from '../game/engine';
+import { getMissionByIndex, getProceduralMission } from '../game/missions';
+import { RULES } from '../game/rules';
+import { getPurchasedLoadoutIds } from '../game/shop';
+import {
+  TUTORIAL_MISSIONS,
+  getNextTutorialMission,
+  getTutorialMissionByStep,
+} from '../game/tutorial';
+import type { GameAction, GameState, LoadoutId, MissionDef } from '../game/types';
+import { getUnlockedLoadoutList } from '../game/unlocks';
+import { getTerminatorConfig, getTerminatorNamesByCode } from '../paint/storage';
+import { getMarineLoadoutId } from '../paint/terminatorSvg';
+import type { VisualTimeline } from '../render/effects';
+import { makeTerminatorLoadoutVariantKey } from '../render/sprites';
+import { getMissionProgressKey } from '../utils/progression';
+import { clearSavedGame, saveGame } from '../utils/savegame';
+import { canUndo as storeCanUndo, createStore, storeReducer } from './gameStore';
+import { useEconomy } from './useEconomyContext';
+import { usePreferences } from './usePreferencesContext';
+import { useUiOverlay, writeOnboardingSeen } from './useUiOverlayContext';
+
+const END_TURN_CONFIRM_MS = 3000;
+const AUTOSAVE_DEBOUNCE_MS = 400;
+
+function newGameSeed(): number {
+  try {
+    return crypto.getRandomValues(new Uint32Array(1))[0];
+  } catch {
+    return Math.floor(Math.random() * 0x100000000) >>> 0;
+  }
+}
+
+function remainingSquadAp(game: GameState): number {
+  return game.marines.reduce((acc, m) => acc + (m.alive ? m.ap : 0), 0);
+}
+
+export interface GameStateContextValue {
+  state: GameState;
+  visuals: VisualTimeline;
+  squadEditorMission: MissionDef;
+  terminatorVariantKeys: Readonly<Record<string, string | null>>;
+  showEndModal: boolean;
+  canReopenEndModal: boolean;
+  halted: boolean;
+  canUndo: boolean;
+  skippingAi: boolean;
+  doorPickerChoices: ActionableDoor[] | null;
+}
+
+export interface GameDispatchContextValue {
+  dispatch: (action: GameAction) => void;
+  undo: () => void;
+  skipAiTurn: () => void;
+  requestEndTurn: () => void;
+  requestToggleDoor: () => void;
+  openDoorPicker: (choices: ActionableDoor[]) => void;
+  closeDoorPicker: () => void;
+  selectDoorFromPicker: (doorKey: string) => void;
+  abandonMission: () => void;
+  startSelectedMission: (
+    missionIndex: number,
+    timerEnabled?: boolean,
+    mission?: MissionDef,
+    timerSeconds?: number,
+  ) => void;
+  replayMission: () => void;
+  startTutorialMission: (step?: number) => void;
+  startNextTutorialMission: () => void;
+  startNextProceduralMission: () => void;
+}
+
+const GameStateContext = createContext<GameStateContextValue | null>(null);
+const GameDispatchContext = createContext<GameDispatchContextValue | null>(null);
+
+export function GameSessionProvider({
+  initialSave,
+  children,
+}: {
+  initialSave: GameState | null;
+  children: ReactNode;
+}) {
+  const navigate = useNavigate();
+  const {
+    cleanPathname,
+    inGameRoute,
+    paused,
+    pausedRef,
+    setPaused,
+    endDismissed,
+    setEndDismissed,
+    paintTargetMission,
+    setPaintTargetMission,
+    paintReturnToRef,
+    notify,
+    flashBanner,
+    pingMarineLocator,
+  } = useUiOverlay();
+  const {
+    initAudio,
+    playSounds,
+    updateAmbientTension,
+    reducedMotion,
+    docVisible,
+    aiSpeed,
+    timerEnabled,
+    timerSeconds,
+    paintConfig,
+    squadLoadouts,
+    registerSessionBridge,
+  } = usePreferences();
+  const {
+    economyRef,
+    roleProgressionRef,
+    serverEconomyRef,
+    resetVictoryState,
+    recordVictory,
+  } = useEconomy();
+
+  const [store, rawDispatch] = useReducer(storeReducer, undefined, () =>
+    createStore(initialSave ?? createInitialState(0)),
+  );
+
+  const [skippingAi, setSkippingAi] = useState(false);
+  const [doorPickerChoices, setDoorPickerChoices] = useState<ActionableDoor[] | null>(null);
+  const endTurnConfirmUntilRef = useRef(0);
+  const victoryRecordedRef = useRef(false);
+  const prevSelectedMarineRef = useRef<string>(store.game.selectedMarineId);
+  const prevPhaseRef = useRef<string>(store.game.phase);
+  const prevTurnRef = useRef<number>(store.game.turn);
+
+  const gameRef = useRef(store.game);
+  useEffect(() => {
+    gameRef.current = store.game;
+  }, [store.game]);
+
+  // Pont léger vers PreferencesProvider pour appliquer les noms sans couplage circulaire
+  useEffect(() => {
+    registerSessionBridge({
+      applyNames: (namesByCode) => {
+        rawDispatch({
+          kind: 'GAME',
+          action: { type: 'APPLY_TERMINATOR_NAMES', namesByCode },
+          now: Date.now(),
+        });
+      },
+      isInPlay: () => gameRef.current.started && gameRef.current.phase !== 'GAMEOVER',
+    });
+  }, [registerSessionBridge]);
+
+  const isGameOverState = store.game.phase === 'GAMEOVER' && store.game.gameOver !== null;
+  const halted =
+    paused ||
+    cleanPathname !== ROUTES.game ||
+    (isGameOverState && !endDismissed) ||
+    !docVisible;
+
+  const launchMission = useCallback(
+    (
+      missionIndex: number,
+      useTimer?: boolean,
+      mission?: MissionDef,
+      seconds?: number,
+      options: { navigateToGame?: boolean; initAudioOnStart?: boolean } = {},
+    ) => {
+      if (options.initAudioOnStart) {
+        initAudio();
+        writeOnboardingSeen();
+      }
+      const targetMission = mission ?? getMissionByIndex(missionIndex);
+      victoryRecordedRef.current = false;
+      resetVictoryState();
+      serverEconomyRef.current.startMission(getMissionProgressKey(targetMission));
+      setEndDismissed(false);
+      setPaintTargetMission(null);
+      setPaused(false);
+      paintReturnToRef.current = null;
+      const effectiveTimerEnabled =
+        useTimer !== undefined ? useTimer : targetMission.isTutorial ? false : timerEnabled;
+      rawDispatch({
+        kind: 'GAME',
+        action: {
+          type: 'START_MISSION',
+          missionIndex,
+          timerEnabled: effectiveTimerEnabled,
+          mission,
+          customNames: getTerminatorNamesByCode(paintConfig),
+          customLoadouts: squadLoadouts ?? undefined,
+          unlockedLoadouts: getUnlockedLoadoutList(
+            roleProgressionRef.current,
+            getPurchasedLoadoutIds(economyRef.current),
+          ),
+          seed: newGameSeed(),
+          timerSeconds: seconds ?? timerSeconds,
+        },
+        now: Date.now(),
+      });
+      if (options.navigateToGame) {
+        navigate(ROUTES.game);
+      }
+    },
+    [
+      economyRef,
+      initAudio,
+      navigate,
+      paintConfig,
+      paintReturnToRef,
+      resetVictoryState,
+      roleProgressionRef,
+      serverEconomyRef,
+      setEndDismissed,
+      setPaintTargetMission,
+      setPaused,
+      squadLoadouts,
+      timerEnabled,
+      timerSeconds,
+    ],
+  );
+
+  // Auto-déploiement en cas d'accès direct sur /jeu (ou sous-route /jeu/*) sans partie démarrée
+  const autoStartTriggeredRef = useRef(false);
+  useEffect(() => {
+    if (!inGameRoute) {
+      autoStartTriggeredRef.current = false;
+      return;
+    }
+    if (store.game.started || store.game.phase !== 'MENU') return;
+    if (autoStartTriggeredRef.current) return;
+    autoStartTriggeredRef.current = true;
+    launchMission(store.game.missionIndex, timerEnabled, undefined, timerSeconds);
+  }, [
+    inGameRoute,
+    store.game.started,
+    store.game.phase,
+    store.game.missionIndex,
+    timerEnabled,
+    timerSeconds,
+    launchMission,
+  ]);
+
+  // Vérification du jeton serveur au rechargement d'une partie sauvegardée (> 3 h ou absent)
+  const resumedTokenCheckedRef = useRef(false);
+  useEffect(() => {
+    if (!inGameRoute || resumedTokenCheckedRef.current) return;
+    if (!initialSave || !initialSave.started || initialSave.phase === 'GAMEOVER') return;
+    resumedTokenCheckedRef.current = true;
+    const check = serverEconomyRef.current.inspectResumedRun(
+      getMissionProgressKey(initialSave.mission),
+    );
+    if ((check.status === 'expired' || check.status === 'missing') && check.note) {
+      notify(`⏱ ${check.note}`, 'warning');
+    }
+  }, [inGameRoute, initialSave, notify, serverEconomyRef]);
+
+  // Signature stable (code + équipement) : ne change jamais lors d'un déplacement ou d'une dépense de PA (M4)
+  const squadLoadoutSignature = store.game.marines
+    .map((m) => `${m.code}:${getMarineLoadoutId(m)}`)
+    .join('|');
+
+  const terminatorVariantKeys = useMemo<Readonly<Record<string, string | null>>>(() => {
+    const keys: Record<string, string | null> = {};
+    if (!squadLoadoutSignature) return keys;
+    for (const pair of squadLoadoutSignature.split('|')) {
+      const sep = pair.indexOf(':');
+      if (sep <= 0) continue;
+      const code = pair.slice(0, sep);
+      const loadout = pair.slice(sep + 1) as LoadoutId;
+      const palette = getTerminatorConfig(paintConfig, code).palette;
+      keys[code] = makeTerminatorLoadoutVariantKey(loadout, palette);
+    }
+    return keys;
+  }, [paintConfig, squadLoadoutSignature]);
+
+  useEffect(() => {
+    const prevId = prevSelectedMarineRef.current;
+    const nextId = store.game.selectedMarineId;
+    prevSelectedMarineRef.current = nextId;
+    if (
+      prevId !== nextId &&
+      store.game.started &&
+      store.game.phase !== 'GAMEOVER' &&
+      store.game.phase !== 'MENU'
+    ) {
+      pingMarineLocator(nextId);
+    }
+  }, [store.game.selectedMarineId, store.game.started, store.game.phase, pingMarineLocator]);
+
+  useEffect(() => {
+    if (initialSave) {
+      notify(`💾 Partie reprise : ${initialSave.mission.code}, tour ${initialSave.turn}.`, 'success');
+    }
+  }, [initialSave, notify]);
+
+  useEffect(() => {
+    if (store.eventSeq === 0) return;
+    if (store.lastSounds.length > 0) {
+      playSounds(store.lastSounds);
+    }
+    if (store.lastToast) {
+      notify(store.lastToast, store.lastToastTone);
+    }
+  }, [
+    store.eventSeq,
+    store.lastSounds,
+    store.lastToast,
+    store.lastToastTone,
+    playSounds,
+    notify,
+  ]);
+
+  useEffect(() => {
+    const prevPhase = prevPhaseRef.current;
+    const prevTurn = prevTurnRef.current;
+    const { phase, turn, cp, started } = store.game;
+    prevPhaseRef.current = phase;
+    prevTurnRef.current = turn;
+    if (!started) return;
+
+    if (phase === 'MARINES' && (prevPhase !== 'MARINES' || prevTurn !== turn)) {
+      flashBanner(
+        `TOUR ${turn} — BLOOD ANGELS`,
+        `${RULES.marineAp} PA par Terminator · +${cp} PC de Commandement`,
+        'marines',
+      );
+    } else if (phase === 'STEALERS' && prevPhase !== 'STEALERS') {
+      flashBanner('PHASE GENESTEALER', 'Les Xenos progressent dans les coursives…', 'stealers');
+    }
+  }, [store.game, flashBanner]);
+
+  useEffect(() => {
+    if (store.game.phase !== 'STEALERS') setSkippingAi(false);
+  }, [store.game.phase]);
+
+  const visibleStealers =
+    store.game.started && store.game.phase !== 'GAMEOVER'
+      ? store.game.stealers.filter((s) => s.alive).length
+      : 0;
+  useEffect(() => {
+    updateAmbientTension(visibleStealers, reducedMotion);
+  }, [visibleStealers, reducedMotion, updateAmbientTension]);
+
+  // Enregistrement de victoire (progression + économie)
+  useEffect(() => {
+    if (store.game.phase !== 'GAMEOVER') {
+      victoryRecordedRef.current = false;
+      return;
+    }
+    if (!store.game.gameOver?.victory || victoryRecordedRef.current) return;
+    victoryRecordedRef.current = true;
+    recordVictory({
+      mission: store.game.mission,
+      turns: store.game.turn,
+      kills: store.game.kills,
+      marinesAlive: store.game.marines.filter((m) => m.alive).length,
+      squadTotal: store.game.marines.length || 5,
+    });
+  }, [store.game, recordVictory]);
+
+  // Sauvegarde automatique debouncée
+  useEffect(() => {
+    if (!store.game.started) return;
+    const id = window.setTimeout(() => saveGame(store.game), AUTOSAVE_DEBOUNCE_MS);
+    return () => window.clearTimeout(id);
+  }, [store.game]);
+  useEffect(() => {
+    const flush = () => {
+      if (gameRef.current.started) saveGame(gameRef.current);
+    };
+    window.addEventListener('pagehide', flush);
+    return () => window.removeEventListener('pagehide', flush);
+  }, []);
+
+  // Sablier du tour Marine
+  useEffect(() => {
+    if (store.game.phase !== 'MARINES' || !store.game.timerEnabled || halted) return;
+    if (store.game.placement) return;
+    const id = window.setInterval(() => {
+      rawDispatch({ kind: 'GAME', action: { type: 'TICK_TIMER' }, now: Date.now() });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [store.game.phase, store.game.timerEnabled, store.game.placement, halted]);
+
+  // Boucle pas-à-pas de la phase IA Genestealer
+  useEffect(() => {
+    if (store.game.phase !== 'STEALERS' || !store.game.ai || halted) return;
+    if (store.game.reaction || store.game.placement) return;
+    const delay = skippingAi ? 0 : Math.max(0, store.aiDelayMs) / aiSpeed;
+    const id = window.setTimeout(() => {
+      rawDispatch({ kind: 'STEP_AI', now: Date.now() });
+    }, delay);
+    return () => window.clearTimeout(id);
+  }, [
+    store.game.phase,
+    store.game.ai,
+    store.game.reaction,
+    store.game.placement,
+    store.eventSeq,
+    store.aiDelayMs,
+    halted,
+    aiSpeed,
+    skippingAi,
+  ]);
+
+  useEffect(() => {
+    setDoorPickerChoices(null);
+  }, [store.game]);
+
+  const dispatch = useCallback(
+    (action: GameAction) => {
+      initAudio();
+      if (pausedRef.current && action.type !== 'TOGGLE_ENEMY_RANGE') {
+        notify('⏸ Jeu en pause — appuyez sur P pour reprendre.', 'info');
+        return;
+      }
+      if (action.type !== 'END_MARINE_TURN') endTurnConfirmUntilRef.current = 0;
+      rawDispatch({ kind: 'GAME', action, now: Date.now() });
+    },
+    [initAudio, notify, pausedRef],
+  );
+
+  const undo = useCallback(() => {
+    if (pausedRef.current) return;
+    rawDispatch({ kind: 'UNDO' });
+  }, [pausedRef]);
+
+  const skipAiTurn = useCallback(() => setSkippingAi(true), []);
+
+  const openDoorPicker = useCallback((choices: ActionableDoor[]) => {
+    setDoorPickerChoices(choices.length > 0 ? choices : null);
+  }, []);
+
+  const closeDoorPicker = useCallback(() => {
+    setDoorPickerChoices(null);
+  }, []);
+
+  const selectDoorFromPicker = useCallback(
+    (doorKey: string) => {
+      setDoorPickerChoices(null);
+      dispatch({ type: 'TOGGLE_DOOR', doorKey });
+    },
+    [dispatch],
+  );
+
+  const requestToggleDoor = useCallback(() => {
+    const game = gameRef.current;
+    const sel = getSelectedMarine(game);
+    const doors = getActionableDoorsForMarine(game, sel);
+    if (doors.length > 1) {
+      setDoorPickerChoices(doors);
+      return;
+    }
+    setDoorPickerChoices(null);
+    dispatch({ type: 'TOGGLE_DOOR', doorKey: doors.length === 1 ? doors[0].key : null });
+  }, [dispatch]);
+
+  const requestEndTurn = useCallback(() => {
+    const game = gameRef.current;
+    if (game.phase !== 'MARINES' || game.isAnimating) return;
+    const now = Date.now();
+    const ap = remainingSquadAp(game);
+    if (ap > 0 && now > endTurnConfirmUntilRef.current) {
+      endTurnConfirmUntilRef.current = now + END_TURN_CONFIRM_MS;
+      notify(`Il reste ${ap} PA à l'escouade — confirmez pour terminer le tour.`, 'warning');
+      return;
+    }
+    endTurnConfirmUntilRef.current = 0;
+    dispatch({ type: 'END_MARINE_TURN' });
+  }, [dispatch, notify]);
+
+  const abandonMission = useCallback(() => {
+    const game = gameRef.current;
+    if (!game.started || game.phase === 'GAMEOVER') return;
+    if (!window.confirm('Abandonner la mission en cours ? Elle sera comptée comme une défaite.')) {
+      return;
+    }
+    setPaused(false);
+    rawDispatch({ kind: 'GAME', action: { type: 'ABANDON_MISSION' }, now: Date.now() });
+    clearSavedGame();
+  }, [setPaused]);
+
+  const startSelectedMission = useCallback(
+    (missionIndex: number, useTimer?: boolean, mission?: MissionDef, seconds?: number) => {
+      launchMission(missionIndex, useTimer, mission, seconds, {
+        navigateToGame: true,
+        initAudioOnStart: true,
+      });
+    },
+    [launchMission],
+  );
+
+  const replayMission = useCallback(() => {
+    const game = gameRef.current;
+    startSelectedMission(
+      game.missionIndex,
+      game.timerEnabled,
+      game.mission.isProcedural || game.mission.isTutorial ? game.mission : undefined,
+      game.turnTimeLimit,
+    );
+  }, [startSelectedMission]);
+
+  const startTutorialMission = useCallback(
+    (step = 1) => {
+      const target = getTutorialMissionByStep(step) ?? TUTORIAL_MISSIONS[0];
+      startSelectedMission(0, false, target, timerSeconds);
+    },
+    [startSelectedMission, timerSeconds],
+  );
+
+  const startNextTutorialMission = useCallback(() => {
+    const game = gameRef.current;
+    const nextTuto = getNextTutorialMission(game.mission.id);
+    if (nextTuto) {
+      startSelectedMission(0, false, nextTuto, game.turnTimeLimit);
+      return;
+    }
+    const firstProc = getProceduralMission(1);
+    startSelectedMission(0, timerEnabled, firstProc, game.turnTimeLimit);
+  }, [startSelectedMission, timerEnabled]);
+
+  const startNextProceduralMission = useCallback(() => {
+    const game = gameRef.current;
+    const nextNumber =
+      game.mission.isProcedural && typeof game.mission.missionNumber === 'number'
+        ? game.mission.missionNumber + 1
+        : 1;
+    const nextMission = getProceduralMission(nextNumber);
+    startSelectedMission(nextNumber - 1, game.timerEnabled, nextMission, game.turnTimeLimit);
+  }, [startSelectedMission]);
+
+  const showEndModal = isGameOverState && !endDismissed;
+  const canReopenEndModal = isGameOverState && endDismissed;
+  const canUndo = storeCanUndo(store) && !paused;
+
+  const stateValue = useMemo<GameStateContextValue>(
+    () => ({
+      state: store.game,
+      visuals: store.visuals,
+      squadEditorMission: paintTargetMission ?? store.game.mission,
+      terminatorVariantKeys,
+      showEndModal,
+      canReopenEndModal,
+      halted,
+      canUndo,
+      skippingAi,
+      doorPickerChoices,
+    }),
+    [
+      store.game,
+      store.visuals,
+      paintTargetMission,
+      terminatorVariantKeys,
+      showEndModal,
+      canReopenEndModal,
+      halted,
+      canUndo,
+      skippingAi,
+      doorPickerChoices,
+    ],
+  );
+
+  const dispatchValue = useMemo<GameDispatchContextValue>(
+    () => ({
+      dispatch,
+      undo,
+      skipAiTurn,
+      requestEndTurn,
+      requestToggleDoor,
+      openDoorPicker,
+      closeDoorPicker,
+      selectDoorFromPicker,
+      abandonMission,
+      startSelectedMission,
+      replayMission,
+      startTutorialMission,
+      startNextTutorialMission,
+      startNextProceduralMission,
+    }),
+    [
+      dispatch,
+      undo,
+      skipAiTurn,
+      requestEndTurn,
+      requestToggleDoor,
+      openDoorPicker,
+      closeDoorPicker,
+      selectDoorFromPicker,
+      abandonMission,
+      startSelectedMission,
+      replayMission,
+      startTutorialMission,
+      startNextTutorialMission,
+      startNextProceduralMission,
+    ],
+  );
+
+  return createElement(
+    GameDispatchContext.Provider,
+    { value: dispatchValue },
+    createElement(GameStateContext.Provider, { value: stateValue }, children),
+  );
+}
+
+export function useGameState(): GameStateContextValue {
+  const ctx = useContext(GameStateContext);
+  if (!ctx) {
+    throw new Error('useGameState must be used inside <GameSessionProvider>');
+  }
+  return ctx;
+}
+
+export function useGameDispatch(): GameDispatchContextValue {
+  const ctx = useContext(GameDispatchContext);
+  if (!ctx) {
+    throw new Error('useGameDispatch must be used inside <GameSessionProvider>');
+  }
+  return ctx;
+}

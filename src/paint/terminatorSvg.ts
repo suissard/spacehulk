@@ -1,6 +1,6 @@
 import { composeUnitSpec, resolveLoadoutToUnitSpec } from '../game/catalog';
 import type { LoadoutId, Marine } from '../game/types';
-import { composeUnitSvg } from '../render/unitComposer';
+import { composeUnitSvg } from './unitComposer';
 import { DEFAULT_BLOOD_ANGELS_PALETTE, type PaintPalette } from './palette';
 import backpackAssaultCannonSvg from './terminatorParts/backpack-assault-cannon.svg?raw';
 import backpackFlamerSvg from './terminatorParts/backpack-flamer.svg?raw';

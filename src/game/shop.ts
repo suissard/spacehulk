@@ -2,12 +2,12 @@ import {
   mergePaletteWithDefaults,
   type ChapterPreset,
   type PaintPalette,
-} from '../paint/palette';
+} from '../domain/paintPalette';
 import {
   getCompletedLevelsCount,
   getMissionProgressKey,
   type ProgressionData,
-} from '../utils/progression';
+} from '../domain/progression';
 import { computeDifficultyProfile } from './generator';
 import { LOADOUT_CATALOG } from './squad';
 import type { LoadoutId, MissionDef } from './types';
@@ -519,55 +519,6 @@ export function parseEconomy(raw: string | null): EconomyData {
     };
   } catch {
     return createEmptyEconomy();
-  }
-}
-
-function getDefaultStorage(): Storage | null {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return null;
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
-
-export function loadEconomy(
-  storage: Pick<Storage, 'getItem'> | null | undefined = getDefaultStorage(),
-): EconomyData {
-  if (!storage) return createEmptyEconomy();
-  try {
-    return parseEconomy(storage.getItem(ECONOMY_STORAGE_KEY));
-  } catch {
-    return createEmptyEconomy();
-  }
-}
-
-export function saveEconomy(
-  data: EconomyData,
-  storage: Pick<Storage, 'setItem'> | null | undefined = getDefaultStorage(),
-): boolean {
-  if (!storage) return false;
-  try {
-    const cleanBalance = isFiniteNonNegInt(data.balance) ? Math.floor(data.balance) : 0;
-    const cleanTotal = Math.max(
-      cleanBalance,
-      isFiniteNonNegInt(data.totalEarned) ? Math.floor(data.totalEarned) : cleanBalance,
-    );
-    const cleanIds = Array.from(
-      new Set(data.purchasedIds.filter((id) => typeof id === 'string' && id in ITEM_BY_ID)),
-    );
-    storage.setItem(
-      ECONOMY_STORAGE_KEY,
-      JSON.stringify({
-        version: ECONOMY_SCHEMA_VERSION,
-        balance: cleanBalance,
-        totalEarned: cleanTotal,
-        purchasedIds: cleanIds,
-      }),
-    );
-    return true;
-  } catch {
-    return false;
   }
 }
 

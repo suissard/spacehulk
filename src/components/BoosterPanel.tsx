@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ActionButton } from './ActionButton';
 import { BOOSTERS, boosterWeights } from '../economy/rules';
 import { CURRENCY_SYMBOL, getShopItemById } from '../game/shop';
-import { useGame } from '../hooks/useGame';
+import { useEconomy } from '../hooks/useGame';
 import { formatCurrencyAmount } from '../utils/layoutStability';
 import type { BoosterResult } from '../net/economyApi';
 
@@ -27,7 +27,7 @@ function dropRate(
 
 /** Reliquaires : tirage aléatoire réalisé exclusivement par le serveur. */
 export function BoosterPanel({ canTransact, blockedReason }: BoosterPanelProps) {
-  const { economy, economyBusy, shopProgression, openBooster } = useGame();
+  const { economy, economyBusy, shopProgression, openBooster } = useEconomy();
   const [last, setLast] = useState<BoosterResult | null>(null);
   const validatedKeys = Object.keys(shopProgression.completed);
 

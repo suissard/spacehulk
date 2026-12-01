@@ -160,7 +160,7 @@ function computeDifficultyProfile(missionNumber) {
   };
 }
 
-// src/utils/progression.ts
+// src/domain/progression.ts
 var PROGRESSION_SCHEMA_VERSION = 1;
 function getTutorialProgressKey(tutorialId) {
   return `tuto:${tutorialId}`;

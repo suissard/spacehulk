@@ -3,7 +3,7 @@ import {
   getCompletedLevelsCount,
   getTutorialProgressKey,
   type ProgressionData,
-} from '../utils/progression';
+} from '../domain/progression';
 
 export interface RoleUnlockRule {
   loadoutId: LoadoutId;

@@ -5,6 +5,7 @@ import {
   recordMissionVictory,
   type ProgressionData,
 } from '../../utils/progression';
+import { loadEconomy, saveEconomy } from '../../storage/economyStorage';
 import {
   ECONOMY_SCHEMA_VERSION,
   ECONOMY_STORAGE_KEY,
@@ -20,10 +21,8 @@ import {
   getPurchasedWeaponFinishes,
   getShopItemById,
   getShopItemState,
-  loadEconomy,
   parseEconomy,
   purchaseShopItem,
-  saveEconomy,
   selectBuyableCount,
 } from '../shop';
 import { getNextRoleUnlock, getUnlockedLoadoutList, isLoadoutUnlocked } from '../unlocks';

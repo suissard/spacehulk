@@ -1,4 +1,4 @@
-import { useGame, type ToastTone } from '../hooks/useGame';
+import { useUiOverlay, type ToastTone } from '../hooks/useGame';
 
 const TONE_CLASSES: Record<ToastTone, string> = {
   info: 'bg-slate-900/95 border-[var(--amber-400)] text-[var(--amber-200)]',
@@ -8,7 +8,7 @@ const TONE_CLASSES: Record<ToastTone, string> = {
 };
 
 export function Toasts() {
-  const { toast } = useGame();
+  const { toast } = useUiOverlay();
 
   return (
     <div

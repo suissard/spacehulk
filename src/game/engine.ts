@@ -51,7 +51,7 @@ import {
 } from './combat';
 import { getMissionByIndex, SQUAD_TEMPLATES } from './missions';
 import { resolveSquadTemplates } from './squad';
-import { getDefaultTerminatorName, sanitizeTerminatorName } from '../paint/storage';
+import { sanitizeTerminatorName } from '../domain/naming';
 import {
   getMarineMoveOptions,
   getMeleeTargetForMarine,
@@ -310,10 +310,13 @@ export function applyTerminatorNames(
   if (state.marines.length === 0) return ok(state);
   return ok({
     ...state,
-    marines: state.marines.map((u) => ({
-      ...u,
-      name: sanitizeTerminatorName(namesByCode[u.code], getDefaultTerminatorName(u.code)),
-    })),
+    marines: state.marines.map((u) => {
+      const fallback = SQUAD_TEMPLATES.find((t) => t.code === u.code)?.name ?? u.name;
+      return {
+        ...u,
+        name: sanitizeTerminatorName(namesByCode[u.code], fallback),
+      };
+    }),
   });
 }
 

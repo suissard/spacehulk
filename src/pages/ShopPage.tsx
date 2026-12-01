@@ -9,7 +9,7 @@ import {
   type ShopItemDef,
 } from '../game/shop';
 import { BoosterPanel } from '../components/BoosterPanel';
-import { useGame } from '../hooks/useGame';
+import { useEconomy, usePreferences, useUiOverlay } from '../hooks/useGame';
 import { formatCurrencyAmount, formatTabularCounter } from '../utils/layoutStability';
 
 const CATEGORIES: readonly { id: ShopCategory; label: string; icon: string }[] = [
@@ -23,19 +23,10 @@ export interface ShopPageProps {
 }
 
 export function ShopPage({ inModal = false }: ShopPageProps) {
-  const {
-    closeShop,
-    openPaint,
-    economy,
-    economyMode,
-    economyBusy,
-    shopProgression: progression,
-    buyShopItem,
-    equipChapterToSquad,
-    equipWeaponFinishToSquad,
-    shopCategory,
-    setShopCategory,
-  } = useGame();
+  const { closeShop, openPaint, shopCategory, setShopCategory } = useUiOverlay();
+  const { economy, economyMode, economyBusy, shopProgression: progression, buyShopItem } =
+    useEconomy();
+  const { equipChapterToSquad, equipWeaponFinishToSquad } = usePreferences();
 
   const [confirmItem, setConfirmItem] = useState<ShopItemDef | null>(null);
   const [feedback, setFeedback] = useState<{

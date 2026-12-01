@@ -11,7 +11,7 @@ import {
 import { TUTORIAL_MISSIONS } from '../game/tutorial';
 import { ROLE_UNLOCK_SCHEDULE } from '../game/unlocks';
 import { useGame } from '../hooks/useGame';
-import { ROUTES } from '../router/routes';
+import { ROUTES } from '../domain/routes';
 import { formatCurrencyAmount, formatTabularCounter } from '../utils/layoutStability';
 import {
   getCompletedLevelsCount,

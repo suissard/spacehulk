@@ -8,7 +8,12 @@ import { MobileControls } from '../components/MobileControls';
 import { SquadBar } from '../components/SquadBar';
 import { TerminatorLocatorOverlay } from '../components/TerminatorLocatorOverlay';
 import { CURRENCY_NAME, selectBuyableCount } from '../game/shop';
-import { useGame } from '../hooks/useGame';
+import {
+  useEconomy,
+  useGameDispatch,
+  useGameState,
+  useUiOverlay,
+} from '../hooks/useGame';
 import { useKeyboard } from '../hooks/useKeyboard';
 import { GameLayout, ModalLayout, PageLayout, RootLayout, type RootNavItem } from '../layouts';
 import { usePwa } from '../pwa/usePwa';
@@ -16,7 +21,8 @@ import { formatCurrencyAmount } from '../utils/layoutStability';
 import { ROUTES, resolveRouteMeta } from './routes';
 
 export function AppRootLayout() {
-  const { economy, economyMode, shopProgression, notify } = useGame();
+  const { economy, economyMode, shopProgression } = useEconomy();
+  const { notify } = useUiOverlay();
   const {
     isStandalone,
     isOnline,
@@ -142,7 +148,8 @@ export function AppRootLayout() {
 
 export function AppPageLayout() {
   const location = useLocation();
-  const { state, resumeGame } = useGame();
+  const { state } = useGameState();
+  const { resumeGame } = useUiOverlay();
   const meta = resolveRouteMeta(location.pathname);
   const hasActiveGame = state.started && state.phase !== 'GAMEOVER';
 
@@ -177,18 +184,16 @@ export function AppPageLayout() {
 
 export function AppGameLayout() {
   const location = useLocation();
+  const { state, showEndModal, doorPickerChoices } = useGameState();
   const {
-    state,
     dispatch,
-    showEndModal,
-    doorPickerChoices,
     undo,
-    togglePause,
     requestEndTurn,
     requestToggleDoor,
     selectDoorFromPicker,
     closeDoorPicker,
-  } = useGame();
+  } = useGameDispatch();
+  const { togglePause } = useUiOverlay();
 
   const cleanPath =
     location.pathname.length > 1 ? location.pathname.replace(/\/+$/, '') : location.pathname || '/';
