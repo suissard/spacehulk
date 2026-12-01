@@ -146,7 +146,7 @@ export function HomePage() {
             <h1
               id="home-next-mission-title"
               title={`${nextMission.code} — ${nextMission.title}`}
-              className="font-orbitron text-base sm:text-xl font-black text-[var(--text-primary)] truncate"
+              className="font-orbitron text-base sm:text-xl font-black text-[var(--text-primary)] leading-tight break-words"
             >
               {nextMission.code} — {nextMission.title}
             </h1>

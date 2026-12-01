@@ -10,9 +10,13 @@ interface ActiveTooltip {
   layout: TooltipLayout;
 }
 
+/** Sélecteur CSS des éléments interactifs éligibles aux tooltips globaux. */
+export const TOOLTIP_TARGET_SELECTOR =
+  'button[data-tooltip], a[data-tooltip], [role="button"][data-tooltip]';
+
 /**
  * Couche globale affichant un tooltip rapide et lisible au survol ou au focus clavier
- * de tout bouton portant l'attribut `data-tooltip`.
+ * de tout bouton ou lien portant l'attribut `data-tooltip`.
  */
 export function ButtonTooltips() {
   const [tip, setTip] = useState<ActiveTooltip | null>(null);
@@ -60,7 +64,7 @@ export function ButtonTooltips() {
 
     const findTooltipButton = (target: EventTarget | null): HTMLElement | null => {
       if (!(target instanceof Element)) return null;
-      return target.closest<HTMLElement>('button[data-tooltip], [role="button"][data-tooltip]');
+      return target.closest<HTMLElement>(TOOLTIP_TARGET_SELECTOR);
     };
 
     const onMouseOver = (e: MouseEvent) => {

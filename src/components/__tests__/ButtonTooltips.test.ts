@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { computeTooltipPosition } from '../../utils/uxHelpers';
+import { TOOLTIP_TARGET_SELECTOR } from '../ButtonTooltips';
 
 describe('ButtonTooltips positioning', () => {
+  it('targets buttons, links and role=button elements with data-tooltip (M11)', () => {
+    expect(TOOLTIP_TARGET_SELECTOR).toContain('button[data-tooltip]');
+    expect(TOOLTIP_TARGET_SELECTOR).toContain('a[data-tooltip]');
+    expect(TOOLTIP_TARGET_SELECTOR).toContain('[role="button"][data-tooltip]');
+  });
+
   it('places tooltip below a top HUD button and clamps horizontally within viewport edges', () => {
     const leftEdge = computeTooltipPosition(
       { left: 4, right: 48, top: 8, bottom: 52, width: 44 },

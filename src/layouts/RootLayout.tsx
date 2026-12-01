@@ -50,7 +50,7 @@ export function RootLayout({
         <div className="mx-auto w-full max-w-5xl px-3 sm:px-5 min-h-[56px] py-1.5 flex items-center justify-between gap-2">
           <Link
             to={brandTo}
-            className="flex items-center gap-2.5 min-w-0 rounded-lg focus-visible:outline-none group"
+            className="flex items-center gap-2.5 min-w-0 rounded-lg group"
           >
             <span
               aria-hidden="true"

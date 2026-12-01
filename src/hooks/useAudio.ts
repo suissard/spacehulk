@@ -4,9 +4,220 @@ import type { SoundId } from '../game/types';
 
 type ToneModule = typeof import('tone');
 
+export const AUDIO_ENABLED_STORAGE_KEY = 'spacehulk_audio_enabled_v1';
+
+export function loadAudioEnabled(): boolean {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return true;
+    const raw = window.localStorage.getItem(AUDIO_ENABLED_STORAGE_KEY);
+    if (raw === 'false' || raw === '0') return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+export function saveAudioEnabled(enabled: boolean): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(AUDIO_ENABLED_STORAGE_KEY, enabled ? 'true' : 'false');
+  } catch {
+    // Stockage indisponible (navigation privée / quota)
+  }
+}
+
+export function playToneSound(Tone: ToneModule, sound: SoundId): void {
+  const schedule = (fn: () => void, ms: number) => {
+    if (typeof window !== 'undefined') {
+      window.setTimeout(fn, ms);
+    } else {
+      setTimeout(fn, ms);
+    }
+  };
+
+  switch (sound) {
+    case 'PING': {
+      const synth = new Tone.Synth({
+        oscillator: { type: 'sine' },
+        envelope: { attack: 0.005, decay: 0.14, sustain: 0, release: 0.08 },
+      }).toDestination();
+      synth.volume.value = -14;
+      synth.triggerAttackRelease('C6', '16n');
+      schedule(() => synth.dispose(), 400);
+      break;
+    }
+    case 'STEP': {
+      const synth = new Tone.MembraneSynth({
+        pitchDecay: 0.04,
+        octaves: 2,
+        envelope: { attack: 0.005, decay: 0.08, sustain: 0 },
+      }).toDestination();
+      synth.volume.value = -14;
+      synth.triggerAttackRelease('C2', '32n');
+      schedule(() => synth.dispose(), 300);
+      break;
+    }
+    case 'DOOR': {
+      const synth = new Tone.NoiseSynth({
+        noise: { type: 'brown' },
+        envelope: { attack: 0.02, decay: 0.22, sustain: 0 },
+      }).toDestination();
+      synth.volume.value = -12;
+      synth.triggerAttackRelease('8n');
+      schedule(() => synth.dispose(), 500);
+      break;
+    }
+    case 'BOLTER': {
+      const synth = new Tone.NoiseSynth({
+        noise: { type: 'white' },
+        envelope: { attack: 0.002, decay: 0.1, sustain: 0 },
+      }).toDestination();
+      synth.volume.value = -10;
+      synth.triggerAttackRelease('16n');
+      schedule(() => {
+        try {
+          synth.triggerAttackRelease('16n');
+        } catch {
+          // ignore si déjà libéré
+        }
+      }, 75);
+      schedule(() => synth.dispose(), 450);
+      break;
+    }
+    case 'CANNON': {
+      const burst = new Tone.NoiseSynth({
+        noise: { type: 'pink' },
+        envelope: { attack: 0.002, decay: 0.09, sustain: 0 },
+      }).toDestination();
+      const thump = new Tone.MembraneSynth({
+        pitchDecay: 0.05,
+        octaves: 3,
+        envelope: { attack: 0.002, decay: 0.11, sustain: 0 },
+      }).toDestination();
+      burst.volume.value = -9;
+      thump.volume.value = -10;
+      const fireShot = () => {
+        try {
+          burst.triggerAttackRelease('16n');
+          thump.triggerAttackRelease('G1', '32n');
+        } catch {
+          // ignore si déjà libéré
+        }
+      };
+      fireShot();
+      schedule(fireShot, 65);
+      schedule(fireShot, 130);
+      schedule(() => {
+        burst.dispose();
+        thump.dispose();
+      }, 600);
+      break;
+    }
+    case 'EXPLOSION': {
+      const boom = new Tone.MembraneSynth({
+        pitchDecay: 0.18,
+        octaves: 5,
+        envelope: { attack: 0.005, decay: 0.48, sustain: 0.05, release: 0.25 },
+      }).toDestination();
+      const blast = new Tone.NoiseSynth({
+        noise: { type: 'brown' },
+        envelope: { attack: 0.008, decay: 0.55, sustain: 0.06, release: 0.25 },
+      }).toDestination();
+      boom.volume.value = -8;
+      blast.volume.value = -8;
+      boom.triggerAttackRelease('C1', '4n');
+      blast.triggerAttackRelease('4n');
+      schedule(() => {
+        boom.dispose();
+        blast.dispose();
+      }, 1100);
+      break;
+    }
+    case 'PSI': {
+      const synth = new Tone.FMSynth({
+        modulationIndex: 14,
+        harmonicity: 3.5,
+        oscillator: { type: 'sine' },
+        envelope: { attack: 0.03, decay: 0.36, sustain: 0.1, release: 0.24 },
+      }).toDestination();
+      synth.volume.value = -12;
+      synth.triggerAttackRelease('A4', '4n');
+      synth.frequency.rampTo('E6', 0.35);
+      schedule(() => synth.dispose(), 850);
+      break;
+    }
+    case 'FLAMER': {
+      const synth = new Tone.NoiseSynth({
+        noise: { type: 'pink' },
+        envelope: { attack: 0.05, decay: 0.45, sustain: 0.1, release: 0.2 },
+      }).toDestination();
+      synth.volume.value = -10;
+      synth.triggerAttackRelease('4n');
+      schedule(() => synth.dispose(), 900);
+      break;
+    }
+    case 'JAM': {
+      const synth = new Tone.MetalSynth({
+        envelope: { attack: 0.001, decay: 0.12, release: 0.05 },
+        harmonicity: 5.1,
+        modulationIndex: 20,
+      }).toDestination();
+      synth.volume.value = -12;
+      synth.triggerAttackRelease(240, '16n');
+      schedule(() => synth.dispose(), 400);
+      break;
+    }
+    case 'MELEE': {
+      const synth = new Tone.MetalSynth({
+        envelope: { attack: 0.005, decay: 0.18, release: 0.08 },
+      }).toDestination();
+      synth.volume.value = -12;
+      synth.triggerAttackRelease(180, '8n');
+      schedule(() => synth.dispose(), 500);
+      break;
+    }
+    case 'SCREECH': {
+      const synth = new Tone.FMSynth({
+        modulationIndex: 18,
+        harmonicity: 2.3,
+        envelope: { attack: 0.01, decay: 0.34, sustain: 0.05, release: 0.14 },
+      }).toDestination();
+      synth.volume.value = -13;
+      synth.triggerAttackRelease('C6', '8n');
+      synth.frequency.rampTo('E5', 0.28);
+      schedule(() => synth.dispose(), 600);
+      break;
+    }
+    case 'RICOCHET': {
+      const synth = new Tone.MetalSynth({
+        envelope: { attack: 0.001, decay: 0.09, release: 0.04 },
+        harmonicity: 6.4,
+        modulationIndex: 28,
+        octaves: 1.4,
+        resonance: 3400,
+      }).toDestination();
+      synth.volume.value = -15;
+      synth.triggerAttackRelease(1220, '32n');
+      schedule(() => {
+        try {
+          synth.triggerAttackRelease(1620, '32n');
+        } catch {
+          // ignore si déjà libéré
+        }
+      }, 70);
+      schedule(() => synth.dispose(), 420);
+      break;
+    }
+    default: {
+      const _exhaustive: never = sound;
+      void _exhaustive;
+    }
+  }
+}
+
 export function useAudio() {
-  const [enabled, setEnabled] = useState(true);
-  const enabledRef = useRef(true);
+  const [enabled, setEnabled] = useState<boolean>(() => loadAudioEnabled());
+  const enabledRef = useRef(enabled);
   const toneRef = useRef<ToneModule | null>(null);
   const loadingRef = useRef<Promise<ToneModule | null> | null>(null);
   const ambientRef = useRef<AmbientMusicEngine | null>(null);
@@ -22,7 +233,8 @@ export function useAudio() {
         tensionRef.current.stealers,
         tensionRef.current.reducedMotion,
       );
-      ambientRef.current.setMuted(!enabledRef.current);
+      const hidden = typeof document !== 'undefined' && document.hidden;
+      ambientRef.current.setMuted(!enabledRef.current || hidden);
       ambientRef.current.start();
     }
   }, []);
@@ -47,6 +259,7 @@ export function useAudio() {
 
   const initAudio = useCallback(() => {
     if (!enabledRef.current) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
     void ensureTone().then((Tone) => {
       if (Tone) {
         Tone.start()
@@ -66,6 +279,18 @@ export function useAudio() {
   }, []);
 
   useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const onVisibilityChange = () => {
+      if (!ambientRef.current) return;
+      ambientRef.current.setMuted(!enabledRef.current || document.hidden);
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
+
+  useEffect(() => {
     return () => {
       ambientRef.current?.dispose();
       ambientRef.current = null;
@@ -75,121 +300,12 @@ export function useAudio() {
   const playSound = useCallback(
     (sound: SoundId) => {
       if (!enabledRef.current) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
       void ensureTone().then((Tone) => {
         if (!Tone || !enabledRef.current) return;
+        if (typeof document !== 'undefined' && document.hidden) return;
         try {
-          switch (sound) {
-            case 'PING': {
-              const synth = new Tone.Synth({
-                oscillator: { type: 'sine' },
-                envelope: { attack: 0.005, decay: 0.14, sustain: 0, release: 0.08 },
-              }).toDestination();
-              synth.volume.value = -14;
-              synth.triggerAttackRelease('C6', '16n');
-              window.setTimeout(() => synth.dispose(), 400);
-              break;
-            }
-            case 'STEP': {
-              const synth = new Tone.MembraneSynth({
-                pitchDecay: 0.04,
-                octaves: 2,
-                envelope: { attack: 0.005, decay: 0.08, sustain: 0 },
-              }).toDestination();
-              synth.volume.value = -14;
-              synth.triggerAttackRelease('C2', '32n');
-              window.setTimeout(() => synth.dispose(), 300);
-              break;
-            }
-            case 'DOOR': {
-              const synth = new Tone.NoiseSynth({
-                noise: { type: 'brown' },
-                envelope: { attack: 0.02, decay: 0.22, sustain: 0 },
-              }).toDestination();
-              synth.volume.value = -12;
-              synth.triggerAttackRelease('8n');
-              window.setTimeout(() => synth.dispose(), 500);
-              break;
-            }
-            case 'BOLTER': {
-              const synth = new Tone.NoiseSynth({
-                noise: { type: 'white' },
-                envelope: { attack: 0.002, decay: 0.1, sustain: 0 },
-              }).toDestination();
-              synth.volume.value = -10;
-              synth.triggerAttackRelease('16n');
-              window.setTimeout(() => {
-                try {
-                  synth.triggerAttackRelease('16n');
-                } catch {
-                  // ignore si déjà libéré
-                }
-              }, 75);
-              window.setTimeout(() => synth.dispose(), 450);
-              break;
-            }
-            case 'FLAMER': {
-              const synth = new Tone.NoiseSynth({
-                noise: { type: 'pink' },
-                envelope: { attack: 0.05, decay: 0.45, sustain: 0.1, release: 0.2 },
-              }).toDestination();
-              synth.volume.value = -10;
-              synth.triggerAttackRelease('4n');
-              window.setTimeout(() => synth.dispose(), 900);
-              break;
-            }
-            case 'JAM': {
-              const synth = new Tone.MetalSynth({
-                envelope: { attack: 0.001, decay: 0.12, release: 0.05 },
-                harmonicity: 5.1,
-                modulationIndex: 20,
-              }).toDestination();
-              synth.volume.value = -12;
-              synth.triggerAttackRelease(240, '16n');
-              window.setTimeout(() => synth.dispose(), 400);
-              break;
-            }
-            case 'MELEE': {
-              const synth = new Tone.MetalSynth({
-                envelope: { attack: 0.005, decay: 0.18, release: 0.08 },
-              }).toDestination();
-              synth.volume.value = -12;
-              synth.triggerAttackRelease(180, '8n');
-              window.setTimeout(() => synth.dispose(), 500);
-              break;
-            }
-            case 'SCREECH': {
-              const synth = new Tone.FMSynth({
-                modulationIndex: 18,
-                harmonicity: 2.3,
-                envelope: { attack: 0.01, decay: 0.34, sustain: 0.05, release: 0.14 },
-              }).toDestination();
-              synth.volume.value = -13;
-              synth.triggerAttackRelease('C6', '8n');
-              synth.frequency.rampTo('E5', 0.28);
-              window.setTimeout(() => synth.dispose(), 600);
-              break;
-            }
-            case 'RICOCHET': {
-              const synth = new Tone.MetalSynth({
-                envelope: { attack: 0.001, decay: 0.09, release: 0.04 },
-                harmonicity: 6.4,
-                modulationIndex: 28,
-                octaves: 1.4,
-                resonance: 3400,
-              }).toDestination();
-              synth.volume.value = -15;
-              synth.triggerAttackRelease(1220, '32n');
-              window.setTimeout(() => {
-                try {
-                  synth.triggerAttackRelease(1620, '32n');
-                } catch {
-                  // ignore si déjà libéré
-                }
-              }, 70);
-              window.setTimeout(() => synth.dispose(), 420);
-              break;
-            }
-          }
+          playToneSound(Tone, sound);
         } catch {
           // Sécurité mobile / contexte audio non débloqué
         }
@@ -211,9 +327,11 @@ export function useAudio() {
     setEnabled((prev) => {
       const next = !prev;
       enabledRef.current = next;
+      saveAudioEnabled(next);
+      const hidden = typeof document !== 'undefined' && document.hidden;
       if (ambientRef.current) {
-        ambientRef.current.setMuted(!next);
-      } else if (next) {
+        ambientRef.current.setMuted(!next || hidden);
+      } else if (next && !hidden) {
         void ensureTone().then((Tone) => {
           if (Tone && enabledRef.current) {
             Tone.start()

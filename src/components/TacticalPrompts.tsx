@@ -185,7 +185,7 @@ export function TacticalPrompts() {
           type="button"
           onClick={() => setCoachCollapsed(false)}
           data-tooltip="Réafficher la consigne de l'instructeur pour ce chapitre du tutoriel"
-          className="absolute top-2 left-2 px-3 py-1.5 min-h-[38px] rounded-xl bg-emerald-950/95 hover:bg-emerald-900/95 border border-emerald-400/80 font-orbitron text-xs font-bold text-emerald-100 shadow-lg z-20 cursor-pointer flex items-center gap-1.5"
+          className="absolute top-2 left-2 px-3 py-1.5 min-h-[44px] rounded-xl bg-emerald-950/95 hover:bg-emerald-900/95 border border-emerald-400/80 font-orbitron text-xs font-bold text-emerald-100 shadow-lg z-20 cursor-pointer flex items-center gap-1.5"
         >
           <span aria-hidden="true">🎓</span>
           <span>
@@ -215,7 +215,7 @@ export function TacticalPrompts() {
             onClick={() => setCoachCollapsed(true)}
             aria-label="Réduire la consigne du tutoriel"
             data-tooltip="Masquer temporairement cette bulle pour voir les cases situées dessous"
-            className="min-h-[32px] px-2 rounded-md bg-slate-900 hover:bg-slate-800 border border-[var(--border-default)] text-[11px] font-semibold text-[var(--text-secondary)] shrink-0 cursor-pointer"
+            className="min-h-[44px] min-w-[44px] px-2.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-[var(--border-default)] text-[11px] font-semibold text-[var(--text-secondary)] shrink-0 cursor-pointer"
           >
             ▾ Réduire
           </button>

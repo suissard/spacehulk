@@ -94,7 +94,7 @@ export function AppRootLayout() {
       aria-label="Statut d'installation de l'application"
       className="mx-auto max-w-3xl min-h-[48px] px-3 py-2 rounded-xl bg-slate-900/75 border border-[var(--border-subtle)] flex items-center justify-between gap-2 text-xs text-[var(--text-secondary)]"
     >
-      <span className="truncate">
+      <span className="leading-snug break-words">
         {needRefresh
           ? 'Mise à jour disponible pour Space Hulk.'
           : installAvailability === 'prompt-ready'

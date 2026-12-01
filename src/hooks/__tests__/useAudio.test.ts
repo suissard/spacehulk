@@ -1,0 +1,84 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { SoundId } from '../../game/types';
+import {
+  AUDIO_ENABLED_STORAGE_KEY,
+  loadAudioEnabled,
+  playToneSound,
+  saveAudioEnabled,
+} from '../useAudio';
+
+const ALL_SOUNDS: SoundId[] = [
+  'PING',
+  'STEP',
+  'DOOR',
+  'BOLTER',
+  'FLAMER',
+  'JAM',
+  'MELEE',
+  'SCREECH',
+  'RICOCHET',
+  'CANNON',
+  'PSI',
+  'EXPLOSION',
+];
+
+function createMockTone() {
+  const triggered: string[] = [];
+  const makeSynthClass = (kind: string) =>
+    class MockSynth {
+      volume = { value: 0 };
+      frequency = { rampTo: vi.fn() };
+      toDestination() {
+        return this;
+      }
+      triggerAttackRelease() {
+        triggered.push(kind);
+      }
+      dispose = vi.fn();
+    };
+
+  return {
+    triggered,
+    Tone: {
+      Synth: makeSynthClass('Synth'),
+      MembraneSynth: makeSynthClass('MembraneSynth'),
+      NoiseSynth: makeSynthClass('NoiseSynth'),
+      MetalSynth: makeSynthClass('MetalSynth'),
+      FMSynth: makeSynthClass('FMSynth'),
+    } as unknown as typeof import('tone'),
+  };
+}
+
+describe('useAudio sound effects & persistence (M11)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('plays an audio synth for every SoundId including CANNON, EXPLOSION and PSI', () => {
+    vi.useFakeTimers();
+    for (const id of ALL_SOUNDS) {
+      const { Tone, triggered } = createMockTone();
+      playToneSound(Tone, id);
+      expect(triggered.length, `sound ${id} should trigger at least one synth`).toBeGreaterThan(0);
+    }
+    vi.runAllTimers();
+  });
+
+  it('persists muted state in localStorage', () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => store.set(k, v),
+      },
+    });
+
+    expect(loadAudioEnabled()).toBe(true);
+    saveAudioEnabled(false);
+    expect(store.get(AUDIO_ENABLED_STORAGE_KEY)).toBe('false');
+    expect(loadAudioEnabled()).toBe(false);
+    saveAudioEnabled(true);
+    expect(loadAudioEnabled()).toBe(true);
+  });
+});

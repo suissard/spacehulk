@@ -51,14 +51,14 @@ export function PageLayout({
               {crumb.to && !isLast ? (
                 <Link
                   to={crumb.to}
-                  className="min-h-[32px] inline-flex items-center px-1.5 rounded hover:text-[var(--amber-300)] transition-colors truncate"
+                  className="min-h-[44px] inline-flex items-center px-1.5 rounded hover:text-[var(--amber-300)] transition-colors"
                 >
                   {crumb.label}
                 </Link>
               ) : (
                 <span
                   aria-current={isLast ? 'page' : undefined}
-                  className={`truncate ${isLast ? 'font-semibold text-[var(--amber-300)]' : ''}`}
+                  className={isLast ? 'font-semibold text-[var(--amber-300)]' : ''}
                 >
                   {crumb.label}
                 </span>
@@ -79,7 +79,7 @@ export function PageLayout({
           <div className="flex items-center gap-2 flex-wrap">
             <h1
               id="page-layout-title"
-              className="font-orbitron text-base sm:text-xl font-black tracking-wider text-[var(--text-primary)] truncate"
+              className="font-orbitron text-base sm:text-xl font-black tracking-wider text-[var(--text-primary)] leading-tight break-words"
             >
               {title}
             </h1>

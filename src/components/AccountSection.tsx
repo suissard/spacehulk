@@ -35,7 +35,7 @@ function formatTime(ts: number): string {
 }
 
 const inputClass =
-  'w-full min-h-[44px] px-3 rounded-lg bg-slate-950 border border-[var(--border-default)] text-[var(--text-primary)] text-sm focus:outline-none focus:border-amber-400';
+  'w-full min-h-[44px] px-3 rounded-lg bg-slate-950 border border-[var(--border-default)] text-[var(--text-primary)] text-sm focus:border-amber-400';
 
 /** Compte joueur : connexion / inscription et état de la synchronisation. */
 export function AccountSection() {

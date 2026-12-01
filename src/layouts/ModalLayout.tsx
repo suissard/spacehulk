@@ -127,14 +127,14 @@ export function ModalLayout({
           <div className="min-w-0">
             <h2
               id={titleId}
-              className="font-orbitron text-sm sm:text-base font-black text-[var(--text-primary)] tracking-wider truncate"
+              className="font-orbitron text-sm sm:text-base font-black text-[var(--text-primary)] tracking-wider leading-tight break-words"
             >
               {title}
             </h2>
             {subtitle && (
               <p
                 id={descriptionId}
-                className="text-xs text-[var(--amber-300)] font-semibold truncate"
+                className="text-xs text-[var(--amber-300)] font-semibold leading-snug break-words"
               >
                 {subtitle}
               </p>

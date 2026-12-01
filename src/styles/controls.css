@@ -193,8 +193,8 @@
 }
 
 .sh-btn--sm {
-  min-height: 40px;
-  padding: 0.3rem 0.65rem;
+  min-height: var(--touch-target);
+  padding: 0.35rem 0.65rem;
   font-size: var(--text-xs);
 }
 

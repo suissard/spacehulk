@@ -160,7 +160,7 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
                 : 'bg-slate-900/90 border-[var(--border-subtle)] text-[var(--text-secondary)]'
           }`}
         >
-          <span className="truncate" title={feedback?.text}>
+          <span className="leading-snug break-words" title={feedback?.text}>
             {feedback?.text ??
               transactBlockedReason ??
               'Tous les rôles restent aussi déblocables gratuitement via les victoires.'}
@@ -267,7 +267,7 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
                   </p>
                   <p
                     title={evalState.reason}
-                    className="text-[11px] text-[var(--text-muted)] truncate min-h-[1.1rem]"
+                    className="text-[11px] text-[var(--text-muted)] leading-snug break-words min-h-[1.1rem]"
                   >
                     {evalState.reason}
                   </p>

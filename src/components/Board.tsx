@@ -541,7 +541,7 @@ export function Board() {
               ? 'Revenir à la vue épurée du plateau'
               : 'Afficher temporairement les pastilles, coûts en PA et portées ennemies'
           }
-          className={`absolute bottom-2.5 left-2.5 z-20 min-h-[36px] px-2.5 py-1 rounded-xl border shadow-xl backdrop-blur-sm font-orbitron text-[11px] font-bold cursor-pointer ${
+          className={`absolute bottom-2.5 left-2.5 z-20 min-h-[44px] px-2.5 py-1 rounded-xl border shadow-xl backdrop-blur-sm font-orbitron text-[11px] font-bold cursor-pointer ${
             detailsPeek
               ? 'bg-amber-950/90 border-amber-400 text-amber-200'
               : 'bg-slate-900/90 border-[var(--border-strong)] text-[var(--text-secondary)] hover:text-white'
@@ -568,7 +568,7 @@ export function Board() {
           data-tooltip={
             zoomLevel > 0 ? 'Dézoomer la carte d’un cran' : 'Niveau de zoom minimal atteint (×1)'
           }
-          className="min-w-[40px] min-h-[38px] font-orbitron text-sm font-black px-0"
+          className="min-w-[44px] min-h-[44px] font-orbitron text-sm font-black px-0"
         >
           −
         </ActionButton>
@@ -582,7 +582,7 @@ export function Board() {
               ? 'Zoomer sur le Terminator sélectionné (×1.4)'
               : 'Réinitialiser le zoom pour afficher toute la carte (×1)'
           }
-          className="min-w-[46px] min-h-[38px] px-2 font-orbitron text-[11px] font-bold text-[var(--amber-300)] sh-tabular"
+          className="min-w-[48px] min-h-[44px] px-2 font-orbitron text-[11px] font-bold text-[var(--amber-300)] sh-tabular"
         >
           {ZOOM_SCALES[zoomLevel]}×
         </ActionButton>
@@ -599,7 +599,7 @@ export function Board() {
               ? 'Zoomer sur la carte (3 crans max)'
               : 'Niveau de zoom maximal atteint'
           }
-          className="min-w-[40px] min-h-[38px] font-orbitron text-sm font-black px-0"
+          className="min-w-[44px] min-h-[44px] font-orbitron text-sm font-black px-0"
         >
           +
         </ActionButton>
