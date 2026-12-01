@@ -422,6 +422,56 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const halted =
     paused || cleanPathname !== ROUTES.game || (isGameOverState && !endDismissed) || !docVisible;
 
+  // Lancement unifié d'une mission (utilisé par startSelectedMission ET l'auto-déploiement /jeu)
+  const launchMission = useCallback(
+    (
+      missionIndex: number,
+      useTimer?: boolean,
+      mission?: MissionDef,
+      seconds?: number,
+      options: { navigateToGame?: boolean; initAudioOnStart?: boolean } = {},
+    ) => {
+      if (options.initAudioOnStart) {
+        initAudio();
+        writeOnboardingSeen();
+      }
+      const targetMission = mission ?? getMissionByIndex(missionIndex);
+      victoryRecordedRef.current = false;
+      setLastVictoryReward(null);
+      setVictoryRewardNote(null);
+      setNewlyUnlockedLoadouts([]);
+      serverEconomyRef.current.startMission(getMissionProgressKey(targetMission));
+      setEndDismissed(false);
+      setPaintTargetMission(null);
+      setPaused(false);
+      paintReturnToRef.current = null;
+      const effectiveTimerEnabled =
+        useTimer !== undefined ? useTimer : targetMission.isTutorial ? false : timerEnabled;
+      rawDispatch({
+        kind: 'GAME',
+        action: {
+          type: 'START_MISSION',
+          missionIndex,
+          timerEnabled: effectiveTimerEnabled,
+          mission,
+          customNames: getTerminatorNamesByCode(paintConfig),
+          customLoadouts: squadLoadouts ?? undefined,
+          unlockedLoadouts: getUnlockedLoadoutList(
+            progressionRef.current,
+            getPurchasedLoadoutIds(economyRef.current),
+          ),
+          seed: newGameSeed(),
+          timerSeconds: seconds ?? timerSeconds,
+        },
+        now: Date.now(),
+      });
+      if (options.navigateToGame) {
+        navigate(ROUTES.game);
+      }
+    },
+    [initAudio, navigate, paintConfig, squadLoadouts, timerEnabled, timerSeconds],
+  );
+
   // Auto-déploiement en cas d'accès direct sur /jeu (ou sous-route /jeu/*) sans partie démarrée
   const autoStartTriggeredRef = useRef(false);
   useEffect(() => {
@@ -432,33 +482,32 @@ export function GameProvider({ children }: { children: ReactNode }) {
     if (store.game.started || store.game.phase !== 'MENU') return;
     if (autoStartTriggeredRef.current) return;
     autoStartTriggeredRef.current = true;
-    rawDispatch({
-      kind: 'GAME',
-      action: {
-        type: 'START_MISSION',
-        missionIndex: store.game.missionIndex,
-        timerEnabled,
-        customNames: getTerminatorNamesByCode(paintConfig),
-        customLoadouts: squadLoadouts ?? undefined,
-        unlockedLoadouts: getUnlockedLoadoutList(
-          progressionRef.current,
-          getPurchasedLoadoutIds(economyRef.current),
-        ),
-        seed: newGameSeed(),
-        timerSeconds,
-      },
-      now: Date.now(),
-    });
+    launchMission(store.game.missionIndex, timerEnabled, undefined, timerSeconds);
   }, [
     inGameRoute,
     store.game.started,
     store.game.phase,
     store.game.missionIndex,
-    paintConfig,
-    squadLoadouts,
     timerEnabled,
     timerSeconds,
+    launchMission,
   ]);
+
+  // Vérification du jeton serveur au rechargement d'une partie sauvegardée (> 3 h ou absent)
+  const resumedTokenCheckedRef = useRef(false);
+  useEffect(() => {
+    if (!inGameRoute || resumedTokenCheckedRef.current) return;
+    if (!initialSave || !initialSave.started || initialSave.phase === 'GAMEOVER') return;
+    resumedTokenCheckedRef.current = true;
+    const check = serverEconomyRef.current.inspectResumedRun(
+      getMissionProgressKey(initialSave.mission),
+    );
+    if (check.status === 'expired' || check.status === 'missing') {
+      if (check.note) {
+        notifyRef.current(`⏱ ${check.note}`, 'warning');
+      }
+    }
+  }, [inGameRoute, initialSave]);
 
   // Clés de cache précalculées (hors boucle rAF) et préchargement des variantes par équipement + chapitre
   const terminatorVariantKeys = useMemo<Readonly<Record<string, string | null>>>(() => {
@@ -1019,42 +1068,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   const startSelectedMission = useCallback(
     (missionIndex: number, useTimer?: boolean, mission?: MissionDef, seconds?: number) => {
-      initAudio();
-      writeOnboardingSeen();
-      victoryRecordedRef.current = false;
-      setLastVictoryReward(null);
-      setVictoryRewardNote(null);
-      setNewlyUnlockedLoadouts([]);
-      serverEconomyRef.current.startMission(
-        getMissionProgressKey(mission ?? getMissionByIndex(missionIndex)),
-      );
-      setEndDismissed(false);
-      setPaintTargetMission(null);
-      setPaused(false);
-      paintReturnToRef.current = null;
-      const effectiveTimerEnabled =
-        useTimer !== undefined ? useTimer : mission?.isTutorial ? false : timerEnabled;
-      rawDispatch({
-        kind: 'GAME',
-        action: {
-          type: 'START_MISSION',
-          missionIndex,
-          timerEnabled: effectiveTimerEnabled,
-          mission,
-          customNames: getTerminatorNamesByCode(paintConfig),
-          customLoadouts: squadLoadouts ?? undefined,
-          unlockedLoadouts: getUnlockedLoadoutList(
-            progressionRef.current,
-            getPurchasedLoadoutIds(economyRef.current),
-          ),
-          seed: newGameSeed(),
-          timerSeconds: seconds ?? timerSeconds,
-        },
-        now: Date.now(),
+      launchMission(missionIndex, useTimer, mission, seconds, {
+        navigateToGame: true,
+        initAudioOnStart: true,
       });
-      navigate(ROUTES.game);
     },
-    [initAudio, navigate, paintConfig, squadLoadouts, timerEnabled, timerSeconds],
+    [launchMission],
   );
 
   const replayMission = useCallback(() => {

@@ -8,7 +8,7 @@ import {
   type ServerEconomyState,
 } from '../net/economyApi';
 import { ECONOMY_STORAGE_KEY, parseEconomy, type MissionRewardBreakdown } from '../game/shop';
-import type { MissionOutcome } from '../economy/rules';
+import { ECONOMY_LIMITS, type MissionOutcome } from '../economy/rules';
 import { MISSION_RUN_STORAGE_KEY, SERVER_ECONOMY_CACHE_KEY } from '../net/syncMerge';
 
 /**
@@ -26,10 +26,25 @@ interface MissionRunEntry {
   userId: string | null;
   missionKey: string;
   token: string | null;
+  /** Horodatage client de création du jeton (pour détecter l'expiration > 3 h au rechargement). */
+  startedAt?: number;
   /** Raison pour laquelle la mission ne sera pas récompensée (si token null). */
   note: string | null;
   /** Victoire en attente d'envoi (coupure réseau à la fin). */
   pendingOutcome?: MissionOutcome;
+}
+
+export interface ResumedRunInspection {
+  status: 'ok' | 'expired' | 'missing' | 'not-applicable';
+  note: string | null;
+}
+
+export function isMissionRunExpired(
+  startedAt: number | undefined,
+  now = Date.now(),
+  ttlMs: number = ECONOMY_LIMITS.runTtlMs,
+): boolean {
+  return typeof startedAt === 'number' && Number.isFinite(startedAt) && now - startedAt >= ttlMs;
 }
 
 export interface CompletionResult {
@@ -51,6 +66,7 @@ export interface ServerEconomyApi {
   openBooster: (boosterId: string) => Promise<ActionResult<BoosterResult>>;
   startMission: (missionKey: string) => void;
   completeMission: (missionKey: string, outcome: MissionOutcome) => Promise<CompletionResult>;
+  inspectResumedRun: (missionKey: string) => ResumedRunInspection;
   refresh: () => void;
 }
 
@@ -63,6 +79,10 @@ export interface ServerEconomyCallbacks {
 
 const NOTE_GUEST = 'Mission non récompensée : connectez-vous (Paramètres) pour gagner des Sceaux.';
 const NOTE_OFFLINE = 'Mission lancée hors connexion : aucune récompense.';
+const NOTE_EXPIRED =
+  'Jeton de mission expiré (> 3 h) : relancez la mission pour gagner des Sceaux.';
+const NOTE_NO_TOKEN =
+  'Partie reprise sans jeton serveur actif : relancez la mission pour gagner des Sceaux.';
 const NOTE_LATE =
   'Serveur injoignable : la victoire sera validée au retour de la connexion (3 h max).';
 
@@ -273,6 +293,7 @@ export function useServerEconomy(
             userId: uid,
             missionKey,
             token: res.token,
+            startedAt: res.token ? Date.now() : undefined,
             note: res.token ? null : (res.reason ?? 'Mission non récompensable.'),
           });
         })
@@ -321,6 +342,24 @@ export function useServerEconomy(
     [accept, handleError],
   );
 
+  const inspectResumedRun = useCallback((missionKey: string): ResumedRunInspection => {
+    const client = pb;
+    const uid = userRef.current;
+    if (!client || !uid) return { status: 'not-applicable', note: null };
+    const entry = readJson<MissionRunEntry>(RUN_KEY);
+    if (!entry || entry.userId !== uid || entry.missionKey !== missionKey) {
+      return { status: 'missing', note: NOTE_NO_TOKEN };
+    }
+    if (!entry.token) {
+      return { status: 'missing', note: entry.note ?? NOTE_NO_TOKEN };
+    }
+    if (isMissionRunExpired(entry.startedAt)) {
+      writeJson(RUN_KEY, { userId: uid, missionKey, token: null, note: NOTE_EXPIRED });
+      return { status: 'expired', note: NOTE_EXPIRED };
+    }
+    return { status: 'ok', note: null };
+  }, []);
+
   const refreshNow = useCallback(() => void refresh(), [refresh]);
 
   return useMemo(
@@ -332,8 +371,19 @@ export function useServerEconomy(
       openBooster,
       startMission,
       completeMission,
+      inspectResumedRun,
       refresh: refreshNow,
     }),
-    [mode, state, busy, buy, openBooster, startMission, completeMission, refreshNow],
+    [
+      mode,
+      state,
+      busy,
+      buy,
+      openBooster,
+      startMission,
+      completeMission,
+      inspectResumedRun,
+      refreshNow,
+    ],
   );
 }
