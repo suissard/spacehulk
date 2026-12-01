@@ -101,7 +101,8 @@ routerAdd(
         out = { message: 'Jeton de mission inconnu.' };
         return;
       }
-      if (run.getString('status') !== 'active') {
+      const runStatus = run.getString('status');
+      if (runStatus !== 'active' && runStatus !== 'pending') {
         status = 409;
         out = { message: 'Cette mission a déjà été clôturée ou remplacée par une autre.' };
         return;
@@ -120,31 +121,50 @@ routerAdd(
       if (elapsed > s.rules.ECONOMY_LIMITS.runTtlMs) {
         return reject(410, 'Jeton expiré : mission non récompensée.');
       }
+      // Une victoire mise en attente garde le résultat déclaré à la première tentative.
+      const outcome =
+        runStatus === 'pending'
+          ? s.rules.sanitizeOutcome(s.jsonField(run, 'outcome'), mission)
+          : s.rules.sanitizeOutcome(b.outcome, mission);
+      // Non destructif : la victoire passe `pending` (résultat figé). `/missions/start`
+      // n'abandonne que les runs `active`, donc lancer la mission suivante ne la perd pas.
+      const defer = (code, extra) => {
+        if (runStatus !== 'pending') {
+          run.set('status', 'pending');
+          run.set('outcome', outcome);
+          txApp.save(run);
+        }
+        status = code;
+        out = Object.assign({ retryable: true }, extra);
+      };
       const minDurationMs = s.rules.minRunDurationMs(mission);
       if (elapsed < minDurationMs) {
-        // Non destructif : le jeton reste actif pour permettre une nouvelle validation.
         const remainingMs = Math.max(0, minDurationMs - elapsed);
         const remainingSec = Math.max(1, Math.ceil(remainingMs / 1000));
-        status = 422;
-        out = {
+        return defer(422, {
           code: 'RUN_TOO_FAST',
-          retryable: true,
           minDurationMs,
           remainingMs,
-          message: `Mission terminée trop rapidement : patientez encore ${remainingSec} s avant validation (jeton conservé).`,
-        };
-        return;
+          retryAfterMs: remainingMs,
+          message: `Mission terminée trop rapidement : validation automatique dans ${remainingSec} s (victoire conservée).`,
+        });
       }
+      const windowMs = 3600 * 1000;
       const recent = txApp.findRecordsByFilter(
         'mission_runs',
         "user = {:u} && status = 'completed' && completedAt > {:since}",
-        '',
+        '+completedAt',
         s.rules.ECONOMY_LIMITS.maxRewardedRunsPerHour + 1,
         0,
-        { u: userId, since: now - 3600 * 1000 },
+        { u: userId, since: now - windowMs },
       );
       if (recent.length >= s.rules.ECONOMY_LIMITS.maxRewardedRunsPerHour) {
-        return reject(429, 'Limite horaire de missions récompensées atteinte.');
+        const retryAfterMs = Math.max(1000, recent[0].getInt('completedAt') + windowMs - now);
+        return defer(429, {
+          code: 'HOURLY_LIMIT',
+          retryAfterMs,
+          message: `Limite horaire de missions récompensées atteinte : victoire conservée, validation dans ${Math.ceil(retryAfterMs / 60000)} min.`,
+        });
       }
 
       const previousWins = txApp.findRecordsByFilter(
@@ -156,7 +176,6 @@ routerAdd(
         { u: userId, k: mission.key },
       );
       const firstClear = previousWins.length === 0;
-      const outcome = s.rules.sanitizeOutcome(b.outcome, mission);
       const reward = s.rules.computeServerReward(mission, firstClear, outcome);
 
       run.set('status', 'completed');

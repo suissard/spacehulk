@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type PocketBase from 'pocketbase';
 import { pb } from '../net/pocketbase';
+import { serverStatus, useServerStatus } from '../net/serverStatus';
 import {
   EconomyError,
   economyApi,
@@ -135,6 +136,7 @@ const NOTE_EXPIRED =
   'Jeton de mission expiré (> 3 h) : relancez la mission pour gagner des Sceaux.';
 const NOTE_NO_TOKEN =
   'Partie reprise sans jeton serveur actif : relancez la mission pour gagner des Sceaux.';
+const NOTE_SERVER_DOWN = 'Serveur hors ligne : action indisponible pour le moment.';
 const NOTE_LATE =
   'Serveur injoignable : la victoire sera validée au retour de la connexion (3 h max).';
 
@@ -232,6 +234,28 @@ export interface EconomyControllerDeps {
   onReachableChange?: (reachable: boolean) => void;
   onBusyChange?: (busy: boolean) => void;
   getCallbacks?: () => ServerEconomyCallbacks;
+  /** Erreur réseau constatée (le suivi de connexion revérifie le serveur). */
+  onNetworkError?: () => void;
+  /** Planificateur injectable (tests) ; renvoie une fonction d'annulation. */
+  schedule?: (fn: () => void, delayMs: number) => () => void;
+}
+
+/** Délai de relance d'une victoire en attente : marge réseau, bornée. */
+export const RETRY_MARGIN_MS = 750;
+const RETRY_MIN_MS = 1_000;
+const RETRY_FALLBACK_MS = 15_000;
+
+export function pendingRetryDelayMs(retryAfterMs: number | undefined): number {
+  const base =
+    typeof retryAfterMs === 'number' && Number.isFinite(retryAfterMs)
+      ? retryAfterMs + RETRY_MARGIN_MS
+      : RETRY_FALLBACK_MS;
+  return Math.min(ECONOMY_LIMITS.runTtlMs, Math.max(RETRY_MIN_MS, base));
+}
+
+function defaultSchedule(fn: () => void, delayMs: number): () => void {
+  const id = setTimeout(fn, delayMs);
+  return () => clearTimeout(id);
 }
 
 export interface EconomyController {
@@ -250,6 +274,8 @@ export interface EconomyController {
   refresh: () => Promise<void>;
   flushPendingCompletions: () => Promise<void>;
   handleExternalRunChange: (rawNewValue: string | null) => void;
+  /** Annule la relance programmée (démontage React). */
+  dispose: () => void;
 }
 
 /**
@@ -270,6 +296,7 @@ export function createServerEconomyController(
   const keyGen = deps.keyGen ?? newIdempotencyKey;
   const nowFn = deps.now ?? (() => Date.now());
   const tabId = deps.tabId ?? keyGen();
+  const schedule = deps.schedule ?? defaultSchedule;
 
   let userId: string | null = initialUserId;
   let state: ServerEconomyState | null = loadCachedState(storage, initialUserId);
@@ -285,6 +312,29 @@ export function createServerEconomyController(
   })();
 
   const callbacks = () => deps.getCallbacks?.() ?? {};
+
+  // Relance automatique des victoires conservées par le serveur (RUN_TOO_FAST / HOURLY_LIMIT).
+  let cancelRetry: (() => void) | null = null;
+  let retryDueAt = Infinity;
+  const clearRetry = () => {
+    cancelRetry?.();
+    cancelRetry = null;
+    retryDueAt = Infinity;
+  };
+  const scheduleRetry = (retryAfterMs: number | undefined) => {
+    const delay = pendingRetryDelayMs(retryAfterMs);
+    const due = nowFn() + delay;
+    // Garder l'échéance la plus proche si une relance est déjà prévue.
+    if (cancelRetry && retryDueAt <= due) return;
+    clearRetry();
+    const uid = userId;
+    retryDueAt = due;
+    cancelRetry = schedule(() => {
+      cancelRetry = null;
+      retryDueAt = Infinity;
+      if (userId === uid) void flushPendingCompletions();
+    }, delay);
+  };
 
   const setState = (next: ServerEconomyState | null) => {
     state = next;
@@ -313,7 +363,10 @@ export function createServerEconomyController(
 
   const handleError = (err: unknown): string => {
     const e = err instanceof EconomyError ? err : new EconomyError(String(err), 0);
-    if (e.isNetwork) setReachable(false);
+    if (e.isNetwork) {
+      setReachable(false);
+      deps.onNetworkError?.();
+    }
     return e.message;
   };
 
@@ -369,12 +422,13 @@ export function createServerEconomyController(
           }
         } catch (err) {
           const isNet = err instanceof EconomyError && err.isNetwork;
-          const isTooFast = err instanceof EconomyError && err.code === 'RUN_TOO_FAST';
+          const deferred = err instanceof EconomyError && err.isDeferredCompletion;
           if (isNet) {
             networkFailed = true;
             remaining.push(item);
-          } else if (isTooFast) {
+          } else if (deferred) {
             remaining.push(item);
+            scheduleRetry(err.retryAfterMs);
           }
           handleError(err);
         }
@@ -591,7 +645,7 @@ export function createServerEconomyController(
         activeTabToken = null;
         return { reward: null, note: NOTE_LATE };
       }
-      if (err instanceof EconomyError && err.code === 'RUN_TOO_FAST' && uid) {
+      if (err instanceof EconomyError && err.isDeferredCompletion && uid) {
         enqueuePendingCompletion(storage, {
           userId: uid,
           missionKey,
@@ -601,6 +655,7 @@ export function createServerEconomyController(
         });
         writeJson(storage, RUN_KEY, null);
         activeTabToken = null;
+        scheduleRetry(err.retryAfterMs);
         return { reward: null, note: message };
       }
       writeJson(storage, RUN_KEY, null);
@@ -652,6 +707,7 @@ export function createServerEconomyController(
   const setUserId = (nextUserId: string | null) => {
     if (nextUserId === userId) return;
     userId = nextUserId;
+    clearRetry();
     startSeq += 1;
     startPromise = null;
     activeTabToken = null;
@@ -675,6 +731,7 @@ export function createServerEconomyController(
     refresh,
     flushPendingCompletions,
     handleExternalRunChange,
+    dispose: clearRetry,
   };
 }
 
@@ -702,11 +759,31 @@ export function useServerEconomy(
       onStateChange: setState,
       onReachableChange: setReachable,
       onBusyChange: setBusy,
+      onNetworkError: () => serverStatus.reportNetworkFailure(),
       getCallbacks: () => callbacksRef.current,
     });
   }
 
-  const mode: EconomyMode = !pb ? 'local' : !userId ? 'guest' : reachable ? 'online' : 'offline';
+  // Le suivi de connexion fait foi : serveur injoignable → ni gains ni achats.
+  const server = useServerStatus();
+  const serverDown = server.status === 'offline';
+  const mode: EconomyMode = !pb
+    ? 'local'
+    : !userId
+      ? 'guest'
+      : reachable && !serverDown
+        ? 'online'
+        : 'offline';
+
+  // Retour du serveur : rafraîchit le solde et revalide les victoires en attente.
+  const prevServerStatusRef = useRef(server.status);
+  useEffect(() => {
+    const prev = prevServerStatusRef.current;
+    prevServerStatusRef.current = server.status;
+    if (server.status === 'online' && prev !== 'online' && userId) {
+      void controllerRef.current!.refresh();
+    }
+  }, [server.status, userId]);
 
   // Changement de compte : synchronise le contrôleur et rafraîchit depuis le serveur.
   useEffect(() => {
@@ -714,6 +791,9 @@ export function useServerEconomy(
     ctrl.setUserId(userId);
     if (userId) void ctrl.refresh();
   }, [userId]);
+
+  // Démontage : annule une éventuelle relance programmée de victoire en attente.
+  useEffect(() => () => controllerRef.current?.dispose(), []);
 
   // Retour en ligne, retour sur l'onglet (visibilitychange) et détection multi-onglets (storage).
   useEffect(() => {
@@ -744,9 +824,18 @@ export function useServerEconomy(
     };
   }, []);
 
-  const buy = useCallback((itemId: string) => controllerRef.current!.buy(itemId), []);
+  const buy = useCallback(
+    (itemId: string): Promise<ActionResult> =>
+      serverStatus.getSnapshot().status === 'offline'
+        ? Promise.resolve({ ok: false, message: NOTE_SERVER_DOWN })
+        : controllerRef.current!.buy(itemId),
+    [],
+  );
   const openBooster = useCallback(
-    (boosterId: string) => controllerRef.current!.openBooster(boosterId),
+    (boosterId: string): Promise<ActionResult<BoosterResult>> =>
+      serverStatus.getSnapshot().status === 'offline'
+        ? Promise.resolve({ ok: false, message: NOTE_SERVER_DOWN })
+        : controllerRef.current!.openBooster(boosterId),
     [],
   );
   const startMission = useCallback((missionKey: string) => {

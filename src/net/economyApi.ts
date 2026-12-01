@@ -32,6 +32,8 @@ export class EconomyError extends Error {
     message: string,
     readonly status: number,
     readonly code?: string,
+    /** Délai conseillé avant de réessayer (ms), pour les refus non destructifs. */
+    readonly retryAfterMs?: number,
   ) {
     super(message);
     this.name = 'EconomyError';
@@ -40,6 +42,11 @@ export class EconomyError extends Error {
   get isNetwork(): boolean {
     return this.status === 0;
   }
+
+  /** Victoire conservée côté serveur (`pending`) : à revalider après `retryAfterMs`. */
+  get isDeferredCompletion(): boolean {
+    return this.code === 'RUN_TOO_FAST' || this.code === 'HOURLY_LIMIT';
+  }
 }
 
 function toEconomyError(err: unknown): EconomyError {
@@ -47,11 +54,20 @@ function toEconomyError(err: unknown): EconomyError {
     if (err.status === 0) {
       return new EconomyError('Serveur injoignable : action impossible hors connexion.', 0);
     }
-    const data = (err.response ?? {}) as { message?: string; code?: string };
+    const data = (err.response ?? {}) as {
+      message?: string;
+      code?: string;
+      retryAfterMs?: unknown;
+    };
+    const retryAfterMs =
+      typeof data.retryAfterMs === 'number' && Number.isFinite(data.retryAfterMs)
+        ? Math.max(0, data.retryAfterMs)
+        : undefined;
     return new EconomyError(
       data.message || 'Le serveur a refusé l’opération.',
       err.status,
       data.code,
+      retryAfterMs,
     );
   }
   return new EconomyError('Serveur injoignable : action impossible hors connexion.', 0);

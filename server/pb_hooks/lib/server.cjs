@@ -119,6 +119,16 @@ function previousResult(app, userId, idempotencyKey) {
   }
 }
 
+/** Lit un champ JSON d'enregistrement (stocké en octets bruts côté Go), sinon null. */
+function jsonField(record, name) {
+  try {
+    const raw = record.getString(name);
+    return raw ? JSON.parse(raw) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 function snapshot(app, userId) {
   const wallet = findOne(app, 'wallets', 'user = {:u}', { u: userId });
   return {
@@ -148,6 +158,7 @@ module.exports = {
   addInventory,
   applyDelta,
   previousResult,
+  jsonField,
   snapshot,
   secureRandom,
 };

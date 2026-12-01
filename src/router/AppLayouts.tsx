@@ -5,6 +5,7 @@ import { Board } from '../components/Board';
 import { EndDialog } from '../components/EndDialog';
 import { Hud } from '../components/Hud';
 import { MobileControls } from '../components/MobileControls';
+import { ServerStatusBadge } from '../components/ServerStatusBadge';
 import { SquadBar } from '../components/SquadBar';
 import { TerminatorLocatorOverlay } from '../components/TerminatorLocatorOverlay';
 import { CURRENCY_NAME, selectBuyableCount } from '../game/shop';
@@ -69,6 +70,7 @@ export function AppRootLayout() {
 
   const quickActions = (
     <>
+      <ServerStatusBadge />
       <Link
         to={ROUTES.codex}
         aria-label="Ouvrir le Codex des règles"

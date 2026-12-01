@@ -5,6 +5,8 @@ import { EconomyError, type ServerEconomyState } from '../../net/economyApi';
 import { MISSION_RUN_STORAGE_KEY, PENDING_COMPLETIONS_STORAGE_KEY } from '../../net/syncMerge';
 import {
   createServerEconomyController,
+  pendingRetryDelayMs,
+  RETRY_MARGIN_MS,
   type EconomyApiClient,
   type StorageLike,
 } from '../useServerEconomy';
@@ -362,5 +364,120 @@ describe('useServerEconomy controller (M1/M2)', () => {
     expect(guestCtrl.getMode()).toBe('guest');
     expect((await guestCtrl.buy('weapon:bolter-or')).ok).toBe(false);
     expect((await guestCtrl.openBooster('reliquaire')).ok).toBe(false);
+  });
+});
+
+describe('relance programmée des victoires en attente (N2/N7)', () => {
+  const OUTCOME = { kills: 0, marinesAlive: 1, squadTotal: 1, turns: 2 };
+  const REWARD = { base: 25, intactBonus: 0, killsBonus: 0, total: 25, isFirstClear: true };
+
+  function manualScheduler() {
+    const jobs: { fn: () => void; delayMs: number; cancelled: boolean }[] = [];
+    const schedule = (fn: () => void, delayMs: number) => {
+      const job = { fn, delayMs, cancelled: false };
+      jobs.push(job);
+      return () => {
+        job.cancelled = true;
+      };
+    };
+    const runPending = () => {
+      for (const job of jobs.splice(0)) if (!job.cancelled) job.fn();
+    };
+    return { jobs, schedule, runPending };
+  }
+
+  it('pendingRetryDelayMs ajoute une marge et borne le délai', () => {
+    expect(pendingRetryDelayMs(10_000)).toBe(10_000 + RETRY_MARGIN_MS);
+    expect(pendingRetryDelayMs(0)).toBe(1_000);
+    expect(pendingRetryDelayMs(undefined)).toBe(15_000);
+    expect(pendingRetryDelayMs(10 * ECONOMY_LIMITS.runTtlMs)).toBe(ECONOMY_LIMITS.runTtlMs);
+  });
+
+  it('RUN_TOO_FAST programme une relance qui crédite sans action du joueur', async () => {
+    const storage = createMemoryStorage();
+    const onLateReward = vi.fn();
+    const sched = manualScheduler();
+    let tooFast = true;
+    const api = makeMockApi({
+      completeMission: vi.fn(async () => {
+        if (tooFast) {
+          throw new EconomyError('Mission terminée trop rapidement', 422, 'RUN_TOO_FAST', 8_000);
+        }
+        return { reward: REWARD, state: makeState({ balance: 25 }) };
+      }),
+    });
+    const ctrl = createServerEconomyController('u1', {
+      client: FAKE_PB,
+      api,
+      storage,
+      now: () => 50_000,
+      schedule: sched.schedule,
+      getCallbacks: () => ({ onLateReward }),
+    });
+
+    await ctrl.startMission('tuto:tuto1');
+    const res = await ctrl.completeMission('tuto:tuto1', OUTCOME);
+    expect(res.reward).toBeNull();
+    expect(sched.jobs).toHaveLength(1);
+    expect(sched.jobs[0].delayMs).toBe(8_000 + RETRY_MARGIN_MS);
+
+    // Le joueur enchaîne une autre mission : la victoire en file n'est pas perdue.
+    await ctrl.startMission('tuto:tuto2');
+
+    tooFast = false;
+    sched.runPending();
+    await vi.waitFor(() => expect(onLateReward).toHaveBeenCalledWith(REWARD));
+    expect(storage.getItem(PENDING_COMPLETIONS_STORAGE_KEY)).toBeNull();
+    expect(ctrl.getState()?.balance).toBe(25);
+  });
+
+  it('HOURLY_LIMIT est conservé en file et reprogrammé tant que le serveur refuse', async () => {
+    const storage = createMemoryStorage();
+    const sched = manualScheduler();
+    const api = makeMockApi({
+      completeMission: vi.fn(async () => {
+        throw new EconomyError('Limite horaire', 429, 'HOURLY_LIMIT', 120_000);
+      }),
+    });
+    const ctrl = createServerEconomyController('u1', {
+      client: FAKE_PB,
+      api,
+      storage,
+      now: () => 50_000,
+      schedule: sched.schedule,
+    });
+
+    await ctrl.startMission('classic:1');
+    const res = await ctrl.completeMission('classic:1', OUTCOME);
+    expect(res.note).toContain('Limite horaire');
+    expect(JSON.parse(storage.getItem(PENDING_COMPLETIONS_STORAGE_KEY)!)).toHaveLength(1);
+    expect(sched.jobs[0].delayMs).toBe(120_000 + RETRY_MARGIN_MS);
+
+    sched.runPending();
+    await vi.waitFor(() => expect(sched.jobs).toHaveLength(1));
+    expect(JSON.parse(storage.getItem(PENDING_COMPLETIONS_STORAGE_KEY)!)).toHaveLength(1);
+  });
+
+  it('changer de compte ou démonter annule la relance programmée', async () => {
+    const storage = createMemoryStorage();
+    const sched = manualScheduler();
+    const api = makeMockApi({
+      completeMission: vi.fn(async () => {
+        throw new EconomyError('Trop rapide', 422, 'RUN_TOO_FAST', 5_000);
+      }),
+    });
+    const ctrl = createServerEconomyController('u1', {
+      client: FAKE_PB,
+      api,
+      storage,
+      now: () => 50_000,
+      schedule: sched.schedule,
+    });
+    await ctrl.startMission('tuto:tuto1');
+    await ctrl.completeMission('tuto:tuto1', OUTCOME);
+    expect(sched.jobs[0].cancelled).toBe(false);
+    ctrl.setUserId('u2');
+    expect(sched.jobs[0].cancelled).toBe(true);
+    ctrl.dispose();
   });
 });

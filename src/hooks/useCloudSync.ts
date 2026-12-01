@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { ClientResponseError } from 'pocketbase';
 import { pb } from '../net/pocketbase';
+import { serverStatus, useServerStatus } from '../net/serverStatus';
 import {
   fetchRemoteDoc,
   isNetworkError,
@@ -41,12 +42,14 @@ export interface CloudSyncApi {
   lastSyncAt: number | null;
   error: string | null;
   login: (email: string, password: string) => Promise<boolean>;
-  register: (email: string, password: string) => Promise<boolean>;
+  register: (email: string, password: string, passwordConfirm?: string) => Promise<boolean>;
   logout: () => void;
   syncNow: () => void;
 }
 
 type Appliers = { [K in SyncKind]: (value: SyncPayloads[K]) => void };
+
+const SERVER_DOWN_MESSAGE = 'Serveur hors ligne : connexion et création de compte indisponibles.';
 
 /** Délai de regroupement des envois après une modification locale. */
 const PUSH_DEBOUNCE_MS = 2000;
@@ -65,6 +68,7 @@ export function describeAuthError(err: unknown, mode: 'login' | 'register'): str
       if (data.email?.code === 'validation_not_unique')
         return 'Un compte existe déjà avec cet email.';
       if (data.email) return 'Adresse email invalide.';
+      if (data.passwordConfirm) return 'Les mots de passe ne correspondent pas.';
       if (data.password) return 'Mot de passe trop court (8 caractères minimum).';
     }
     if (mode === 'login' && err.status === 400) return 'Email ou mot de passe incorrect.';
@@ -148,6 +152,7 @@ export function useCloudSync(values: SyncPayloads, apply: Appliers): CloudSyncAp
     } catch (err) {
       saveSyncMeta(metaRef.current);
       if (isNetworkError(err)) {
+        serverStatus.reportNetworkFailure();
         setStatus('offline');
       } else if (err instanceof ClientResponseError && err.status === 401) {
         pb?.authStore.clear();
@@ -220,6 +225,20 @@ export function useCloudSync(values: SyncPayloads, apply: Appliers): CloudSyncAp
     if (user) void syncAll();
   }, [user, syncAll]);
 
+  // Retour du serveur (suivi de connexion) → renvoyer ce qui attend.
+  const server = useServerStatus();
+  const prevServerStatusRef = useRef(server.status);
+  useEffect(() => {
+    const prev = prevServerStatusRef.current;
+    prevServerStatusRef.current = server.status;
+    if (server.status === prev) return;
+    if (server.status === 'online') {
+      setError(null);
+      if (userRef.current) void syncAll();
+    }
+    if (server.status === 'offline' && userRef.current) setStatus('offline');
+  }, [server.status, syncAll]);
+
   // Retour du réseau → renvoyer ce qui attend.
   useEffect(() => {
     if (!pb) return undefined;
@@ -233,24 +252,33 @@ export function useCloudSync(values: SyncPayloads, apply: Appliers): CloudSyncAp
 
   const login = useCallback(async (email: string, password: string) => {
     if (!pb) return false;
+    if (serverStatus.getSnapshot().status === 'offline') {
+      setError(SERVER_DOWN_MESSAGE);
+      return false;
+    }
     try {
       await pb.collection('users').authWithPassword(email.trim(), password);
       setError(null);
       return true;
     } catch (err) {
+      if (isNetworkError(err)) serverStatus.reportNetworkFailure();
       setError(describeAuthError(err, 'login'));
       return false;
     }
   }, []);
 
   const register = useCallback(
-    async (email: string, password: string) => {
+    async (email: string, password: string, passwordConfirm: string = password) => {
       if (!pb) return false;
+      if (serverStatus.getSnapshot().status === 'offline') {
+        setError(SERVER_DOWN_MESSAGE);
+        return false;
+      }
       try {
-        await pb
-          .collection('users')
-          .create({ email: email.trim(), password, passwordConfirm: password });
+        // La confirmation saisie est transmise telle quelle : PocketBase la revalide.
+        await pb.collection('users').create({ email: email.trim(), password, passwordConfirm });
       } catch (err) {
+        if (isNetworkError(err)) serverStatus.reportNetworkFailure();
         setError(describeAuthError(err, 'register'));
         return false;
       }

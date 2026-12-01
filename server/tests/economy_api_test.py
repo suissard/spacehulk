@@ -11,6 +11,7 @@ Code de sortie 1 en cas d'échec.
 """
 import concurrent.futures as cf
 import json
+import time
 import os
 import random
 import string
@@ -160,18 +161,30 @@ try:
         r_inel,
     )
 
-    # B3 : victoire trop rapide → 422 RUN_TOO_FAST (jeton conservé actif !)
+    # B3 : victoire trop rapide → 422 RUN_TOO_FAST non destructif.
+    # N2 : la victoire passe `pending` avec son résultat figé (bornes appliquées).
     s, r_fast = call(
         "POST",
         "/economy/missions/complete",
         A,
-        {"token": t, "outcome": {"kills": 5, "marinesAlive": 5, "squadTotal": 5, "turns": 8}},
+        {"token": t, "outcome": {"kills": 999, "marinesAlive": 9, "squadTotal": 1, "turns": 3}},
     )
     check(
         "victoire trop rapide = 422 RUN_TOO_FAST non destructif",
-        s == 422 and r_fast.get("code") == "RUN_TOO_FAST" and r_fast.get("retryable") is True,
+        s == 422
+        and r_fast.get("code") == "RUN_TOO_FAST"
+        and r_fast.get("retryable") is True
+        and isinstance(r_fast.get("retryAfterMs"), int),
         r_fast,
     )
+    run = call("GET", f"/collections/mission_runs/records?filter=token='{t}'", SU)[1]["items"][0]
+    check("victoire trop rapide conservée en `pending`", run["status"] == "pending", run["status"])
+
+    # N2 : enchaîner une autre mission n'abandonne PAS la victoire en attente
+    s, r_next = call("POST", "/economy/missions/start", A, {"missionKey": "proc:1"})
+    check("nouvelle mission démarrée pendant l'attente", s == 200 and r_next.get("token"), r_next)
+    run = call("GET", f"/collections/mission_runs/records?filter=token='{t}'", SU)[1]["items"][0]
+    check("victoire en attente intacte après nouveau départ", run["status"] == "pending", run["status"])
 
     # Vieillir le jeton côté superuser et retenter la même validation (prouve que ni proc:9999 ni 422 n'ont brûlé t)
     run = call("GET", f"/collections/mission_runs/records?filter=token='{t}'", SU)[1]["items"][0]
@@ -188,11 +201,11 @@ try:
         "POST",
         "/economy/missions/complete",
         A,
-        {"token": t, "outcome": {"kills": 999, "marinesAlive": 9, "squadTotal": 1, "turns": 3}},
+        {"token": t, "outcome": {}},
     )
     rw = r_ok.get("reward", {})
     check(
-        "récompense recalculée/bornée (1re victoire proc:1 = 55+15+30 = 100)",
+        "récompense recalculée/bornée sur le résultat figé (1re victoire proc:1 = 55+15+30 = 100)",
         s == 200
         and rw.get("total") == 100
         and r_ok["state"]["balance"] == 100
@@ -297,6 +310,46 @@ try:
     s, r2 = call("POST", "/economy/missions/start", A, {"missionKey": "tuto:tuto2"})
     s, r = call("POST", "/economy/missions/complete", A, {"token": r1["token"], "outcome": {}})
     check("démarrer une mission valide abandonne la précédente", s == 409, r)
+
+    # 6 bis. N7 : plafond horaire non destructif (429 HOURLY_LIMIT → `pending`, puis validation)
+    now_ms = int(time.time() * 1000)
+    seeded = []
+    for _ in range(12):
+        s_seed, r_seed = call(
+            "POST",
+            "/collections/mission_runs/records",
+            SU,
+            {
+                "user": IB,
+                "missionKey": "tuto:tuto1",
+                "token": idem() + idem(),
+                "status": "completed",
+                "startedAt": now_ms - 600_000,
+                "completedAt": now_ms - 60_000,
+                "reward": 0,
+            },
+        )
+        assert s_seed in (200, 201), f"seed mission_runs échoué: {s_seed} {r_seed}"
+        seeded.append(r_seed["id"])
+    s, r_start = call("POST", "/economy/missions/start", B, {"missionKey": "tuto:tuto1"})
+    tb = r_start.get("token")
+    run_b = call("GET", f"/collections/mission_runs/records?filter=token='{tb}'", SU)[1]["items"][0]
+    call("PATCH", f"/collections/mission_runs/records/{run_b['id']}", SU, {"startedAt": now_ms - 120_000})
+    s, r_cap = call("POST", "/economy/missions/complete", B, {"token": tb, "outcome": {}})
+    check(
+        "plafond horaire = 429 HOURLY_LIMIT non destructif",
+        s == 429
+        and r_cap.get("code") == "HOURLY_LIMIT"
+        and r_cap.get("retryable") is True
+        and 0 < r_cap.get("retryAfterMs", 0) <= 3_600_000,
+        r_cap,
+    )
+    run_b = call("GET", f"/collections/mission_runs/records?filter=token='{tb}'", SU)[1]["items"][0]
+    check("victoire au-delà du plafond conservée en `pending`", run_b["status"] == "pending", run_b["status"])
+    for rid in seeded:
+        call("PATCH", f"/collections/mission_runs/records/{rid}", SU, {"completedAt": now_ms - 7_200_000})
+    s, r_late = call("POST", "/economy/missions/complete", B, {"token": tb, "outcome": {}})
+    check("victoire en attente validée une fois la fenêtre libérée", s == 200 and r_late.get("reward"), r_late)
 
     # 7. Collections de confort : CRUD propriétaire + isolation inter-comptes
     s, rec = call(
