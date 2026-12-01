@@ -64,6 +64,23 @@ export interface RenderUiOverlay {
   doorPickerOpen?: boolean;
   /** Clés précalculées `(kind, hashPalette)` par code Terminator (null = palette par défaut). */
   terminatorVariantKeys?: Readonly<Record<string, string | null>>;
+  /** Facteur d'échelle HiDPI (DPR) courant du canvas pour le cache du plateau statique. */
+  dpr?: number;
+}
+
+const FRAME_MS_60HZ = 1000 / 60;
+
+/**
+ * Convertit un facteur LERP calibré à 60 Hz (`baseAt60Fps`) en facteur indépendant du taux
+ * de rafraîchissement (`1 - exp(-k * dt)`), garantissant la même vitesse sur 30/60/120/144 Hz.
+ */
+export function computeFrameLerpFactor(baseAt60Fps: number, dtMs: number): number {
+  if (baseAt60Fps >= 1) return 1;
+  if (baseAt60Fps <= 0) return 0;
+  const clampedDt = Math.max(0, Math.min(100, Number.isFinite(dtMs) ? dtMs : FRAME_MS_60HZ));
+  if (clampedDt === 0) return 0;
+  const k = -Math.log(1 - baseAt60Fps) * 60;
+  return 1 - Math.exp((-k * clampedDt) / 1000);
 }
 
 export function createRenderAnimState(): RenderAnimState {
@@ -79,6 +96,7 @@ export function updateRenderAnimations(
   anim: RenderAnimState,
   state: GameState,
   reducedMotion = false,
+  dtMs: number = FRAME_MS_60HZ,
 ): void {
   const missionKey = `${state.mission.id}:${state.started}:${state.marines.length}`;
   if (anim.missionKey !== missionKey) {
@@ -88,9 +106,9 @@ export function updateRenderAnimations(
     anim.missionKey = missionKey;
   }
 
-  const lerpPos = reducedMotion ? 1 : 0.24;
-  const lerpAngle = reducedMotion ? 1 : 0.25;
-  const lerpDoor = reducedMotion ? 1 : 0.18;
+  const lerpPos = reducedMotion ? 1 : computeFrameLerpFactor(0.24, dtMs);
+  const lerpAngle = reducedMotion ? 1 : computeFrameLerpFactor(0.25, dtMs);
+  const lerpDoor = reducedMotion ? 1 : computeFrameLerpFactor(0.18, dtMs);
 
   for (const m of state.marines) {
     if (!m.alive) continue;

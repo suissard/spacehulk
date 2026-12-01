@@ -516,7 +516,6 @@ export function renderGameCanvas(
 
   const reducedMotion = overlay?.reducedMotion ?? false;
   const cleanMode = overlay?.cleanMode ?? false;
-  ctx.clearRect(0, 0, canvasWidth, canvasHeight);
   ctx.save();
   const visuals = overlay?.visuals ?? createVisualTimeline();
   applyShakeTransform(ctx, visuals, now, reducedMotion);

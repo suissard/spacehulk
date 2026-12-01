@@ -161,7 +161,13 @@ describe('handleGameKeyDown (accessibilité clavier /jeu — B6)', () => {
     const onSelectDoorFromPicker = vi.fn();
     const doorOpts = makeOpts({
       doorPickerChoices: [
-        { key: '1,1|2,1', x1: 1, y1: 1, x2: 2, y2: 1, open: false, directionLabel: 'Est' },
+        {
+          key: '1,1|2,1',
+          door: { x1: 1, y1: 1, x2: 2, y2: 1, open: false },
+          label: 'Porte à l’est',
+          actionLabel: 'Ouvrir',
+          edgeCenter: { x: 1.5, y: 1 },
+        },
       ],
       onCloseDoorPicker,
       onSelectDoorFromPicker,

@@ -37,6 +37,7 @@ export function Board() {
     state,
     visuals,
     paused,
+    halted,
     paintConfig,
     terminatorVariantKeys,
     turnBanner,
@@ -188,6 +189,8 @@ export function Board() {
         scroller.scrollLeft = Math.max(0, focusX - scroller.clientWidth / 2);
         scroller.scrollTop = Math.max(0, focusY - scroller.clientHeight / 2);
       }
+
+      renderOnceRef.current(0);
     };
 
     resize();
@@ -221,59 +224,81 @@ export function Board() {
     scroller.scrollTop = Math.max(0, focusY - scroller.clientHeight / 2);
   }, [locatorPing, zoomLevel]);
 
-  // Boucle d'animation 60 FPS (déplacements fluides, portes, flammes, alerte et effets)
+  // Fonction stable dessinant une frame unique (utilisée par la boucle rAF et les redessins ponctuels en pause)
+  const renderOnceRef = useRef<(dtMs: number) => void>(() => {});
+  renderOnceRef.current = (dtMs: number) => {
+    const canvas = canvasRef.current;
+    const current = stateRef.current;
+    if (!canvas || current.grid.length === 0) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const now = Date.now();
+    const rm = reducedMotionRef.current;
+    const dpr = dprRef.current;
+    const cssW = cssSizeRef.current.width || canvas.width / dpr;
+    const cssH = cssSizeRef.current.height || canvas.height / dpr;
+
+    if (clickFeedbackRef.current && clickFeedbackRef.current.expires <= now) {
+      clickFeedbackRef.current = null;
+    }
+    updateRenderAnimations(animRef.current, current, rm, dtMs);
+
+    // Effacement plein backing store puis passage en coordonnées CSS logiques × DPR
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const overlay = overlayRef.current;
+    overlay.hoverTile = hoverTileRef.current;
+    overlay.clickFeedback = clickFeedbackRef.current;
+    overlay.reducedMotion = rm;
+    overlay.cleanMode = cleanModeRef.current;
+    overlay.doorPickerOpen = doorPickerOpenRef.current;
+    overlay.terminatorVariantKeys = variantKeysRef.current;
+    overlay.visuals = visualsRef.current;
+    overlay.dpr = dpr;
+
+    renderGameCanvas(
+      ctx,
+      cssW,
+      cssH,
+      current,
+      animRef.current,
+      tileSizeRef.current,
+      now,
+      overlay,
+    );
+  };
+
+  // Boucle d'animation rAF suspendue lorsque le jeu est arrêté (pause, modale, onglet caché, fin de partie)
   useEffect(() => {
+    if (halted) {
+      // Un seul rendu figé pour garder le canvas visuellement synchronisé derrière la modale / pause
+      renderOnceRef.current(0);
+      return;
+    }
+
     let rafId = 0;
+    let lastTs = performance.now();
 
-    const loop = () => {
-      const canvas = canvasRef.current;
-      const current = stateRef.current;
-      if (canvas && current.grid.length > 0) {
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          const now = Date.now();
-          const rm = reducedMotionRef.current;
-          const dpr = dprRef.current;
-          const cssW = cssSizeRef.current.width || canvas.width / dpr;
-          const cssH = cssSizeRef.current.height || canvas.height / dpr;
-
-          if (clickFeedbackRef.current && clickFeedbackRef.current.expires <= now) {
-            clickFeedbackRef.current = null;
-          }
-          updateRenderAnimations(animRef.current, current, rm);
-
-          // Effacement plein backing store puis passage en coordonnées CSS logiques × DPR
-          ctx.setTransform(1, 0, 0, 1, 0, 0);
-          ctx.clearRect(0, 0, canvas.width, canvas.height);
-          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-          const overlay = overlayRef.current;
-          overlay.hoverTile = hoverTileRef.current;
-          overlay.clickFeedback = clickFeedbackRef.current;
-          overlay.reducedMotion = rm;
-          overlay.cleanMode = cleanModeRef.current;
-          overlay.doorPickerOpen = doorPickerOpenRef.current;
-          overlay.terminatorVariantKeys = variantKeysRef.current;
-          overlay.visuals = visualsRef.current;
-
-          renderGameCanvas(
-            ctx,
-            cssW,
-            cssH,
-            current,
-            animRef.current,
-            tileSizeRef.current,
-            now,
-            overlay,
-          );
-        }
-      }
+    const loop = (ts: number) => {
+      const dtMs = Math.max(0, Math.min(100, ts - lastTs));
+      lastTs = ts;
+      renderOnceRef.current(dtMs);
       rafId = window.requestAnimationFrame(loop);
     };
 
     rafId = window.requestAnimationFrame(loop);
     return () => window.cancelAnimationFrame(rafId);
-  }, []);
+  }, [halted]);
+
+  // Redessin ponctuel lorsque l'état visuel change pendant que rAF est suspendu (ex. peinture en modale)
+  useEffect(() => {
+    if (halted) {
+      renderOnceRef.current(0);
+    }
+  }, [halted, state, paintConfig, effectiveCleanMode, zoomLevel, reducedMotion]);
 
   const getTileFloatFromPointer = (e: MouseEvent<HTMLCanvasElement>): Point | null => {
     const canvas = canvasRef.current;

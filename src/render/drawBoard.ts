@@ -22,7 +22,7 @@ import {
 import { getFlamerBlastTiles } from '../game/combat';
 import { computeEnemyReach, hasLineOfSight } from '../game/pathfinding';
 import { RULES } from '../game/rules';
-import type { AllEnemyThreats, Door, GameState, Point } from '../game/types';
+import type { AllEnemyThreats, Door, GameState, Point, Stealer } from '../game/types';
 import { getCatRetrievalFocus, getFiringArcTiles } from '../utils/uxHelpers';
 import { drawBoardDecal, generateBoardDecals, type BoardDecal } from './boardDecals';
 import {
@@ -41,6 +41,260 @@ const selectFiringArcTiles = memoByRefs(
   (s: GameState) => getFiringArcTiles(s, getSelectedMarine(s)),
 );
 const infestationCache = new Map<string, EntryInfestationData>();
+
+// ---------------------------------------------------------------------------
+// M5 : Caches de rendu (plateau statique, coordonnées numériques, portée survol)
+// ---------------------------------------------------------------------------
+
+/** Convertit un ensemble de clés `"x,y"` en tableau de points numériques `{x, y}`. */
+export function parseTileKeyPoints(keys: Iterable<string>): Point[] {
+  const points: Point[] = [];
+  for (const key of keys) {
+    const comma = key.indexOf(',');
+    if (comma <= 0) continue;
+    const x = Number(key.slice(0, comma));
+    const y = Number(key.slice(comma + 1));
+    if (Number.isFinite(x) && Number.isFinite(y)) {
+      points.push({ x, y });
+    }
+  }
+  return points;
+}
+
+const threatPointsCache = new WeakMap<
+  AllEnemyThreats,
+  { blipPoints: Point[]; stealerPoints: Point[] }
+>();
+
+function getThreatPoints(threats: AllEnemyThreats): {
+  blipPoints: Point[];
+  stealerPoints: Point[];
+} {
+  const cached = threatPointsCache.get(threats);
+  if (cached) return cached;
+  const blipOnly: Point[] = [];
+  for (const key of threats.blipTiles) {
+    if (threats.stealerTiles.has(key)) continue;
+    const comma = key.indexOf(',');
+    if (comma <= 0) continue;
+    blipOnly.push({ x: Number(key.slice(0, comma)), y: Number(key.slice(comma + 1)) });
+  }
+  const entry = {
+    blipPoints: blipOnly,
+    stealerPoints: parseTileKeyPoints(threats.stealerTiles),
+  };
+  threatPointsCache.set(threats, entry);
+  return entry;
+}
+
+const barrierPointsCache = new WeakMap<Record<string, boolean>, Point[]>();
+
+function getBarrierPoints(barrierTiles: Record<string, boolean> | undefined): Point[] {
+  if (!barrierTiles) return [];
+  const cached = barrierPointsCache.get(barrierTiles);
+  if (cached) return cached;
+  const pts = parseTileKeyPoints(Object.keys(barrierTiles));
+  barrierPointsCache.set(barrierTiles, pts);
+  return pts;
+}
+
+export interface MemoizedHoverReach {
+  tiles: Point[];
+  threatenedMarineIds: Set<string>;
+}
+
+let lastHoverCache: {
+  stealerId: string;
+  x: number;
+  y: number;
+  grid: GameState['grid'];
+  doors: GameState['doors'];
+  fireTiles: GameState['fireTiles'];
+  barrierTiles: GameState['barrierTiles'];
+  marines: GameState['marines'];
+  stealers: GameState['stealers'];
+  result: MemoizedHoverReach;
+} | null = null;
+
+/** Mémoïse le parcours de graphe `computeEnemyReach` au survol d'un Genestealer. */
+export function getMemoizedHoverReach(
+  state: GameState,
+  stealer: Pick<Stealer, 'id' | 'x' | 'y'>,
+): MemoizedHoverReach {
+  if (
+    lastHoverCache &&
+    lastHoverCache.stealerId === stealer.id &&
+    lastHoverCache.x === stealer.x &&
+    lastHoverCache.y === stealer.y &&
+    lastHoverCache.grid === state.grid &&
+    lastHoverCache.doors === state.doors &&
+    lastHoverCache.fireTiles === state.fireTiles &&
+    lastHoverCache.barrierTiles === state.barrierTiles &&
+    lastHoverCache.marines === state.marines &&
+    lastHoverCache.stealers === state.stealers
+  ) {
+    return lastHoverCache.result;
+  }
+  const reach = computeEnemyReach(state, stealer.x, stealer.y, RULES.stealerAp, true);
+  const result: MemoizedHoverReach = {
+    tiles: parseTileKeyPoints(reach.reachableTiles),
+    threatenedMarineIds: reach.threatenedMarineIds,
+  };
+  lastHoverCache = {
+    stealerId: stealer.id,
+    x: stealer.x,
+    y: stealer.y,
+    grid: state.grid,
+    doors: state.doors,
+    fireTiles: state.fireTiles,
+    barrierTiles: state.barrierTiles,
+    marines: state.marines,
+    stealers: state.stealers,
+    result,
+  };
+  return result;
+}
+
+type StaticBoardSurface = OffscreenCanvas | HTMLCanvasElement;
+
+interface StaticBoardCacheEntry {
+  grid: GameState['grid'];
+  missionId: string;
+  cols: number;
+  rows: number;
+  tileSize: number;
+  dpr: number;
+  canvasWidth: number;
+  canvasHeight: number;
+  surface: StaticBoardSurface;
+}
+
+let staticBoardCache: StaticBoardCacheEntry | null = null;
+
+export function clearStaticBoardCache(): void {
+  staticBoardCache = null;
+  lastHoverCache = null;
+}
+
+function createStaticSurface(width: number, height: number): StaticBoardSurface | null {
+  if (typeof OffscreenCanvas !== 'undefined') {
+    return new OffscreenCanvas(width, height);
+  }
+  if (typeof document !== 'undefined') {
+    const c = document.createElement('canvas');
+    c.width = width;
+    c.height = height;
+    return c;
+  }
+  return null;
+}
+
+function drawStaticBoardTiles(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  canvasWidth: number,
+  canvasHeight: number,
+  state: GameState,
+  tileSize: number,
+): void {
+  ctx.fillStyle = '#05080f';
+  ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+
+  const wallT = Math.max(2, Math.floor(tileSize * 0.1));
+  for (let y = 0; y < state.rows; y++) {
+    for (let x = 0; x < state.cols; x++) {
+      const t = state.grid[y][x];
+      if (t === 0) continue;
+
+      const px = x * tileSize;
+      const py = y * tileSize;
+
+      if (t === 3) {
+        ctx.fillStyle = '#2c1810'; // Salle de contrôle (cible)
+      } else if (t === 4) {
+        ctx.fillStyle = '#112233'; // Déploiement / Extraction
+      } else if (t === 5) {
+        ctx.fillStyle = '#1f122b'; // Entrée Genestealer
+      } else {
+        ctx.fillStyle = (x + y) % 2 === 0 ? '#172030' : '#131b29';
+      }
+      ctx.fillRect(px, py, tileSize, tileSize);
+
+      // Grille industrielle
+      ctx.strokeStyle = 'rgba(100, 116, 139, 0.25)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(px + 0.5, py + 0.5, tileSize - 1, tileSize - 1);
+
+      // Bordures de murs épais
+      ctx.fillStyle = '#334155';
+      if (!inBounds(state, x, y - 1) || state.grid[y - 1][x] === 0) {
+        ctx.fillRect(px, py, tileSize, wallT);
+      }
+      if (!inBounds(state, x, y + 1) || state.grid[y + 1][x] === 0) {
+        ctx.fillRect(px, py + tileSize - wallT, tileSize, wallT);
+      }
+      if (!inBounds(state, x - 1, y) || state.grid[y][x - 1] === 0) {
+        ctx.fillRect(px, py, wallT, tileSize);
+      }
+      if (!inBounds(state, x + 1, y) || state.grid[y][x + 1] === 0) {
+        ctx.fillRect(px + tileSize - wallT, py, wallT, tileSize);
+      }
+
+      // Marqueurs spéciaux (Salle de contrôle)
+      if (t === 3) {
+        ctx.strokeStyle = 'rgba(245, 158, 11, 0.52)';
+        ctx.strokeRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
+      }
+    }
+  }
+}
+
+function getCachedStaticBoard(
+  canvasWidth: number,
+  canvasHeight: number,
+  state: GameState,
+  tileSize: number,
+  dpr: number,
+): StaticBoardSurface | null {
+  if (
+    staticBoardCache &&
+    staticBoardCache.grid === state.grid &&
+    staticBoardCache.missionId === state.mission.id &&
+    staticBoardCache.cols === state.cols &&
+    staticBoardCache.rows === state.rows &&
+    staticBoardCache.tileSize === tileSize &&
+    staticBoardCache.dpr === dpr &&
+    staticBoardCache.canvasWidth === canvasWidth &&
+    staticBoardCache.canvasHeight === canvasHeight
+  ) {
+    return staticBoardCache.surface;
+  }
+
+  const backingW = Math.max(1, Math.round(canvasWidth * dpr));
+  const backingH = Math.max(1, Math.round(canvasHeight * dpr));
+  const surface = createStaticSurface(backingW, backingH);
+  if (!surface) return null;
+  const offCtx = surface.getContext('2d') as
+    | CanvasRenderingContext2D
+    | OffscreenCanvasRenderingContext2D
+    | null;
+  if (!offCtx) return null;
+
+  offCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  drawStaticBoardTiles(offCtx, canvasWidth, canvasHeight, state, tileSize);
+
+  staticBoardCache = {
+    grid: state.grid,
+    missionId: state.mission.id,
+    cols: state.cols,
+    rows: state.rows,
+    tileSize,
+    dpr,
+    canvasWidth,
+    canvasHeight,
+    surface,
+  };
+  return surface;
+}
 
 function getCachedEntryInfestation(state: GameState): EntryInfestationData {
   const key = `${state.mission.id}:${state.missionIndex}:${state.cols}x${state.rows}:${Object.keys(state.doors).length}:${state.entryPoints.length}`;
@@ -152,8 +406,15 @@ export function drawBoardLayers(
 ): void {
   const reducedMotion = overlay?.reducedMotion ?? false;
   const cleanMode = overlay?.cleanMode ?? false;
-  ctx.fillStyle = '#05080f';
-  ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+  const dpr = overlay?.dpr ?? 1;
+
+  // 1. Plateau statique (fond, tuiles, grille, murs épais) mis en cache OffscreenCanvas
+  const cachedBoard = getCachedStaticBoard(canvasWidth, canvasHeight, state, tileSize, dpr);
+  if (cachedBoard) {
+    ctx.drawImage(cachedBoard, 0, 0, canvasWidth, canvasHeight);
+  } else {
+    drawStaticBoardTiles(ctx, canvasWidth, canvasHeight, state, tileSize);
+  }
 
   const selMarine = getSelectedMarine(state);
   const isMarineActive = selMarine !== null && canMarineAct(state);
@@ -164,74 +425,35 @@ export function drawBoardLayers(
   const flamerTargets =
     state.targetMode === 'FLAMER' && selMarine ? selectFlamerTargetTiles(state) : null;
 
-  // 1. Tuiles du Space Hulk
-  for (let y = 0; y < state.rows; y++) {
-    for (let x = 0; x < state.cols; x++) {
-      const t = state.grid[y][x];
-      if (t === 0) continue;
+  // Flammes actives (uniquement sur les cases en feu)
+  const fireKeys = Object.keys(state.fireTiles);
+  if (fireKeys.length > 0) {
+    for (const pt of parseTileKeyPoints(fireKeys)) {
+      const px = pt.x * tileSize;
+      const py = pt.y * tileSize;
+      const fPulse = reducedMotion ? 0.7 : 0.55 + 0.25 * Math.sin(now / 110 + pt.x + pt.y);
+      ctx.fillStyle = `rgba(249, 115, 22, ${fPulse})`;
+      ctx.fillRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.8)';
+      ctx.fillRect(
+        px + tileSize * 0.26,
+        py + tileSize * 0.26,
+        tileSize * 0.48,
+        tileSize * 0.48,
+      );
+    }
+  }
 
-      const px = x * tileSize;
-      const py = y * tileSize;
-
-      if (t === 3) {
-        ctx.fillStyle = '#2c1810'; // Salle de contrôle (cible)
-      } else if (t === 4) {
-        ctx.fillStyle = '#112233'; // Déploiement / Extraction
-      } else if (t === 5) {
-        ctx.fillStyle = '#1f122b'; // Entrée Genestealer
-      } else {
-        ctx.fillStyle = (x + y) % 2 === 0 ? '#172030' : '#131b29';
-      }
-      ctx.fillRect(px, py, tileSize, tileSize);
-
-      // Grille industrielle
-      ctx.strokeStyle = 'rgba(100, 116, 139, 0.25)';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(px + 0.5, py + 0.5, tileSize - 1, tileSize - 1);
-
-      // Bordures de murs épais
-      ctx.fillStyle = '#334155';
-      const wallT = Math.max(2, Math.floor(tileSize * 0.1));
-      if (!inBounds(state, x, y - 1) || state.grid[y - 1][x] === 0) {
-        ctx.fillRect(px, py, tileSize, wallT);
-      }
-      if (!inBounds(state, x, y + 1) || state.grid[y + 1][x] === 0) {
-        ctx.fillRect(px, py + tileSize - wallT, tileSize, wallT);
-      }
-      if (!inBounds(state, x - 1, y) || state.grid[y][x - 1] === 0) {
-        ctx.fillRect(px, py, wallT, tileSize);
-      }
-      if (!inBounds(state, x + 1, y) || state.grid[y][x + 1] === 0) {
-        ctx.fillRect(px + tileSize - wallT, py, wallT, tileSize);
-      }
-
-      // Marqueurs spéciaux
-      if (t === 3) {
-        ctx.strokeStyle = 'rgba(245, 158, 11, 0.52)';
-        ctx.strokeRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
-      }
-
-      // Flammes actives
-      if (state.fireTiles[`${x},${y}`]) {
-        const fPulse = reducedMotion ? 0.7 : 0.55 + 0.25 * Math.sin(now / 110 + x + y);
-        ctx.fillStyle = `rgba(249, 115, 22, ${fPulse})`;
-        ctx.fillRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
-        ctx.fillStyle = 'rgba(253, 224, 71, 0.8)';
-        ctx.fillRect(
-          px + tileSize * 0.26,
-          py + tileSize * 0.26,
-          tileSize * 0.48,
-          tileSize * 0.48,
-        );
-      }
-
-      // Surbrillance ciblage Lance-Flammes
-      if (flamerTargets?.has(`${x},${y}`)) {
-        ctx.fillStyle = 'rgba(249, 115, 22, 0.24)';
-        ctx.fillRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
-        ctx.strokeStyle = 'rgba(251, 146, 60, 0.8)';
-        ctx.strokeRect(px + 2.5, py + 2.5, tileSize - 5, tileSize - 5);
-      }
+  // Surbrillance ciblage Lance-Flammes
+  if (flamerTargets && flamerTargets.size > 0) {
+    ctx.fillStyle = 'rgba(249, 115, 22, 0.24)';
+    ctx.strokeStyle = 'rgba(251, 146, 60, 0.8)';
+    ctx.lineWidth = 1;
+    for (const pt of parseTileKeyPoints(flamerTargets)) {
+      const px = pt.x * tileSize;
+      const py = pt.y * tileSize;
+      ctx.fillRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
+      ctx.strokeRect(px + 2.5, py + 2.5, tileSize - 5, tileSize - 5);
     }
   }
 
@@ -368,12 +590,11 @@ export function drawBoardLayers(
       : null;
 
   if (state.showEnemyRange && state.started && !cleanMode) {
+    const { blipPoints, stealerPoints } = getThreatPoints(threats);
     ctx.save();
-    for (const key of threats.blipTiles) {
-      if (threats.stealerTiles.has(key)) continue;
-      const [bx, by] = key.split(',').map(Number);
-      const px = bx * tileSize;
-      const py = by * tileSize;
+    for (const pt of blipPoints) {
+      const px = pt.x * tileSize;
+      const py = pt.y * tileSize;
       ctx.fillStyle = 'rgba(34, 197, 94, 0.08)';
       ctx.fillRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
       ctx.strokeStyle = 'rgba(74, 222, 128, 0.30)';
@@ -385,10 +606,9 @@ export function drawBoardLayers(
 
     const baseFillAlpha = hoveredStealer ? 0.11 : 0.22;
     const baseStrokeAlpha = hoveredStealer ? 0.3 : 0.56;
-    for (const key of threats.stealerTiles) {
-      const [sx, sy] = key.split(',').map(Number);
-      const px = sx * tileSize;
-      const py = sy * tileSize;
+    for (const pt of stealerPoints) {
+      const px = pt.x * tileSize;
+      const py = pt.y * tileSize;
       ctx.fillStyle = `rgba(168, 85, 247, ${baseFillAlpha})`;
       ctx.fillRect(px + 1.5, py + 1.5, tileSize - 3, tileSize - 3);
       ctx.strokeStyle = `rgba(192, 132, 252, ${baseStrokeAlpha})`;
@@ -398,16 +618,15 @@ export function drawBoardLayers(
     ctx.restore();
   }
 
-  // Mise en valeur dédiée de la zone d'action du Genestealer survolé
+  // Mise en valeur dédiée de la zone d'action du Genestealer survolé (mémoïsée)
   if (hoveredStealer) {
-    const hoverReach = computeEnemyReach(state, hoveredStealer.x, hoveredStealer.y, RULES.stealerAp, true);
+    const hoverReach = getMemoizedHoverReach(state, hoveredStealer);
     const hoverPulse = reducedMotion ? 0.36 : 0.31 + 0.09 * Math.sin(now / 180);
 
     ctx.save();
-    for (const key of hoverReach.reachableTiles) {
-      const [rx, ry] = key.split(',').map(Number);
-      const px = rx * tileSize;
-      const py = ry * tileSize;
+    for (const pt of hoverReach.tiles) {
+      const px = pt.x * tileSize;
+      const py = pt.y * tileSize;
       ctx.fillStyle = `rgba(168, 85, 247, ${hoverPulse})`;
       ctx.fillRect(px + 1.5, py + 1.5, tileSize - 3, tileSize - 3);
       ctx.strokeStyle = 'rgba(216, 180, 254, 0.92)';
@@ -786,8 +1005,9 @@ function drawTacticalMarkers(
   ctx.textBaseline = 'middle';
 
   // Barrières de Force : champ violet hachuré, infranchissable et opaque.
-  for (const key of Object.keys(state.barrierTiles ?? {})) {
-    const [bx, by] = key.split(',').map(Number);
+  for (const pt of getBarrierPoints(state.barrierTiles)) {
+    const bx = pt.x;
+    const by = pt.y;
     outlineTile(ctx, bx, by, tileSize, `rgba(167, 139, 250, ${pulse})`, '#ddd6fe');
     ctx.strokeStyle = 'rgba(237, 233, 254, 0.7)';
     ctx.lineWidth = 1;

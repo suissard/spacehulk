@@ -39,7 +39,7 @@ describe('savegame serialization & recovery (M9)', () => {
   it('roundtrips a valid game state and strips transient fx', () => {
     const active = {
       ...startedState(),
-      fx: [{ kind: 'FLOATING_TEXT' as const, x: 1, y: 1, text: 'HIT', color: '#fff' }],
+      fx: [{ kind: 'SHAKE' as const, intensity: 4, durationMs: 200 }],
     };
     const raw = serializeGame(active, 1_700_000_000_000);
     const parsed = parseSavedGame(raw);
