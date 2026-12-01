@@ -9,20 +9,19 @@
  * recalculés ici côté serveur, jamais acceptés depuis le client.
  */
 import { computeDifficultyProfile } from '../game/generator/difficulty';
-import { MISSIONS } from '../game/missions';
 import {
   ECONOMY_SCHEMA_VERSION,
-  SHOP_CATALOG,
+  SHOP_CATALOG_META,
   calculateMissionReward,
-  getShopItemById,
-  getShopItemState,
-  purchaseShopItem,
+  getShopItemMetaById,
+  getShopItemMetaState,
+  purchaseShopItemMeta,
   type EconomyData,
   type MissionRewardBreakdown,
   type PurchaseErrorCode,
-  type ShopItemDef,
-} from '../game/shop';
-import { TUTORIAL_MISSIONS } from '../game/tutorial';
+  type ShopItemMeta,
+} from './catalogMeta';
+import { CLASSIC_MISSION_META, TUTORIAL_MISSION_META } from './missionMeta';
 import { PROGRESSION_SCHEMA_VERSION, type ProgressionData } from '../utils/progression';
 
 export const ECONOMY_LIMITS = {
@@ -66,8 +65,8 @@ export interface ParsedMissionKey {
   tier: number;
 }
 
-const TUTORIAL_BY_ID = new Map(TUTORIAL_MISSIONS.map((m) => [m.id, m]));
-const CLASSIC_BY_ID = new Map(MISSIONS.map((m) => [m.id, m]));
+const TUTORIAL_BY_ID = new Map(TUTORIAL_MISSION_META.map((m) => [m.id, m]));
+const CLASSIC_BY_ID = new Map(CLASSIC_MISSION_META.map((m) => [m.id, m]));
 
 /** Valide une clé de mission (`tuto:<id>`, `classic:<id>`, `proc:<n>`). */
 export function parseMissionKey(raw: unknown): ParsedMissionKey | null {
@@ -147,9 +146,9 @@ export function minRunDurationMs(mission: ParsedMissionKey): number {
     const def = TUTORIAL_BY_ID.get(mission.key.slice(5));
     const hasNoEnemies =
       def !== undefined &&
-      def.initialBlips.length === 0 &&
-      (def.balance?.maxActiveStealers ?? 0) === 0 &&
-      (def.balance?.reinforcePerTurn ?? 0) === 0;
+      def.initialBlipCount === 0 &&
+      def.maxActiveStealers === 0 &&
+      def.reinforcePerTurn === 0;
     return hasNoEnemies ? ECONOMY_LIMITS.minRunMs.tutorialShort : ECONOMY_LIMITS.minRunMs.tutorial;
   }
   if (mission.kind === 'classic') {
@@ -181,17 +180,17 @@ export function missionOutcomeBounds(mission: ParsedMissionKey): MissionOutcomeB
         maxTurns: 60,
       };
     }
-    const maxSquad = Math.min(ECONOMY_LIMITS.maxSquad, Math.max(1, def.marines.length));
-    const reinforce = def.balance?.reinforcePerTurn ?? 0;
-    const maxActive = def.balance?.maxActiveStealers ?? 0;
-    const maxBlipSize = def.balance?.maxBlipSize ?? 3;
+    const maxSquad = Math.min(ECONOMY_LIMITS.maxSquad, Math.max(1, def.marineCount));
+    const reinforce = def.reinforcePerTurn;
+    const maxActive = def.maxActiveStealers;
+    const maxBlipSize = def.maxBlipSize;
     let maxKills: number;
-    if (def.initialBlips.length === 0 && reinforce === 0 && maxActive === 0) {
+    if (def.initialBlipCount === 0 && reinforce === 0 && maxActive === 0) {
       maxKills = 0;
     } else if (def.winType === 'KILL_COUNT') {
       maxKills = def.winTarget + 3;
     } else {
-      maxKills = def.initialBlips.length * maxBlipSize + reinforce * 6 + 2;
+      maxKills = def.initialBlipCount * maxBlipSize + reinforce * 6 + 2;
     }
     return {
       maxKills: Math.min(ECONOMY_LIMITS.maxKills, maxKills),
@@ -209,14 +208,14 @@ export function missionOutcomeBounds(mission: ParsedMissionKey): MissionOutcomeB
         maxTurns: 120,
       };
     }
-    const maxSquad = Math.min(ECONOMY_LIMITS.maxSquad, Math.max(1, def.marines.length));
+    const maxSquad = Math.min(ECONOMY_LIMITS.maxSquad, Math.max(1, def.marineCount));
     let maxKills: number;
     if (def.winType === 'KILL_COUNT') {
       maxKills = def.winTarget + 5;
     } else if (def.winType === 'SURVIVE_TURNS') {
-      maxKills = def.initialBlips.length * 3 + def.winTarget * 4 + (def.broodlord ? 1 : 0) + 5;
+      maxKills = def.initialBlipCount * 3 + def.winTarget * 4 + (def.broodlord ? 1 : 0) + 5;
     } else {
-      maxKills = def.initialBlips.length * 3 + 24;
+      maxKills = def.initialBlipCount * 3 + 24;
     }
     const maxTurns = def.winType === 'SURVIVE_TURNS' ? def.winTarget + 4 : 120;
     return {
@@ -296,7 +295,7 @@ export function computeServerReward(
 
 export interface PurchaseDecision {
   ok: boolean;
-  item: ShopItemDef | null;
+  item: ShopItemMeta | null;
   price: number;
   errorCode?: PurchaseErrorCode;
   message: string;
@@ -314,9 +313,9 @@ export function evaluatePurchase(
     version: ECONOMY_SCHEMA_VERSION,
     balance,
     totalEarned: balance,
-    purchasedIds: ownedIds.filter((x) => getShopItemById(x) !== null),
+    purchasedIds: ownedIds.filter((x) => getShopItemMetaById(x) !== null),
   };
-  const res = purchaseShopItem(economy, id, progressionFromKeys(validatedKeys));
+  const res = purchaseShopItemMeta(economy, id, progressionFromKeys(validatedKeys));
   return {
     ok: res.ok,
     item: res.item,
@@ -342,7 +341,7 @@ export interface BoosterDef {
   duplicateRefundRate: number;
 }
 
-const COSMETIC_POOL = SHOP_CATALOG.filter((i) => i.category !== 'roles').map((i) => i.id);
+const COSMETIC_POOL = SHOP_CATALOG_META.filter((i) => i.category !== 'roles').map((i) => i.id);
 
 export const BOOSTERS: readonly BoosterDef[] = [
   {
@@ -377,16 +376,16 @@ export function boosterWeights(
         version: ECONOMY_SCHEMA_VERSION,
         balance: Number.MAX_SAFE_INTEGER,
         totalEarned: Number.MAX_SAFE_INTEGER,
-        purchasedIds: ownedIds.filter((x) => getShopItemById(x) !== null),
+        purchasedIds: ownedIds.filter((x) => getShopItemMetaById(x) !== null),
       }
     : null;
 
   const eligible = booster.pool
-    .map((itemId) => getShopItemById(itemId))
-    .filter((item): item is ShopItemDef => {
+    .map((itemId) => getShopItemMetaById(itemId))
+    .filter((item): item is ShopItemMeta => {
       if (!item) return false;
       if (!progression || !probeEconomy) return true;
-      const evalState = getShopItemState(item, probeEconomy, progression);
+      const evalState = getShopItemMetaState(item, probeEconomy, progression);
       return evalState.status !== 'locked';
     });
 
@@ -394,8 +393,8 @@ export function boosterWeights(
     eligible.length > 0
       ? eligible
       : booster.pool
-          .map((itemId) => getShopItemById(itemId))
-          .filter((item): item is ShopItemDef => item !== null);
+          .map((itemId) => getShopItemMetaById(itemId))
+          .filter((item): item is ShopItemMeta => item !== null);
 
   return source.map((item) => ({
     itemId: item.id,
@@ -432,7 +431,7 @@ export function rollBooster(
     ticket -= w.weight;
   }
   const duplicate = ownedIds.includes(picked.itemId);
-  const price = getShopItemById(picked.itemId)?.price ?? 0;
+  const price = getShopItemMetaById(picked.itemId)?.price ?? 0;
   return {
     itemId: picked.itemId,
     duplicate,
@@ -530,14 +529,14 @@ export function computeLegacyImport(
     version: ECONOMY_SCHEMA_VERSION,
     balance: Number.MAX_SAFE_INTEGER,
     totalEarned: Number.MAX_SAFE_INTEGER,
-    purchasedIds: ownedIds.filter((x) => getShopItemById(x) !== null),
+    purchasedIds: ownedIds.filter((x) => getShopItemMetaById(x) !== null),
   };
   const items = Array.from(new Set(ids))
-    .map((id) => getShopItemById(String(id)))
-    .filter((item): item is ShopItemDef => {
+    .map((id) => getShopItemMetaById(String(id)))
+    .filter((item): item is ShopItemMeta => {
       if (!item) return false;
       if (item.category === 'roles' || item.id.startsWith('role:')) return false;
-      return getShopItemState(item, probeEconomy, progression).status === 'available';
+      return getShopItemMetaState(item, probeEconomy, progression).status === 'available';
     })
     .sort((a, b) => a.price - b.price);
   let spent = 0;

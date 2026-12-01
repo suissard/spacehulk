@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { buildSync } from 'esbuild';
 import committedBundle from '../../../server/pb_hooks/lib/economy.cjs?raw';
+import { MISSIONS } from '../../game/missions';
+import { SHOP_CATALOG } from '../../game/shop';
+import { TUTORIAL_MISSIONS } from '../../game/tutorial';
+import { SHOP_CATALOG_META } from '../catalogMeta';
+import { CLASSIC_MISSION_META, TUTORIAL_MISSION_META } from '../missionMeta';
 import {
   BOOSTERS,
   ECONOMY_LIMITS,
@@ -326,5 +331,43 @@ describe('bundle serveur', () => {
       logLevel: 'silent',
     }).outputFiles[0].text;
     expect(committedBundle).toBe(fresh);
+    // Garde-fou M10 : empêcher la ré-inclusion accidentelle des cartes ASCII / palettes RGB
+    expect(committedBundle.length).toBeLessThan(35_000);
+  });
+
+  it('les métadonnées légères (missionMeta, catalogMeta) sont alignées sur MISSIONS, TUTORIAL_MISSIONS et SHOP_CATALOG (M10)', () => {
+    expect(TUTORIAL_MISSION_META).toEqual(
+      TUTORIAL_MISSIONS.map((m) => ({
+        id: m.id,
+        winType: m.winType,
+        winTarget: m.winTarget,
+        marineCount: m.marines.length,
+        initialBlipCount: m.initialBlips.length,
+        reinforcePerTurn: m.balance?.reinforcePerTurn ?? 0,
+        maxActiveStealers: m.balance?.maxActiveStealers ?? 0,
+        maxBlipSize: m.balance?.maxBlipSize ?? 3,
+      })),
+    );
+    expect(CLASSIC_MISSION_META).toEqual(
+      MISSIONS.map((m) => ({
+        id: m.id,
+        winType: m.winType,
+        winTarget: m.winTarget,
+        marineCount: m.marines.length,
+        initialBlipCount: m.initialBlips.length,
+        broodlord: Boolean(m.broodlord),
+      })),
+    );
+    expect(SHOP_CATALOG_META).toEqual(
+      SHOP_CATALOG.map((item) => ({
+        id: item.id,
+        category: item.category,
+        name: item.name,
+        price: item.price,
+        ...(item.requiredLevels !== undefined ? { requiredLevels: item.requiredLevels } : {}),
+        ...(item.requiredLoadout !== undefined ? { requiredLoadout: item.requiredLoadout } : {}),
+        ...(item.loadoutId !== undefined ? { loadoutId: item.loadoutId } : {}),
+      })),
+    );
   });
 });

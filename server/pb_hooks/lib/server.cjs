@@ -12,8 +12,6 @@
  */
 const rules = require(`${__hooks}/lib/economy.cjs`);
 
-const MAX_ROWS = 10000;
-
 function userIdOf(e) {
   const auth = e.auth;
   if (!auth || auth.collection().name !== 'users') {
@@ -56,24 +54,26 @@ function ensureWallet(txApp, userId) {
 }
 
 function ownedItemIds(app, userId) {
-  return app
-    .findRecordsByFilter('inventory', 'user = {:u}', 'created', MAX_ROWS, 0, { u: userId })
-    .map((r) => r.getString('itemId'));
+  const rows = arrayOf(new DynamicModel({ itemId: '' }));
+  app
+    .db()
+    .newQuery('SELECT itemId FROM inventory WHERE user = {:u} ORDER BY created ASC')
+    .bind({ u: userId })
+    .all(rows);
+  return rows.map((r) => r.itemId);
 }
 
-/** Clés de missions gagnées ET validées par le serveur. */
+/** Clés de missions gagnées ET validées par le serveur (SQL ciblé, sans chargement massif). */
 function validatedMissionKeys(app, userId) {
-  const runs = app.findRecordsByFilter(
-    'mission_runs',
-    "user = {:u} && status = 'completed'",
-    '',
-    MAX_ROWS,
-    0,
-    { u: userId },
-  );
-  const keys = {};
-  for (const r of runs) keys[r.getString('missionKey')] = true;
-  return Object.keys(keys);
+  const rows = arrayOf(new DynamicModel({ missionKey: '' }));
+  app
+    .db()
+    .newQuery(
+      "SELECT DISTINCT missionKey FROM mission_runs WHERE user = {:u} AND status = 'completed'",
+    )
+    .bind({ u: userId })
+    .all(rows);
+  return rows.map((r) => r.missionKey);
 }
 
 function addInventory(txApp, userId, itemId, source) {

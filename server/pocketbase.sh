@@ -15,6 +15,8 @@ set -euo pipefail
 PB_VERSION="${PB_VERSION:-0.40.6}"
 PB_HTTP="${PB_HTTP:-127.0.0.1:8091}"
 PB_ORIGINS="${PB_ORIGINS:-http://127.0.0.1:5173,http://localhost:5173}"
+# Plafond mémoire Go adapté à une cible prod modeste (458 Mio RAM / 1 vCPU)
+export GOMEMLIMIT="${GOMEMLIMIT:-320MiB}"
 SERVER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BIN_DIR="$SERVER_DIR/bin"
 BIN="$BIN_DIR/pocketbase-$PB_VERSION"
