@@ -11,19 +11,25 @@ export interface BoosterPanelProps {
   blockedReason: string | null;
 }
 
-function dropRate(boosterId: string, itemId: string): string {
+function dropRate(
+  boosterId: string,
+  itemId: string,
+  validatedKeys: readonly string[],
+  ownedIds: readonly string[],
+): string {
   const booster = BOOSTERS.find((b) => b.id === boosterId);
   if (!booster) return '';
-  const weights = boosterWeights(booster);
+  const weights = boosterWeights(booster, validatedKeys, ownedIds);
   const total = weights.reduce((s, w) => s + w.weight, 0);
   const w = weights.find((x) => x.itemId === itemId)?.weight ?? 0;
-  return `${Math.round((w / total) * 100)} %`;
+  return total > 0 ? `${Math.round((w / total) * 100)} %` : '';
 }
 
 /** Reliquaires : tirage aléatoire réalisé exclusivement par le serveur. */
 export function BoosterPanel({ canTransact, blockedReason }: BoosterPanelProps) {
-  const { economy, economyBusy, openBooster } = useGame();
+  const { economy, economyBusy, shopProgression, openBooster } = useGame();
   const [last, setLast] = useState<BoosterResult | null>(null);
+  const validatedKeys = Object.keys(shopProgression.completed);
 
   return (
     <div className="mb-3 space-y-2">
@@ -82,7 +88,7 @@ export function BoosterPanel({ canTransact, blockedReason }: BoosterPanelProps) 
                   <strong>{won.name}</strong>
                   <span className="text-[var(--text-muted)]">
                     {' '}
-                    ({dropRate(booster.id, won.id)} de chances)
+                    ({dropRate(booster.id, won.id, validatedKeys, economy.purchasedIds)} de chances)
                   </span>
                   {last.duplicate && last.refund > 0
                     ? ` — converti en ${formatCurrencyAmount(last.refund)}.`

@@ -7,7 +7,7 @@ import { Hud } from '../components/Hud';
 import { MobileControls } from '../components/MobileControls';
 import { SquadBar } from '../components/SquadBar';
 import { TerminatorLocatorOverlay } from '../components/TerminatorLocatorOverlay';
-import { CURRENCY_NAME, SHOP_CATALOG, getShopItemState } from '../game/shop';
+import { CURRENCY_NAME, selectBuyableCount } from '../game/shop';
 import { useGame } from '../hooks/useGame';
 import { useKeyboard } from '../hooks/useKeyboard';
 import { GameLayout, ModalLayout, PageLayout, RootLayout, type RootNavItem } from '../layouts';
@@ -16,7 +16,7 @@ import { formatCurrencyAmount } from '../utils/layoutStability';
 import { ROUTES, resolveRouteMeta } from './routes';
 
 export function AppRootLayout() {
-  const { economy, progression, notify } = useGame();
+  const { economy, economyMode, shopProgression, notify } = useGame();
   const {
     isStandalone,
     isOnline,
@@ -28,9 +28,8 @@ export function AppRootLayout() {
   } = usePwa();
 
   const buyableCount = useMemo(
-    () =>
-      SHOP_CATALOG.filter((item) => getShopItemState(item, economy, progression).canBuy).length,
-    [economy, progression],
+    () => selectBuyableCount(economy, shopProgression, economyMode),
+    [economy, shopProgression, economyMode],
   );
 
   const navItems: readonly RootNavItem[] = useMemo(

@@ -191,6 +191,26 @@ describe('reliquaires', () => {
     const roll = rollBooster(booster, ['weapon:bolter-or'], () => 0);
     expect(roll).toEqual({ itemId: 'weapon:bolter-or', duplicate: true, refund: 30 });
   });
+
+  it('filtre le pool selon les prérequis quand validatedKeys est fourni (M3)', () => {
+    const lvl0Weights = boosterWeights(booster, [], []);
+    const lvl0Ids = lvl0Weights.map((w) => w.itemId);
+    expect(lvl0Ids).not.toContain('skin:custodes-auramite');
+    expect(lvl0Ids).not.toContain('weapon:warp-amethyste');
+    expect(lvl0Ids.length).toBeGreaterThan(0);
+
+    // Même aux extrémités du RNG, impossible de tirer un article verrouillé au niveau 0
+    for (const r of [0, 0.25, 0.5, 0.75, 0.999999]) {
+      const rolled = rollBooster(booster, [], () => r, []);
+      expect(lvl0Ids).toContain(rolled.itemId);
+    }
+
+    // Une fois 5 missions validées + Archiviste débloqué, ils réapparaissent dans le pool
+    const veteranKeys = ['proc:1', 'proc:2', 'proc:3', 'proc:4', 'proc:5', 'proc:6'];
+    const veteranIds = boosterWeights(booster, veteranKeys, ['role:LIBRARIAN']).map((w) => w.itemId);
+    expect(veteranIds).toContain('skin:custodes-auramite');
+    expect(veteranIds).toContain('weapon:warp-amethyste');
+  });
 });
 
 describe('evaluateLegacyImportAvailability', () => {

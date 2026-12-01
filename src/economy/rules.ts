@@ -361,12 +361,46 @@ export function getBoosterById(id: unknown): BoosterDef | null {
   return BOOSTERS.find((b) => b.id === id) ?? null;
 }
 
-/** Poids de tirage : inversement proportionnel au prix (le précieux est rare). */
-export function boosterWeights(booster: BoosterDef): { itemId: string; weight: number }[] {
-  return booster.pool
+/**
+ * Poids de tirage : inversement proportionnel au prix (le précieux est rare).
+ * Lorsque `validatedKeys` est fourni, seuls les cosmétiques dont les prérequis
+ * (`requiredLevels` / `requiredLoadout`) sont satisfaits peuvent être tirés.
+ */
+export function boosterWeights(
+  booster: BoosterDef,
+  validatedKeys?: readonly string[],
+  ownedIds: readonly string[] = [],
+): { itemId: string; weight: number }[] {
+  const progression = validatedKeys ? progressionFromKeys(validatedKeys) : null;
+  const probeEconomy: EconomyData | null = progression
+    ? {
+        version: ECONOMY_SCHEMA_VERSION,
+        balance: Number.MAX_SAFE_INTEGER,
+        totalEarned: Number.MAX_SAFE_INTEGER,
+        purchasedIds: ownedIds.filter((x) => getShopItemById(x) !== null),
+      }
+    : null;
+
+  const eligible = booster.pool
     .map((itemId) => getShopItemById(itemId))
-    .filter((item): item is ShopItemDef => item !== null)
-    .map((item) => ({ itemId: item.id, weight: Math.max(1, Math.round(12_000 / item.price)) }));
+    .filter((item): item is ShopItemDef => {
+      if (!item) return false;
+      if (!progression || !probeEconomy) return true;
+      const evalState = getShopItemState(item, probeEconomy, progression);
+      return evalState.status !== 'locked';
+    });
+
+  const source =
+    eligible.length > 0
+      ? eligible
+      : booster.pool
+          .map((itemId) => getShopItemById(itemId))
+          .filter((item): item is ShopItemDef => item !== null);
+
+  return source.map((item) => ({
+    itemId: item.id,
+    weight: Math.max(1, Math.round(12_000 / item.price)),
+  }));
 }
 
 export interface BoosterRoll {
@@ -375,13 +409,18 @@ export interface BoosterRoll {
   refund: number;
 }
 
-/** Tire un objet. `rng` doit renvoyer un flottant uniforme dans [0, 1). */
+/**
+ * Tire un objet. `rng` doit renvoyer un flottant uniforme dans [0, 1).
+ * Si `validatedKeys` est fourni (obligatoire côté serveur), respecte les prérequis
+ * de mission et de rôle de chaque cosmétique.
+ */
 export function rollBooster(
   booster: BoosterDef,
   ownedIds: readonly string[],
   rng: () => number,
+  validatedKeys?: readonly string[],
 ): BoosterRoll {
-  const weights = boosterWeights(booster);
+  const weights = boosterWeights(booster, validatedKeys, ownedIds);
   const total = weights.reduce((s, w) => s + w.weight, 0);
   let ticket = Math.min(total - 1, Math.floor(rng() * total));
   let picked = weights[weights.length - 1];

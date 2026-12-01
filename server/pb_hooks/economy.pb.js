@@ -250,7 +250,12 @@ routerAdd(
         out = { message: 'Solde insuffisant pour ce reliquaire.', code: 'INSUFFICIENT_FUNDS' };
         return;
       }
-      const roll = s.rules.rollBooster(booster, s.ownedItemIds(txApp, userId), s.secureRandom);
+      const roll = s.rules.rollBooster(
+        booster,
+        s.ownedItemIds(txApp, userId),
+        s.secureRandom,
+        s.validatedMissionKeys(txApp, userId),
+      );
       out = { boosterId: booster.id, itemId: roll.itemId, duplicate: roll.duplicate, refund: roll.refund };
       s.applyDelta(txApp, wallet, -booster.price, {
         reason: 'booster',

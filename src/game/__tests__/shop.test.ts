@@ -24,6 +24,7 @@ import {
   parseEconomy,
   purchaseShopItem,
   saveEconomy,
+  selectBuyableCount,
 } from '../shop';
 import { getNextRoleUnlock, getUnlockedLoadoutList, isLoadoutUnlocked } from '../unlocks';
 
@@ -277,5 +278,17 @@ describe('shop purchases, prerequisites, and unlocks coherence', () => {
     econ = purchaseShopItem(econ, 'weapon:bolter-or', prog3).economy;
     expect(getPurchasedChapterPresets(econ).map((c) => c.id)).toEqual(['sanguinary-gold']);
     expect(getPurchasedWeaponFinishes(econ).map((w) => w.id)).toEqual(['bolter-or']);
+  });
+
+  it('returns 0 buyable items in guest/offline modes and counts accurately in online/local modes (M3)', () => {
+    const rich = creditCurrency(createEmptyEconomy(), 500);
+    const prog = progressionWithLevels(5);
+    expect(selectBuyableCount(rich, prog, 'guest')).toBe(0);
+    expect(selectBuyableCount(rich, prog, 'offline')).toBe(0);
+    const onlineCount = selectBuyableCount(rich, prog, 'online');
+    const localCount = selectBuyableCount(rich, prog, 'local');
+    expect(onlineCount).toBeGreaterThan(0);
+    expect(onlineCount).toBe(localCount);
+    expect(selectBuyableCount(createEmptyEconomy(), prog, 'online')).toBe(0);
   });
 });

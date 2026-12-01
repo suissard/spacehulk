@@ -2160,12 +2160,29 @@ function getBoosterById(id) {
   var _a;
   return (_a = BOOSTERS.find((b) => b.id === id)) != null ? _a : null;
 }
-function boosterWeights(booster) {
-  return booster.pool.map((itemId) => getShopItemById(itemId)).filter((item) => item !== null).map((item) => ({ itemId: item.id, weight: Math.max(1, Math.round(12e3 / item.price)) }));
+function boosterWeights(booster, validatedKeys, ownedIds = []) {
+  const progression = validatedKeys ? progressionFromKeys(validatedKeys) : null;
+  const probeEconomy = progression ? {
+    version: ECONOMY_SCHEMA_VERSION,
+    balance: Number.MAX_SAFE_INTEGER,
+    totalEarned: Number.MAX_SAFE_INTEGER,
+    purchasedIds: ownedIds.filter((x) => getShopItemById(x) !== null)
+  } : null;
+  const eligible = booster.pool.map((itemId) => getShopItemById(itemId)).filter((item) => {
+    if (!item) return false;
+    if (!progression || !probeEconomy) return true;
+    const evalState = getShopItemState(item, probeEconomy, progression);
+    return evalState.status !== "locked";
+  });
+  const source = eligible.length > 0 ? eligible : booster.pool.map((itemId) => getShopItemById(itemId)).filter((item) => item !== null);
+  return source.map((item) => ({
+    itemId: item.id,
+    weight: Math.max(1, Math.round(12e3 / item.price))
+  }));
 }
-function rollBooster(booster, ownedIds, rng) {
+function rollBooster(booster, ownedIds, rng, validatedKeys) {
   var _a, _b;
-  const weights = boosterWeights(booster);
+  const weights = boosterWeights(booster, validatedKeys, ownedIds);
   const total = weights.reduce((s, w) => s + w.weight, 0);
   let ticket = Math.min(total - 1, Math.floor(rng() * total));
   let picked = weights[weights.length - 1];

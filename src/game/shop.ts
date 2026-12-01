@@ -800,3 +800,20 @@ export function estimateNextMissionReward(
     squadTotal: 5,
   }).base;
 }
+
+/**
+ * Compte unique des articles actuellement achetables dans la boutique (badge Accueil & Nav).
+ * Retourne toujours 0 quand les transactions sont bloquées (`guest` ou `offline`).
+ */
+export function selectBuyableCount(
+  economy: EconomyData,
+  progression: ProgressionData,
+  economyMode: 'local' | 'guest' | 'online' | 'offline',
+): number {
+  if (economyMode !== 'local' && economyMode !== 'online') return 0;
+  let count = 0;
+  for (const item of SHOP_CATALOG) {
+    if (getShopItemState(item, economy, progression).canBuy) count += 1;
+  }
+  return count;
+}

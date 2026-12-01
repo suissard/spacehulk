@@ -349,6 +349,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const economyMode = serverEconomy.mode;
   const serverState = serverEconomy.state;
   const economy = useMemo<EconomyData>(() => {
+    if (economyMode === 'local') return localEconomy;
     if ((economyMode === 'online' || economyMode === 'offline') && serverState) {
       return {
         version: localEconomy.version,
@@ -357,25 +358,26 @@ export function GameProvider({ children }: { children: ReactNode }) {
         purchasedIds: serverState.inventory,
       };
     }
-    if (economyMode === 'online' || economyMode === 'offline') {
-      return { ...localEconomy, balance: 0, totalEarned: 0, purchasedIds: [] };
-    }
-    return localEconomy;
+    // Mode `guest` ou état serveur pas encore reçu : ne jamais exposer un solde local obsolète.
+    return { version: localEconomy.version, balance: 0, totalEarned: 0, purchasedIds: [] };
   }, [economyMode, serverState, localEconomy]);
   const economyRef = useRef(economy);
-  const shopProgression = useMemo<ProgressionData>(
-    () =>
-      (economyMode === 'online' || economyMode === 'offline') && serverState
-        ? progressionFromKeys(serverState.validatedMissions)
-        : progression,
-    [economyMode, serverState, progression],
-  );
+  const shopProgression = useMemo<ProgressionData>(() => {
+    if (economyMode === 'local') return progression;
+    if ((economyMode === 'online' || economyMode === 'offline') && serverState) {
+      return progressionFromKeys(serverState.validatedMissions);
+    }
+    return { version: progression.version, completed: {} };
+  }, [economyMode, serverState, progression]);
+  const roleProgression =
+    economyMode === 'online' || economyMode === 'offline' ? shopProgression : progression;
+  const roleProgressionRef = useRef(roleProgression);
   const purchasedLoadouts = useMemo(() => getPurchasedLoadoutIds(economy), [economy]);
   const [lastVictoryReward, setLastVictoryReward] = useState<MissionRewardBreakdown | null>(null);
   const [newlyUnlockedLoadouts, setNewlyUnlockedLoadouts] = useState<readonly LoadoutId[]>([]);
   const unlockedLoadouts = useMemo(
-    () => getUnlockedLoadoutList(progression, purchasedLoadouts),
-    [progression, purchasedLoadouts],
+    () => getUnlockedLoadoutList(roleProgression, purchasedLoadouts),
+    [roleProgression, purchasedLoadouts],
   );
   const victoryRecordedRef = useRef(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -420,8 +422,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
     pausedRef.current = paused;
     gameRef.current = store.game;
     progressionRef.current = progression;
+    roleProgressionRef.current = roleProgression;
     economyRef.current = economy;
-  }, [paused, store.game, progression, economy]);
+  }, [paused, store.game, progression, roleProgression, economy]);
 
   const isGameOverState = store.game.phase === 'GAMEOVER' && store.game.gameOver !== null;
   const halted =
@@ -462,7 +465,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
           customNames: getTerminatorNamesByCode(paintConfig),
           customLoadouts: squadLoadouts ?? undefined,
           unlockedLoadouts: getUnlockedLoadoutList(
-            progressionRef.current,
+            roleProgressionRef.current,
             getPurchasedLoadoutIds(economyRef.current),
           ),
           seed: newGameSeed(),

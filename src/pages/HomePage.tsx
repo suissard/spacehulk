@@ -5,9 +5,8 @@ import { computeDifficultyProfile } from '../game/generator';
 import { getProceduralMission } from '../game/missions';
 import {
   CURRENCY_NAME,
-  SHOP_CATALOG,
   estimateNextMissionReward,
-  getShopItemState,
+  selectBuyableCount,
 } from '../game/shop';
 import { TUTORIAL_MISSIONS } from '../game/tutorial';
 import { ROLE_UNLOCK_SCHEDULE } from '../game/unlocks';
@@ -24,7 +23,9 @@ export function HomePage() {
   const {
     state,
     progression,
+    shopProgression,
     economy,
+    economyMode,
     unlockedLoadouts,
     timerEnabled,
     timerSeconds,
@@ -45,9 +46,8 @@ export function HomePage() {
   const hasActiveGame = state.started && state.phase !== 'GAMEOVER';
 
   const buyableCount = useMemo(
-    () =>
-      SHOP_CATALOG.filter((item) => getShopItemState(item, economy, progression).canBuy).length,
-    [economy, progression],
+    () => selectBuyableCount(economy, shopProgression, economyMode),
+    [economy, shopProgression, economyMode],
   );
 
   const sectionCards = [
