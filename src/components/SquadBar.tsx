@@ -112,7 +112,7 @@ export function SquadBar() {
           gridTemplateColumns: `repeat(${Math.max(1, state.marines.length || 5)}, minmax(0, 1fr))`,
         }}
         role="group"
-        aria-label="Sélectionner un Terminator"
+        aria-label="Sélectionner un Terminator (touches 1 à 5, N / Maj+N)"
       >
         {state.marines.map((u, idx) => {
           const active = sel?.id === u.id;
@@ -124,11 +124,11 @@ export function SquadBar() {
             ? `${u.name}, hors de combat`
             : `${u.name}, ${u.ap} PA${uStatus.label !== 'PRÊT' ? `, ${uStatus.label}` : ''}${
                 active ? ', sélectionné' : ''
-              }`;
+              }, raccourci ${idx + 1}`;
 
           const tooltip = !u.alive
             ? `${u.name} est hors de combat`
-            : `Sélectionner et localiser ${u.name} (${formatMarineWeapon(u)}, ${u.ap} PA) [${idx + 1}]`;
+            : `Sélectionner et localiser ${u.name} (${formatMarineWeapon(u)}, ${u.ap} PA) [${idx + 1} · N / Maj+N]`;
 
           return (
             <button

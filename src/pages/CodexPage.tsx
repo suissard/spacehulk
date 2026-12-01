@@ -118,7 +118,8 @@ export function CodexPage({ inModal = false }: CodexPageProps) {
       <div className="pt-2 border-t border-[var(--border-subtle)] text-xs text-[var(--text-muted)]">
         <strong className="text-[var(--text-secondary)]">Raccourcis clavier :</strong>{' '}
         <code>Z/S/Q/D</code> ou Flèches (mouvement/pivot), <code>A</code>/<code>R</code>{' '}
-        (diagonale gauche/droite), <code>1–5</code> ou <code>Tab</code> (Marine), <code>F</code>{' '}
+        (diagonale gauche/droite), <code>1–5</code> ou <code>N</code> / <code>Maj+N</code> (Marine
+        suivant/précédent), <code>F</code>{' '}
         (tir/CàC), <code>O</code> (Alerte), <code>E</code> (porte), <code>G</code> (Garde),{' '}
         <code>C</code> (+{RULES.apPerCommandPoint} PA contre 1 PC), <code>V</code> (portées
         Xenos), <code>U</code> ou <code>Ctrl+Z</code> (annuler), <code>P</code> (pause),{' '}
