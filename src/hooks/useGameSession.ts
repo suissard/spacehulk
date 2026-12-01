@@ -30,7 +30,12 @@ import type { VisualTimeline } from '../render/effects';
 import { makeTerminatorLoadoutVariantKey } from '../render/sprites';
 import { getMissionProgressKey } from '../utils/progression';
 import { clearSavedGame, saveGame } from '../utils/savegame';
-import { canUndo as storeCanUndo, createStore, storeReducer } from './gameStore';
+import {
+  canUndo as storeCanUndo,
+  createStore,
+  isDoorPickerInvalidated,
+  storeReducer,
+} from './gameStore';
 import { useEconomy } from './useEconomyContext';
 import { usePreferences } from './usePreferencesContext';
 import { useUiOverlay, writeOnboardingSeen } from './useUiOverlayContext';
@@ -416,8 +421,14 @@ export function GameSessionProvider({
     skippingAi,
   ]);
 
+  // Fermeture du sélecteur de portes uniquement si le contexte du choix change
+  // (pas à chaque seconde du sablier : `TICK_TIMER` produit un nouvel état).
+  const doorPickerGameRef = useRef(store.game);
   useEffect(() => {
-    setDoorPickerChoices(null);
+    if (isDoorPickerInvalidated(doorPickerGameRef.current, store.game)) {
+      setDoorPickerChoices(null);
+    }
+    doorPickerGameRef.current = store.game;
   }, [store.game]);
 
   const dispatch = useCallback(

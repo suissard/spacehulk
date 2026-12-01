@@ -3,7 +3,14 @@ import { getEdgeKey } from '../../game/board';
 import { createInitialState } from '../../game/engine';
 import type { GameAction, GameState } from '../../game/types';
 import { parseSavedGame, serializeGame } from '../../utils/savegame';
-import { UNDO_LIMIT, canUndo, createStore, storeReducer, type StoreState } from '../gameStore';
+import {
+  UNDO_LIMIT,
+  canUndo,
+  createStore,
+  isDoorPickerInvalidated,
+  storeReducer,
+  type StoreState,
+} from '../gameStore';
 
 const NOW = 50_000;
 
@@ -137,5 +144,29 @@ describe('abandon de mission', () => {
     expect(s.game.phase).toBe('GAMEOVER');
     expect(s.game.gameOver?.victory).toBe(false);
     expect(s.history).toHaveLength(0);
+  });
+});
+
+describe('store : sélecteur de portes (N1)', () => {
+  it('un tick du sablier ne referme pas le sélecteur', () => {
+    const s0 = startedStore();
+    expect(s0.game.timerEnabled).toBe(true);
+    const ticked = play(s0, { type: 'TICK_TIMER' });
+    // Le tick produit bien un nouvel état (sinon le test ne prouverait rien).
+    expect(ticked.game).not.toBe(s0.game);
+    expect(ticked.game.timeLeft).toBe(s0.game.timeLeft - 1);
+    expect(isDoorPickerInvalidated(s0.game, ticked.game)).toBe(false);
+  });
+
+  it('une action sur le plateau referme le sélecteur', () => {
+    const s0 = startedStore();
+    const turned = play(s0, { type: 'TURN_MARINE', deltaDir: 1 });
+    expect(isDoorPickerInvalidated(s0.game, turned.game)).toBe(true);
+  });
+
+  it('changer de Terminator ou de phase referme le sélecteur', () => {
+    const g = startedStore().game;
+    expect(isDoorPickerInvalidated(g, { ...g, selectedMarineId: 'autre' })).toBe(true);
+    expect(isDoorPickerInvalidated(g, { ...g, phase: 'STEALERS' })).toBe(true);
   });
 });

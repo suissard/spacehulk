@@ -83,6 +83,24 @@ function nextHistory(prev: StoreState, action: GameAction, next: GameState): Gam
   return prev.history;
 }
 
+/**
+ * Le sélecteur de portes doit se refermer quand le contexte du choix change
+ * (déplacement, porte ouverte/fermée, autre Terminator, phase…), mais PAS sur un
+ * simple tick du sablier (`timeLeft`) ou un changement purement cosmétique.
+ */
+export function isDoorPickerInvalidated(prev: GameState, next: GameState): boolean {
+  return (
+    prev.marines !== next.marines ||
+    prev.doors !== next.doors ||
+    prev.selectedMarineId !== next.selectedMarineId ||
+    prev.phase !== next.phase ||
+    prev.placement !== next.placement ||
+    prev.reaction !== next.reaction ||
+    prev.gameOver !== next.gameOver ||
+    prev.mission !== next.mission
+  );
+}
+
 export function canUndo(store: StoreState): boolean {
   return store.game.phase === 'MARINES' && !store.game.isAnimating && store.history.length > 0;
 }
