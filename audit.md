@@ -31,40 +31,46 @@
 
 ### Bloquant (à traiter avant toute mise en production avec des joueurs)
 
-#### B1. Absence totale de sauvegarde et de procédure de restauration [Exploitation / Sécurité]
+#### [x] B1. Absence totale de sauvegarde et de procédure de restauration [Exploitation / Sécurité] — `42da6be`
 - **Constat** : dans `server/pb_data/data.db` (`_params.settings.backups`), `cron` vaut `""` et `s3.enabled` vaut `false`. Aucun script de sauvegarde, unité systemd ou tâche cron n’existe dans le dépôt (`find . -name "*backup*"` → vide). Toutes les données joueurs vivent dans un fichier SQLite unique (`server/pb_data/data.db`, 274 Kio actuellement).
 - **Impact concret** : une corruption disque, une erreur de migration ou une mauvaise manipulation entraîne la **perte définitive et irréversible** de tous les comptes, portefeuilles, inventaires et progressions.
 - **Correctif proposé** : activer les sauvegardes PocketBase (`backups.cron` quotidien + `cronMaxKeep: 14`) via une migration dédiée, synchroniser chiffré hors-machine (S3/R2 ou `rclone`/rsync vers stockage distant), et documenter + tester une procédure de restauration (`restore.sh` sur copie de test).
+- **Statut** : `[x] Traité` (`42da6be`) — migration `1764720000_enable_backups.js`, commande CLI `pb_hooks/backups.pb.js`, scripts `server/backup.sh` et `server/restore.sh`, doc de restauration + hors-machine (S3/R2/`rclone` à configurer par le propriétaire).
 - **Effort** : S · **Risque de régression** : nul.
 
-#### B2. Faille critique d’économie : `POST /api/economy/legacy-import` offre 94 % du catalogue gratuitement [Backend & Sécurité]
+#### [x] B2. Faille critique d’économie : `POST /api/economy/legacy-import` offre 94 % du catalogue gratuitement [Backend & Sécurité] — `dba4748`
 - **Constat** : `server/pb_hooks/economy.pb.js:262-295` et `src/economy/rules.ts:43, 307-326`. Tout compte nouvellement créé peut appeler une fois `/api/economy/legacy-import` avec un JSON arbitraire plafonné à `legacyImportCap = 2000`. Or la somme des 14 articles de `SHOP_CATALOG` (`src/game/shop.ts:298-458`) vaut **2 125 ⚜** (rôles 1 135 ⚜ + armes 430 ⚜ + livrées 560 ⚜). De plus, `computeLegacyImport` ne vérifie **aucun prérequis de mission** et autorise les rôles (`role:LIBRARIAN`, etc.), comme le démontre directement `server/tests/economy_api_test.py:34-35`.
 - **Impact concret** : une seule requête `curl` après inscription débloque instantanément 13 articles sur 14 (dont tous les rôles ou 2 000 ⚜ cash), rendant toute l’économie et la progression caduques dès le jour 1.
 - **Correctif proposé** : désactiver `/api/economy/legacy-import` par défaut en production (variable d’environnement / flag serveur explicitement à `false`, fenêtre de migration datée ou whitelist d’anciens utilisateurs), exclure les rôles (`role:*`) ou abaisser le plafond, et imposer les prérequis.
+- **Statut** : `[x] Traité` (`dba4748`) — désactivé par défaut (`LEGACY_IMPORT_ENABLED=1` + `LEGACY_IMPORT_UNTIL` obligatoires côté serveur), rôles `role:*` exclus, prérequis de mission appliqués, plafond ramené à `500 ⚜`, codes d’erreur explicites documentés.
 - **Effort** : S · **Risque de régression** : faible (ne touche que la migration d’anciens joueurs locaux).
 
-#### B3. Victoires et statistiques de mission auto-déclarées par le client [Backend & Sécurité]
+#### [x] B3. Victoires et statistiques de mission auto-déclarées par le client [Backend & Sécurité] — `c5320cb`
 - **Constat** : `server/pb_hooks/economy.pb.js:79-166` et `src/economy/rules.ts:31-41, 154-180`. Le serveur n’a aucune preuve que la partie a été jouée ou gagnée : il valide seulement `elapsed >= 30s` (tuto) / `>= 90s` (standard) et `<= 12` victoires/heure. Le client envoie librement `{ kills, marinesAlive, squadTotal, turns }`. Inversement, un joueur rapide qui termine Tuto I en 25 s ou Mission I en 80 s voit sa victoire légitime **définitivement rejetée** (`status = 'rejected'`, `economy.pb.js:110-123`).
 - **Impact concret** : un script trivial appelle `/missions/start`, attend 90 s, puis envoie `kills: 80, marinesAlive: 5, squadTotal: 5` pour encaisser la récompense maximale (+30 kills, +15 escouade intacte) et grimper de 5 secteurs procéduraux toutes les 90 s jusqu’à `proc:100000`. Parallèlement, les joueurs habiles perdent des récompenses légitimes sur les missions courtes.
 - **Correctif proposé** : à court terme avant prod, (a) ajuster `minRunMs` par type de mission (ex. 10 s pour Tuto I, 45 s standard) et renvoyer un statut non destructif au lieu de brûler le jeton si trop rapide ; (b) plafonner les kills récompensables au nombre maximal plausible d’ennemis de la mission ; (c) si l’économie a une valeur compétitive/monétaire, passer à la phase 5 : **graine générée côté serveur** à `/missions/start` et envoi du journal d’actions pour replay déterministe (le reducer pur est déjà prêt, une fois le bug B/M du RNG cosmétique corrigé).
+- **Statut** : `[x] Traité (durcissement)` (`c5320cb`) — `minRunMs` par type de mission (10 s / 20 s / 45 s / 35–75 s), rejet non destructif `422 RUN_TOO_FAST` conservant le jeton actif, bornes plausibles par mission (`missionOutcomeBounds`) écrêtées dans `sanitizeOutcome` + tests unitaires. (Replay déterministe reste en phase 5 optionnelle.)
 - **Effort** : M (durcissement) à L (replay serveur) · **Risque de régression** : faible (durcissement), moyen (replay).
 
-#### B4. Rate limiting cassé derrière un reverse proxy (`trustedProxy` vide) + inscriptions non vérifiées [Backend & Exploitation]
+#### [x] B4. Rate limiting cassé derrière un reverse proxy (`trustedProxy` vide) + inscriptions non vérifiées [Backend & Exploitation] — `cbda524`
 - **Constat** : dans `server/pb_data/data.db` (`_params.settings`), `trustedProxy.headers` est `[]` et `useLeftmostIP` est `false`. En parallèle, `rateLimits.enabled = true` applique `*:auth` = 2 req/3 s, `/api/economy/` = 20 req/10 s (`@auth`) et 5 req/10 s (`@guest`), `*:create` = 20 req/5 s. De plus, `users.createRule` est `""` (inscription libre), `users.onlyVerified` est `null`, `smtp.enabled` est `false` et `meta` contient encore `appName: "Acme"`, `appURL: "http://localhost:8090"`.
 - **Impact concret** : dès que PocketBase est exposé derrière Caddy/nginx/Tailscale, **tous les joueurs partagent l’IP `127.0.0.1`** : 2 connexions simultanées déclenchent un HTTP 429 global qui verrouille toute la base utilisateurs. Sans SMTP ni vérification email, aucun joueur ne peut réinitialiser un mot de passe oublié et le spam de comptes est illimité.
 - **Correctif proposé** : configurer `trustedProxy.headers` (`["X-Forwarded-For"]` ou `["CF-Connecting-IP"]`) strictement aligné avec le reverse proxy (et bloquer l’accès direct au port 8091), configurer `meta` + SMTP (ou documenter l’absence de reset MDP), et restreindre `--origins` au domaine exact de production dans `server/pocketbase.sh`.
+- **Statut** : `[x] Traité` (`cbda524`) — migration `1764720100_app_metadata.js` (`Space Hulk`), hook `pb_hooks/config.pb.js` (`PB_TRUSTED_PROXY_HEADERS` off par défaut, `PB_APP_*`, `PB_SMTP_*`), `--origins "$PB_ORIGINS"` dans `server/pocketbase.sh`, documentation complète (direct vs proxy, absence de reset MDP sans SMTP, inscription libre `users.createRule`). Identifiants SMTP/domaine/proxy à fournir par le propriétaire.
 - **Effort** : S · **Risque de régression** : faible.
 
-#### B5. Fuite de données inter-comptes à la synchronisation cloud (`!remote` avant `!sameOwner`) [État & Sécurité]
+#### [x] B5. Fuite de données inter-comptes à la synchronisation cloud (`!remote` avant `!sameOwner`) [État & Sécurité] — `02989fb`
 - **Constat** : `src/net/syncMerge.ts:156-171`. Dans `resolveDoc`, le test `if (!remote)` retourne `{ value: local, push: true }` **avant** le test `if (!sameOwner)`. Or `logout()` (`src/hooks/useCloudSync.ts:254-258`) ne vide pas `localStorage` (`progression`, `squad_loadout`, `paint`, `savegame`, `spacehulk_mission_run_v1`).
 - **Impact concret** : sur un ordinateur/tablette partagé, si le joueur A se déconnecte et que le joueur B crée un compte neuf (aucun document distant), la première synchro **copie et pousse toute la progression, l’escouade et la peinture de A dans le compte serveur de B**.
 - **Correctif proposé** : inverser l’ordre dans `resolveDoc` : si `!sameOwner && !remote`, réinitialiser sur les valeurs par défaut propres (sans pousser les données de A) et nettoyer les clés locales liées à la session lors du `logout()` (progression/escouade/peinture/cache économie/jeton de mission).
+- **Statut** : `[x] Traité` (`02989fb`) — `!sameOwner` évalué avant `!remote` (réinitialisation par défaut + `push: false`), purge des clés de session dans `logout()` (préférences UI et onboarding conservés), tests dédiés dans `src/net/__tests__/syncMerge.test.ts`.
 - **Effort** : S · **Risque de régression** : faible (couvrir immédiatement par un test dans `src/net/__tests__/syncMerge.test.ts`).
 
-#### B6. Piège/détournement clavier global sur `/jeu` (`Tab` bloqué) [Accessibilité]
+#### [x] B6. Piège/détournement clavier global sur `/jeu` (`Tab` bloqué) [Accessibilité] — `8fcd98f`
 - **Constat** : `src/hooks/useKeyboard.ts:156-165` intercepte globalement `Tab` et `Shift+Tab` avec `e.preventDefault()` pour cycler entre Terminators.
 - **Impact concret** : violation directe WCAG 2.1.2 (No Keyboard Trap) et 2.1.1 : un utilisateur clavier ou lecteur d’écran sur `/jeu` ne peut plus atteindre aucun bouton du HUD, de la `SquadBar` ni des contrôles tactiques via `Tab`.
 - **Correctif proposé** : utiliser une touche dédiée (ex. `N` / `Shift+N` ou `]` / `[`, en plus de `1..5` déjà existants) pour cycler les Terminators et rendre `Tab`/`Shift+Tab` à la navigation focus native du navigateur.
+- **Statut** : `[x] Traité` (`8fcd98f`) — `Tab`/`Maj+Tab` libérés, cycle Terminators déplacé sur `N`/`Maj+N`, Codex et `aria-label`/tooltips `SquadBar` mis à jour, tests unitaires `src/hooks/__tests__/useKeyboard.test.ts`.
 - **Effort** : S · **Risque de régression** : nul (mettre à jour le Codex des raccourcis).
 
 ---
