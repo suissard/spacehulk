@@ -37,6 +37,7 @@ const boardDeps = (s: GameState): readonly unknown[] => [
   s.grid,
   s.doors,
   s.fireTiles,
+  s.barrierTiles,
   s.marines,
   s.stealers,
   s.blips,
@@ -63,7 +64,7 @@ export const selectOverwatchTiles = memoByRefs<ReadonlyMap<string, Point[]>>(boa
 
 /** Options de déplacement du Terminator sélectionné. */
 export const selectSelectedMoveOptions = memoByRefs<MoveOption[]>(
-  (s) => [...boardDeps(s), s.selectedMarineId],
+  (s) => [...boardDeps(s), s.selectedMarineId, s.cp, s.reaction],
   (s) => getMarineMoveOptions(s, getSelectedMarine(s)),
 );
 

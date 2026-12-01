@@ -1,5 +1,6 @@
 import { getDirBetween, getEdgeKey, getSectionTiles, inBounds, isDoorClosedBetween, sameSection } from './board';
 import { hasLineOfSight, isDirectlyInFront } from './pathfinding';
+import { createRng, mixSeed } from './rng';
 import { RULES } from './rules';
 import { evaluateEndConditions } from './victory';
 import type {
@@ -465,16 +466,32 @@ function traceBulletRay(
 }
 
 /**
+ * Dérive un PRNG local purement cosmétique pour les traceurs visuels de rafale,
+ * afin de ne jamais consommer le PRNG métier de la partie (replay déterministe).
+ */
+function createCosmeticBurstRng(
+  state: Pick<GameState, 'nextLogId'>,
+  marine: Pick<Marine, 'x' | 'y'>,
+  target: Pick<Stealer, 'x' | 'y'>,
+  hit: boolean,
+): () => number {
+  const s1 = mixSeed(marine.x * 97 + marine.y * 389, target.x * 193 + target.y * 769);
+  const s2 = mixSeed(s1, (state.nextLogId << 1) | (hit ? 1 : 0));
+  const localRng = createRng(s2);
+  return () => localRng.next();
+}
+
+/**
  * Construit une rafale jaune de 5 balles de Fulgurant avec dispersion.
  * Si le tir échoue, les balles passent au-dessus/à côté du Genestealer jusqu'au mur.
  */
 function buildBolterBurst(
-  state: Pick<GameState, 'cols' | 'rows' | 'grid' | 'doors'>,
+  state: Pick<GameState, 'cols' | 'rows' | 'grid' | 'doors' | 'nextLogId'>,
   marine: Pick<Marine, 'x' | 'y'>,
   target: Pick<Stealer, 'x' | 'y'>,
   hit: boolean,
-  rng: () => number,
 ): BolterTracer[] {
+  const fxRng = createCosmeticBurstRng(state, marine, target, hit);
   const sx = marine.x + 0.5;
   const sy = marine.y + 0.5;
   const tx = target.x + 0.5;
@@ -493,11 +510,11 @@ function buildBolterBurst(
 
   for (let i = 0; i < count; i++) {
     const delay = i * 0.08;
-    const baseJitter = (i - (count - 1) / 2) * 0.075 + (rng() - 0.5) * 0.14;
+    const baseJitter = (i - (count - 1) / 2) * 0.075 + (fxRng() - 0.5) * 0.14;
 
     if (hit) {
       const lateral = Math.max(-0.18, Math.min(0.18, baseJitter * 0.55));
-      const depth = (rng() - 0.5) * 0.18;
+      const depth = (fxRng() - 0.5) * 0.18;
       burst.push({
         ex: tx + px * lateral + ux * depth,
         ey: ty + py * lateral + uy * depth,
@@ -611,7 +628,7 @@ export function fireBolterAt(
     }),
   };
 
-  const burst = buildBolterBurst(state, marine, target, killed, rng);
+  const burst = buildBolterBurst(state, marine, target, killed);
   next = appendEffect(
     next,
     {

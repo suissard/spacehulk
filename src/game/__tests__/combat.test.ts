@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getEdgeKey } from '../board';
+import { selectSelectedMoveOptions } from '../derived';
 import {
   fireBolterAt,
   fireFlamerAt,
@@ -430,5 +431,80 @@ describe('combat resolution (bolter, flamer, close assault)', () => {
     );
     expect(meleeRes.sounds).toContain('MELEE');
     expect(meleeRes.state.stealers[0].alive).toBe(false);
+  });
+
+  it('decouples cosmetic bolter tracers from the gameplay RNG stream (M7)', () => {
+    const state: GameState = {
+      ...makeOpenCorridorState(),
+      stealers: [{ id: 's1', x: 9, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
+    };
+
+    const getBurst = (s: GameState) => {
+      const ev = s.fx.find((f) => f.kind === 'EFFECT');
+      return ev && ev.kind === 'EFFECT' && ev.effect.type === 'LASER'
+        ? ev.effect.burst
+        : undefined;
+    };
+
+    let missCalls = 0;
+    const missRng = () => {
+      missCalls++;
+      return (2 - 0.5) / 6;
+    };
+    const miss = fireBolterAt(state, 'm1', 's1', false, { rng: missRng });
+    expect(missCalls).toBe(2); // exactement 2D6 pour le Fulgurant, zéro tirage cosmétique
+    expect(getBurst(miss.state)).toHaveLength(5);
+
+    let hitCalls = 0;
+    const hitRng = () => {
+      hitCalls++;
+      return (6 - 0.5) / 6;
+    };
+    const hit = fireBolterAt(state, 'm1', 's1', false, { rng: hitRng });
+    expect(hitCalls).toBe(2);
+    expect(getBurst(hit.state)).toHaveLength(5);
+    expect(getBurst(hit.state)?.every((b) => b.hitTarget)).toBe(true);
+
+    // Déterministe : deux appels identiques produisent la même rafale visuelle
+    const hit2 = fireBolterAt(state, 'm1', 's1', false, { rng: makeRng([6, 6]) });
+    expect(getBurst(hit2.state)).toEqual(getBurst(hit.state));
+  });
+
+  it('invalidates selectSelectedMoveOptions on barrierTiles, cp and reaction changes (M7)', () => {
+    const base = makeOpenCorridorState();
+    const marine = base.marines.find((m) => m.id === 'm1')!;
+    const blockedState: GameState = {
+      ...base,
+      selectedMarineId: 'm1',
+      marines: base.marines.map((m) => (m.id === 'm1' ? { ...m, ap: 0 } : m)),
+      cp: 0,
+      reaction: null,
+    };
+
+    expect(selectSelectedMoveOptions(blockedState)).toHaveLength(0);
+
+    // En réaction avec 2 PC disponibles, le Terminator doit pouvoir se déplacer malgré 0 PA
+    const reactionState: GameState = {
+      ...blockedState,
+      cp: 2,
+      reaction: {
+        stealerId: 's1',
+        stage: 'CP',
+        overwatchIds: [],
+        selectedIds: [],
+      },
+    };
+    const reactionOptions = selectSelectedMoveOptions(reactionState);
+    expect(reactionOptions.length).toBeGreaterThan(0);
+
+    // Ajouter une barrière psychique sur la case devant bloque l'option FWD
+    const fwdX = marine.x + 1;
+    const fwdY = marine.y;
+    const withBarrier: GameState = {
+      ...reactionState,
+      barrierTiles: { [`${fwdX},${fwdY}`]: true },
+    };
+    const optionsWithBarrier = selectSelectedMoveOptions(withBarrier);
+    expect(optionsWithBarrier.some((o) => o.x === fwdX && o.y === fwdY)).toBe(false);
   });
 });
