@@ -16,7 +16,15 @@ import {
   pushRemoteDoc,
   saveSyncMeta,
 } from '../net/cloudSync';
-import { SYNC_KINDS, resolveDoc, type SyncKind, type SyncPayloads } from '../net/syncMerge';
+import {
+  SYNC_KINDS,
+  createDefaultPayload,
+  createDefaultSyncMeta,
+  purgeSessionStorage,
+  resolveDoc,
+  type SyncKind,
+  type SyncPayloads,
+} from '../net/syncMerge';
 
 /**
  * - `disabled` : aucun serveur configuré (VITE_PB_URL vide), jeu 100 % local.
@@ -113,7 +121,7 @@ export function useCloudSync(values: SyncPayloads, apply: Appliers): CloudSyncAp
           (applyRef.current[kind] as (v: typeof res.value) => void)(res.value);
           valuesRef.current = { ...valuesRef.current, [kind]: res.value };
         }
-        let recordId = remote?.recordId ?? meta.docs[kind].recordId;
+        let recordId = remote?.recordId ?? (sameOwner ? meta.docs[kind].recordId : undefined);
         if (res.push) {
           recordId = await pushRemoteDoc(
             client,
@@ -252,7 +260,20 @@ export function useCloudSync(values: SyncPayloads, apply: Appliers): CloudSyncAp
   );
 
   const logout = useCallback(() => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
     pb?.authStore.clear();
+    metaRef.current = createDefaultSyncMeta();
+    // Réinitialise l'état en mémoire des documents de session avant de purger localStorage.
+    for (const kind of SYNC_KINDS) {
+      const resetValue = createDefaultPayload(kind);
+      applyingRemoteRef.current.add(kind);
+      (applyRef.current[kind] as (v: typeof resetValue) => void)(resetValue);
+      valuesRef.current = { ...valuesRef.current, [kind]: resetValue };
+    }
+    purgeSessionStorage();
     setError(null);
     setLastSyncAt(null);
   }, []);

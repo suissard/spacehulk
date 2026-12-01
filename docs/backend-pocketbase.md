@@ -113,7 +113,8 @@ cp .env.example .env.local && npm run dev
 - Tests d'intégration de la sécurité de l'économie (serveur lancé) : `python3 -I server/tests/economy_api_test.py`.
 - Sans `VITE_PB_URL`, le front n'affiche aucune option de compte et reste 100 % local.
 - Synchro front : `src/net/` (client, I/O, fusion pure testée) et `src/hooks/useCloudSync.ts`, branché dans `GameProvider`. La section « Compte & sauvegarde en ligne » est dans Paramètres.
-- Résolution des conflits : progression fusionnée sans perte ; escouade et peinture en dernière écriture gagnante ; données locales d'un autre compte réinitialisées par défaut ou remplacées par le serveur, sans fusion ni envoi.
+- Résolution des conflits : progression fusionnée sans perte ; escouade et peinture en dernière écriture gagnante ; données locales d'un autre compte réinitialisées par défaut (si aucun document distant) ou remplacées par le serveur, sans fusion ni envoi.
+- Déconnexion (`logout`) : purge les clés locales liées à la session (`spacehulk_progression_v1`, `spacehulk_squad_loadout_v1`, `spacehulk.paint.v1`, `spacehulk_economy_server_v1`, `spacehulk_mission_run_v1`, `spacehulk_save_v2`, `spacehulk_sync_meta_v1`) et réinitialise l'état en mémoire, tout en conservant les préférences locales de l'appareil (vitesse IA, sablier, mode épuré, onboarding vu).
 
 ---
 

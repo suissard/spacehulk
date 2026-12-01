@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  SESSION_STORAGE_KEYS,
+  createDefaultPayload,
   createDefaultSyncMeta,
   mergeProgression,
   parseEnvelope,
   parseSyncMeta,
+  purgeSessionStorage,
   resolveDoc,
   type LocalDocMeta,
 } from '../syncMerge';
+import { createDefaultSquadPaintConfig } from '../../paint/storage';
 import { createEmptyProgression, recordMissionVictory } from '../../utils/progression';
 
 const win = (key: string, turns: number, kills: number, at: string) =>
@@ -54,6 +58,50 @@ describe('resolveDoc', () => {
     const remote = { v: 1 as const, updatedAt: 1, payload: { A: 'ASSAULT_CANNON' } as const };
     const res = resolveDoc('squad_loadout', { A: 'STORM_BOLTER' }, dirty, remote, false);
     expect(res).toMatchObject({ value: remote.payload, push: false, changedLocally: true });
+  });
+
+  it('réinitialise sur les valeurs par défaut sans pousser si aucun document distant et propriétaire différent (anti-fuite B5)', () => {
+    // Progression locale remplie (joueur A) + compte neuf joueur B (remote = null, sameOwner = false)
+    const localProg = win('proc:4', 8, 12, '2026-03-01T00:00:00Z');
+    const progRes = resolveDoc('progression', localProg, dirty, null, false);
+    expect(progRes).toEqual({
+      value: createEmptyProgression(),
+      push: false,
+      changedLocally: true,
+      updatedAt: 0,
+    });
+
+    // Dotations d'escouade locales remplies
+    const loadoutRes = resolveDoc('squad_loadout', { L: 'LIBRARIAN' }, dirty, null, false);
+    expect(loadoutRes).toEqual({
+      value: null,
+      push: false,
+      changedLocally: true,
+      updatedAt: 0,
+    });
+
+    // Peinture locale personnalisée
+    const customPaint = createDefaultSquadPaintConfig();
+    customPaint.terminators.L = {
+      ...customPaint.terminators.L,
+      name: 'Frère A',
+    };
+    const paintRes = resolveDoc('paint', customPaint, dirty, null, false);
+    expect(paintRes).toEqual({
+      value: createDefaultPayload('paint'),
+      push: false,
+      changedLocally: true,
+      updatedAt: 0,
+    });
+
+    // Déjà aux valeurs par défaut : ne marque pas changedLocally et ne pousse rien
+    const alreadyClean = resolveDoc('progression', createEmptyProgression(), clean, null, false);
+    expect(alreadyClean).toEqual({
+      value: createEmptyProgression(),
+      push: false,
+      changedLocally: false,
+      updatedAt: 0,
+    });
   });
 
   it('dernière écriture gagnante pour l’escouade', () => {
@@ -112,5 +160,40 @@ describe('parsing', () => {
     expect(meta.userId).toBe('u1');
     expect(meta.docs.paint).toEqual({ updatedAt: 5, dirty: false, recordId: 'r' });
     expect(meta.docs.progression.dirty).toBe(true);
+  });
+});
+
+describe('purgeSessionStorage', () => {
+  it('purge les clés liées au compte sans toucher aux préférences UI ni à l’onboarding', () => {
+    const store = new Map<string, string>([
+      ['spacehulk_progression_v1', '{"version":1,"completed":{"proc:1":{}}}'],
+      ['spacehulk_squad_loadout_v1', '{"L":"LIBRARIAN"}'],
+      ['spacehulk.paint.v1', '{"version":1}'],
+      ['spacehulk_economy_server_v1', '{"userId":"u1"}'],
+      ['spacehulk_mission_run_v1', '{"token":"secret"}'],
+      ['spacehulk_save_v2', '{"version":2}'],
+      ['spacehulk_sync_meta_v1', '{"userId":"u1"}'],
+      // Préférences appareil conservées
+      ['spacehulk_ai_speed_v1', '2'],
+      ['spacehulk_timer_seconds_v1', '180'],
+      ['spacehulk_timer_enabled_v1', '1'],
+      ['spacehulk_clean_mode_v1', 'on'],
+      ['spacehulk_onboarding_seen_v1', '1'],
+    ]);
+
+    purgeSessionStorage({
+      removeItem: (key: string) => {
+        store.delete(key);
+      },
+    });
+
+    for (const key of SESSION_STORAGE_KEYS) {
+      expect(store.has(key)).toBe(false);
+    }
+    expect(store.get('spacehulk_ai_speed_v1')).toBe('2');
+    expect(store.get('spacehulk_timer_seconds_v1')).toBe('180');
+    expect(store.get('spacehulk_timer_enabled_v1')).toBe('1');
+    expect(store.get('spacehulk_clean_mode_v1')).toBe('on');
+    expect(store.get('spacehulk_onboarding_seen_v1')).toBe('1');
   });
 });

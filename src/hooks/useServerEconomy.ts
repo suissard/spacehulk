@@ -9,6 +9,7 @@ import {
 } from '../net/economyApi';
 import { ECONOMY_STORAGE_KEY, parseEconomy, type MissionRewardBreakdown } from '../game/shop';
 import type { MissionOutcome } from '../economy/rules';
+import { MISSION_RUN_STORAGE_KEY, SERVER_ECONOMY_CACHE_KEY } from '../net/syncMerge';
 
 /**
  * - `local`   : aucun serveur configuré, ancienne économie locale (mode développement).
@@ -18,8 +19,8 @@ import type { MissionOutcome } from '../economy/rules';
  */
 export type EconomyMode = 'local' | 'guest' | 'online' | 'offline';
 
-const STATE_CACHE_KEY = 'spacehulk_economy_server_v1';
-const RUN_KEY = 'spacehulk_mission_run_v1';
+const STATE_CACHE_KEY = SERVER_ECONOMY_CACHE_KEY;
+const RUN_KEY = MISSION_RUN_STORAGE_KEY;
 
 interface MissionRunEntry {
   userId: string | null;

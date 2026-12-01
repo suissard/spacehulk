@@ -1,11 +1,23 @@
-import { parseSquadPaintConfig, type SquadPaintConfig } from '../paint/storage';
-import { parseSquadLoadoutConfig, type SquadLoadoutMap } from '../game/squad';
+import {
+  PAINT_STORAGE_KEY,
+  createDefaultSquadPaintConfig,
+  parseSquadPaintConfig,
+  type SquadPaintConfig,
+} from '../paint/storage';
+import {
+  SQUAD_LOADOUT_STORAGE_KEY,
+  parseSquadLoadoutConfig,
+  type SquadLoadoutMap,
+} from '../game/squad';
 import {
   PROGRESSION_SCHEMA_VERSION,
+  PROGRESSION_STORAGE_KEY,
+  createEmptyProgression,
   parseProgression,
   type MissionCompletionRecord,
   type ProgressionData,
 } from '../utils/progression';
+import { SAVE_KEY } from '../utils/savegame';
 
 /** Collections PocketBase des données de confort (phase 1). */
 export type SyncKind = 'progression' | 'squad_loadout' | 'paint';
@@ -41,6 +53,58 @@ export interface SyncMeta {
 }
 
 export const SYNC_META_STORAGE_KEY = 'spacehulk_sync_meta_v1';
+export const SERVER_ECONOMY_CACHE_KEY = 'spacehulk_economy_server_v1';
+export const MISSION_RUN_STORAGE_KEY = 'spacehulk_mission_run_v1';
+
+/**
+ * Clés `localStorage` liées à la session d'un compte, purgées à la déconnexion (`logout`)
+ * pour empêcher toute fuite inter-comptes sur un appareil partagé :
+ * - progression, dotations d'escouade, peinture ;
+ * - cache économie serveur et jeton de mission actif ;
+ * - partie en cours et métadonnées de synchronisation.
+ *
+ * Clés volontairement conservées (propres à l'appareil, indépendantes du compte) :
+ * - préférences UI (`spacehulk_ai_speed_v1`, `spacehulk_timer_seconds_v1`,
+ *   `spacehulk_timer_enabled_v1`, `spacehulk_clean_mode_v1`) ;
+ * - indicateur d'onboarding vu (`spacehulk_onboarding_seen_v1`).
+ */
+export const SESSION_STORAGE_KEYS: readonly string[] = [
+  PROGRESSION_STORAGE_KEY,
+  SQUAD_LOADOUT_STORAGE_KEY,
+  PAINT_STORAGE_KEY,
+  SERVER_ECONOMY_CACHE_KEY,
+  MISSION_RUN_STORAGE_KEY,
+  SAVE_KEY,
+  SYNC_META_STORAGE_KEY,
+];
+
+/** Purge les clés locales liées au compte lors de la déconnexion, sans toucher aux préférences UI. */
+export function purgeSessionStorage(
+  storage: Pick<Storage, 'removeItem'> | null | undefined = typeof window !== 'undefined'
+    ? window.localStorage
+    : null,
+): void {
+  if (!storage) return;
+  for (const key of SESSION_STORAGE_KEYS) {
+    try {
+      storage.removeItem(key);
+    } catch {
+      // stockage indisponible (navigation privée / quota)
+    }
+  }
+}
+
+/** Retourne la valeur propre par défaut pour un document synchronisé. */
+export function createDefaultPayload<K extends SyncKind>(kind: K): SyncPayloads[K] {
+  switch (kind) {
+    case 'progression':
+      return createEmptyProgression() as SyncPayloads[K];
+    case 'paint':
+      return createDefaultSquadPaintConfig() as SyncPayloads[K];
+    default:
+      return null as SyncPayloads[K];
+  }
+}
 
 export function createDefaultSyncMeta(): SyncMeta {
   // Données locales préexistantes : jamais synchronisées, date inconnue.
@@ -141,8 +205,10 @@ export interface Resolution<T> {
 
 /**
  * Décide quelle version garder pour un document.
- * - Pas de version serveur : on garde le local et on l'envoie.
- * - Données locales d'un autre compte : le serveur l'emporte, sans fusion.
+ * - Données locales d'un autre compte (`!sameOwner`) : jamais de fusion ni d'envoi ;
+ *   si le serveur a un document, il l'emporte ; s'il n'a rien, on réinitialise sur
+ *   les valeurs par défaut sans pousser les données locales de l'ancien compte.
+ * - Pas de version serveur (même compte ou premier lien local) : on garde le local et on l'envoie.
  * - Progression : fusion sans perte.
  * - Escouade/peinture : dernière modification gagnante (si le local a été modifié depuis la synchro).
  */
@@ -153,20 +219,29 @@ export function resolveDoc<K extends SyncKind>(
   remote: SyncEnvelope<SyncPayloads[K]> | null,
   sameOwner: boolean,
 ): Resolution<SyncPayloads[K]> {
+  if (!sameOwner) {
+    if (!remote) {
+      const fallback = createDefaultPayload(kind);
+      return {
+        value: fallback,
+        push: false,
+        changedLocally: !stableEqual(local, fallback),
+        updatedAt: 0,
+      };
+    }
+    return {
+      value: remote.payload,
+      push: false,
+      changedLocally: !stableEqual(local, remote.payload),
+      updatedAt: remote.updatedAt,
+    };
+  }
   if (!remote) {
     return {
       value: local,
       push: true,
       changedLocally: false,
       updatedAt: localMeta.updatedAt || Date.now(),
-    };
-  }
-  if (!sameOwner) {
-    return {
-      value: remote.payload,
-      push: false,
-      changedLocally: !stableEqual(local, remote.payload),
-      updatedAt: remote.updatedAt,
     };
   }
   if (kind === 'progression') {
