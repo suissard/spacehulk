@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   APP_CACHE_PREFIX,
+  buildNavigateFallbackDenylist,
   forceServerReload,
   formatAppBuildInfo,
   formatAppVersion,
@@ -9,7 +10,9 @@ import {
   getServiceWorkerStatusLabel,
   isAppCacheKey,
   isIosDevice,
+  isRegistrationInScope,
   isStandaloneDisplayMode,
+  normalizeAppScope,
   shouldOfferInstallPrompt,
   type CacheStorageLike,
   type ServiceWorkerRegistrationLike,
@@ -186,6 +189,53 @@ describe('forceServerReload', () => {
 
     expect(reload).not.toHaveBeenCalled();
   });
+  it('ne désinscrit que les SW correspondant au scope de l’application (M8)', async () => {
+    const appReg: ServiceWorkerRegistrationLike = {
+      scope: 'https://host.example/spacehulk/',
+      unregister: vi.fn(async () => true),
+    };
+    const otherAppReg: ServiceWorkerRegistrationLike = {
+      scope: 'https://host.example/other-app/',
+      unregister: vi.fn(async () => true),
+    };
+    const reload = vi.fn();
+
+    const result = await forceServerReload({
+      registrations: [appReg, otherAppReg],
+      caches: null,
+      reload,
+      appScope: normalizeAppScope('https://host.example', '/spacehulk/'),
+    });
+
+    expect(result.unregisteredCount).toBe(1);
+    expect(appReg.unregister).toHaveBeenCalledTimes(1);
+    expect(otherAppReg.unregister).not.toHaveBeenCalled();
+    expect(isRegistrationInScope(appReg, 'https://host.example/spacehulk/')).toBe(true);
+    expect(isRegistrationInScope(otherAppReg, 'https://host.example/spacehulk/')).toBe(false);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('buildNavigateFallbackDenylist (M8)', () => {
+  it('protège /api/, /_/ ainsi que les préfixes BASE et VITE_PB_URL', () => {
+    const deny = buildNavigateFallbackDenylist('/spacehulk/', '/pb');
+    const isDenied = (path: string) => deny.some((re) => re.test(path));
+
+    expect(isDenied('/api/economy/state')).toBe(true);
+    expect(isDenied('/_/')).toBe(true);
+    expect(isDenied('/spacehulk/api/economy/state')).toBe(true);
+    expect(isDenied('/spacehulk/_/')).toBe(true);
+    expect(isDenied('/pb/api/collections/users/records')).toBe(true);
+    expect(isDenied('/pb/_/')).toBe(true);
+    expect(isDenied('/spacehulk/boutique')).toBe(false);
+    expect(isDenied('/spacehulk/jeu')).toBe(false);
+  });
+
+  it('prend en charge une URL absolue avec chemin dans VITE_PB_URL', () => {
+    const deny = buildNavigateFallbackDenylist('/', 'https://example.ts.net/sh-pb/');
+    expect(deny.some((re) => re.test('/sh-pb/api/health'))).toBe(true);
+    expect(deny.some((re) => re.test('/missions'))).toBe(false);
+  });
 });
 
 describe('formatage version et date de build', () => {
@@ -195,10 +245,11 @@ describe('formatage version et date de build', () => {
     expect(formatAppVersion('  ')).toBe('v0.0.0');
   });
 
-  it('formate une date ISO valide et gère les dates invalides ou absentes', () => {
+  it('formate une date ISO valide, un GIT_SHA court et gère les dates invalides ou absentes', () => {
     const formatted = formatBuildDate('2026-11-28T18:30:00.000Z', 'fr-FR', 'UTC');
     expect(formatted).toContain('2026');
     expect(formatted).toContain('18:30');
+    expect(formatBuildDate('71db264abcdef123')).toBe('#71db264');
     expect(formatBuildDate('not-a-date')).toBe('Inconnue');
     expect(formatBuildDate('')).toBe('Inconnue');
   });

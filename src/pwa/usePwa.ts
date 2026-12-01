@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { registerSW } from 'virtual:pwa-register';
 import {
+  SW_UPDATE_THROTTLE_MS,
   createBrowserReloadDeps,
   forceServerReload,
   getInstallAvailability,
@@ -67,6 +68,19 @@ export function PwaProvider({ children }: { children: ReactNode }) {
 
   const updateSwRef = useRef<((reloadPage?: boolean) => Promise<void>) | null>(null);
   const registrationRef = useRef<ServiceWorkerRegistration | null>(null);
+  const lastUpdateCheckRef = useRef<number>(0);
+
+  const checkForUpdate = useCallback((force = false) => {
+    const reg = registrationRef.current;
+    if (!reg) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    const now = Date.now();
+    if (!force && now - lastUpdateCheckRef.current < SW_UPDATE_THROTTLE_MS) return;
+    lastUpdateCheckRef.current = now;
+    void reg.update().catch(() => {
+      // Hors ligne ou serveur temporairement indisponible
+    });
+  }, []);
 
   // Enregistrement du Service Worker via vite-plugin-pwa (mode prompt)
   useEffect(() => {
@@ -144,19 +158,33 @@ export function PwaProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Suivi de l'état en ligne / hors ligne (nettoyé au démontage)
+  // Suivi de l'état en ligne / hors ligne + vérification de mise à jour SW au retour (visibilitychange / online)
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const handleOnline = () => setIsOnline(true);
+    const handleOnline = () => {
+      setIsOnline(true);
+      checkForUpdate(true);
+    };
     const handleOffline = () => setIsOnline(false);
+    const handleVisibilityChange = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        checkForUpdate(false);
+      }
+    };
 
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
     };
-  }, []);
+  }, [checkForUpdate]);
 
   // Détection mode standalone + capture de `beforeinstallprompt` et `appinstalled`
   useEffect(() => {

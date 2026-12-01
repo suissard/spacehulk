@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import pkg from './package.json';
+import { APP_CACHE_PREFIX, buildNavigateFallbackDenylist } from './src/pwa/pwaConfig';
 
 declare const process: { env: Record<string, string | undefined> };
 
@@ -11,7 +12,18 @@ function normalizeBase(raw: string): string {
   return stripped ? `/${stripped}/` : '/';
 }
 
+function resolveReproducibleBuildId(): string {
+  return (
+    process.env.GIT_SHA?.trim() ||
+    process.env.GITHUB_SHA?.trim() ||
+    process.env.BUILD_DATE?.trim() ||
+    'dev'
+  );
+}
+
 const BASE = normalizeBase(process.env.VITE_APP_BASE ?? '/spacehulk/');
+const APP_BUILD = resolveReproducibleBuildId();
+const DENYLIST = buildNavigateFallbackDenylist(BASE, process.env.VITE_PB_URL);
 
 export default defineConfig({
   // Base configurable via VITE_APP_BASE (défaut '/spacehulk/' pour déploiement
@@ -20,7 +32,30 @@ export default defineConfig({
   base: BASE,
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
-    __APP_BUILD__: JSON.stringify(new Date().toISOString()),
+    __APP_BUILD__: JSON.stringify(APP_BUILD),
+  },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/tone') || id.includes('node_modules/standardized-audio-context')) {
+            return 'vendor-tone';
+          }
+          if (id.includes('node_modules/pocketbase')) {
+            return 'vendor-pocketbase';
+          }
+          if (
+            id.includes('node_modules/react/') ||
+            id.includes('node_modules/react-dom/') ||
+            id.includes('node_modules/react-router') ||
+            id.includes('node_modules/scheduler/')
+          ) {
+            return 'vendor-react';
+          }
+          return undefined;
+        },
+      },
+    },
   },
   plugins: [
     react(),
@@ -71,11 +106,32 @@ export default defineConfig({
         ],
       },
       workbox: {
-        cacheId: 'spacehulk',
-        globPatterns: ['**/*.{js,css,html,woff2,png,svg,webmanifest}'],
+        cacheId: APP_CACHE_PREFIX,
+        // Exclut manifest.webmanifest (déjà injecté une fois par VitePWA) et les icônes PNG (437 Kio)
+        globPatterns: ['**/*.{js,css,html,woff2,svg}'],
+        // Tone.js (340 Ko) est chargé paresseusement et mis en cache à la demande via runtimeCaching
+        globIgnores: ['**/vendor-tone-*.js', '**/manifest.webmanifest'],
+        runtimeCaching: [
+          {
+            urlPattern: /\/assets\/vendor-tone-.*\.js$/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: `${APP_CACHE_PREFIX}-runtime-audio`,
+              expiration: { maxEntries: 4, maxAgeSeconds: 60 * 60 * 24 * 60 },
+            },
+          },
+          {
+            urlPattern: /\/icons\/.*\.png$/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: `${APP_CACHE_PREFIX}-runtime-icons`,
+              expiration: { maxEntries: 12, maxAgeSeconds: 60 * 60 * 24 * 60 },
+            },
+          },
+        ],
         navigateFallback: `${BASE}index.html`,
-        // Ne jamais servir index.html à la place des API PocketBase si elles partagent l'origine.
-        navigateFallbackDenylist: [/^\/api\//, /^\/_\//],
+        // Ne jamais servir index.html à la place des API PocketBase (racine ou préfixe).
+        navigateFallbackDenylist: DENYLIST,
         cleanupOutdatedCaches: true,
         clientsClaim: false,
         skipWaiting: false,

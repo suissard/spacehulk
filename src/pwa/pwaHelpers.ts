@@ -1,5 +1,9 @@
-/** Préfixe des caches Workbox appartenant à l'application Space Hulk. */
-export const APP_CACHE_PREFIX = 'spacehulk';
+import { APP_CACHE_PREFIX, buildNavigateFallbackDenylist } from './pwaConfig';
+
+export { APP_CACHE_PREFIX, buildNavigateFallbackDenylist };
+
+/** Intervalle minimal (15 min) entre deux vérifications automatiques de mise à jour du SW. */
+export const SW_UPDATE_THROTTLE_MS = 15 * 60 * 1000;
 
 export type ServiceWorkerStatus =
   | 'unsupported'
@@ -17,6 +21,7 @@ export interface BeforeInstallPromptEvent extends Event {
 }
 
 export interface ServiceWorkerRegistrationLike {
+  scope?: string;
   unregister: () => Promise<boolean>;
 }
 
@@ -27,7 +32,7 @@ export interface CacheStorageLike {
 
 export interface ForceServerReloadDeps {
   /**
-   * Liste (ou fournisseur asynchrone) de toutes les `ServiceWorkerRegistration` à désinscrire.
+   * Liste (ou fournisseur asynchrone) de toutes les `ServiceWorkerRegistration` à inspecter.
    */
   registrations:
     | readonly ServiceWorkerRegistrationLike[]
@@ -38,6 +43,11 @@ export interface ForceServerReloadDeps {
   reload: () => void;
   /** Préfixe des caches appartenant à l'app (défaut : `APP_CACHE_PREFIX`). */
   cachePrefix?: string;
+  /**
+   * Scope attendu pour les Service Workers de l'application (ex. `https://host/spacehulk/`).
+   * Si renseigné, seuls les SW dont `reg.scope` commence par ce scope sont désinscrits.
+   */
+  appScope?: string;
 }
 
 export interface ForceServerReloadResult {
@@ -76,9 +86,31 @@ export function isAppCacheKey(cacheKey: string, cachePrefix: string = APP_CACHE_
   return cacheKey.startsWith(cachePrefix);
 }
 
+/** Normalise un scope complet `<origin><baseUrl>` avec un slash final unique. */
+export function normalizeAppScope(origin: string, baseUrl = '/'): string {
+  const cleanOrigin = origin.replace(/\/+$/, '');
+  const strippedBase = baseUrl.trim().replace(/^\/+|\/+$/g, '');
+  return strippedBase ? `${cleanOrigin}/${strippedBase}/` : `${cleanOrigin}/`;
+}
+
+/**
+ * Vérifie si une registration SW appartient au scope de l'application.
+ * Ne désinscrit jamais les SW d'autres applications hébergées sur la même origine.
+ */
+export function isRegistrationInScope(
+  reg: ServiceWorkerRegistrationLike,
+  appScope?: string,
+): boolean {
+  if (!appScope) return true;
+  if (!reg.scope) return true;
+  const normalizedTarget = appScope.endsWith('/') ? appScope : `${appScope}/`;
+  const normalizedReg = reg.scope.endsWith('/') ? reg.scope : `${reg.scope}/`;
+  return normalizedReg.startsWith(normalizedTarget);
+}
+
 /**
  * Orchestre un rechargement forcé complet depuis le serveur :
- * 1. désinscrit toutes les `ServiceWorkerRegistration` ;
+ * 1. désinscrit uniquement les `ServiceWorkerRegistration` du scope de l'app ;
  * 2. supprime uniquement les caches de l'application (matching `cachePrefix`) ;
  * 3. déclenche `reload()` uniquement si les étapes précédentes ont réussi.
  *
@@ -91,9 +123,10 @@ export async function forceServerReload(
 
   const regs =
     typeof deps.registrations === 'function' ? await deps.registrations() : deps.registrations;
+  const scopedRegs = regs.filter((reg) => isRegistrationInScope(reg, deps.appScope));
 
   let unregisteredCount = 0;
-  for (const reg of regs) {
+  for (const reg of scopedRegs) {
     const ok = await reg.unregister();
     if (!ok) {
       throw new Error('Impossible de désinscrire un service worker actif.');
@@ -123,7 +156,14 @@ export async function forceServerReload(
  */
 export function createBrowserReloadDeps(
   cachePrefix: string = APP_CACHE_PREFIX,
+  appScope?: string,
 ): ForceServerReloadDeps {
+  const resolvedScope =
+    appScope ??
+    (typeof window !== 'undefined'
+      ? normalizeAppScope(window.location.origin, import.meta.env?.BASE_URL ?? '/')
+      : undefined);
+
   return {
     registrations: async () => {
       if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
@@ -138,6 +178,7 @@ export function createBrowserReloadDeps(
       }
     },
     cachePrefix,
+    appScope: resolvedScope,
   };
 }
 
@@ -148,14 +189,19 @@ export function formatAppVersion(version: string): string {
   return trimmed.startsWith('v') ? trimmed : `v${trimmed}`;
 }
 
-/** Formate un horodatage ISO de build en date/heure lisible. */
+/** Formate un identifiant de build (horodatage ISO ou empreinte Git SHA) pour l'affichage. */
 export function formatBuildDate(
   buildIso: string,
   locale = 'fr-FR',
   timeZone?: string,
 ): string {
-  if (!buildIso || !buildIso.trim()) return 'Inconnue';
-  const date = new Date(buildIso);
+  const trimmed = buildIso?.trim() ?? '';
+  if (!trimmed) return 'Inconnue';
+  if (trimmed === 'dev') return 'Développement';
+  if (/^[0-9a-f]{7,40}$/i.test(trimmed)) {
+    return `#${trimmed.slice(0, 7)}`;
+  }
+  const date = new Date(trimmed);
   if (Number.isNaN(date.getTime())) return 'Inconnue';
   return new Intl.DateTimeFormat(locale, {
     dateStyle: 'medium',
