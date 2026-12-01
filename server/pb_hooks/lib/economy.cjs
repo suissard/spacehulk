@@ -46,6 +46,7 @@ __export(rules_exports, {
   evaluatePurchase: () => evaluatePurchase,
   getBoosterById: () => getBoosterById,
   minRunDurationMs: () => minRunDurationMs,
+  missionOutcomeBounds: () => missionOutcomeBounds,
   parseMissionKey: () => parseMissionKey,
   progressionFromKeys: () => progressionFromKeys,
   rollBooster: () => rollBooster,
@@ -1935,23 +1936,32 @@ var TUTORIAL_MISSIONS = [
 var ECONOMY_LIMITS = {
   /** Durée de validité d'un jeton de mission (tolère une coupure réseau en fin de partie). */
   runTtlMs: 3 * 60 * 60 * 1e3,
-  /** Durée minimale plausible d'une victoire. */
-  minRunMs: { tutorial: 3e4, standard: 9e4 },
+  /** Durée minimale plausible d'une victoire, par type de mission. */
+  minRunMs: {
+    /** Tutoriel court sans ennemi (Tuto I). */
+    tutorialShort: 1e4,
+    /** Tutoriels de combat (Tuto II à IV). */
+    tutorial: 2e4,
+    /** Missions classiques (I à IV). */
+    classic: 45e3,
+    /** Missions procédurales par palier (tier 1..5). */
+    proceduralByTier: [35e3, 45e3, 55e3, 65e3, 75e3]
+  },
   /** Victoires récompensées max par heure glissante et par joueur. */
   maxRewardedRunsPerHour: 12,
   /** Missions procédurales récompensées : jusqu'à max(base, plus haute validée + marge). */
   procBaseCount: 10,
   procSlack: 5,
   procMaxNumber: 1e5,
-  /** Bornes des valeurs de fin de partie envoyées par le client. */
-  maxKills: 80,
+  /** Bornes globales des valeurs de fin de partie (affinnées par mission dans `missionOutcomeBounds`). */
+  maxKills: 60,
   maxSquad: 5,
-  maxTurns: 500,
+  maxTurns: 150,
   /** Plafond de l'import unique de l'ancienne économie locale (< moitié du catalogue, hors rôles). */
   legacyImportCap: 500
 };
-var TUTORIAL_IDS = new Set(TUTORIAL_MISSIONS.map((m) => m.id));
-var CLASSIC_IDS = new Set(MISSIONS.map((m) => m.id));
+var TUTORIAL_BY_ID = new Map(TUTORIAL_MISSIONS.map((m) => [m.id, m]));
+var CLASSIC_BY_ID = new Map(MISSIONS.map((m) => [m.id, m]));
 function parseMissionKey(raw) {
   if (typeof raw !== "string" || raw.length > 64) return null;
   const sep = raw.indexOf(":");
@@ -1959,10 +1969,10 @@ function parseMissionKey(raw) {
   const prefix = raw.slice(0, sep);
   const rest = raw.slice(sep + 1);
   if (prefix === "tuto") {
-    return TUTORIAL_IDS.has(rest) ? { key: raw, kind: "tutorial", tier: 1 } : null;
+    return TUTORIAL_BY_ID.has(rest) ? { key: raw, kind: "tutorial", tier: 1 } : null;
   }
   if (prefix === "classic") {
-    return CLASSIC_IDS.has(rest) ? { key: raw, kind: "classic", tier: 1 } : null;
+    return CLASSIC_BY_ID.has(rest) ? { key: raw, kind: "classic", tier: 1 } : null;
   }
   if (prefix === "proc") {
     if (!/^[1-9][0-9]{0,5}$/.test(rest)) return null;
@@ -2010,24 +2020,102 @@ function checkMissionEligibility(mission, validatedKeys) {
   return { ok: true };
 }
 function minRunDurationMs(mission) {
-  return mission.kind === "tutorial" ? ECONOMY_LIMITS.minRunMs.tutorial : ECONOMY_LIMITS.minRunMs.standard;
+  var _a, _b, _c, _d;
+  if (mission.kind === "tutorial") {
+    const def = TUTORIAL_BY_ID.get(mission.key.slice(5));
+    const hasNoEnemies = def !== void 0 && def.initialBlips.length === 0 && ((_b = (_a = def.balance) == null ? void 0 : _a.maxActiveStealers) != null ? _b : 0) === 0 && ((_d = (_c = def.balance) == null ? void 0 : _c.reinforcePerTurn) != null ? _d : 0) === 0;
+    return hasNoEnemies ? ECONOMY_LIMITS.minRunMs.tutorialShort : ECONOMY_LIMITS.minRunMs.tutorial;
+  }
+  if (mission.kind === "classic") {
+    return ECONOMY_LIMITS.minRunMs.classic;
+  }
+  const byTier = ECONOMY_LIMITS.minRunMs.proceduralByTier;
+  const idx = Math.max(0, Math.min(byTier.length - 1, Math.floor(mission.tier) - 1));
+  return byTier[idx];
+}
+function missionOutcomeBounds(mission) {
+  var _a, _b, _c, _d, _e, _f, _g;
+  if (mission.kind === "tutorial") {
+    const def = TUTORIAL_BY_ID.get(mission.key.slice(5));
+    if (!def) {
+      return {
+        maxKills: ECONOMY_LIMITS.maxKills,
+        maxSquad: ECONOMY_LIMITS.maxSquad,
+        maxTurns: 60
+      };
+    }
+    const maxSquad = Math.min(ECONOMY_LIMITS.maxSquad, Math.max(1, def.marines.length));
+    const reinforce = (_b = (_a = def.balance) == null ? void 0 : _a.reinforcePerTurn) != null ? _b : 0;
+    const maxActive = (_d = (_c = def.balance) == null ? void 0 : _c.maxActiveStealers) != null ? _d : 0;
+    const maxBlipSize = (_f = (_e = def.balance) == null ? void 0 : _e.maxBlipSize) != null ? _f : 3;
+    let maxKills;
+    if (def.initialBlips.length === 0 && reinforce === 0 && maxActive === 0) {
+      maxKills = 0;
+    } else if (def.winType === "KILL_COUNT") {
+      maxKills = def.winTarget + 3;
+    } else {
+      maxKills = def.initialBlips.length * maxBlipSize + reinforce * 6 + 2;
+    }
+    return {
+      maxKills: Math.min(ECONOMY_LIMITS.maxKills, maxKills),
+      maxSquad,
+      maxTurns: 60
+    };
+  }
+  if (mission.kind === "classic") {
+    const def = CLASSIC_BY_ID.get(mission.key.slice(8));
+    if (!def) {
+      return {
+        maxKills: ECONOMY_LIMITS.maxKills,
+        maxSquad: ECONOMY_LIMITS.maxSquad,
+        maxTurns: 120
+      };
+    }
+    const maxSquad = Math.min(ECONOMY_LIMITS.maxSquad, Math.max(1, def.marines.length));
+    let maxKills;
+    if (def.winType === "KILL_COUNT") {
+      maxKills = def.winTarget + 5;
+    } else if (def.winType === "SURVIVE_TURNS") {
+      maxKills = def.initialBlips.length * 3 + def.winTarget * 4 + (def.broodlord ? 1 : 0) + 5;
+    } else {
+      maxKills = def.initialBlips.length * 3 + 24;
+    }
+    const maxTurns = def.winType === "SURVIVE_TURNS" ? def.winTarget + 4 : 120;
+    return {
+      maxKills: Math.min(ECONOMY_LIMITS.maxKills, maxKills),
+      maxSquad,
+      maxTurns: Math.min(ECONOMY_LIMITS.maxTurns, maxTurns)
+    };
+  }
+  const profile = computeDifficultyProfile((_g = mission.missionNumber) != null ? _g : 1);
+  const plausibleEnemies = profile.initialBlipCount * profile.maxBlipSize + profile.maxActiveStealers + profile.reinforcePerTurn * 6 + 4;
+  return {
+    maxKills: Math.min(ECONOMY_LIMITS.maxKills, plausibleEnemies),
+    maxSquad: ECONOMY_LIMITS.maxSquad,
+    maxTurns: ECONOMY_LIMITS.maxTurns
+  };
 }
 function clampInt(v, min, max) {
   const n = typeof v === "number" && Number.isFinite(v) ? Math.floor(v) : min;
   return Math.max(min, Math.min(max, n));
 }
-function sanitizeOutcome(raw) {
+function sanitizeOutcome(raw, mission) {
   const o = raw && typeof raw === "object" ? raw : {};
-  const squadTotal = clampInt(o.squadTotal, 1, ECONOMY_LIMITS.maxSquad);
+  const bounds = mission ? missionOutcomeBounds(mission) : {
+    maxKills: ECONOMY_LIMITS.maxKills,
+    maxSquad: ECONOMY_LIMITS.maxSquad,
+    maxTurns: ECONOMY_LIMITS.maxTurns
+  };
+  const squadTotal = clampInt(o.squadTotal, 1, bounds.maxSquad);
   return {
-    kills: clampInt(o.kills, 0, ECONOMY_LIMITS.maxKills),
+    kills: clampInt(o.kills, 0, bounds.maxKills),
     marinesAlive: clampInt(o.marinesAlive, 0, squadTotal),
     squadTotal,
-    turns: clampInt(o.turns, 1, ECONOMY_LIMITS.maxTurns)
+    turns: clampInt(o.turns, 1, bounds.maxTurns)
   };
 }
 function computeServerReward(mission, isFirstClear, rawOutcome) {
-  const outcome = sanitizeOutcome(rawOutcome);
+  const outcome = sanitizeOutcome(rawOutcome, mission);
   return calculateMissionReward({
     isTutorial: mission.kind === "tutorial",
     isProcedural: mission.kind === "procedural",

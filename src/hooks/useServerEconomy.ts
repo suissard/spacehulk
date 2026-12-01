@@ -146,7 +146,9 @@ export function useServerEconomy(
       accept(res.state);
       callbacksRef.current.onLateReward?.(res.reward);
     } catch (err) {
-      if (!(err instanceof EconomyError && err.isNetwork)) writeJson(RUN_KEY, null);
+      const keepToken =
+        err instanceof EconomyError && (err.isNetwork || err.code === 'RUN_TOO_FAST');
+      if (!keepToken) writeJson(RUN_KEY, null);
       handleError(err);
     }
   }, [accept, handleError]);
@@ -306,6 +308,10 @@ export function useServerEconomy(
         if (err instanceof EconomyError && err.isNetwork) {
           writeJson(RUN_KEY, { ...entry, pendingOutcome: outcome });
           return { reward: null, note: NOTE_LATE };
+        }
+        if (err instanceof EconomyError && err.code === 'RUN_TOO_FAST') {
+          writeJson(RUN_KEY, { ...entry, pendingOutcome: outcome });
+          return { reward: null, note: message };
         }
         writeJson(RUN_KEY, null);
         return { reward: null, note: `Mission non récompensée : ${message}` };

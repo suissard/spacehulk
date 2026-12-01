@@ -10,6 +10,8 @@ import {
   computeServerReward,
   evaluateLegacyImportAvailability,
   evaluatePurchase,
+  minRunDurationMs,
+  missionOutcomeBounds,
   parseMissionKey,
   rollBooster,
   sanitizeOutcome,
@@ -43,6 +45,93 @@ describe('checkMissionEligibility', () => {
     expect(checkMissionEligibility(far, []).ok).toBe(false);
     expect(checkMissionEligibility(far, ['proc:25']).ok).toBe(true);
     expect(checkMissionEligibility(parseMissionKey('proc:10')!, []).ok).toBe(true);
+  });
+});
+
+describe('minRunDurationMs & missionOutcomeBounds', () => {
+  it('adapte minRunMs par type de mission (tuto court, tuto combat, classique, procédural)', () => {
+    const tutoShort = minRunDurationMs(parseMissionKey('tuto:tuto1')!);
+    const tutoCombat = minRunDurationMs(parseMissionKey('tuto:tuto2')!);
+    const classic = minRunDurationMs(parseMissionKey('classic:mission1')!);
+    const procT1 = minRunDurationMs(parseMissionKey('proc:1')!);
+    const procT5 = minRunDurationMs(parseMissionKey('proc:50')!);
+
+    expect(tutoShort).toBe(10_000);
+    expect(tutoCombat).toBe(20_000);
+    expect(classic).toBe(45_000);
+    expect(procT1).toBe(35_000);
+    expect(procT5).toBe(75_000);
+    expect(tutoShort).toBeLessThan(tutoCombat);
+    expect(tutoCombat).toBeLessThan(procT1);
+    expect(procT1).toBeLessThan(procT5);
+  });
+
+  it('écrête les valeurs absurdes sans rejeter selon les bornes de chaque mission', () => {
+    // Mission très courte sans ennemi (Tuto I : 0 ennemi, 1 Marine)
+    const tuto1 = parseMissionKey('tuto:tuto1')!;
+    expect(missionOutcomeBounds(tuto1)).toEqual({ maxKills: 0, maxSquad: 1, maxTurns: 60 });
+    expect(
+      sanitizeOutcome({ kills: 9999, marinesAlive: 5, squadTotal: 5, turns: 9999 }, tuto1),
+    ).toEqual({
+      kills: 0,
+      marinesAlive: 1,
+      squadTotal: 1,
+      turns: 60,
+    });
+
+    // Tutoriel combat (Tuto II : objectif 2 kills + marge 3 = 5, escouade 2)
+    const tuto2 = parseMissionKey('tuto:tuto2')!;
+    expect(
+      sanitizeOutcome({ kills: 500, marinesAlive: 5, squadTotal: 5, turns: -4 }, tuto2),
+    ).toEqual({
+      kills: 5,
+      marinesAlive: 2,
+      squadTotal: 2,
+      turns: 1,
+    });
+
+    // Mission classique II (Extermination : objectif 10 kills + marge 5 = 15, escouade 5)
+    const mission2 = parseMissionKey('classic:mission2')!;
+    expect(
+      sanitizeOutcome({ kills: 1e6, marinesAlive: 99, squadTotal: 99, turns: 999 }, mission2),
+    ).toEqual({
+      kills: 15,
+      marinesAlive: 5,
+      squadTotal: 5,
+      turns: 120,
+    });
+
+    // Mission classique IV (Survie 6 tours : tours bornés à 10)
+    const mission4 = parseMissionKey('classic:mission4')!;
+    expect(sanitizeOutcome({ kills: 999, marinesAlive: 4, squadTotal: 5, turns: 99 }, mission4)).toEqual({
+      kills: missionOutcomeBounds(mission4).maxKills,
+      marinesAlive: 4,
+      squadTotal: 5,
+      turns: 10,
+    });
+
+    // Valeurs négatives / non numériques : ramenées aux minimums sans exception
+    expect(
+      sanitizeOutcome(
+        { kills: -10, marinesAlive: -2, squadTotal: Number.NaN, turns: 'oops' },
+        mission2,
+      ),
+    ).toEqual({
+      kills: 0,
+      marinesAlive: 0,
+      squadTotal: 1,
+      turns: 1,
+    });
+  });
+
+  it('préserve intactes les valeurs normales dans les bornes', () => {
+    const proc1 = parseMissionKey('proc:1')!;
+    const normal = { kills: 7, marinesAlive: 4, squadTotal: 5, turns: 9 };
+    expect(sanitizeOutcome(normal, proc1)).toEqual(normal);
+
+    const tuto4 = parseMissionKey('tuto:tuto4')!;
+    const normalTuto = { kills: 2, marinesAlive: 3, squadTotal: 3, turns: 6 };
+    expect(sanitizeOutcome(normalTuto, tuto4)).toEqual(normalTuto);
   });
 });
 

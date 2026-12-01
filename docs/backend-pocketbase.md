@@ -43,7 +43,7 @@ Toutes les routes sont sous `/api/economy/` (`server/pb_hooks/economy.pb.js`), e
 |---|---|---|
 | `GET /state` | — | solde, total gagné, inventaire, missions validées, import effectué |
 | `POST /missions/start` | `{ missionKey }` | abandonne les jetons actifs du joueur ; renvoie un jeton à usage unique, ou `rewardable: false` + raison |
-| `POST /missions/complete` | `{ token, outcome }` | vérifie jeton (propriétaire, actif, < 3 h), durée minimale (30 s tuto / 90 s sinon), plafond 12 victoires récompensées / h ; recalcule la récompense avec des valeurs bornées ; crédite |
+| `POST /missions/complete` | `{ token, outcome }` | vérifie jeton (propriétaire, actif, < 3 h), durée minimale par type de mission (10 s tuto court / 20 s tuto combat / 45 s classique / 35–75 s procédural ; renvoi non destructif `422 RUN_TOO_FAST` si trop rapide sans brûler le jeton), plafond 12 victoires récompensées / h ; écrête les stats aux bornes plausibles de la mission ; crédite |
 | `POST /shop/buy` | `{ itemId, idempotencyKey }` | prix et prérequis serveur (missions **validées par le serveur**) ; débit + inventaire + journal ; rejouer la même clé ne redébite pas |
 | `POST /boosters/open` | `{ boosterId, idempotencyKey }` | tirage cryptographique côté serveur ; doublon remboursé à 50 % du prix de l'objet |
 | `POST /legacy-import` | `{ economy }` | **désactivé par défaut** ; activable uniquement côté serveur (`LEGACY_IMPORT_ENABLED=1` + `LEGACY_IMPORT_UNTIL`), import unique plafonné à 500 ⚜, rôles (`role:*`) exclus, prérequis de mission appliqués |
@@ -51,7 +51,8 @@ Toutes les routes sont sous `/api/economy/` (`server/pb_hooks/economy.pb.js`), e
 Garde-fous complémentaires :
 - Une mission procédurale n'est récompensable que jusqu'au secteur `max(10, plus haut validé + 5)` : impossible d'enchaîner des « premières victoires » sur des secteurs lointains.
 - Un seul jeton actif par joueur : démarrer une mission invalide la précédente (pas de victoires parallèles).
-- Bonus bornés : kills ≤ 80 (bonus plafonné à 30), survivants ≤ escouade ≤ 5.
+- Bonus bornés par mission (`missionOutcomeBounds`) : `kills` écrêté au nombre d'ennemis plausible de la mission (ex. 0 pour Tuto I, 15 pour Mission II, 22–46 selon le palier procédural, bonus plafonné à 30 ⚜), `marinesAlive <= squadTotal <= taille d'escouade <= 5`, `turns` écrêté (sans rejeter la victoire).
+- Durée minimale non destructive : une victoire trop rapide renvoie HTTP `422` (`code: "RUN_TOO_FAST"`, `retryable: true`, `remainingMs`) **sans brûler le jeton** (`status` reste `'active'`), permettant une nouvelle validation après le délai restant.
 
 ---
 
