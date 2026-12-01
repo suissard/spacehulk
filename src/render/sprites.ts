@@ -1,6 +1,5 @@
 import {
   composeUnitSpec,
-  resolveLoadoutToUnitSpec,
   UNIT_PRESETS,
   type ResolvedUnitComposition,
   type UnitSpec,
@@ -825,9 +824,14 @@ export function preloadSquadTerminatorVariants(
   if (tileSize !== undefined) {
     desiredRasterSize = computeRasterSize(tileSize, devicePixelRatio);
   }
+  // Pipeline unique (variantCache) dédupliqué par clé (loadout, palette) — supprime la
+  // double rastérisation vers composedFrameCache jamais lue par drawTerminator (M4).
+  const seen = new Set<string>();
   for (const item of items) {
+    const key = makeTerminatorLoadoutVariantKey(item.loadout, item.palette);
+    if (seen.has(key)) continue;
+    seen.add(key);
     preloadTerminatorLoadoutVariant(item.loadout, item.palette);
-    preloadUnitComposition(resolveLoadoutToUnitSpec(item.loadout), item.palette);
   }
 }
 

@@ -107,18 +107,25 @@ export function Board() {
     visualsRef.current = visuals;
   }, [visuals]);
 
+  // Clé stable de préchargement dérivée uniquement de (loadout + palette) : jamais de state.marines (M4)
+  const squadVariantSignature = Object.entries(terminatorVariantKeys)
+    .map(([code, key]) => `${code}=${key ?? ''}`)
+    .join('|');
+
   useEffect(() => {
     paintConfigRef.current = paintConfig;
     variantKeysRef.current = terminatorVariantKeys;
+    const currentMarines = stateRef.current.marines;
+    if (currentMarines.length === 0) return;
     preloadSquadTerminatorVariants(
-      state.marines.map((m) => ({
+      currentMarines.map((m) => ({
         loadout: getMarineLoadoutId(m),
         palette: getTerminatorConfig(paintConfig, m.code).palette,
       })),
       tileSizeRef.current,
       dprRef.current,
     );
-  }, [paintConfig, state.marines, terminatorVariantKeys]);
+  }, [paintConfig, terminatorVariantKeys, squadVariantSignature]);
 
   useEffect(() => {
     reducedMotionRef.current = reducedMotion;
@@ -136,9 +143,24 @@ export function Board() {
     setDetailsPeek(false);
   }, [cleanModePref]);
 
-  // Dimensionnement responsive HiDPI du canvas selon la taille de la grille
+  // Dimensionnement responsive HiDPI du canvas (ResizeObserver dédoublonné + debounce 120 ms sur la rastérisation)
   useEffect(() => {
-    const resize = () => {
+    let rasterDebounceTimer: number | null = null;
+
+    const triggerSpritePreload = (tileSize: number, dpr: number) => {
+      const current = stateRef.current;
+      preloadUnitSprites(tileSize, dpr);
+      preloadSquadTerminatorVariants(
+        current.marines.map((m) => ({
+          loadout: getMarineLoadoutId(m),
+          palette: getTerminatorConfig(paintConfigRef.current, m.code).palette,
+        })),
+        tileSize,
+        dpr,
+      );
+    };
+
+    const resize = (immediateRaster = false) => {
       const wrapper = wrapperRef.current;
       const canvas = canvasRef.current;
       if (!wrapper || !canvas) return;
@@ -171,15 +193,18 @@ export function Board() {
       canvas.style.width = `${layout.cssWidth}px`;
       canvas.style.height = `${layout.cssHeight}px`;
 
-      preloadUnitSprites(layout.tileSize, layout.dpr);
-      preloadSquadTerminatorVariants(
-        current.marines.map((m) => ({
-          loadout: getMarineLoadoutId(m),
-          palette: getTerminatorConfig(paintConfigRef.current, m.code).palette,
-        })),
-        layout.tileSize,
-        layout.dpr,
-      );
+      if (rasterDebounceTimer !== null) {
+        window.clearTimeout(rasterDebounceTimer);
+        rasterDebounceTimer = null;
+      }
+      if (immediateRaster) {
+        triggerSpritePreload(layout.tileSize, layout.dpr);
+      } else {
+        rasterDebounceTimer = window.setTimeout(() => {
+          rasterDebounceTimer = null;
+          triggerSpritePreload(tileSizeRef.current, dprRef.current);
+        }, 120);
+      }
 
       const scroller = scrollRef.current;
       if (scroller && zoomLevel > 0) {
@@ -193,18 +218,26 @@ export function Board() {
       renderOnceRef.current(0);
     };
 
-    resize();
-    window.addEventListener('resize', resize);
+    resize(true);
 
     let observer: ResizeObserver | null = null;
+    const onWindowResize = () => resize(false);
     if (typeof ResizeObserver !== 'undefined' && wrapperRef.current) {
-      observer = new ResizeObserver(resize);
+      observer = new ResizeObserver(() => resize(false));
       observer.observe(wrapperRef.current);
+    } else {
+      window.addEventListener('resize', onWindowResize);
     }
 
     return () => {
-      window.removeEventListener('resize', resize);
-      observer?.disconnect();
+      if (rasterDebounceTimer !== null) {
+        window.clearTimeout(rasterDebounceTimer);
+      }
+      if (observer) {
+        observer.disconnect();
+      } else {
+        window.removeEventListener('resize', onWindowResize);
+      }
     };
   }, [state.cols, state.rows, zoomLevel]);
 

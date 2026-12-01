@@ -57,7 +57,7 @@ import {
 } from '../paint/storage';
 import { getMarineLoadoutId } from '../paint/terminatorSvg';
 import type { VisualTimeline } from '../render/effects';
-import { makeTerminatorLoadoutVariantKey, preloadSquadTerminatorVariants } from '../render/sprites';
+import { makeTerminatorLoadoutVariantKey } from '../render/sprites';
 import {
   loadAiSpeed,
   loadCleanMode,
@@ -517,25 +517,26 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }
   }, [inGameRoute, initialSave]);
 
-  // Clés de cache précalculées (hors boucle rAF) et préchargement des variantes par équipement + chapitre
+  // Signature stable (code + équipement) : ne change jamais lors d'un déplacement ou d'une dépense de PA (M4)
+  const squadLoadoutSignature = store.game.marines
+    .map((m) => `${m.code}:${getMarineLoadoutId(m)}`)
+    .join('|');
+
+  // Clés de cache précalculées (hors boucle rAF) ; la rastérisation à la vraie résolution
+  // (tileSize × dpr) est effectuée une seule fois par Board.tsx.
   const terminatorVariantKeys = useMemo<Readonly<Record<string, string | null>>>(() => {
     const keys: Record<string, string | null> = {};
-    for (const m of store.game.marines) {
-      const palette = getTerminatorConfig(paintConfig, m.code).palette;
-      const loadout = getMarineLoadoutId(m);
-      keys[m.code] = makeTerminatorLoadoutVariantKey(loadout, palette);
+    if (!squadLoadoutSignature) return keys;
+    for (const pair of squadLoadoutSignature.split('|')) {
+      const sep = pair.indexOf(':');
+      if (sep <= 0) continue;
+      const code = pair.slice(0, sep);
+      const loadout = pair.slice(sep + 1) as LoadoutId;
+      const palette = getTerminatorConfig(paintConfig, code).palette;
+      keys[code] = makeTerminatorLoadoutVariantKey(loadout, palette);
     }
     return keys;
-  }, [paintConfig, store.game.marines]);
-
-  useEffect(() => {
-    preloadSquadTerminatorVariants(
-      store.game.marines.map((m) => ({
-        loadout: getMarineLoadoutId(m),
-        palette: getTerminatorConfig(paintConfig, m.code).palette,
-      })),
-    );
-  }, [paintConfig, store.game.marines]);
+  }, [paintConfig, squadLoadoutSignature]);
 
   const notify = useCallback((text: string, tone: ToastTone = 'info') => {
     toastSeqRef.current += 1;
@@ -948,12 +949,6 @@ export function GameProvider({ children }: { children: ReactNode }) {
     (next: SquadPaintConfig) => {
       setPaintConfig(next);
       saveSquadPaintConfig(next);
-      preloadSquadTerminatorVariants(
-        store.game.marines.map((m) => ({
-          loadout: getMarineLoadoutId(m),
-          palette: getTerminatorConfig(next, m.code).palette,
-        })),
-      );
       rawDispatch({
         kind: 'GAME',
         action: {
@@ -964,19 +959,13 @@ export function GameProvider({ children }: { children: ReactNode }) {
       });
       notify('🎨 Personnalisation de l’escouade appliquée.', 'success');
     },
-    [notify, store.game.marines],
+    [notify],
   );
 
   const applySquadEditorConfig = useCallback(
     (nextPaint: SquadPaintConfig, nextLoadouts: SquadLoadoutMap | null) => {
       setPaintConfig(nextPaint);
       saveSquadPaintConfig(nextPaint);
-      preloadSquadTerminatorVariants(
-        store.game.marines.map((m) => ({
-          loadout: nextLoadouts?.[m.code] ?? getMarineLoadoutId(m),
-          palette: getTerminatorConfig(nextPaint, m.code).palette,
-        })),
-      );
       setSquadLoadouts(nextLoadouts);
       saveSquadLoadoutConfig(nextLoadouts);
       rawDispatch({
@@ -987,7 +976,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         },
         now: Date.now(),
       });
-      const inPlay = store.game.started && store.game.phase !== 'GAMEOVER';
+      const inPlay = gameRef.current.started && gameRef.current.phase !== 'GAMEOVER';
       notify(
         inPlay
           ? '⚔️ Escouade enregistrée (couleurs/noms appliqués, armes au prochain déploiement).'

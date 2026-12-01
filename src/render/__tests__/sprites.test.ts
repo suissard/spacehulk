@@ -19,6 +19,7 @@ import {
   MOBILE_SPRITE_TILE_SCALE,
   normalizeAngleDelta,
   orientationToAngleIndex,
+  preloadSquadTerminatorVariants,
   preloadTerminatorLoadoutVariant,
   preloadUnitComposition,
   rasterizeSpriteAngles,
@@ -614,6 +615,72 @@ describe('rasterization non-empty guard and null fallback on image failure', () 
         expect(getComposedUnitFrame(k)).toBeNull();
       }
       expect(URL.revokeObjectURL).toHaveBeenCalled();
+    } finally {
+      (globalThis as unknown as { Image: unknown }).Image = prevImage;
+      URL.createObjectURL = prevCreateObjectUrl;
+      URL.revokeObjectURL = prevRevokeObjectUrl;
+    }
+  });
+
+  it('rasterizes each unique (loadout, palette) only once via variantCache without double pipeline (M4)', () => {
+    const prevImage = globalThis.Image;
+    const prevCreateObjectUrl = URL.createObjectURL;
+    const prevRevokeObjectUrl = URL.revokeObjectURL;
+
+    let imageCount = 0;
+    class CountingImage {
+      decoding = 'async';
+      naturalWidth = 64;
+      naturalHeight = 64;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor() {
+        imageCount += 1;
+      }
+      set src(_value: string) {
+        if (this.onload) this.onload();
+      }
+    }
+
+    const paletteA = {
+      tronc: '#441122',
+      casque: '#441122',
+      epauliereDroite: '#441122',
+      bordureEpauliereDroite: '#441122',
+      epauliereGauche: '#441122',
+      bordureEpauliereGauche: '#441122',
+      brasDroit: '#441122',
+      brasGauche: '#441122',
+      jambeDroite: '#441122',
+      jambeGauche: '#441122',
+      armeDroite: '#441122',
+      armeDroiteMetal: '#441122',
+      armeGauche: '#441122',
+      armeGaucheDoigts: '#441122',
+      armeGaucheEnergie: '#441122',
+      yeux: '#441122',
+      yeuxReflet: '#441122',
+      ornements: '#441122',
+      contours: '#441122',
+    };
+
+    try {
+      (globalThis as unknown as { Image: unknown }).Image = CountingImage;
+      URL.createObjectURL = vi.fn(() => 'blob:mock-m4');
+      URL.revokeObjectURL = vi.fn();
+
+      // 3 Marines dont 2 partagent exactement (STORM_BOLTER + paletteA) :
+      // seulement 2 créations d'Image (jamais 6 via le double pipeline composedFrameCache)
+      preloadSquadTerminatorVariants(
+        [
+          { loadout: 'STORM_BOLTER', palette: paletteA },
+          { loadout: 'STORM_BOLTER', palette: paletteA },
+          { loadout: 'HEAVY_FLAMER', palette: paletteA },
+        ],
+        32,
+        2,
+      );
+      expect(imageCount).toBe(2);
     } finally {
       (globalThis as unknown as { Image: unknown }).Image = prevImage;
       URL.createObjectURL = prevCreateObjectUrl;
