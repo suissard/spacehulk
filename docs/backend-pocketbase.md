@@ -46,7 +46,7 @@ Toutes les routes sont sous `/api/economy/` (`server/pb_hooks/economy.pb.js`), e
 | `POST /missions/complete` | `{ token, outcome }` | vérifie jeton (propriétaire, actif, < 3 h), durée minimale (30 s tuto / 90 s sinon), plafond 12 victoires récompensées / h ; recalcule la récompense avec des valeurs bornées ; crédite |
 | `POST /shop/buy` | `{ itemId, idempotencyKey }` | prix et prérequis serveur (missions **validées par le serveur**) ; débit + inventaire + journal ; rejouer la même clé ne redébite pas |
 | `POST /boosters/open` | `{ boosterId, idempotencyKey }` | tirage cryptographique côté serveur ; doublon remboursé à 50 % du prix de l'objet |
-| `POST /legacy-import` | `{ economy }` | import **unique** de l'ancienne économie locale, plafonné à 2000 ⚜ (objets les moins chers d'abord, puis solde) |
+| `POST /legacy-import` | `{ economy }` | **désactivé par défaut** ; activable uniquement côté serveur (`LEGACY_IMPORT_ENABLED=1` + `LEGACY_IMPORT_UNTIL`), import unique plafonné à 500 ⚜, rôles (`role:*`) exclus, prérequis de mission appliqués |
 
 Garde-fous complémentaires :
 - Une mission procédurale n'est récompensable que jusqu'au secteur `max(10, plus haut validé + 5)` : impossible d'enchaîner des « premières victoires » sur des secteurs lointains.
@@ -76,8 +76,26 @@ Reliquaire du Chapitre (90 ⚜) : finitions d'armes et livrées uniquement, prob
 - L'écran de fin de mission affiche la raison d'une victoire non récompensée.
 - Code : `src/net/economyApi.ts`, `src/hooks/useServerEconomy.ts` (branché dans `GameProvider`), `src/components/BoosterPanel.tsx`.
 
-### Migration des données locales existantes
-`progression`, `squad_loadout` et `paint` sont synchronisés à la première connexion. L'ancienne économie locale (`spacehulk_economy_v1`) est importée **une seule fois par compte**, plafonnée à 2000 ⚜, puis supprimée du navigateur.
+### Migration des données locales existantes (`POST /api/economy/legacy-import`)
+`progression`, `squad_loadout` et `paint` sont synchronisés à la première connexion. L'import de l'ancienne économie locale (`spacehulk_economy_v1`) est **désactivé par défaut** côté serveur.
+
+Pour ouvrir temporairement la migration d'anciens joueurs, définir les deux variables d'environnement côté processus PocketBase (jamais exposées au client) :
+- `LEGACY_IMPORT_ENABLED=1` (ou `true`) : active la route ;
+- `LEGACY_IMPORT_UNTIL=2026-12-31` (ou horodatage ISO-8601 complet) : date limite obligatoire après laquelle la route refuse systématiquement, même si `LEGACY_IMPORT_ENABLED=1`.
+
+Règles d'import :
+- Plafond strict : **500 ⚜** (cosmétiques les moins chers d'abord, puis solde dans la marge restante).
+- Les rôles (`role:*`) sont **toujours exclus**.
+- Seuls les objets dont les prérequis sont satisfaits d'après les missions validées par le serveur (mêmes règles que `/shop/buy`) et non déjà possédés sont importés.
+
+Codes d'erreur explicites renvoyés par `POST /api/economy/legacy-import` (`{ code, message }`) :
+
+| HTTP | Code | Raison |
+|---|---|---|
+| `403` | `LEGACY_IMPORT_DISABLED` | `LEGACY_IMPORT_ENABLED` non activé (état par défaut) |
+| `403` | `LEGACY_IMPORT_UNTIL_INVALID` | `LEGACY_IMPORT_UNTIL` absente ou format ISO-8601 invalide |
+| `410` | `LEGACY_IMPORT_EXPIRED` | Date limite `LEGACY_IMPORT_UNTIL` dépassée |
+| `409` | `LEGACY_ALREADY_IMPORTED` | Compte ayant déjà effectué son import unique |
 
 ---
 

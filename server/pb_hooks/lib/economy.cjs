@@ -42,6 +42,7 @@ __export(rules_exports, {
   checkMissionEligibility: () => checkMissionEligibility,
   computeLegacyImport: () => computeLegacyImport,
   computeServerReward: () => computeServerReward,
+  evaluateLegacyImportAvailability: () => evaluateLegacyImportAvailability,
   evaluatePurchase: () => evaluatePurchase,
   getBoosterById: () => getBoosterById,
   minRunDurationMs: () => minRunDurationMs,
@@ -1946,8 +1947,8 @@ var ECONOMY_LIMITS = {
   maxKills: 80,
   maxSquad: 5,
   maxTurns: 500,
-  /** Plafond de l'import unique de l'ancienne économie locale. */
-  legacyImportCap: 2e3
+  /** Plafond de l'import unique de l'ancienne économie locale (< moitié du catalogue, hors rôles). */
+  legacyImportCap: 500
 };
 var TUTORIAL_IDS = new Set(TUTORIAL_MISSIONS.map((m) => m.id));
 var CLASSIC_IDS = new Set(MISSIONS.map((m) => m.id));
@@ -2095,10 +2096,61 @@ function rollBooster(booster, ownedIds, rng) {
     refund: duplicate ? Math.floor(price * booster.duplicateRefundRate) : 0
   };
 }
-function computeLegacyImport(raw, cap = ECONOMY_LIMITS.legacyImportCap) {
+function evaluateLegacyImportAvailability(env, nowMs = Date.now()) {
+  var _a, _b;
+  const flag = ((_a = env.enabled) != null ? _a : "").trim().toLowerCase();
+  if (flag !== "1" && flag !== "true") {
+    return {
+      ok: false,
+      status: 403,
+      code: "LEGACY_IMPORT_DISABLED",
+      message: "L\u2019import d\u2019ancienne \xE9conomie locale est d\xE9sactiv\xE9 sur ce serveur."
+    };
+  }
+  const rawUntil = ((_b = env.until) != null ? _b : "").trim();
+  if (!rawUntil) {
+    return {
+      ok: false,
+      status: 403,
+      code: "LEGACY_IMPORT_UNTIL_INVALID",
+      message: "Date limite d\u2019import manquante (variable serveur LEGACY_IMPORT_UNTIL requise)."
+    };
+  }
+  const normalizedUntil = /^\d{4}-\d{2}-\d{2}$/.test(rawUntil) ? `${rawUntil}T23:59:59.999Z` : rawUntil;
+  const deadlineMs = Date.parse(normalizedUntil);
+  if (!Number.isFinite(deadlineMs)) {
+    return {
+      ok: false,
+      status: 403,
+      code: "LEGACY_IMPORT_UNTIL_INVALID",
+      message: "Date limite d\u2019import invalide (LEGACY_IMPORT_UNTIL doit \xEAtre une date ISO-8601)."
+    };
+  }
+  if (nowMs > deadlineMs) {
+    return {
+      ok: false,
+      status: 410,
+      code: "LEGACY_IMPORT_EXPIRED",
+      message: "La p\xE9riode d\u2019import de l\u2019ancienne \xE9conomie locale est expir\xE9e."
+    };
+  }
+  return { ok: true };
+}
+function computeLegacyImport(raw, validatedKeys = [], ownedIds = [], cap = ECONOMY_LIMITS.legacyImportCap) {
   const o = raw && typeof raw === "object" ? raw : {};
   const ids = Array.isArray(o.purchasedIds) ? o.purchasedIds : [];
-  const items = Array.from(new Set(ids)).map((id) => getShopItemById(String(id))).filter((item) => item !== null).sort((a, b) => a.price - b.price);
+  const progression = progressionFromKeys(validatedKeys);
+  const probeEconomy = {
+    version: ECONOMY_SCHEMA_VERSION,
+    balance: Number.MAX_SAFE_INTEGER,
+    totalEarned: Number.MAX_SAFE_INTEGER,
+    purchasedIds: ownedIds.filter((x) => getShopItemById(x) !== null)
+  };
+  const items = Array.from(new Set(ids)).map((id) => getShopItemById(String(id))).filter((item) => {
+    if (!item) return false;
+    if (item.category === "roles" || item.id.startsWith("role:")) return false;
+    return getShopItemState(item, probeEconomy, progression).status === "available";
+  }).sort((a, b) => a.price - b.price);
   let spent = 0;
   const itemIds = [];
   for (const item of items) {

@@ -163,16 +163,26 @@ export function useServerEconomy(
         let next = await economyApi.state(client);
         const legacy = readLegacyEconomy();
         if (legacy && !next.legacyImported) {
+          let clearLegacy = true;
           try {
             const res = await economyApi.legacyImport(client, legacy);
             next = res.state;
             callbacksRef.current.onLegacyImported?.(res.imported);
           } catch (err) {
-            // 409 : déjà importé (autre onglet/appareil) → on oublie simplement l'ancien stock.
-            if (!(err instanceof EconomyError && err.status === 409)) throw err;
-            next = await economyApi.state(client);
+            if (err instanceof EconomyError && err.status === 409) {
+              // Déjà importé (autre onglet/appareil) → on oublie simplement l'ancien stock.
+              next = await economyApi.state(client);
+            } else if (err instanceof EconomyError && err.status === 410) {
+              // Fenêtre d'import expirée → ne plus tenter d'importer.
+              clearLegacy = true;
+            } else if (err instanceof EconomyError && err.status === 403) {
+              // Import désactivé sur ce serveur → on ignore sans bloquer la synchro.
+              clearLegacy = false;
+            } else {
+              throw err;
+            }
           }
-          writeJson(ECONOMY_STORAGE_KEY, null);
+          if (clearLegacy) writeJson(ECONOMY_STORAGE_KEY, null);
         }
         accept(next);
         await flushPendingCompletion();

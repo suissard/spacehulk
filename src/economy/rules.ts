@@ -15,6 +15,7 @@ import {
   SHOP_CATALOG,
   calculateMissionReward,
   getShopItemById,
+  getShopItemState,
   purchaseShopItem,
   type EconomyData,
   type MissionRewardBreakdown,
@@ -39,8 +40,8 @@ export const ECONOMY_LIMITS = {
   maxKills: 80,
   maxSquad: 5,
   maxTurns: 500,
-  /** Plafond de l'import unique de l'ancienne économie locale. */
-  legacyImportCap: 2000,
+  /** Plafond de l'import unique de l'ancienne économie locale (< moitié du catalogue, hors rôles). */
+  legacyImportCap: 500,
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -299,20 +300,96 @@ export interface LegacyImport {
   balance: number;
 }
 
+export type LegacyImportErrorCode =
+  | 'LEGACY_IMPORT_DISABLED'
+  | 'LEGACY_IMPORT_UNTIL_INVALID'
+  | 'LEGACY_IMPORT_EXPIRED'
+  | 'LEGACY_ALREADY_IMPORTED';
+
+export type LegacyImportAvailability =
+  | { ok: true }
+  | { ok: false; status: number; code: LegacyImportErrorCode; message: string };
+
+/**
+ * Vérifie côté serveur si la route `/api/economy/legacy-import` est ouverte.
+ * Désactivée par défaut : requiert `LEGACY_IMPORT_ENABLED=1` ET une date limite
+ * ISO valide `LEGACY_IMPORT_UNTIL` non dépassée.
+ */
+export function evaluateLegacyImportAvailability(
+  env: { enabled?: string | null; until?: string | null },
+  nowMs: number = Date.now(),
+): LegacyImportAvailability {
+  const flag = (env.enabled ?? '').trim().toLowerCase();
+  if (flag !== '1' && flag !== 'true') {
+    return {
+      ok: false,
+      status: 403,
+      code: 'LEGACY_IMPORT_DISABLED',
+      message: 'L’import d’ancienne économie locale est désactivé sur ce serveur.',
+    };
+  }
+  const rawUntil = (env.until ?? '').trim();
+  if (!rawUntil) {
+    return {
+      ok: false,
+      status: 403,
+      code: 'LEGACY_IMPORT_UNTIL_INVALID',
+      message: 'Date limite d’import manquante (variable serveur LEGACY_IMPORT_UNTIL requise).',
+    };
+  }
+  const normalizedUntil = /^\d{4}-\d{2}-\d{2}$/.test(rawUntil)
+    ? `${rawUntil}T23:59:59.999Z`
+    : rawUntil;
+  const deadlineMs = Date.parse(normalizedUntil);
+  if (!Number.isFinite(deadlineMs)) {
+    return {
+      ok: false,
+      status: 403,
+      code: 'LEGACY_IMPORT_UNTIL_INVALID',
+      message: 'Date limite d’import invalide (LEGACY_IMPORT_UNTIL doit être une date ISO-8601).',
+    };
+  }
+  if (nowMs > deadlineMs) {
+    return {
+      ok: false,
+      status: 410,
+      code: 'LEGACY_IMPORT_EXPIRED',
+      message: 'La période d’import de l’ancienne économie locale est expirée.',
+    };
+  }
+  return { ok: true };
+}
+
 /**
  * Convertit l'ancienne économie locale (non vérifiable) en crédit plafonné :
- * objets les moins chers d'abord tant que leur valeur cumulée tient sous le
- * plafond, puis le solde dans la marge restante.
+ * - exclut toujours les rôles (`role:*`) ;
+ * - n'importe que les cosmétiques dont les prérequis de mission sont satisfaits
+ *   (mêmes règles que `/shop/buy`, à partir des missions validées par le serveur) ;
+ * - objets les moins chers d'abord tant que leur valeur cumulée tient sous le
+ *   plafond, puis le solde dans la marge restante.
  */
 export function computeLegacyImport(
   raw: unknown,
+  validatedKeys: readonly string[] = [],
+  ownedIds: readonly string[] = [],
   cap: number = ECONOMY_LIMITS.legacyImportCap,
 ): LegacyImport {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const ids = Array.isArray(o.purchasedIds) ? o.purchasedIds : [];
+  const progression = progressionFromKeys(validatedKeys);
+  const probeEconomy: EconomyData = {
+    version: ECONOMY_SCHEMA_VERSION,
+    balance: Number.MAX_SAFE_INTEGER,
+    totalEarned: Number.MAX_SAFE_INTEGER,
+    purchasedIds: ownedIds.filter((x) => getShopItemById(x) !== null),
+  };
   const items = Array.from(new Set(ids))
     .map((id) => getShopItemById(String(id)))
-    .filter((item): item is ShopItemDef => item !== null)
+    .filter((item): item is ShopItemDef => {
+      if (!item) return false;
+      if (item.category === 'roles' || item.id.startsWith('role:')) return false;
+      return getShopItemState(item, probeEconomy, progression).status === 'available';
+    })
     .sort((a, b) => a.price - b.price);
   let spent = 0;
   const itemIds: string[] = [];

@@ -8,6 +8,7 @@ import {
   checkMissionEligibility,
   computeLegacyImport,
   computeServerReward,
+  evaluateLegacyImportAvailability,
   evaluatePurchase,
   parseMissionKey,
   rollBooster,
@@ -103,17 +104,102 @@ describe('reliquaires', () => {
   });
 });
 
+describe('evaluateLegacyImportAvailability', () => {
+  const now = Date.parse('2026-12-01T12:00:00Z');
+
+  it('est désactivé par défaut sans LEGACY_IMPORT_ENABLED=1', () => {
+    expect(evaluateLegacyImportAvailability({}, now)).toMatchObject({
+      ok: false,
+      status: 403,
+      code: 'LEGACY_IMPORT_DISABLED',
+    });
+    expect(
+      evaluateLegacyImportAvailability({ enabled: '0', until: '2027-01-01' }, now),
+    ).toMatchObject({
+      ok: false,
+      status: 403,
+      code: 'LEGACY_IMPORT_DISABLED',
+    });
+  });
+
+  it('refuse si LEGACY_IMPORT_UNTIL est absente, invalide ou dépassée', () => {
+    expect(evaluateLegacyImportAvailability({ enabled: '1' }, now)).toMatchObject({
+      ok: false,
+      status: 403,
+      code: 'LEGACY_IMPORT_UNTIL_INVALID',
+    });
+    expect(
+      evaluateLegacyImportAvailability({ enabled: '1', until: 'not-a-date' }, now),
+    ).toMatchObject({
+      ok: false,
+      status: 403,
+      code: 'LEGACY_IMPORT_UNTIL_INVALID',
+    });
+    expect(
+      evaluateLegacyImportAvailability({ enabled: '1', until: '2026-11-30' }, now),
+    ).toMatchObject({
+      ok: false,
+      status: 410,
+      code: 'LEGACY_IMPORT_EXPIRED',
+    });
+  });
+
+  it('autorise uniquement si activé et avant la date limite', () => {
+    expect(evaluateLegacyImportAvailability({ enabled: '1', until: '2026-12-01' }, now)).toEqual({
+      ok: true,
+    });
+    expect(
+      evaluateLegacyImportAvailability({ enabled: 'true', until: '2026-12-31T23:59:59Z' }, now),
+    ).toEqual({ ok: true });
+  });
+});
+
 describe('computeLegacyImport', () => {
-  it('plafonne objets puis solde', () => {
-    const res = computeLegacyImport(
+  it('exclut les rôles, applique les prérequis de mission et plafonne sous 500 ⚜', () => {
+    expect(ECONOMY_LIMITS.legacyImportCap).toBeLessThanOrEqual(500);
+    // Sans mission validée : role:LIBRARIAN exclu, skin:custodes-auramite verrouillé (5 missions)
+    const noMissions = computeLegacyImport(
       {
         balance: 99999,
-        purchasedIds: ['role:LIBRARIAN', 'weapon:bolter-or', 'fake', 'weapon:bolter-or'],
+        purchasedIds: [
+          'role:LIBRARIAN',
+          'role:HEAVY_FLAMER',
+          'skin:custodes-auramite',
+          'skin:sanguinary-gold',
+          'weapon:bolter-or',
+          'fake',
+          'weapon:bolter-or',
+        ],
       },
+      [],
+      [],
       500,
     );
-    expect(res.itemIds).toEqual(['weapon:bolter-or', 'role:LIBRARIAN']);
-    expect(res.balance).toBe(500 - 60 - 340);
+    expect(noMissions.itemIds).toEqual(['weapon:bolter-or', 'skin:sanguinary-gold']);
+    expect(noMissions.balance).toBe(500 - 60 - 80);
+
+    // Avec 5 missions validées : les cosmétiques débloqués deviennent éligibles, jamais les rôles
+    const withMissions = computeLegacyImport(
+      {
+        balance: 99999,
+        purchasedIds: ['role:LIBRARIAN', 'skin:custodes-auramite', 'weapon:bolter-or'],
+      },
+      ['proc:1', 'proc:2', 'proc:3', 'proc:4', 'proc:5'],
+      [],
+      500,
+    );
+    expect(withMissions.itemIds).toEqual(['weapon:bolter-or', 'skin:custodes-auramite']);
+    expect(withMissions.balance).toBe(500 - 60 - 220);
+
+    // Déjà possédé : ignoré
+    const alreadyOwned = computeLegacyImport(
+      { balance: 100, purchasedIds: ['weapon:bolter-or'] },
+      [],
+      ['weapon:bolter-or'],
+      500,
+    );
+    expect(alreadyOwned).toEqual({ itemIds: [], balance: 100 });
+
     expect(computeLegacyImport('garbage')).toEqual({ itemIds: [], balance: 0 });
   });
 });

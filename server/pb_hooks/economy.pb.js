@@ -258,12 +258,24 @@ routerAdd(
   $apis.requireAuth('users'),
 );
 
-// Import unique et plafonné de l'ancienne économie locale (non vérifiable).
+// Import unique et plafonné de l'ancienne économie locale (désactivé par défaut).
+// Activation uniquement côté serveur via LEGACY_IMPORT_ENABLED=1 + LEGACY_IMPORT_UNTIL (ISO-8601).
 routerAdd(
   'POST',
   '/api/economy/legacy-import',
   (e) => {
     const s = require(`${__hooks}/lib/server.cjs`);
+    const availability = s.rules.evaluateLegacyImportAvailability({
+      enabled: $os.getenv('LEGACY_IMPORT_ENABLED'),
+      until: $os.getenv('LEGACY_IMPORT_UNTIL'),
+    });
+    if (!availability.ok) {
+      return e.json(availability.status, {
+        code: availability.code,
+        message: availability.message,
+      });
+    }
+
     const userId = s.userIdOf(e);
     const b = s.body(e);
 
@@ -273,11 +285,15 @@ routerAdd(
       const wallet = s.ensureWallet(txApp, userId);
       if (wallet.getBool('legacyImported')) {
         status = 409;
-        out = { message: 'Vos anciens Sceaux ont déjà été importés sur ce compte.' };
+        out = {
+          code: 'LEGACY_ALREADY_IMPORTED',
+          message: 'Vos anciens Sceaux ont déjà été importés sur ce compte.',
+        };
         return;
       }
-      const imported = s.rules.computeLegacyImport(b.economy);
       const owned = s.ownedItemIds(txApp, userId);
+      const validated = s.validatedMissionKeys(txApp, userId);
+      const imported = s.rules.computeLegacyImport(b.economy, validated, owned);
       for (const itemId of imported.itemIds) {
         if (owned.indexOf(itemId) === -1) s.addInventory(txApp, userId, itemId, 'legacy');
       }
