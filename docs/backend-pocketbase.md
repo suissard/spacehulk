@@ -113,11 +113,60 @@ cp .env.example .env.local && npm run dev
 - Tests d'intégration de la sécurité de l'économie (serveur lancé) : `python3 -I server/tests/economy_api_test.py`.
 - Sans `VITE_PB_URL`, le front n'affiche aucune option de compte et reste 100 % local.
 - Synchro front : `src/net/` (client, I/O, fusion pure testée) et `src/hooks/useCloudSync.ts`, branché dans `GameProvider`. La section « Compte & sauvegarde en ligne » est dans Paramètres.
-- Résolution des conflits : progression fusionnée sans perte ; escouade et peinture en dernière écriture gagnante ; données locales d'un autre compte écrasées par le serveur, sans fusion.
+- Résolution des conflits : progression fusionnée sans perte ; escouade et peinture en dernière écriture gagnante ; données locales d'un autre compte réinitialisées par défaut ou remplacées par le serveur, sans fusion ni envoi.
 
 ---
 
-## 7. Sauvegardes et restauration
+## 7. Configuration réseau, reverse proxy, métadonnées et SMTP
+
+### Origines CORS (`PB_ORIGINS`)
+`server/pocketbase.sh` passe explicitement `--origins "$PB_ORIGINS"` à `pocketbase serve` (plus de `*` implicite).
+- **Défaut développement** : `http://127.0.0.1:5173,http://localhost:5173`
+- **Production** : définir `PB_ORIGINS=https://votre-domaine.exemple` (liste séparée par virgules si plusieurs origines exactes).
+
+### Reverse proxy et rate limiting (`PB_TRUSTED_PROXY_HEADERS`)
+Le rate limiter PocketBase (`*:auth`, `/api/economy/`, `*:create`) repose sur l'IP cliente. La configuration est appliquée au démarrage par `server/pb_hooks/config.pb.js` :
+
+1. **Exposition directe / développement local (sans reverse proxy)** — *comportement par défaut* :
+   - Laisser `PB_TRUSTED_PROXY_HEADERS` **vide ou non définie**.
+   - `trustedProxy.headers` est forcé à `[]` (désactivé) : aucun client ne peut usurper son IP en forgeant un en-tête `X-Forwarded-For`.
+2. **Derrière un reverse proxy (Caddy, nginx, Cloudflare, Tailscale Serve)** :
+   - Définir `PB_TRUSTED_PROXY_HEADERS` sur l'en-tête exact injecté/écrasé par le proxy :
+     - Caddy / nginx : `PB_TRUSTED_PROXY_HEADERS=X-Forwarded-For`
+     - Cloudflare : `PB_TRUSTED_PROXY_HEADERS=CF-Connecting-IP`
+   - `PB_TRUSTED_PROXY_LEFTMOST` reste `false` par défaut (lire l'IP la plus à droite ajoutée par le proxy de confiance ; ne passer à `1` que si le proxy garantit la réécriture complète de l'en-tête).
+   - **Indispensable** : garder PocketBase lié uniquement sur `127.0.0.1:8091` et bloquer tout accès externe direct au port `8091` (pare-feu), sinon un client direct pourrait contourner le rate limiter en forgeant l'en-tête.
+
+### Métadonnées applicatives (`meta`)
+La migration `server/pb_migrations/1764720100_app_metadata.js` initialise :
+- `meta.appName` = `Space Hulk`
+- `meta.appURL` = `http://127.0.0.1:5173/spacehulk` (URL de développement)
+- `meta.senderName` = `Space Hulk` · `meta.senderAddress` = `noreply@spacehulk.local`
+
+En production, surcharger au démarrage via variables d'environnement :
+`PB_APP_NAME`, `PB_APP_URL` (ex. `https://votre-domaine.exemple/spacehulk`), `PB_SENDER_NAME`, `PB_SENDER_ADDRESS`.
+
+### Envoi d'emails (SMTP) et politique d'inscription
+Le SMTP est **désactivé par défaut** (`smtp.enabled = false`) car aucun identifiant n'est embarqué dans le dépôt. Pour l'activer en production, fournir au processus PocketBase :
+
+| Variable | Exemple / Défaut | Description |
+|---|---|---|
+| `PB_SMTP_ENABLED` | `1` (ou `0`) | Active/désactive SMTP au démarrage (`PB_SMTP_HOST` requis si `1`) |
+| `PB_SMTP_HOST` | `smtp.provider.exemple` | Serveur SMTP |
+| `PB_SMTP_PORT` | `587` | Port SMTP (`587` STARTTLS ou `465` TLS implicite) |
+| `PB_SMTP_USERNAME` | `apikey` / utilisateur | Identifiant SMTP |
+| `PB_SMTP_PASSWORD` | *(secret)* | Mot de passe / clé API SMTP |
+| `PB_SMTP_AUTH_METHOD` | `PLAIN` | `PLAIN` ou `LOGIN` |
+| `PB_SMTP_TLS` | `0` (`1` pour port 465) | Force TLS implicite au lieu de STARTTLS |
+| `PB_SMTP_LOCAL_NAME` | *(vide)* | Nom EHLO/HELO optionnel |
+
+> **Avertissement important (sans SMTP) :**
+> - Tant que SMTP n'est pas configuré, **aucun email ne peut être envoyé** : **il n'y a aucune réinitialisation de mot de passe possible** pour un joueur qui perd son mot de passe, ni de vérification d'adresse email.
+> - Par défaut, la collection `users` a `createRule = ""` (**inscription libre et non vérifiée**) : n'importe qui peut créer un nombre illimité de comptes. **En production, il est fortement recommandé** soit (a) de configurer SMTP et d'activer `onlyVerified` sur `users`, soit (b) de restreindre `users.createRule` (ex. création réservée à l'administrateur / sur invitation) tant que SMTP n'est pas en place.
+
+---
+
+## 8. Sauvegardes et restauration
 
 ### Sauvegardes automatiques PocketBase
 La migration `server/pb_migrations/1764720000_enable_backups.js` active les sauvegardes intégrées de PocketBase :
@@ -173,7 +222,7 @@ Les sauvegardes locales protègent contre les erreurs de manipulation, mais pas 
 
 ---
 
-## 8. Phasage
+## 9. Phasage
 
 1. ✅ **Infra + confort** : PocketBase, auth, synchro `progression`/`squad_loadout`/`paint`.
 2. ✅ **Économie** : `wallets`, `inventory`, `ledger`, règles partagées, achat serveur.

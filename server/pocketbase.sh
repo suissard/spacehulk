@@ -4,11 +4,17 @@
 #   ./server/pocketbase.sh                 # serve sur http://127.0.0.1:8091
 #   ./server/pocketbase.sh superuser upsert admin@example.com 'motdepasse'
 #
-# Variables : PB_VERSION (défaut ci-dessous), PB_HTTP (défaut 127.0.0.1:8091).
+# Variables :
+#   PB_VERSION  (défaut 0.40.6)
+#   PB_HTTP     (défaut 127.0.0.1:8091)
+#   PB_ORIGINS  Origines CORS autorisées, séparées par virgules — plus de `*` implicite
+#               (défaut dev : http://127.0.0.1:5173,http://localhost:5173)
+#   PB_TRUSTED_PROXY_HEADERS, PB_APP_URL, PB_SMTP_* : voir docs/backend-pocketbase.md
 set -euo pipefail
 
 PB_VERSION="${PB_VERSION:-0.40.6}"
 PB_HTTP="${PB_HTTP:-127.0.0.1:8091}"
+PB_ORIGINS="${PB_ORIGINS:-http://127.0.0.1:5173,http://localhost:5173}"
 SERVER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BIN_DIR="$SERVER_DIR/bin"
 BIN="$BIN_DIR/pocketbase-$PB_VERSION"
@@ -46,6 +52,6 @@ common=(
 )
 
 if [[ $# -eq 0 ]]; then
-  exec "$BIN" serve --http "$PB_HTTP" "${common[@]}"
+  exec "$BIN" serve --http "$PB_HTTP" --origins "$PB_ORIGINS" "${common[@]}"
 fi
 exec "$BIN" "$@" "${common[@]}"
