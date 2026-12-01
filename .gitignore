@@ -3,6 +3,8 @@ dist/
 .DS_Store
 *.log
 server/pb_data/
+server/pb_data_prod/
+server/pb_public/
 server/bin/
 .env.local
 .env.*.local

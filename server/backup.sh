@@ -8,11 +8,13 @@
 # Variables optionnelles :
 #   BACKUP_DEST_DIR  Répertoire de destination (défaut : ~/backups/spacehulk)
 #   BACKUP_KEEP      Nombre max d'archives conservées (défaut : 14)
-#   PB_DATA_DIR      Répertoire pb_data source (défaut : server/pb_data)
+#   PB_DATA_DIR      Répertoire pb_data source (défaut : server/pb_data ;
+#                    production : PB_DATA_DIR=server/pb_data_prod ./server/backup.sh)
 set -euo pipefail
 
 SERVER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PB_DATA_DIR="${PB_DATA_DIR:-$SERVER_DIR/pb_data}"
+# Exporté : pocketbase.sh sauvegarde la même base (ex. PB_DATA_DIR=server/pb_data_prod).
+export PB_DATA_DIR="${PB_DATA_DIR:-$SERVER_DIR/pb_data}"
 DEST_DIR="${BACKUP_DEST_DIR:-$HOME/backups/spacehulk}"
 KEEP="${BACKUP_KEEP:-14}"
 

@@ -1,11 +1,13 @@
+import { loadEnv } from 'vite';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import pkg from './package.json';
+import { publicPbUrlError } from './src/net/pbUrlGuard';
 import { APP_CACHE_PREFIX, buildNavigateFallbackDenylist } from './src/pwa/pwaConfig';
 
-declare const process: { env: Record<string, string | undefined> };
+declare const process: { env: Record<string, string | undefined>; cwd: () => string };
 
 function normalizeBase(raw: string): string {
   const stripped = raw.trim().replace(/^\/+|\/+$/g, '');
@@ -23,123 +25,139 @@ function resolveReproducibleBuildId(): string {
 
 const BASE = normalizeBase(process.env.VITE_APP_BASE ?? '/spacehulk/');
 const APP_BUILD = resolveReproducibleBuildId();
-const DENYLIST = buildNavigateFallbackDenylist(BASE, process.env.VITE_PB_URL);
 
-export default defineConfig({
-  // Base configurable via VITE_APP_BASE (défaut '/spacehulk/' pour déploiement
-  // sous préfixe, ou '/' pour la racine d'un sous-domaine dédié). Source unique
-  // pour les assets, le manifest PWA et le navigateFallback du service worker.
-  base: BASE,
-  define: {
-    __APP_VERSION__: JSON.stringify(pkg.version),
-    __APP_BUILD__: JSON.stringify(APP_BUILD),
-  },
-  build: {
-    rollupOptions: {
-      output: {
-        manualChunks(id) {
-          if (id.includes('node_modules/tone') || id.includes('node_modules/standardized-audio-context')) {
-            return 'vendor-tone';
-          }
-          if (id.includes('node_modules/pocketbase')) {
-            return 'vendor-pocketbase';
-          }
-          if (
-            id.includes('node_modules/react/') ||
-            id.includes('node_modules/react-dom/') ||
-            id.includes('node_modules/react-router') ||
-            id.includes('node_modules/scheduler/')
-          ) {
-            return 'vendor-react';
-          }
-          return undefined;
+export default defineConfig(({ command, mode }) => {
+  // Mêmes sources que le client (.env, .env.local, .env.[mode], variables du shell) :
+  // `process.env` seul ignore .env.local et désynchronisait le denylist du SW.
+  const env = loadEnv(mode, process.cwd(), 'VITE_');
+  const pbUrl = env.VITE_PB_URL;
+  // Hébergement actuel 100 % local : l'URL locale est acceptée. Pour une mise en
+  // ligne, `npm run build:public` (REQUIRE_PUBLIC_PB=1) refuse une URL locale.
+  if (command === 'build') {
+    const error = publicPbUrlError(pbUrl, process.env.REQUIRE_PUBLIC_PB);
+    if (error) throw new Error(error);
+  }
+  const DENYLIST = buildNavigateFallbackDenylist(BASE, pbUrl);
+
+  return {
+    // Base configurable via VITE_APP_BASE (défaut '/spacehulk/' pour déploiement
+    // sous préfixe, ou '/' pour la racine d'un sous-domaine dédié). Source unique
+    // pour les assets, le manifest PWA et le navigateFallback du service worker.
+    base: BASE,
+    define: {
+      __APP_VERSION__: JSON.stringify(pkg.version),
+      __APP_BUILD__: JSON.stringify(APP_BUILD),
+    },
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (
+              id.includes('node_modules/tone') ||
+              id.includes('node_modules/standardized-audio-context')
+            ) {
+              return 'vendor-tone';
+            }
+            if (id.includes('node_modules/pocketbase')) {
+              return 'vendor-pocketbase';
+            }
+            if (
+              id.includes('node_modules/react/') ||
+              id.includes('node_modules/react-dom/') ||
+              id.includes('node_modules/react-router') ||
+              id.includes('node_modules/scheduler/')
+            ) {
+              return 'vendor-react';
+            }
+            return undefined;
+          },
         },
       },
     },
-  },
-  plugins: [
-    react(),
-    tailwindcss(),
-    VitePWA({
-      registerType: 'prompt',
-      injectRegister: false,
-      includeManifestIcons: false,
-      manifestFilename: 'manifest.webmanifest',
-      manifest: {
-        name: 'Space Hulk — Édition Tactique',
-        short_name: 'Space Hulk',
-        description:
-          'Jeu de plateau tactique Space Hulk : Terminators Blood Angels contre Genestealers, jouable hors ligne.',
-        lang: 'fr',
-        start_url: BASE,
-        scope: BASE,
-        display: 'standalone',
-        background_color: '#05030a',
-        theme_color: '#0b0710',
-        orientation: 'any',
-        categories: ['games'],
-        icons: [
-          {
-            src: 'icons/icon-192.png',
-            sizes: '192x192',
-            type: 'image/png',
-            purpose: 'any',
-          },
-          {
-            src: 'icons/icon-512.png',
-            sizes: '512x512',
-            type: 'image/png',
-            purpose: 'any',
-          },
-          {
-            src: 'icons/icon-maskable-192.png',
-            sizes: '192x192',
-            type: 'image/png',
-            purpose: 'maskable',
-          },
-          {
-            src: 'icons/icon-maskable-512.png',
-            sizes: '512x512',
-            type: 'image/png',
-            purpose: 'maskable',
-          },
-        ],
-      },
-      workbox: {
-        cacheId: APP_CACHE_PREFIX,
-        // Exclut manifest.webmanifest (déjà injecté une fois par VitePWA) et les icônes PNG (437 Kio)
-        globPatterns: ['**/*.{js,css,html,woff2,svg}'],
-        // Tone.js (340 Ko) est chargé paresseusement et mis en cache à la demande via runtimeCaching
-        globIgnores: ['**/vendor-tone-*.js', '**/manifest.webmanifest'],
-        runtimeCaching: [
-          {
-            urlPattern: /\/assets\/vendor-tone-.*\.js$/,
-            handler: 'CacheFirst',
-            options: {
-              cacheName: `${APP_CACHE_PREFIX}-runtime-audio`,
-              expiration: { maxEntries: 4, maxAgeSeconds: 60 * 60 * 24 * 60 },
+    plugins: [
+      react(),
+      tailwindcss(),
+      VitePWA({
+        registerType: 'prompt',
+        injectRegister: false,
+        includeManifestIcons: false,
+        manifestFilename: 'manifest.webmanifest',
+        manifest: {
+          name: 'Space Hulk — Édition Tactique',
+          short_name: 'Space Hulk',
+          description:
+            'Jeu de plateau tactique Space Hulk : Terminators Blood Angels contre Genestealers, jouable hors ligne.',
+          lang: 'fr',
+          start_url: BASE,
+          scope: BASE,
+          display: 'standalone',
+          background_color: '#05030a',
+          theme_color: '#0b0710',
+          orientation: 'any',
+          categories: ['games'],
+          icons: [
+            {
+              src: 'icons/icon-192.png',
+              sizes: '192x192',
+              type: 'image/png',
+              purpose: 'any',
             },
-          },
-          {
-            urlPattern: /\/icons\/.*\.png$/,
-            handler: 'CacheFirst',
-            options: {
-              cacheName: `${APP_CACHE_PREFIX}-runtime-icons`,
-              expiration: { maxEntries: 12, maxAgeSeconds: 60 * 60 * 24 * 60 },
+            {
+              src: 'icons/icon-512.png',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'any',
             },
-          },
-        ],
-        navigateFallback: `${BASE}index.html`,
-        // Ne jamais servir index.html à la place des API PocketBase (racine ou préfixe).
-        navigateFallbackDenylist: DENYLIST,
-        cleanupOutdatedCaches: true,
-        clientsClaim: false,
-        skipWaiting: false,
-      },
-    }),
-  ],
-  test: {
-    environment: 'node',
-    include: ['src/**/*.test.ts'],
-  },
+            {
+              src: 'icons/icon-maskable-192.png',
+              sizes: '192x192',
+              type: 'image/png',
+              purpose: 'maskable',
+            },
+            {
+              src: 'icons/icon-maskable-512.png',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'maskable',
+            },
+          ],
+        },
+        workbox: {
+          cacheId: APP_CACHE_PREFIX,
+          // Exclut manifest.webmanifest (déjà injecté une fois par VitePWA) et les icônes PNG (437 Kio)
+          globPatterns: ['**/*.{js,css,html,woff2,svg}'],
+          // Tone.js (340 Ko) est chargé paresseusement et mis en cache à la demande via runtimeCaching
+          globIgnores: ['**/vendor-tone-*.js', '**/manifest.webmanifest'],
+          runtimeCaching: [
+            {
+              urlPattern: /\/assets\/vendor-tone-.*\.js$/,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: `${APP_CACHE_PREFIX}-runtime-audio`,
+                expiration: { maxEntries: 4, maxAgeSeconds: 60 * 60 * 24 * 60 },
+              },
+            },
+            {
+              urlPattern: /\/icons\/.*\.png$/,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: `${APP_CACHE_PREFIX}-runtime-icons`,
+                expiration: { maxEntries: 12, maxAgeSeconds: 60 * 60 * 24 * 60 },
+              },
+            },
+          ],
+          navigateFallback: `${BASE}index.html`,
+          // Ne jamais servir index.html à la place des API PocketBase (racine ou préfixe).
+          navigateFallbackDenylist: DENYLIST,
+          cleanupOutdatedCaches: true,
+          clientsClaim: false,
+          skipWaiting: false,
+        },
+      }),
+    ],
+    test: {
+      environment: 'node',
+      include: ['src/**/*.test.ts'],
+    },
+  };
 });

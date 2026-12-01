@@ -4,8 +4,11 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
+    "start": "bash scripts/dev.sh",
+    "prod": "bash scripts/prod.sh",
     "dev": "vite",
     "build": "npm run build:hooks && tsc -b && vite build",
+    "build:public": "REQUIRE_PUBLIC_PB=1 npm run build",
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",

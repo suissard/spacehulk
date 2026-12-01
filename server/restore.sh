@@ -12,7 +12,15 @@
 set -euo pipefail
 
 SERVER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-LIVE_DIR="$(readlink -m "$SERVER_DIR/pb_data")"
+# Bases live protégées : dev (pb_data), prod (pb_data_prod) et PB_DATA_DIR éventuel.
+LIVE_DIRS=(
+  "$(readlink -m "$SERVER_DIR/pb_data")"
+  "$(readlink -m "$SERVER_DIR/pb_data_prod")"
+)
+if [[ -n "${PB_DATA_DIR:-}" ]]; then
+  LIVE_DIRS+=("$(readlink -m "$PB_DATA_DIR")")
+fi
+LIVE_DIR=""
 TARGET_DIR="/tmp/restore-essai"
 FORCE=0
 ARCHIVE=""
@@ -24,7 +32,8 @@ Usage : ./server/restore.sh <archive.zip> [--target <dir>] [--force]
   <archive.zip>    Chemin de l'archive de sauvegarde PocketBase à restaurer
   --target <dir>   Répertoire de destination (défaut : /tmp/restore-essai)
   --force          Autorise l'écrasement d'un répertoire non vide (obligatoire
-                   + confirmation interactive pour la base live server/pb_data)
+                   + confirmation interactive pour une base live : server/pb_data
+                   ou server/pb_data_prod)
 EOF
 }
 
@@ -103,11 +112,14 @@ else
   fail "Ni 'python3' ni 'unzip' disponible pour vérifier/extraire l'archive."
 fi
 
-# Protection stricte de la base live (server/pb_data).
+# Protection stricte des bases live (server/pb_data, server/pb_data_prod).
 IS_LIVE=0
-if [[ "$RESOLVED_TARGET" == "$LIVE_DIR" || "$RESOLVED_TARGET" == "$LIVE_DIR"/* ]]; then
-  IS_LIVE=1
-fi
+for candidate in "${LIVE_DIRS[@]}"; do
+  if [[ "$RESOLVED_TARGET" == "$candidate" || "$RESOLVED_TARGET" == "$candidate"/* ]]; then
+    IS_LIVE=1
+    LIVE_DIR="$candidate"
+  fi
+done
 
 if (( IS_LIVE == 1 )); then
   if (( FORCE != 1 )); then

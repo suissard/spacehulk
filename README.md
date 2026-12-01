@@ -65,11 +65,29 @@ spacehulk/
         └── index.css           # Point d'entrée Tailwind + imports CSS
 ```
 
+## Lancer le jeu
+
+Deux scripts lancent tout d'une commande (Linux/macOS ; dépendances installées automatiquement) :
+
+| Commande | Usage | Adresse | Base de données |
+|---|---|---|---|
+| `npm start` | **Développement** : PocketBase + Vite avec rechargement à chaud | http://localhost:5173/spacehulk/ | `server/pb_data` |
+| `npm run prod` | **Production locale** : build optimisé servi par PocketBase (jeu + API sur un seul port) | http://127.0.0.1:8090/ | `server/pb_data_prod` |
+
+- `Ctrl+C` arrête tout. En dev, un PocketBase déjà lancé sur le port 8091 est réutilisé.
+- `npm run prod -- --no-build` relance la production sans reconstruire le front.
+- `PROD_HTTP=0.0.0.0:8090 npm run prod` rend le jeu accessible depuis le réseau local (téléphone sur le même Wi-Fi).
+- Les deux bases sont **séparées** : les essais de développement ne touchent pas aux comptes de production.
+- Administration PocketBase : `/_/` sur l'adresse du serveur (8091 en dev, 8090 en prod). Au premier lancement d'une base, PocketBase affiche un lien de création du compte administrateur.
+- Sauvegarde de la production : `PB_DATA_DIR=server/pb_data_prod ./server/backup.sh`.
+
 ## Commandes
 
 ```bash
 npm install      # Installer les dépendances
-npm run dev      # Serveur de développement Vite
+npm start        # Tout le jeu en développement (PocketBase + Vite)
+npm run prod     # Production locale (build + PocketBase sur :8090)
+npm run dev      # Vite seul (PocketBase à lancer à part : ./server/pocketbase.sh)
 npm run build    # Vérification TypeScript (tsc -b) + build production Vite
 npm run test     # Lancer la suite de tests Vitest
 npm run lint     # Vérification ESLint
@@ -86,6 +104,21 @@ npm run build
 
 # Racine d'un sous-domaine dédié (ex. https://spacehulk.clavier.dev/)
 VITE_APP_BASE=/ npm run build
+```
+
+### URL du serveur (`VITE_PB_URL`)
+
+**Hébergement actuel : 100 % local.** Le front et PocketBase tournent sur la même machine : `npm run build` accepte `VITE_PB_URL=http://127.0.0.1:8091` (lue depuis `.env.local`), et `npm run preview` (port 4173) est autorisé par le CORS par défaut de `server/pocketbase.sh`.
+
+```bash
+./server/pocketbase.sh   # PocketBase sur http://127.0.0.1:8091
+npm run build && npm run preview
+```
+
+Le jour d'une mise en ligne pour des joueurs distants, utiliser `npm run build:public` : il **refuse** une `VITE_PB_URL` locale (`localhost`, `127.x`, `::1`), qui viserait la machine du joueur.
+
+```bash
+VITE_PB_URL=https://pb.example.org npm run build:public
 ```
 
 ## Conservé et adapté par rapport à l'origine
