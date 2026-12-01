@@ -72,13 +72,13 @@ Deux scripts lancent tout d'une commande (Linux/macOS ; dépendances installées
 | Commande | Usage | Adresse | Base de données |
 |---|---|---|---|
 | `npm start` | **Développement** : PocketBase + Vite avec rechargement à chaud | http://localhost:5173/spacehulk/ | `server/pb_data` |
-| `npm run prod` | **Production locale** : build optimisé servi par PocketBase (jeu + API sur un seul port) | http://127.0.0.1:8090/ | `server/pb_data_prod` |
+| `npm run prod` | **Production locale** : build optimisé servi par PocketBase (jeu + API sur un seul port) | http://127.0.0.1:8092/ | `server/pb_data_prod` |
 
 - `Ctrl+C` arrête tout. En dev, un PocketBase déjà lancé sur le port 8091 est réutilisé.
 - `npm run prod -- --no-build` relance la production sans reconstruire le front.
-- `PROD_HTTP=0.0.0.0:8090 npm run prod` rend le jeu accessible depuis le réseau local (téléphone sur le même Wi-Fi).
+- `PROD_HTTP=0.0.0.0:8092 npm run prod` rend le jeu accessible depuis le réseau local (téléphone sur le même Wi-Fi).
 - Les deux bases sont **séparées** : les essais de développement ne touchent pas aux comptes de production.
-- Administration PocketBase : `/_/` sur l'adresse du serveur (8091 en dev, 8090 en prod). Au premier lancement d'une base, PocketBase affiche un lien de création du compte administrateur.
+- Administration PocketBase : `/_/` sur l'adresse du serveur (8091 en dev, 8092 en prod). Au premier lancement d'une base, PocketBase affiche un lien de création du compte administrateur.
 - Sauvegarde de la production : `PB_DATA_DIR=server/pb_data_prod ./server/backup.sh`.
 
 ## Commandes
@@ -86,7 +86,7 @@ Deux scripts lancent tout d'une commande (Linux/macOS ; dépendances installées
 ```bash
 npm install      # Installer les dépendances
 npm start        # Tout le jeu en développement (PocketBase + Vite)
-npm run prod     # Production locale (build + PocketBase sur :8090)
+npm run prod     # Production locale (build + PocketBase sur :8092)
 npm run dev      # Vite seul (PocketBase à lancer à part : ./server/pocketbase.sh)
 npm run build    # Vérification TypeScript (tsc -b) + build production Vite
 npm run test     # Lancer la suite de tests Vitest

@@ -2,7 +2,7 @@
 # Lance Space Hulk en PRODUCTION locale, en une commande :
 #   1. build optimisé du front (PWA, base « / », API sur la même origine) ;
 #   2. copie du build dans server/pb_public ;
-#   3. PocketBase sert À LA FOIS le jeu et l'API : http://127.0.0.1:8090/
+#   3. PocketBase sert À LA FOIS le jeu et l'API : http://127.0.0.1:8092/
 #      (un seul processus, un seul port, aucun CORS).
 #
 #   npm run prod                 # build + lancement
@@ -13,7 +13,7 @@
 # Sauvegarde : PB_DATA_DIR=server/pb_data_prod ./server/backup.sh
 #
 # Variables :
-#   PROD_HTTP    Adresse d'écoute (défaut 127.0.0.1:8090 ; 0.0.0.0:8090 = accessible
+#   PROD_HTTP    Adresse d'écoute (défaut 127.0.0.1:8092 ; 0.0.0.0:8092 = accessible
 #                depuis le réseau local, ex. téléphone sur le même Wi-Fi)
 #   PB_DATA_DIR  Base de données (défaut server/pb_data_prod)
 set -euo pipefail
@@ -35,7 +35,7 @@ for arg in "$@"; do
   esac
 done
 
-PROD_HTTP="${PROD_HTTP:-127.0.0.1:8090}"
+PROD_HTTP="${PROD_HTTP:-127.0.0.1:8092}"
 PROD_PORT="${PROD_HTTP##*:}"
 PB_DATA_DIR="${PB_DATA_DIR:-$ROOT/server/pb_data_prod}"
 PUBLIC_DIR="$ROOT/server/pb_public"
