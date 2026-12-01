@@ -338,6 +338,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
         `⚜ Anciens Sceaux importés sur votre compte : ${imported.balance} ⚜ et ${imported.itemIds.length} objet(s).`,
         'success',
       ),
+    onMultiTabConflict: () =>
+      notifyRef.current(
+        '⚠️ Une autre mission a été lancée dans un autre onglet : le jeton de cet onglet ne sera plus récompensé.',
+        'warning',
+      ),
   });
   const serverEconomyRef = useRef(serverEconomy);
   serverEconomyRef.current = serverEconomy;

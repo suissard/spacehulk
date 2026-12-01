@@ -55,6 +55,8 @@ export interface SyncMeta {
 export const SYNC_META_STORAGE_KEY = 'spacehulk_sync_meta_v1';
 export const SERVER_ECONOMY_CACHE_KEY = 'spacehulk_economy_server_v1';
 export const MISSION_RUN_STORAGE_KEY = 'spacehulk_mission_run_v1';
+export const PENDING_COMPLETIONS_STORAGE_KEY = 'spacehulk_pending_completions_v1';
+export const ECONOMY_IDEMPOTENCY_STORAGE_KEY = 'spacehulk_economy_idem_v1';
 
 /**
  * Clés `localStorage` liées à la session d'un compte, purgées à la déconnexion (`logout`)
@@ -74,6 +76,8 @@ export const SESSION_STORAGE_KEYS: readonly string[] = [
   PAINT_STORAGE_KEY,
   SERVER_ECONOMY_CACHE_KEY,
   MISSION_RUN_STORAGE_KEY,
+  PENDING_COMPLETIONS_STORAGE_KEY,
+  ECONOMY_IDEMPOTENCY_STORAGE_KEY,
   SAVE_KEY,
   SYNC_META_STORAGE_KEY,
 ];

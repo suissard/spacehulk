@@ -32,6 +32,17 @@ routerAdd(
 
     let out = null;
     e.app.runInTransaction((txApp) => {
+      // Vérifier l'éligibilité AVANT d'abandonner une mission active (évite d'écraser
+      // un jeton valide lorsqu'un autre onglet ou un appel invalide échoue).
+      const eligibility = s.rules.checkMissionEligibility(
+        mission,
+        s.validatedMissionKeys(txApp, userId),
+      );
+      if (!eligibility.ok) {
+        out = { token: null, rewardable: false, reason: eligibility.reason };
+        return;
+      }
+
       const active = txApp.findRecordsByFilter(
         'mission_runs',
         "user = {:u} && status = 'active'",
@@ -43,15 +54,6 @@ routerAdd(
       for (const run of active) {
         run.set('status', 'abandoned');
         txApp.save(run);
-      }
-
-      const eligibility = s.rules.checkMissionEligibility(
-        mission,
-        s.validatedMissionKeys(txApp, userId),
-      );
-      if (!eligibility.ok) {
-        out = { token: null, rewardable: false, reason: eligibility.reason };
-        return;
       }
 
       const now = Date.now();
