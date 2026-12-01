@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'fix/**', 'feat/**']
+  pull_request:
+    branches: [main]
+
+jobs:
+  frontend-and-rules:
+    name: Lint, TypeScript, Vitest & Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Vérifier synchronisation economy.cjs
+        run: |
+          npm run build:hooks
+          git diff --exit-code server/pb_hooks/lib/economy.cjs
+
+      - name: Lint (front + hooks PocketBase)
+        run: npm run lint
+
+      - name: Vérification TypeScript
+        run: npx tsc -b
+
+      - name: Tests unitaires (Vitest)
+        run: npm run test
+
+      - name: Build production & PWA
+        env:
+          GIT_SHA: ${{ github.sha }}
+        run: npm run build
+
+  pocketbase-api:
+    name: Tests d'intégration API PocketBase
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache binaire PocketBase
+        uses: actions/cache@v4
+        with:
+          path: server/bin
+          key: pocketbase-${{ runner.os }}-0.40.6
+
+      - name: Lancer PocketBase éphémère et exécuter economy_api_test.py
+        run: |
+          TMPDIR="$(mktemp -d)"
+          trap 'kill "$PB_PID" 2>/dev/null || true; rm -rf "$TMPDIR"' EXIT
+          ./server/pocketbase.sh --version >/dev/null 2>&1 || true
+          BIN="server/bin/pocketbase-0.40.6"
+          "$BIN" superuser upsert ci-admin@spacehulk.test CiAdminPass123! \
+            --dir "$TMPDIR" --migrationsDir server/pb_migrations --hooksDir server/pb_hooks
+          "$BIN" serve --http 127.0.0.1:18091 \
+            --dir "$TMPDIR" --migrationsDir server/pb_migrations --hooksDir server/pb_hooks >/tmp/pb-ci.log 2>&1 &
+          PB_PID=$!
+          for i in $(seq 1 40); do
+            if curl -sf http://127.0.0.1:18091/api/health >/dev/null; then break; fi
+            sleep 0.25
+          done
+          PB_API_URL="http://127.0.0.1:18091/api" \
+          SUPERUSER_EMAIL="ci-admin@spacehulk.test" \
+          SUPERUSER_PASSWORD="CiAdminPass123!" \
+            python3 -I server/tests/economy_api_test.py

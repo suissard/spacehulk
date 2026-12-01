@@ -5,8 +5,18 @@ import reactRefresh from 'eslint-plugin-react-refresh';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  // server/ : code PocketBase (runtime goja, bundle généré, types.d.ts) hors périmètre du lint front.
-  { ignores: ['dist', 'legacy', 'node_modules', 'server'] },
+  {
+    ignores: [
+      'dist',
+      'legacy',
+      'node_modules',
+      'server/bin',
+      'server/pb_data',
+      'server/pb_hooks/lib/economy.cjs',
+      'server/pb_migrations',
+      'server/tests',
+    ],
+  },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ['**/*.{ts,tsx}'],
@@ -24,6 +34,41 @@ export default tseslint.config(
         'warn',
         { allowConstantExport: true },
       ],
+    },
+  },
+  // Hooks PocketBase (runtime goja) — hors bundle généré economy.cjs
+  {
+    extends: [js.configs.recommended],
+    files: ['server/pb_hooks/**/*.js', 'server/pb_hooks/lib/server.cjs'],
+    languageOptions: {
+      ecmaVersion: 2020,
+      sourceType: 'script',
+      globals: {
+        __hooks: 'readonly',
+        require: 'readonly',
+        module: 'readonly',
+        exports: 'readonly',
+        console: 'readonly',
+        routerAdd: 'readonly',
+        cronAdd: 'readonly',
+        onBootstrap: 'readonly',
+        $apis: 'readonly',
+        $app: 'readonly',
+        $os: 'readonly',
+        $security: 'readonly',
+        Record: 'readonly',
+        DynamicModel: 'readonly',
+        arrayOf: 'readonly',
+        BadRequestError: 'readonly',
+        UnauthorizedError: 'readonly',
+        ForbiddenError: 'readonly',
+        NotFoundError: 'readonly',
+        Command: 'readonly',
+        Context: 'readonly',
+      },
+    },
+    rules: {
+      'no-unused-vars': ['error', { argsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' }],
     },
   },
 );

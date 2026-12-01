@@ -1,77 +1,347 @@
-"""Tests d'intégration de l'économie contre un PocketBase local (./server/pocketbase.sh).
+"""Tests d'intégration de l'économie et des collections de confort contre PocketBase.
 
-Prérequis : server/pb_data/dev-superuser.env avec SUPERUSER_EMAIL / SUPERUSER_PASSWORD.
+Configuration par variables d'environnement (avec repli sur fichiers locaux) :
+  PB_API_URL         (défaut : http://127.0.0.1:8091/api)
+  SUPERUSER_EMAIL    (sinon lu depuis server/pb_data/dev-superuser.env ou .pb-superuser.txt)
+  SUPERUSER_PASSWORD (idem)
+
 Lancement : python3 -I server/tests/economy_api_test.py   (depuis la racine du dépôt)
-Crée puis supprime deux comptes de test ; code de sortie 1 en cas d'échec.
+Crée puis supprime deux comptes de test ; ne modifie ni ne supprime aucune donnée existante.
+Code de sortie 1 en cas d'échec.
 """
-import json, urllib.request, urllib.error, random, string, concurrent.futures as cf, sys
-API = "http://127.0.0.1:8091/api"
-env = dict(l.strip().split("=",1) for l in open("server/pb_data/dev-superuser.env") if "=" in l)
+import concurrent.futures as cf
+import json
+import os
+import random
+import string
+import sys
+import urllib.error
+import urllib.request
+
+API = os.environ.get("PB_API_URL", "http://127.0.0.1:8091/api").rstrip("/")
+
+
+def load_superuser_creds():
+    email = os.environ.get("SUPERUSER_EMAIL", "").strip()
+    password = os.environ.get("SUPERUSER_PASSWORD", "").strip()
+    if email and password:
+        return email, password
+
+    for path in ("server/pb_data/dev-superuser.env", ".pb-superuser.txt"):
+        if not os.path.isfile(path):
+            continue
+        with open(path, encoding="utf-8") as fh:
+            for raw in fh:
+                line = raw.strip()
+                if not line or line.startswith("#"):
+                    continue
+                if "=" in line:
+                    k, v = line.split("=", 1)
+                    k = k.strip().upper()
+                    v = v.strip().strip('"').strip("'")
+                    if k in ("SUPERUSER_EMAIL", "EMAIL") and not email:
+                        email = v
+                    elif k in ("SUPERUSER_PASSWORD", "PASSWORD") and not password:
+                        password = v
+                elif ":" in line:
+                    k, v = line.split(":", 1)
+                    k = k.strip().lower()
+                    v = v.strip()
+                    if "email" in k and not email:
+                        email = v
+                    elif ("pass" in k or "mdp" in k) and not password:
+                        password = v
+        if email and password:
+            return email, password
+
+    raise SystemExit(
+        "Identifiants superuser introuvables. Définissez SUPERUSER_EMAIL et SUPERUSER_PASSWORD "
+        "(ou créez server/pb_data/dev-superuser.env / .pb-superuser.txt)."
+    )
+
+
 def call(method, path, token=None, body=None):
     data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(API+path, data=data, method=method, headers={"Content-Type":"application/json", **({"Authorization":token} if token else {})})
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = token
+    req = urllib.request.Request(API + path, data=data, method=method, headers=headers)
     try:
-        with urllib.request.urlopen(req) as r: return r.status, json.loads(r.read() or b"null")
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.status, json.loads(r.read() or b"null")
     except urllib.error.HTTPError as e:
-        raw = e.read(); 
-        try: return e.code, json.loads(raw)
-        except Exception: return e.code, raw.decode()
-SU = call("POST","/collections/_superusers/auth-with-password",body={"identity":env["SUPERUSER_EMAIL"],"password":env["SUPERUSER_PASSWORD"]})[1]["token"]
+        raw = e.read()
+        try:
+            return e.code, json.loads(raw)
+        except Exception:
+            return e.code, raw.decode(errors="replace")
+
+
+def idem():
+    return "".join(random.choices(string.ascii_letters + string.digits, k=20))
+
+
+su_email, su_password = load_superuser_creds()
+su_status, su_resp = call(
+    "POST",
+    "/collections/_superusers/auth-with-password",
+    body={"identity": su_email, "password": su_password},
+)
+if su_status != 200 or "token" not in su_resp:
+    raise SystemExit(f"Échec auth superuser ({su_status}): {su_resp}")
+SU = su_resp["token"]
+
+
 def mk(tag):
-    e=f"eco-{tag}-{random.randint(0,1<<30)}@spacehulk.test"
-    call("POST","/collections/users/records",body={"email":e,"password":"testpass123","passwordConfirm":"testpass123"})
-    r=call("POST","/collections/users/auth-with-password",body={"identity":e,"password":"testpass123"})[1]
-    return r["token"], r["record"]["id"]
-idem=lambda: "".join(random.choices(string.ascii_letters,k=20))
-fails=0
+    email = f"eco-{tag}-{random.randint(0, 1 << 30)}@spacehulk.test"
+    s1, r1 = call(
+        "POST",
+        "/collections/users/records",
+        body={"email": email, "password": "testpass123", "passwordConfirm": "testpass123"},
+    )
+    assert s1 in (200, 201), f"création utilisateur échouée: {s1} {r1}"
+    s2, r2 = call(
+        "POST",
+        "/collections/users/auth-with-password",
+        body={"identity": email, "password": "testpass123"},
+    )
+    assert s2 == 200, f"auth utilisateur échouée: {s2} {r2}"
+    return r2["token"], r2["record"]["id"]
+
+
+fails = 0
+
+
 def check(label, cond, detail=""):
     global fails
-    if not cond: fails+=1
+    if not cond:
+        fails += 1
     print(("OK  " if cond else "FAIL"), label, detail)
-A, IA = mk("a"); B, IB = mk("b")
-s,st = call("GET","/economy/state",A); check("état initial", s==200 and st["balance"]==0, st)
-s,r = call("POST","/economy/shop/buy",A,{"itemId":"skin:sanguinary-gold","idempotencyKey":idem()}); check("achat sans solde refusé", s==400, r)
-s,r = call("POST","/economy/legacy-import",A,{"economy":{"balance":99999,"purchasedIds":["skin:sanguinary-gold","weapon:bolter-or","role:LIBRARIAN","fake"]}})
-check("import plafonné à 2000", s==200 and r["state"]["balance"]+80+60+340==2000 and sorted(r["state"]["inventory"])==["role:LIBRARIAN","skin:sanguinary-gold","weapon:bolter-or"], (r.get("imported"), r.get("state",{}).get("balance")))
-s,r = call("POST","/economy/legacy-import",A,{"economy":{"balance":500}}); check("2e import refusé", s==409, r)
-bal = call("GET","/economy/state",A)[1]["balance"]
-k = idem()
-s,r1 = call("POST","/economy/shop/buy",A,{"itemId":"role:HEAVY_FLAMER","idempotencyKey":k}); check("achat Flamme", s==200 and r1["state"]["balance"]==bal-75, r1.get("purchase"))
-s,r2 = call("POST","/economy/shop/buy",A,{"itemId":"role:HEAVY_FLAMER","idempotencyKey":k}); check("rejeu idempotent sans double débit", s==200 and r2["state"]["balance"]==bal-75 and r2["purchase"]["itemId"]=="role:HEAVY_FLAMER", r2.get("purchase"))
-s,r = call("POST","/economy/shop/buy",A,{"itemId":"role:HEAVY_FLAMER","idempotencyKey":idem()}); check("rachat refusé (déjà possédé)", s==400 and r.get("code")=="ALREADY_OWNED", r)
-s,r = call("POST","/economy/shop/buy",A,{"itemId":"skin:custodes-auramite","idempotencyKey":idem()}); check("prérequis serveur (5 missions validées)", s==400 and r.get("code")=="PREREQUISITE_MISSING", r)
-s,r = call("POST","/economy/shop/buy",A,{"itemId":"x","idempotencyKey":"short"}); check("clé d'idempotence invalide", s==400, r)
-bal = call("GET","/economy/state",A)[1]["balance"]
-s,r = call("POST","/economy/boosters/open",A,{"boosterId":"reliquaire","idempotencyKey":idem()})
-b=r.get("booster",{}); check("reliquaire ouvert", s==200 and r["state"]["balance"]==bal-90+b.get("refund",0), b)
-# concurrence : 30 ouvertures parallèles, le solde ne doit jamais passer sous 0
-with cf.ThreadPoolExecutor(30) as ex:
-    res=list(ex.map(lambda _: call("POST","/economy/boosters/open",A,{"boosterId":"reliquaire","idempotencyKey":idem()}), range(30)))
-st=call("GET","/economy/state",A)[1]
-led=call("GET",f"/collections/ledger/records?perPage=500&filter=user='{IA}'",SU)[1]["items"]
-calc=sum(x["delta"] for x in led)
-check("concurrence : solde >= 0 et = somme du journal", st["balance"]>=0 and st["balance"]==calc, f"solde={st['balance']} journal={calc} ok={sum(1 for s,_ in res if s==200)} refus={[s for s,_ in res if s!=200][:5]}")
-# missions
-s,r = call("POST","/economy/missions/start",A,{"missionKey":"proc:9999"}); check("mission hors de portée non récompensable", s==200 and r["rewardable"] is False, r)
-s,r = call("POST","/economy/missions/start",A,{"missionKey":"lol"}); check("clé mission invalide", s==400, r)
-s,r = call("POST","/economy/missions/start",A,{"missionKey":"proc:1"}); t=r["token"]
-s,r = call("POST","/economy/missions/complete",A,{"token":t,"outcome":{"kills":5,"marinesAlive":5,"squadTotal":5,"turns":8}}); check("victoire trop rapide refusée", s==400, r)
-s,r = call("POST","/economy/missions/start",A,{"missionKey":"proc:1"}); t=r["token"]
-run=call("GET",f"/collections/mission_runs/records?filter=token='{t}'",SU)[1]["items"][0]
-call("PATCH",f"/collections/mission_runs/records/{run['id']}",SU,{"startedAt":run["startedAt"]-120000})
-s,r = call("POST","/economy/missions/complete",B,{"token":t,"outcome":{}}); check("B ne peut pas utiliser le jeton de A", s==404, r)
-bal = call("GET","/economy/state",A)[1]["balance"]
-s,r = call("POST","/economy/missions/complete",A,{"token":t,"outcome":{"kills":999,"marinesAlive":9,"squadTotal":1,"turns":3}})
-rw=r.get("reward",{}); check("récompense recalculée/bornée (1re victoire proc:1 = 55+15+30)", s==200 and rw.get("total")==100 and r["state"]["balance"]==bal+100 and "proc:1" in r["state"]["validatedMissions"], rw)
-s,r = call("POST","/economy/missions/complete",A,{"token":t,"outcome":{}}); check("jeton à usage unique", s==409, r)
-s,r1 = call("POST","/economy/missions/start",A,{"missionKey":"tuto:tuto1"})
-s,r2 = call("POST","/economy/missions/start",A,{"missionKey":"tuto:tuto2"})
-s,r = call("POST","/economy/missions/complete",A,{"token":r1["token"],"outcome":{}}); check("démarrer une mission abandonne la précédente", s==409, r)
-# écritures directes interdites
-s,r = call("PATCH",f"/collections/wallets/records/{call('GET','/collections/wallets/records',A)[1]['items'][0]['id']}",A,{"balance":999999}); check("écriture directe wallet interdite", s in (403,404), s)
-s,r = call("POST","/collections/inventory/records",A,{"user":IA,"itemId":"skin:custodes-auramite","source":"purchase"}); check("création directe inventaire interdite", s in (400,403), s)
-s,r = call("POST","/collections/ledger/records",A,{"user":IA,"delta":5000,"reason":"mission"}); check("écriture directe journal interdite", s in (400,403), s)
-s,r = call("GET","/collections/wallets/records",B); check("B ne voit pas le wallet de A", s==200 and all(i["user"]==IB for i in r["items"]), r["totalItems"])
-s,r = call("GET","/economy/state"); check("route sans auth refusée", s==401, s)
-for i in (IA,IB): call("DELETE",f"/collections/users/records/{i}",SU)
-print("ÉCHECS:", fails); sys.exit(1 if fails else 0)
+
+
+A, IA = mk("a")
+B, IB = mk("b")
+
+try:
+    # 1. État initial et refus sans solde
+    s, st = call("GET", "/economy/state", A)
+    check("état initial", s == 200 and st["balance"] == 0 and st["validatedMissions"] == [], st)
+    s, r = call(
+        "POST",
+        "/economy/shop/buy",
+        A,
+        {"itemId": "skin:sanguinary-gold", "idempotencyKey": idem()},
+    )
+    check("achat sans solde refusé", s == 400 and r.get("code") == "INSUFFICIENT_FUNDS", r)
+
+    # 2. legacy-import verrouillé par défaut (B2)
+    s, r = call(
+        "POST",
+        "/economy/legacy-import",
+        A,
+        {"economy": {"balance": 99999, "purchasedIds": ["role:LIBRARIAN", "weapon:bolter-or"]}},
+    )
+    check(
+        "legacy-import refusé par défaut (403 LEGACY_IMPORT_DISABLED)",
+        s == 403 and r.get("code") == "LEGACY_IMPORT_DISABLED",
+        r,
+    )
+
+    # 3. Flux mission complet : trop rapide non destructif (422 RUN_TOO_FAST), puis validation après délai
+    s, r = call("POST", "/economy/missions/start", A, {"missionKey": "proc:1"})
+    t = r.get("token")
+    check("démarrage proc:1 délivre un jeton", s == 200 and isinstance(t, str) and len(t) >= 24, r)
+
+    # M2 : démarrer une mission non éligible NE DOIT PAS abandonner le jeton actif
+    s, r_inel = call("POST", "/economy/missions/start", A, {"missionKey": "proc:9999"})
+    check(
+        "mission hors de portée non récompensable",
+        s == 200 and r_inel.get("rewardable") is False,
+        r_inel,
+    )
+
+    # B3 : victoire trop rapide → 422 RUN_TOO_FAST (jeton conservé actif !)
+    s, r_fast = call(
+        "POST",
+        "/economy/missions/complete",
+        A,
+        {"token": t, "outcome": {"kills": 5, "marinesAlive": 5, "squadTotal": 5, "turns": 8}},
+    )
+    check(
+        "victoire trop rapide = 422 RUN_TOO_FAST non destructif",
+        s == 422 and r_fast.get("code") == "RUN_TOO_FAST" and r_fast.get("retryable") is True,
+        r_fast,
+    )
+
+    # Vieillir le jeton côté superuser et retenter la même validation (prouve que ni proc:9999 ni 422 n'ont brûlé t)
+    run = call("GET", f"/collections/mission_runs/records?filter=token='{t}'", SU)[1]["items"][0]
+    call(
+        "PATCH",
+        f"/collections/mission_runs/records/{run['id']}",
+        SU,
+        {"startedAt": run["startedAt"] - 120_000},
+    )
+    s, r_b = call("POST", "/economy/missions/complete", B, {"token": t, "outcome": {}})
+    check("B ne peut pas utiliser le jeton de A", s == 404, r_b)
+
+    s, r_ok = call(
+        "POST",
+        "/economy/missions/complete",
+        A,
+        {"token": t, "outcome": {"kills": 999, "marinesAlive": 9, "squadTotal": 1, "turns": 3}},
+    )
+    rw = r_ok.get("reward", {})
+    check(
+        "récompense recalculée/bornée (1re victoire proc:1 = 55+15+30 = 100)",
+        s == 200
+        and rw.get("total") == 100
+        and r_ok["state"]["balance"] == 100
+        and "proc:1" in r_ok["state"]["validatedMissions"],
+        rw,
+    )
+
+    s, r_dup = call("POST", "/economy/missions/complete", A, {"token": t, "outcome": {}})
+    check("jeton à usage unique (409)", s == 409, r_dup)
+
+    # Créditer un solde de test côté superuser (en cohérence avec le journal ledger)
+    wallet_rec = call("GET", f"/collections/wallets/records?filter=user='{IA}'", SU)[1]["items"][0]
+    call("PATCH", f"/collections/wallets/records/{wallet_rec['id']}", SU, {"balance": 1500})
+    s_led, r_led = call(
+        "POST",
+        "/collections/ledger/records",
+        SU,
+        {"user": IA, "delta": 1400, "balanceAfter": 1500, "reason": "legacy_import", "refId": "seed"},
+    )
+    assert s_led in (200, 201), f"seed ledger échoué: {s_led} {r_led}"
+
+    # 4. Achats, idempotence et prérequis serveur (CHAINFIST = 110 ⚜, débloqué seulement après 2 niveaux)
+    bal = call("GET", "/economy/state", A)[1]["balance"]
+    k = idem()
+    s, r1 = call(
+        "POST", "/economy/shop/buy", A, {"itemId": "role:CHAINFIST", "idempotencyKey": k}
+    )
+    check("achat Brèche (CHAINFIST)", s == 200 and r1["state"]["balance"] == bal - 110, r1.get("purchase"))
+    s, r2 = call(
+        "POST", "/economy/shop/buy", A, {"itemId": "role:CHAINFIST", "idempotencyKey": k}
+    )
+    check(
+        "rejeu idempotent sans double débit",
+        s == 200
+        and r2["state"]["balance"] == bal - 110
+        and r2["purchase"]["itemId"] == "role:CHAINFIST",
+        r2.get("purchase"),
+    )
+    s, r = call(
+        "POST", "/economy/shop/buy", A, {"itemId": "role:CHAINFIST", "idempotencyKey": idem()}
+    )
+    check("rachat refusé (déjà possédé)", s == 400 and r.get("code") == "ALREADY_OWNED", r)
+    s, r = call(
+        "POST",
+        "/economy/shop/buy",
+        A,
+        {"itemId": "skin:custodes-auramite", "idempotencyKey": idem()},
+    )
+    check(
+        "prérequis serveur (5 missions validées)",
+        s == 400 and r.get("code") == "PREREQUISITE_MISSING",
+        r,
+    )
+    s, r = call("POST", "/economy/shop/buy", A, {"itemId": "x", "idempotencyKey": "short"})
+    check("clé d'idempotence invalide", s == 400, r)
+
+    # 5. Reliquaires : respect des prérequis (M3) + concurrence (30 appels parallèles)
+    bal = call("GET", "/economy/state", A)[1]["balance"]
+    s, r = call(
+        "POST", "/economy/boosters/open", A, {"boosterId": "reliquaire", "idempotencyKey": idem()}
+    )
+    b = r.get("booster", {})
+    check(
+        "reliquaire ouvert (et aucun article verrouillé niveau 5 tiré)",
+        s == 200
+        and r["state"]["balance"] == bal - 90 + b.get("refund", 0)
+        and b.get("itemId") not in ("skin:custodes-auramite", "weapon:warp-amethyste"),
+        b,
+    )
+
+    with cf.ThreadPoolExecutor(30) as ex:
+        res = list(
+            ex.map(
+                lambda _: call(
+                    "POST",
+                    "/economy/boosters/open",
+                    A,
+                    {"boosterId": "reliquaire", "idempotencyKey": idem()},
+                ),
+                range(30),
+            )
+        )
+    st = call("GET", "/economy/state", A)[1]
+    led = call("GET", f"/collections/ledger/records?perPage=500&filter=user='{IA}'", SU)[1]["items"]
+    calc = sum(x["delta"] for x in led)
+    check(
+        "concurrence : solde >= 0 et = somme du journal",
+        st["balance"] >= 0 and st["balance"] == calc,
+        f"solde={st['balance']} journal={calc} ok={sum(1 for sc, _ in res if sc == 200)}",
+    )
+    check(
+        "M3 reliquaires : aucun cosmétique verrouillé obtenu après 30 tirages",
+        "skin:custodes-auramite" not in st["inventory"]
+        and "weapon:warp-amethyste" not in st["inventory"],
+        st["inventory"],
+    )
+
+    # 6. Clé mission invalide + abandon lors d'un nouveau démarrage valide
+    s, r = call("POST", "/economy/missions/start", A, {"missionKey": "lol"})
+    check("clé mission invalide", s == 400, r)
+    s, r1 = call("POST", "/economy/missions/start", A, {"missionKey": "tuto:tuto1"})
+    s, r2 = call("POST", "/economy/missions/start", A, {"missionKey": "tuto:tuto2"})
+    s, r = call("POST", "/economy/missions/complete", A, {"token": r1["token"], "outcome": {}})
+    check("démarrer une mission valide abandonne la précédente", s == 409, r)
+
+    # 7. Collections de confort : CRUD propriétaire + isolation inter-comptes
+    s, rec = call(
+        "POST",
+        "/collections/progression/records",
+        A,
+        {"user": IA, "data": {"v": 1, "updatedAt": 123456, "payload": {"version": 1, "completed": {}}}},
+    )
+    check("confort progression : création par propriétaire A", s in (200, 201) and "id" in rec, s)
+    if "id" in rec:
+        s_other, _ = call("GET", f"/collections/progression/records/{rec['id']}", B)
+        check("confort progression : B ne peut pas lire le doc de A", s_other in (403, 404), s_other)
+        s_upd, _ = call(
+            "PATCH",
+            f"/collections/progression/records/{rec['id']}",
+            B,
+            {"data": {"v": 1, "updatedAt": 999, "payload": {}}},
+        )
+        check("confort progression : B ne peut pas modifier le doc de A", s_upd in (403, 404), s_upd)
+
+    # 8. Écritures directes interdites sur les collections économiques
+    w_list = call("GET", "/collections/wallets/records", A)[1]["items"]
+    s, _ = call("PATCH", f"/collections/wallets/records/{w_list[0]['id']}", A, {"balance": 999999})
+    check("écriture directe wallet interdite", s in (403, 404), s)
+    s, _ = call(
+        "POST",
+        "/collections/inventory/records",
+        A,
+        {"user": IA, "itemId": "skin:custodes-auramite", "source": "purchase"},
+    )
+    check("création directe inventaire interdite", s in (400, 403), s)
+    s, _ = call(
+        "POST",
+        "/collections/ledger/records",
+        A,
+        {"user": IA, "delta": 5000, "reason": "mission"},
+    )
+    check("écriture directe journal interdite", s in (400, 403), s)
+    s, r = call("GET", "/collections/wallets/records", B)
+    check("B ne voit pas le wallet de A", s == 200 and all(i["user"] == IB for i in r["items"]), s)
+    s, _ = call("GET", "/economy/state")
+    check("route sans auth refusée", s == 401, s)
+finally:
+    for uid in (IA, IB):
+        call("DELETE", f"/collections/users/records/{uid}", SU)
+
+print("ÉCHECS:", fails)
+sys.exit(1 if fails else 0)

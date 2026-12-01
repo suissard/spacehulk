@@ -104,4 +104,81 @@ describe('handleGameKeyDown (accessibilité clavier /jeu — B6)', () => {
     expect(handleGameKeyDown(inputEv, opts)).toBe(false);
     expect(inputEv.preventDefault).not.toHaveBeenCalled();
   });
+
+  it('gère les déplacements, rotations, actions tactiques, pause et annulation (M9)', () => {
+    const opts = makeOpts();
+    expect(handleGameKeyDown(makeEvent({ key: 'ArrowUp' }), opts)).toBe(true);
+    expect(opts.dispatch).toHaveBeenLastCalledWith({ type: 'MOVE_MARINE', moveType: 'FWD' });
+
+    expect(handleGameKeyDown(makeEvent({ key: 'q' }), opts)).toBe(true);
+    expect(opts.dispatch).toHaveBeenLastCalledWith({ type: 'TURN_MARINE', deltaDir: -1 });
+
+    expect(handleGameKeyDown(makeEvent({ key: 'o' }), opts)).toBe(true);
+    expect(opts.dispatch).toHaveBeenLastCalledWith({ type: 'OVERWATCH' });
+
+    expect(handleGameKeyDown(makeEvent({ key: 'g' }), opts)).toBe(true);
+    expect(opts.dispatch).toHaveBeenLastCalledWith({ type: 'GUARD' });
+
+    expect(handleGameKeyDown(makeEvent({ key: 'f' }), opts)).toBe(true);
+    expect(opts.dispatch).toHaveBeenLastCalledWith({ type: 'FIRE_BUTTON' });
+
+    expect(handleGameKeyDown(makeEvent({ key: 'c' }), opts)).toBe(true);
+    expect(opts.dispatch).toHaveBeenLastCalledWith({ type: 'SPEND_CP' });
+
+    expect(handleGameKeyDown(makeEvent({ key: 'u' }), opts)).toBe(true);
+    expect(opts.onUndo).toHaveBeenCalledTimes(1);
+
+    expect(handleGameKeyDown(makeEvent({ key: 'z', ctrlKey: true }), opts)).toBe(true);
+    expect(opts.onUndo).toHaveBeenCalledTimes(2);
+
+    expect(handleGameKeyDown(makeEvent({ key: 'p' }), opts)).toBe(true);
+    expect(opts.onTogglePause).toHaveBeenCalledTimes(1);
+  });
+
+  it('gère Espace (fin de tour, prompts tactiques, respect des boutons focalisés) et Échap (M9)', () => {
+    const opts = makeOpts();
+    // Espace sur bouton focalisé : laissé au navigateur
+    expect(handleGameKeyDown(makeEvent({ key: ' ', target: { tagName: 'BUTTON' } }), opts)).toBe(
+      false,
+    );
+    expect(opts.onEndTurn).not.toHaveBeenCalled();
+
+    // Espace sans prompt → fin de tour
+    expect(handleGameKeyDown(makeEvent({ key: ' ' }), opts)).toBe(true);
+    expect(opts.onEndTurn).toHaveBeenCalledTimes(1);
+
+    // Espace sur prompt COMMAND → CONFIRM_CP
+    const cmdOpts = makeOpts({ prompt: 'COMMAND' });
+    expect(handleGameKeyDown(makeEvent({ key: ' ' }), cmdOpts)).toBe(true);
+    expect(cmdOpts.dispatch).toHaveBeenCalledWith({ type: 'CONFIRM_CP' });
+
+    // Échap annule le ciblage FLAMER ou ferme le sélecteur de porte
+    const flamerOpts = makeOpts({ targetMode: 'FLAMER' });
+    expect(handleGameKeyDown(makeEvent({ key: 'Escape' }), flamerOpts)).toBe(true);
+    expect(flamerOpts.dispatch).toHaveBeenCalledWith({ type: 'FIRE_BUTTON' });
+
+    const onCloseDoorPicker = vi.fn();
+    const onSelectDoorFromPicker = vi.fn();
+    const doorOpts = makeOpts({
+      doorPickerChoices: [
+        { key: '1,1|2,1', x1: 1, y1: 1, x2: 2, y2: 1, open: false, directionLabel: 'Est' },
+      ],
+      onCloseDoorPicker,
+      onSelectDoorFromPicker,
+    });
+    expect(handleGameKeyDown(makeEvent({ key: '1' }), doorOpts)).toBe(true);
+    expect(onSelectDoorFromPicker).toHaveBeenCalledWith('1,1|2,1');
+    expect(handleGameKeyDown(makeEvent({ key: 'Escape' }), doorOpts)).toBe(true);
+    expect(onCloseDoorPicker).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignore toutes les touches lorsque disabled=true ou isAnimating=true (hors pause)', () => {
+    const disabledOpts = makeOpts({ disabled: true });
+    expect(handleGameKeyDown(makeEvent({ key: 'z' }), disabledOpts)).toBe(false);
+    expect(handleGameKeyDown(makeEvent({ key: 'p' }), disabledOpts)).toBe(false);
+
+    const animOpts = makeOpts({ isAnimating: true });
+    expect(handleGameKeyDown(makeEvent({ key: 'z' }), animOpts)).toBe(false);
+    expect(handleGameKeyDown(makeEvent({ key: 'p' }), animOpts)).toBe(true);
+  });
 });

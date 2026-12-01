@@ -308,4 +308,59 @@ describe('useServerEconomy controller (M1/M2)', () => {
     expect(check.status).toBe('expired');
     expect(check.note).toContain('expiré');
   });
+
+  it('retains RUN_TOO_FAST completions in pending queue and handles local/guest modes cleanly (M9)', async () => {
+    const storage = createMemoryStorage();
+    const onLateReward = vi.fn();
+    let tooFast = true;
+
+    const api = makeMockApi({
+      completeMission: vi.fn(async () => {
+        if (tooFast) throw new EconomyError('Mission terminée trop rapidement', 422, 'RUN_TOO_FAST');
+        return {
+          reward: {
+            base: 25,
+            intactBonus: 0,
+            killsBonus: 0,
+            total: 25,
+            isFirstClear: true,
+          },
+          state: makeState({ balance: 225, validatedMissions: ['tuto:tuto1'] }),
+        };
+      }),
+    });
+
+    const ctrl = createServerEconomyController('u1', {
+      client: FAKE_PB,
+      api,
+      storage,
+      now: () => 50_000,
+      getCallbacks: () => ({ onLateReward }),
+    });
+
+    await ctrl.startMission('tuto:tuto1');
+    const res = await ctrl.completeMission('tuto:tuto1', {
+      kills: 0,
+      marinesAlive: 1,
+      squadTotal: 1,
+      turns: 2,
+    });
+    expect(res.reward).toBeNull();
+    expect(res.note).toContain('trop rapidement');
+    expect(JSON.parse(storage.getItem(PENDING_COMPLETIONS_STORAGE_KEY)!)).toHaveLength(1);
+
+    // Une fois le délai passé, refresh() valide la victoire en file
+    tooFast = false;
+    await ctrl.refresh();
+    expect(onLateReward).toHaveBeenCalledTimes(1);
+    expect(storage.getItem(PENDING_COMPLETIONS_STORAGE_KEY)).toBeNull();
+
+    // Mode local (client null) & mode guest (userId null)
+    const localCtrl = createServerEconomyController(null, { client: null, storage });
+    expect(localCtrl.getMode()).toBe('local');
+    const guestCtrl = createServerEconomyController(null, { client: FAKE_PB, storage });
+    expect(guestCtrl.getMode()).toBe('guest');
+    expect((await guestCtrl.buy('weapon:bolter-or')).ok).toBe(false);
+    expect((await guestCtrl.openBooster('reliquaire')).ok).toBe(false);
+  });
 });
