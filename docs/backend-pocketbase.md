@@ -98,7 +98,63 @@ cp .env.example .env.local && npm run dev
 
 ---
 
-## 7. Phasage
+## 7. Sauvegardes et restauration
+
+### Sauvegardes automatiques PocketBase
+La migration `server/pb_migrations/1764720000_enable_backups.js` active les sauvegardes intégrées de PocketBase :
+- **Fréquence** : quotidienne à 03h00 (`backups.cron = "0 3 * * *"`).
+- **Rétention locale** : 14 archives compressées (`.zip`, compression par défaut) dans `server/pb_data/backups/`.
+
+### Sauvegarde manuelle (`server/backup.sh`)
+```bash
+./server/backup.sh
+```
+Le script déclenche immédiatement une sauvegarde cohérente à chaud (`./server/pocketbase.sh backups create`, enregistré par `server/pb_hooks/backups.pb.js`), vérifie l'intégrité de l'archive zip, la copie dans `~/backups/spacehulk/spacehulk_YYYYMMDD_HHMMSS.zip` (permissions `600`), et purge au-delà de **14 archives** (`BACKUP_KEEP=14`, `BACKUP_DEST_DIR` surchargeable). Toute erreur interrompt le script avec un code de sortie non nul.
+
+### Restauration de test (`server/restore.sh`)
+```bash
+./server/restore.sh ~/backups/spacehulk/spacehulk_YYYYMMDD_HHMMSS.zip
+```
+Par défaut, l'archive est extraite dans `/tmp/restore-essai` et contrôlée via `PRAGMA integrity_check` (sans jamais toucher à `server/pb_data`). Utilisez `--target <dir>` pour choisir un autre répertoire de test et `--force` si ce répertoire est déjà non vide.
+
+### Procédure de restauration réelle (production)
+1. **Arrêter PocketBase** avant toute écriture dans `server/pb_data` :
+   ```bash
+   systemctl --user stop spacehulk-pocketbase   # ou systemctl stop selon l'hôte
+   ```
+2. **Conserver une copie de sécurité** de l'état courant :
+   ```bash
+   cp -a server/pb_data "/tmp/pb_data_avant_restauration_$(date -u +%Y%m%d_%H%M%S)"
+   ```
+3. **Tester l'archive** dans un répertoire temporaire puis vérifier son contenu :
+   ```bash
+   ./server/restore.sh ~/backups/spacehulk/spacehulk_YYYYMMDD_HHMMSS.zip --target /tmp/restore-essai --force
+   ```
+4. **Restaurer vers la base live** (`--force` + confirmation interactive `RESTAURER` obligatoires) :
+   ```bash
+   ./server/restore.sh ~/backups/spacehulk/spacehulk_YYYYMMDD_HHMMSS.zip --target server/pb_data --force
+   ```
+5. **Redémarrer PocketBase** et vérifier la santé de l'API (`/api/health` et logs du service) :
+   ```bash
+   systemctl --user start spacehulk-pocketbase
+   ```
+
+### Sauvegarde hors-machine (à configurer par le propriétaire)
+Les sauvegardes locales protègent contre les erreurs de manipulation, mais pas contre une panne disque ou la perte de la machine. Deux options au choix (les identifiants sont à fournir par le propriétaire) :
+
+1. **Stockage S3 / Cloudflare R2 intégré à PocketBase** : configurer *Settings → Backups → Use S3 storage* dans le dashboard (`/_/`) avec votre bucket, endpoint, région, `accessKey` et `secret` dédiés en écriture/lecture sur ce seul bucket.
+2. **Synchronisation chiffrée externe (`rclone` ou `rsync`)** après `./server/backup.sh` (tâche cron / timer systemd) :
+   ```bash
+   # Exemple avec un remote rclone chiffré (rclone config → type crypt sur S3/R2/B2) :
+   rclone sync ~/backups/spacehulk/ spacehulk-crypt:spacehulk-backups --transfers 2 --checksum
+
+   # Ou copie SSH vers un serveur distant dédié :
+   rsync -az --delete ~/backups/spacehulk/ backup@<hote-distant>:/srv/backups/spacehulk/
+   ```
+
+---
+
+## 8. Phasage
 
 1. ✅ **Infra + confort** : PocketBase, auth, synchro `progression`/`squad_loadout`/`paint`.
 2. ✅ **Économie** : `wallets`, `inventory`, `ledger`, règles partagées, achat serveur.
