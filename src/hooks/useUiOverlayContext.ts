@@ -35,7 +35,8 @@ export interface LocatorPing {
 }
 
 export type AppScreen = 'home' | 'game';
-export type ShopCategoryTab = 'roles' | 'armes' | 'apparences';
+/** Onglets de la boutique : `dotations` = armes consommables, `armes` = finitions cosmétiques. */
+export type ShopCategoryTab = 'dotations' | 'roles' | 'armes' | 'apparences';
 export type MissionsTab = 'tutorial' | 'procedural' | 'classic';
 
 const ONBOARDING_STORAGE_KEY = 'spacehulk_onboarding_seen_v1';
@@ -137,7 +138,7 @@ export function UiOverlayProvider({
     inGameRouteRef.current = inGameRoute;
   }, [inGameRoute]);
 
-  const [shopCategory, setShopCategory] = useState<ShopCategoryTab>('roles');
+  const [shopCategory, setShopCategory] = useState<ShopCategoryTab>('dotations');
   const [missionsTab, setMissionsTab] = useState<MissionsTab>(
     () => initialTabs?.missionsTab ?? 'procedural',
   );

@@ -27,8 +27,11 @@ routerAdd(
   (e) => {
     const s = require(`${__hooks}/lib/server.cjs`);
     const userId = s.userIdOf(e);
-    const mission = s.rules.parseMissionKey(s.body(e).missionKey);
+    const b = s.body(e);
+    const mission = s.rules.parseMissionKey(b.missionKey);
     if (!mission) throw new BadRequestError('Mission inconnue.');
+    // Dotations engagées (rôles spécialistes hors prêt de mission) ; jamais en tutoriel.
+    const kits = mission.kind === 'tutorial' ? [] : s.rules.sanitizeKitList(b.kits);
 
     let out = null;
     e.app.runInTransaction((txApp) => {
@@ -42,6 +45,19 @@ routerAdd(
         out = { token: null, rewardable: false, reason: eligibility.reason };
         return;
       }
+      const wallet = s.ensureWallet(txApp, userId);
+      const stock = s.kitStockOf(wallet);
+      const missing = s.rules.missingKits(stock, kits);
+      if (missing.length > 0) {
+        out = {
+          token: null,
+          rewardable: false,
+          code: 'KITS_MISSING',
+          missing,
+          reason: `Dotations insuffisantes (${missing.length} manquante${missing.length > 1 ? 's' : ''}) : mission non récompensée.`,
+        };
+        return;
+      }
 
       const active = txApp.findRecordsByFilter(
         'mission_runs',
@@ -51,10 +67,12 @@ routerAdd(
         0,
         { u: userId },
       );
+      // Abandon = dotations engagées perdues (sinon on quitterait sans risque une partie mal engagée).
       for (const run of active) {
         run.set('status', 'abandoned');
         txApp.save(run);
       }
+      if (kits.length > 0) s.saveKitStock(txApp, wallet, s.rules.withdrawKits(stock, kits));
 
       const now = Date.now();
       const token = $security.randomString(40);
@@ -64,12 +82,14 @@ routerAdd(
       run.set('token', token);
       run.set('status', 'active');
       run.set('startedAt', now);
+      run.set('kits', kits);
       txApp.save(run);
       out = {
         token,
         rewardable: true,
         expiresAt: now + s.rules.ECONOMY_LIMITS.runTtlMs,
         minDurationMs: s.rules.minRunDurationMs(mission),
+        kits,
       };
     });
     return e.json(200, out);
@@ -122,16 +142,18 @@ routerAdd(
         return reject(410, 'Jeton expiré : mission non récompensée.');
       }
       // Une victoire mise en attente garde le résultat déclaré à la première tentative.
-      const outcome =
-        runStatus === 'pending'
-          ? s.rules.sanitizeOutcome(s.jsonField(run, 'outcome'), mission)
-          : s.rules.sanitizeOutcome(b.outcome, mission);
+      const rawOutcome = runStatus === 'pending' ? s.jsonField(run, 'outcome') : b.outcome;
+      const outcome = s.rules.sanitizeOutcome(rawOutcome, mission);
+      const survivingKits = s.rules.sanitizeKitList(
+        rawOutcome && typeof rawOutcome === 'object' ? rawOutcome.survivingKits : null,
+      );
+      const storedOutcome = Object.assign({}, outcome, { survivingKits });
       // Non destructif : la victoire passe `pending` (résultat figé). `/missions/start`
       // n'abandonne que les runs `active`, donc lancer la mission suivante ne la perd pas.
       const defer = (code, extra) => {
         if (runStatus !== 'pending') {
           run.set('status', 'pending');
-          run.set('outcome', outcome);
+          run.set('outcome', storedOutcome);
           txApp.save(run);
         }
         status = code;
@@ -182,18 +204,131 @@ routerAdd(
       run.set('completedAt', now);
       run.set('reward', reward.total);
       run.set('firstClear', firstClear);
-      run.set('outcome', outcome);
+      run.set('outcome', storedOutcome);
       txApp.save(run);
+      const kits = s.settleRunKits(txApp, userId, run, survivingKits, outcome.marinesAlive);
 
       const wallet = s.ensureWallet(txApp, userId);
       s.applyDelta(txApp, wallet, reward.total, {
         reason: 'mission',
         refId: run.id,
       });
-      out = { reward };
+      out = { reward, kits };
     });
     if (status !== 200) return e.json(status, out);
-    return e.json(200, { reward: out.reward, state: s.snapshot(e.app, userId) });
+    return e.json(200, { reward: out.reward, kits: out.kits, state: s.snapshot(e.app, userId) });
+  },
+  $apis.requireAuth('users'),
+);
+
+// Fin de mission perdue : rend les dotations des survivants, aucune récompense.
+routerAdd(
+  'POST',
+  '/api/economy/missions/fail',
+  (e) => {
+    const s = require(`${__hooks}/lib/server.cjs`);
+    const userId = s.userIdOf(e);
+    const b = s.body(e);
+    if (typeof b.token !== 'string' || b.token.length < 24 || b.token.length > 64) {
+      throw new BadRequestError('Jeton de mission invalide.');
+    }
+    let status = 200;
+    let out = null;
+    e.app.runInTransaction((txApp) => {
+      const run = s.findOne(txApp, 'mission_runs', 'user = {:u} && token = {:t}', {
+        u: userId,
+        t: b.token,
+      });
+      if (!run) {
+        status = 404;
+        out = { message: 'Jeton de mission inconnu.' };
+        return;
+      }
+      if (run.getString('status') !== 'active') {
+        status = 409;
+        out = { message: 'Cette mission a déjà été clôturée ou remplacée par une autre.' };
+        return;
+      }
+      const mission = s.rules.parseMissionKey(run.getString('missionKey'));
+      const outcome = s.rules.sanitizeOutcome(b.outcome, mission || undefined);
+      const survivingKits = s.rules.sanitizeKitList(
+        b.outcome && typeof b.outcome === 'object' ? b.outcome.survivingKits : null,
+      );
+      const now = Date.now();
+      const expired = now - run.getInt('startedAt') > s.rules.ECONOMY_LIMITS.runTtlMs;
+      run.set('status', 'abandoned');
+      run.set('completedAt', now);
+      run.set('outcome', Object.assign({ defeat: true }, outcome, { survivingKits }));
+      txApp.save(run);
+      out = {
+        kits: expired
+          ? { returned: [], lost: s.rules.sanitizeKitList(s.jsonField(run, 'kits')) }
+          : s.settleRunKits(txApp, userId, run, survivingKits, outcome.marinesAlive),
+      };
+    });
+    if (status !== 200) return e.json(status, out);
+    return e.json(200, { kits: out.kits, state: s.snapshot(e.app, userId) });
+  },
+  $apis.requireAuth('users'),
+);
+
+// Achat de dotations d'armes (consommables, perdues à la mort du porteur).
+routerAdd(
+  'POST',
+  '/api/economy/kits/buy',
+  (e) => {
+    const s = require(`${__hooks}/lib/server.cjs`);
+    const userId = s.userIdOf(e);
+    const b = s.body(e);
+    const idem = s.idempotencyKeyOf(b);
+
+    let status = 200;
+    let out = null;
+    e.app.runInTransaction((txApp) => {
+      const prev = s.previousResult(txApp, userId, idem);
+      if (prev) {
+        out = prev;
+        return;
+      }
+      const wallet = s.ensureWallet(txApp, userId);
+      const stock = s.kitStockOf(wallet);
+      const kit = s.rules.getKitDef(b.loadoutId);
+      const unlocked =
+        kit !== null &&
+        s.rules.isRoleUnlockedForKits(
+          kit.loadoutId,
+          s.ownedItemIds(txApp, userId),
+          s.validatedMissionKeys(txApp, userId),
+        );
+      const decision = s.rules.evaluateKitPurchase(
+        b.loadoutId,
+        b.quantity,
+        wallet.getInt('balance'),
+        stock,
+        unlocked,
+      );
+      if (!decision.ok) {
+        status = 400;
+        out = { message: decision.message, code: decision.errorCode };
+        return;
+      }
+      const added = [];
+      for (let i = 0; i < decision.quantity; i += 1) added.push(decision.kit.loadoutId);
+      out = {
+        loadoutId: decision.kit.loadoutId,
+        quantity: decision.quantity,
+        message: decision.message,
+      };
+      s.saveKitStock(txApp, wallet, s.rules.depositKits(stock, added));
+      s.applyDelta(txApp, wallet, -decision.price, {
+        reason: 'kit_purchase',
+        refId: decision.kit.loadoutId,
+        idempotencyKey: idem,
+        result: out,
+      });
+    });
+    if (status !== 200) return e.json(status, out);
+    return e.json(200, { purchase: out, state: s.snapshot(e.app, userId) });
   },
   $apis.requireAuth('users'),
 );
@@ -230,6 +365,16 @@ routerAdd(
       }
       out = { itemId: decision.item.id, message: decision.message };
       s.addInventory(txApp, userId, decision.item.id, 'purchase');
+      // Licence de rôle : dotation(s) de départ offerte(s).
+      const starter = s.rules.getKitDef(decision.item.loadoutId);
+      if (starter) {
+        const added = [];
+        for (let i = 0; i < s.rules.KIT_LIMITS.licenceStarterKits; i += 1) {
+          added.push(starter.loadoutId);
+        }
+        s.saveKitStock(txApp, wallet, s.rules.depositKits(s.kitStockOf(wallet), added));
+        out.message = `${decision.message} ${added.length} ${starter.name} offert${added.length > 1 ? 's' : ''}.`;
+      }
       s.applyDelta(txApp, wallet, -decision.price, {
         reason: 'purchase',
         refId: decision.item.id,

@@ -38,19 +38,35 @@ var rules_exports = {};
 __export(rules_exports, {
   BOOSTERS: () => BOOSTERS,
   ECONOMY_LIMITS: () => ECONOMY_LIMITS,
+  KIT_CATALOG: () => KIT_CATALOG,
+  KIT_LIMITS: () => KIT_LIMITS,
+  STANDARD_ISSUE_LOADOUTS: () => STANDARD_ISSUE_LOADOUTS,
+  applyKitBudget: () => applyKitBudget,
   boosterWeights: () => boosterWeights,
   checkMissionEligibility: () => checkMissionEligibility,
   computeLegacyImport: () => computeLegacyImport,
   computeServerReward: () => computeServerReward,
+  depositKits: () => depositKits,
+  evaluateKitPurchase: () => evaluateKitPurchase,
   evaluateLegacyImportAvailability: () => evaluateLegacyImportAvailability,
   evaluatePurchase: () => evaluatePurchase,
   getBoosterById: () => getBoosterById,
+  getKitDef: () => getKitDef,
+  isConsumableKit: () => isConsumableKit,
+  isRoleUnlockedForKits: () => isRoleUnlockedForKits,
+  kitCount: () => kitCount,
+  kitsValue: () => kitsValue,
   minRunDurationMs: () => minRunDurationMs,
+  missingKits: () => missingKits,
   missionOutcomeBounds: () => missionOutcomeBounds,
   parseMissionKey: () => parseMissionKey,
   progressionFromKeys: () => progressionFromKeys,
   rollBooster: () => rollBooster,
-  sanitizeOutcome: () => sanitizeOutcome
+  sanitizeKitList: () => sanitizeKitList,
+  sanitizeKitStock: () => sanitizeKitStock,
+  sanitizeOutcome: () => sanitizeOutcome,
+  settleKits: () => settleKits,
+  withdrawKits: () => withdrawKits
 });
 module.exports = __toCommonJS(rules_exports);
 
@@ -497,6 +513,188 @@ var CLASSIC_MISSION_META = [
   }
 ];
 
+// src/economy/kits.ts
+var KIT_LIMITS = {
+  /** Stock maximal par type de dotation (évite la thésaurisation illimitée). */
+  maxStockPerKit: 10,
+  /** Quantité maximale par achat. */
+  maxPerPurchase: 5,
+  /** Taille maximale d'escouade déclarée au lancement. */
+  maxDeployed: 5,
+  /** Dotations offertes avec l'achat d'une licence de rôle en boutique. */
+  licenceStarterKits: 1
+};
+var STANDARD_ISSUE_LOADOUTS = ["STORM_BOLTER", "SERGEANT_SWORD"];
+var KIT_CATALOG = [
+  { loadoutId: "HEAVY_FLAMER", name: "Lance-Flammes Lourd", price: 15 },
+  { loadoutId: "CHAINFIST", name: "Poing Tron\xE7onneur", price: 15 },
+  { loadoutId: "ASSAULT_CANNON", name: "Canon d\u2019Assaut", price: 20 },
+  { loadoutId: "LIGHTNING_CLAWS", name: "Griffes \xC9clair", price: 20 },
+  { loadoutId: "THUNDER_HAMMER", name: "Marteau Tonnerre", price: 25 },
+  { loadoutId: "LIBRARIAN", name: "Hache de Force", price: 30 }
+];
+var KIT_BY_ID = new Map(KIT_CATALOG.map((k) => [k.loadoutId, k]));
+function getKitDef(id) {
+  var _a;
+  return typeof id === "string" ? (_a = KIT_BY_ID.get(id)) != null ? _a : null : null;
+}
+function isConsumableKit(id) {
+  return getKitDef(id) !== null;
+}
+function kitCount(stock, id) {
+  const n = stock == null ? void 0 : stock[id];
+  return typeof n === "number" && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+function sanitizeKitStock(raw) {
+  const out = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  const o = raw;
+  for (const kit of KIT_CATALOG) {
+    const n = o[kit.loadoutId];
+    if (typeof n === "number" && Number.isFinite(n) && n > 0) {
+      out[kit.loadoutId] = Math.floor(n);
+    }
+  }
+  return out;
+}
+function sanitizeKitList(raw, max = KIT_LIMITS.maxDeployed) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const id of raw) {
+    if (out.length >= max) break;
+    if (isConsumableKit(id)) out.push(id);
+  }
+  return out;
+}
+function countList(list) {
+  var _a;
+  const counts = /* @__PURE__ */ new Map();
+  for (const id of list) counts.set(id, ((_a = counts.get(id)) != null ? _a : 0) + 1);
+  return counts;
+}
+function missingKits(stock, list) {
+  const missing = [];
+  for (const [id, need] of countList(list)) {
+    const lack = need - kitCount(stock, id);
+    for (let i = 0; i < lack; i += 1) missing.push(id);
+  }
+  return missing;
+}
+function withdrawKits(stock, list) {
+  const next = __spreadValues({}, sanitizeKitStock(stock));
+  for (const [id, n] of countList(list)) {
+    next[id] = Math.max(0, kitCount(next, id) - n);
+  }
+  return sanitizeKitStock(next);
+}
+function depositKits(stock, list) {
+  const next = __spreadValues({}, sanitizeKitStock(stock));
+  for (const [id, n] of countList(list)) {
+    next[id] = kitCount(next, id) + n;
+  }
+  return sanitizeKitStock(next);
+}
+function settleKits(deployedRaw, survivorsRaw, marinesAlive) {
+  var _a;
+  const deployed = sanitizeKitList(deployedRaw);
+  const survivors = sanitizeKitList(survivorsRaw);
+  const available = countList(deployed);
+  const cap = Math.max(0, Math.floor(Number.isFinite(marinesAlive) ? marinesAlive : 0));
+  const returned = [];
+  for (const id of survivors) {
+    if (returned.length >= cap) break;
+    const left = (_a = available.get(id)) != null ? _a : 0;
+    if (left <= 0) continue;
+    available.set(id, left - 1);
+    returned.push(id);
+  }
+  const lost = [];
+  for (const [id, n] of available) {
+    for (let i = 0; i < n; i += 1) lost.push(id);
+  }
+  return { returned, lost };
+}
+function evaluateKitPurchase(loadoutId, quantityRaw, balance, stock, roleUnlocked) {
+  const kit = getKitDef(loadoutId);
+  const fail = (errorCode, message, quantity2 = 0) => ({
+    ok: false,
+    kit,
+    quantity: quantity2,
+    price: 0,
+    errorCode,
+    message
+  });
+  if (!kit) return fail("UNKNOWN_KIT", "Dotation inconnue.");
+  const quantity = typeof quantityRaw === "number" ? quantityRaw : Number.NaN;
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > KIT_LIMITS.maxPerPurchase) {
+    return fail("INVALID_QUANTITY", `Quantit\xE9 invalide (1 \xE0 ${KIT_LIMITS.maxPerPurchase}).`);
+  }
+  if (!roleUnlocked) {
+    return fail(
+      "ROLE_LOCKED",
+      `R\xF4le verrouill\xE9 : d\xE9bloquez-le (victoires ou boutique) avant d\u2019acheter des ${kit.name}.`,
+      quantity
+    );
+  }
+  const owned = kitCount(stock, kit.loadoutId);
+  if (owned + quantity > KIT_LIMITS.maxStockPerKit) {
+    return fail(
+      "STOCK_FULL",
+      `Arsenal plein : ${owned}/${KIT_LIMITS.maxStockPerKit} ${kit.name}.`,
+      quantity
+    );
+  }
+  const price = kit.price * quantity;
+  if (balance < price) {
+    return fail(
+      "INSUFFICIENT_FUNDS",
+      `Solde insuffisant : il manque ${price - balance} \u269C (${balance}/${price}).`,
+      quantity
+    );
+  }
+  return {
+    ok: true,
+    kit,
+    quantity,
+    price,
+    message: `${quantity} \xD7 ${kit.name} ajout\xE9${quantity > 1 ? "s" : ""} \xE0 l\u2019arsenal pour ${price} \u269C.`
+  };
+}
+function applyKitBudget(loadoutByCode, codes, stock, lent = {}, fallback = "STORM_BOLTER") {
+  var _a, _b, _c, _d;
+  const map = __spreadValues({}, loadoutByCode);
+  const lentLeft = /* @__PURE__ */ new Map();
+  const stockLeft = /* @__PURE__ */ new Map();
+  for (const kit of KIT_CATALOG) {
+    lentLeft.set(kit.loadoutId, kitCount(lent, kit.loadoutId));
+    stockLeft.set(kit.loadoutId, kitCount(stock, kit.loadoutId));
+  }
+  const deployed = [];
+  const lentCodes = [];
+  const downgradedCodes = [];
+  for (const code of codes) {
+    const id = map[code];
+    if (!isConsumableKit(id)) continue;
+    if (((_a = lentLeft.get(id)) != null ? _a : 0) > 0) {
+      lentLeft.set(id, ((_b = lentLeft.get(id)) != null ? _b : 0) - 1);
+      lentCodes.push(code);
+    } else if (((_c = stockLeft.get(id)) != null ? _c : 0) > 0) {
+      stockLeft.set(id, ((_d = stockLeft.get(id)) != null ? _d : 0) - 1);
+      deployed.push(id);
+    } else {
+      map[code] = fallback;
+      downgradedCodes.push(code);
+    }
+  }
+  return { map, deployed, lentCodes, downgradedCodes };
+}
+function kitsValue(list) {
+  return list.reduce((sum, id) => {
+    var _a, _b;
+    return sum + ((_b = (_a = getKitDef(id)) == null ? void 0 : _a.price) != null ? _b : 0);
+  }, 0);
+}
+
 // src/economy/rules.ts
 var ECONOMY_LIMITS = {
   /** Durée de validité d'un jeton de mission (tolère une coupure réseau en fin de partie). */
@@ -707,6 +905,14 @@ function evaluatePurchase(itemId, balance, ownedIds, validatedKeys) {
     errorCode: res.errorCode,
     message: res.message
   };
+}
+function isRoleUnlockedForKits(loadoutId, ownedIds, validatedKeys) {
+  const purchased = [];
+  for (const id of ownedIds) {
+    const item = getShopItemMetaById(id);
+    if (item == null ? void 0 : item.loadoutId) purchased.push(item.loadoutId);
+  }
+  return isLoadoutUnlocked(loadoutId, progressionFromKeys(validatedKeys), purchased);
 }
 var COSMETIC_POOL = SHOP_CATALOG_META.filter((i) => i.category !== "roles").map((i) => i.id);
 var BOOSTERS = [

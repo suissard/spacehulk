@@ -23,6 +23,10 @@ import {
 } from './catalogMeta';
 import { CLASSIC_MISSION_META, TUTORIAL_MISSION_META } from './missionMeta';
 import { PROGRESSION_SCHEMA_VERSION, type ProgressionData } from '../utils/progression';
+import { isLoadoutUnlocked } from '../game/unlocks';
+import type { LoadoutId } from '../game/types';
+
+export * from './kits';
 
 export const ECONOMY_LIMITS = {
   /** Durée de validité d'un jeton de mission (tolère une coupure réseau en fin de partie). */
@@ -243,6 +247,8 @@ export interface MissionOutcome {
   marinesAlive: number;
   squadTotal: number;
   turns: number;
+  /** Dotations portées par les Terminators survivants (rendues au stock). */
+  survivingKits?: LoadoutId[];
 }
 
 function clampInt(v: unknown, min: number, max: number): number {
@@ -323,6 +329,23 @@ export function evaluatePurchase(
     errorCode: res.errorCode,
     message: res.message,
   };
+}
+
+/**
+ * Rôle utilisable pour les dotations : débloqué par les missions validées par le
+ * serveur ou par une licence `role:*` achetée.
+ */
+export function isRoleUnlockedForKits(
+  loadoutId: LoadoutId,
+  ownedIds: readonly string[],
+  validatedKeys: readonly string[],
+): boolean {
+  const purchased: LoadoutId[] = [];
+  for (const id of ownedIds) {
+    const item = getShopItemMetaById(id);
+    if (item?.loadoutId) purchased.push(item.loadoutId);
+  }
+  return isLoadoutUnlocked(loadoutId, progressionFromKeys(validatedKeys), purchased);
 }
 
 // ---------------------------------------------------------------------------

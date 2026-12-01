@@ -129,9 +129,33 @@ function jsonField(record, name) {
   }
 }
 
+/** Stock de dotations du portefeuille (assaini). */
+function kitStockOf(wallet) {
+  return rules.sanitizeKitStock(wallet ? jsonField(wallet, 'kits') : null);
+}
+
+function saveKitStock(txApp, wallet, stock) {
+  wallet.set('kits', rules.sanitizeKitStock(stock));
+  txApp.save(wallet);
+}
+
+/**
+ * Clôture les dotations d'une mission : rend celles des survivants au stock,
+ * les autres sont perdues. Renvoie le bilan `{ returned, lost }`.
+ */
+function settleRunKits(txApp, userId, run, survivors, marinesAlive) {
+  const settlement = rules.settleKits(jsonField(run, 'kits'), survivors, marinesAlive);
+  if (settlement.returned.length > 0) {
+    const wallet = ensureWallet(txApp, userId);
+    saveKitStock(txApp, wallet, rules.depositKits(kitStockOf(wallet), settlement.returned));
+  }
+  return settlement;
+}
+
 function snapshot(app, userId) {
   const wallet = findOne(app, 'wallets', 'user = {:u}', { u: userId });
   return {
+    kits: kitStockOf(wallet),
     balance: wallet ? wallet.getInt('balance') : 0,
     totalEarned: wallet ? wallet.getInt('totalEarned') : 0,
     legacyImported: wallet ? wallet.getBool('legacyImported') : false,
@@ -159,6 +183,9 @@ module.exports = {
   applyDelta,
   previousResult,
   jsonField,
+  kitStockOf,
+  saveKitStock,
+  settleRunKits,
   snapshot,
   secureRandom,
 };

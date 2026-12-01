@@ -13,6 +13,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { ROUTES } from '../domain/routes';
 import { getActionableDoorsForMarine, getSelectedMarine, type ActionableDoor } from '../game/board';
+import { planSquadDeployment, survivingKitsOf } from '../economy/deployment';
 import { createInitialState } from '../game/engine';
 import { getMissionByIndex, getProceduralMission } from '../game/missions';
 import { RULES } from '../game/rules';
@@ -135,7 +136,11 @@ export function GameSessionProvider({
     serverEconomyRef,
     resetVictoryState,
     recordVictory,
+    recordDefeat,
+    kitStockRef,
   } = useEconomy();
+  /** Emplacements armés par un prêt de mission (exclus des dotations rendues). */
+  const lentCodesRef = useRef<string[]>([]);
 
   const [store, rawDispatch] = useReducer(storeReducer, undefined, () =>
     createStore(initialSave ?? createInitialState(0)),
@@ -190,7 +195,25 @@ export function GameSessionProvider({
       const targetMission = mission ?? getMissionByIndex(missionIndex);
       victoryRecordedRef.current = false;
       resetVictoryState();
-      serverEconomyRef.current.startMission(getMissionProgressKey(targetMission));
+      const unlockedLoadouts = getUnlockedLoadoutList(
+        roleProgressionRef.current,
+        getPurchasedLoadoutIds(economyRef.current),
+      );
+      // Dotations : chaque spécialiste engagé consomme une arme du stock (perdue s'il meurt).
+      const plan = planSquadDeployment(
+        targetMission,
+        squadLoadouts,
+        unlockedLoadouts,
+        kitStockRef.current,
+      );
+      lentCodesRef.current = plan.lentCodes;
+      if (plan.downgradedCodes.length > 0) {
+        notify(
+          `⚠️ Dotations insuffisantes : ${plan.downgradedCodes.length} Terminator${plan.downgradedCodes.length > 1 ? 's' : ''} déployé${plan.downgradedCodes.length > 1 ? 's' : ''} au Fulgurant réglementaire (rachat en Boutique › Armes).`,
+          'warning',
+        );
+      }
+      serverEconomyRef.current.startMission(getMissionProgressKey(targetMission), plan.deployedKits);
       setEndDismissed(false);
       setPaintTargetMission(null);
       setPaused(false);
@@ -205,11 +228,8 @@ export function GameSessionProvider({
           timerEnabled: effectiveTimerEnabled,
           mission,
           customNames: getTerminatorNamesByCode(paintConfig),
-          customLoadouts: squadLoadouts ?? undefined,
-          unlockedLoadouts: getUnlockedLoadoutList(
-            roleProgressionRef.current,
-            getPurchasedLoadoutIds(economyRef.current),
-          ),
+          customLoadouts: plan.loadouts ?? undefined,
+          unlockedLoadouts,
           seed: newGameSeed(),
           timerSeconds: seconds ?? timerSeconds,
         },
@@ -222,7 +242,9 @@ export function GameSessionProvider({
     [
       economyRef,
       initAudio,
+      kitStockRef,
       navigate,
+      notify,
       paintConfig,
       paintReturnToRef,
       resetVictoryState,
@@ -365,16 +387,19 @@ export function GameSessionProvider({
       victoryRecordedRef.current = false;
       return;
     }
-    if (!store.game.gameOver?.victory || victoryRecordedRef.current) return;
+    if (!store.game.gameOver || victoryRecordedRef.current) return;
     victoryRecordedRef.current = true;
-    recordVictory({
+    const params = {
       mission: store.game.mission,
       turns: store.game.turn,
       kills: store.game.kills,
       marinesAlive: store.game.marines.filter((m) => m.alive).length,
       squadTotal: store.game.marines.length || 5,
-    });
-  }, [store.game, recordVictory]);
+      survivingKits: survivingKitsOf(store.game.marines, lentCodesRef.current),
+    };
+    if (store.game.gameOver.victory) recordVictory(params);
+    else recordDefeat(params);
+  }, [store.game, recordVictory, recordDefeat]);
 
   // Sauvegarde automatique debouncée
   useEffect(() => {

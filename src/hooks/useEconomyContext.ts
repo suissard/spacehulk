@@ -11,7 +11,14 @@ import {
   type ReactNode,
 } from 'react';
 import type { ProgressionData } from '../domain/progression';
-import { progressionFromKeys } from '../economy/rules';
+import {
+  getKitDef,
+  kitsValue,
+  progressionFromKeys,
+  sanitizeKitStock,
+  type KitSettlement,
+  type KitStock,
+} from '../economy/rules';
 import { computeDifficultyProfile } from '../game/generator';
 import {
   calculateMissionReward,
@@ -56,14 +63,44 @@ export interface EconomyContextValue {
   openBooster: (
     boosterId: string,
   ) => Promise<{ ok: boolean; message: string; data?: BoosterResult }>;
+  /** Stock de dotations d'armes (serveur). */
+  kitStock: KitStock;
+  /** Vrai si les dotations sont exigées au déploiement (compte connecté, serveur joignable). */
+  kitsEnforced: boolean;
+  kitStockRef: MutableRefObject<KitStock | null>;
+  /** Bilan des dotations de la dernière mission clôturée (rendues / perdues). */
+  lastKitSettlement: KitSettlement | null;
+  buyKit: (loadoutId: LoadoutId, quantity: number) => Promise<{ ok: boolean; message: string }>;
   resetVictoryState: () => void;
-  recordVictory: (params: {
-    mission: MissionDef;
-    turns: number;
-    kills: number;
-    marinesAlive: number;
-    squadTotal: number;
-  }) => void;
+  recordVictory: (params: MissionEndParams) => void;
+  recordDefeat: (params: MissionEndParams) => void;
+}
+
+export interface MissionEndParams {
+  mission: MissionDef;
+  turns: number;
+  kills: number;
+  marinesAlive: number;
+  squadTotal: number;
+  /** Dotations portées par les survivants (hors prêts de mission). */
+  survivingKits?: LoadoutId[];
+}
+
+/** Résumé lisible d'un bilan de dotations, sinon null s'il n'y avait rien d'engagé. */
+export function describeKitSettlement(settlement: KitSettlement | null | undefined): string | null {
+  if (!settlement) return null;
+  const { returned, lost } = settlement;
+  if (returned.length === 0 && lost.length === 0) return null;
+  const names = (ids: readonly LoadoutId[]) =>
+    ids.map((id) => getKitDef(id)?.name ?? id).join(', ');
+  const parts: string[] = [];
+  if (lost.length > 0) {
+    parts.push(`${lost.length} perdue${lost.length > 1 ? 's' : ''} (${names(lost)}, ${kitsValue(lost)} ⚜)`);
+  }
+  if (returned.length > 0) {
+    parts.push(`${returned.length} récupérée${returned.length > 1 ? 's' : ''}`);
+  }
+  return `Dotations : ${parts.join(' · ')}.`;
 }
 
 const EconomyContext = createContext<EconomyContextValue | null>(null);
@@ -79,6 +116,7 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
   const [victoryRewardNote, setVictoryRewardNote] = useState<string | null>(null);
   const [lastVictoryReward, setLastVictoryReward] = useState<MissionRewardBreakdown | null>(null);
   const [newlyUnlockedLoadouts, setNewlyUnlockedLoadouts] = useState<readonly LoadoutId[]>([]);
+  const [lastKitSettlement, setLastKitSettlement] = useState<KitSettlement | null>(null);
 
   const serverEconomy = useServerEconomy(cloud.userId, {
     onLateReward: (reward) =>
@@ -126,6 +164,17 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
     return { version: progression.version, completed: {} };
   }, [economyMode, serverState, progression]);
 
+  const kitsEnforced = economyMode === 'online' && serverState !== null;
+  const kitStock = useMemo<KitStock>(
+    () => sanitizeKitStock(serverState?.kits ?? null),
+    [serverState],
+  );
+  /** `null` = dotations non exigées (déploiement libre, aucune réservation). */
+  const kitStockRef = useRef<KitStock | null>(kitsEnforced ? kitStock : null);
+  useEffect(() => {
+    kitStockRef.current = kitsEnforced ? kitStock : null;
+  }, [kitsEnforced, kitStock]);
+
   const roleProgression =
     economyMode === 'online' || economyMode === 'offline' ? shopProgression : progression;
   const roleProgressionRef = useRef(roleProgression);
@@ -145,22 +194,11 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
     setLastVictoryReward(null);
     setVictoryRewardNote(null);
     setNewlyUnlockedLoadouts([]);
+    setLastKitSettlement(null);
   }, []);
 
   const recordVictory = useCallback(
-    ({
-      mission,
-      turns,
-      kills,
-      marinesAlive,
-      squadTotal,
-    }: {
-      mission: MissionDef;
-      turns: number;
-      kills: number;
-      marinesAlive: number;
-      squadTotal: number;
-    }) => {
+    ({ mission, turns, kills, marinesAlive, squadTotal, survivingKits }: MissionEndParams) => {
       const missionKey = getMissionProgressKey(mission);
       const prevProg = progressionRef.current;
       const isFirstClear = !prevProg.completed[missionKey];
@@ -181,10 +219,14 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
         setLastVictoryReward(null);
         setVictoryRewardNote('Validation de la récompense auprès du serveur…');
         void serverEconomyRef.current
-          .completeMission(missionKey, { kills, marinesAlive, squadTotal, turns })
+          .completeMission(missionKey, { kills, marinesAlive, squadTotal, turns, survivingKits })
           .then((res) => {
             setLastVictoryReward(res.reward);
-            setVictoryRewardNote(res.note);
+            setLastKitSettlement(res.kits ?? null);
+            const kitNote = describeKitSettlement(res.kits);
+            setVictoryRewardNote(
+              [res.note, kitNote].filter((x): x is string => Boolean(x)).join(' ') || null,
+            );
           });
         return;
       }
@@ -209,6 +251,43 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
       setLastVictoryReward(reward);
     },
     [progressionRef, setProgression],
+  );
+
+  const recordDefeat = useCallback(
+    ({ mission, turns, kills, marinesAlive, squadTotal, survivingKits }: MissionEndParams) => {
+      const eco = serverEconomyRef.current;
+      if (eco.mode === 'local') return;
+      void eco
+        .failMission(getMissionProgressKey(mission), {
+          kills,
+          marinesAlive,
+          squadTotal,
+          turns,
+          survivingKits,
+        })
+        .then((settlement) => {
+          setLastKitSettlement(settlement);
+          const note = describeKitSettlement(settlement);
+          setVictoryRewardNote(note);
+          if (note && settlement && settlement.lost.length > 0) notify(`⚔️ ${note}`, 'warning');
+        });
+    },
+    [notify],
+  );
+
+  const buyKit = useCallback(
+    async (loadoutId: LoadoutId, quantity: number): Promise<{ ok: boolean; message: string }> => {
+      const eco = serverEconomyRef.current;
+      if (eco.mode === 'local' || eco.mode === 'guest') {
+        const message = 'Les dotations nécessitent un compte connecté au serveur.';
+        notify(message, 'warning');
+        return { ok: false, message };
+      }
+      const res = await eco.buyKit(loadoutId, quantity);
+      notify(res.ok ? `🛒 ${res.message}` : res.message, res.ok ? 'success' : 'warning');
+      return res;
+    },
+    [notify],
   );
 
   const buyShopItem = useCallback(
@@ -273,8 +352,14 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
       serverEconomyRef,
       buyShopItem,
       openBooster,
+      kitStock,
+      kitsEnforced,
+      kitStockRef,
+      lastKitSettlement,
+      buyKit,
       resetVictoryState,
       recordVictory,
+      recordDefeat,
     }),
     [
       economy,
@@ -288,8 +373,13 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
       newlyUnlockedLoadouts,
       buyShopItem,
       openBooster,
+      kitStock,
+      kitsEnforced,
+      lastKitSettlement,
+      buyKit,
       resetVictoryState,
       recordVictory,
+      recordDefeat,
     ],
   );
 

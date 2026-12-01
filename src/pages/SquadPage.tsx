@@ -24,7 +24,9 @@ import {
   getRoleUnlockRule,
   isLoadoutUnlocked,
 } from '../game/unlocks';
-import { useGame } from '../hooks/useGame';
+import { getKitDef, isConsumableKit, kitCount, kitsValue } from '../economy/kits';
+import { planSquadDeployment } from '../economy/deployment';
+import { useEconomy, useGame, useUiOverlay } from '../hooks/useGame';
 import {
   CHAPTER_PRESETS,
   createDefaultPalette,
@@ -64,6 +66,13 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
     squadEditorMission,
     applySquadEditorConfig,
   } = useGame();
+
+  const { kitStock, kitsEnforced } = useEconomy();
+  const { setShopCategory } = useUiOverlay();
+  const openArmory = () => {
+    setShopCategory('dotations');
+    openShop();
+  };
 
   const targetMission = squadEditorMission.isTutorial ? MISSIONS[0] : squadEditorMission;
 
@@ -127,6 +136,24 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
     () => validateSquadLoadout(loadoutDraft, targetMission, unlockedLoadouts),
     [loadoutDraft, targetMission, unlockedLoadouts],
   );
+
+  // Dotations d'armes : qui part équipé, qui repasse au Fulgurant faute de stock.
+  const deploymentPlan = useMemo(
+    () =>
+      planSquadDeployment(
+        targetMission,
+        loadoutDraft,
+        unlockedLoadouts,
+        kitsEnforced ? kitStock : null,
+      ),
+    [targetMission, loadoutDraft, unlockedLoadouts, kitsEnforced, kitStock],
+  );
+  const downgradedNames = deploymentPlan.downgradedCodes
+    .map((code) => {
+      const kitName = getKitDef(loadoutDraft[code])?.name ?? loadoutDraft[code];
+      return `${paintConfig.terminators[code]?.name ?? code} (${kitName})`;
+    })
+    .join(', ');
 
   const mandatoryIds = useMemo(
     () => new Set(constraints.requirements.filter((r) => r.mandatory).map((r) => r.loadoutId)),
@@ -359,6 +386,28 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
             </ActionButton>
           </div>
         </div>
+
+        {kitsEnforced && (
+          <div
+            role={deploymentPlan.downgradedCodes.length > 0 ? 'alert' : 'status'}
+            className={`p-2.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-semibold leading-snug ${
+              deploymentPlan.downgradedCodes.length > 0
+                ? 'bg-amber-950/90 border-amber-400 text-amber-100'
+                : 'bg-slate-900/90 border-[var(--border-subtle)] text-[var(--text-secondary)]'
+            }`}
+          >
+            <span>
+              {deploymentPlan.downgradedCodes.length > 0
+                ? `⚠️ Dotations insuffisantes : ${downgradedNames} partira${deploymentPlan.downgradedCodes.length > 1 ? 'ont' : ''} au Fulgurant réglementaire.`
+                : deploymentPlan.deployedKits.length > 0
+                  ? `🔫 ${deploymentPlan.deployedKits.length} dotation${deploymentPlan.deployedKits.length > 1 ? 's' : ''} engagée${deploymentPlan.deployedKits.length > 1 ? 's' : ''} (${kitsValue(deploymentPlan.deployedKits)} ⚜) : perdue si son porteur tombe.`
+                  : '🔫 Aucune dotation engagée : escouade en équipement réglementaire.'}
+            </span>
+            <ActionButton variant="valider" size="sm" onClick={openArmory} className="shrink-0">
+              🛒 Armes
+            </ActionButton>
+          </div>
+        )}
 
         {!validation.valid && (
           <div
@@ -601,6 +650,17 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
                     ) : isMandatory ? (
                       <span className="px-1 py-0.5 rounded bg-orange-950 border border-orange-500/80 text-[9px] font-bold text-orange-200 uppercase shrink-0">
                         Requis
+                      </span>
+                    ) : kitsEnforced && isConsumableKit(id) ? (
+                      <span
+                        aria-label={`${kitCount(kitStock, id)} dotation(s) en stock`}
+                        className={`px-1 py-0.5 rounded border text-[9px] font-bold shrink-0 sh-tabular ${
+                          kitCount(kitStock, id) > 0
+                            ? 'bg-emerald-950 border-emerald-500/70 text-emerald-200'
+                            : 'bg-red-950 border-red-500/70 text-red-200'
+                        }`}
+                      >
+                        ×{kitCount(kitStock, id)}
                       </span>
                     ) : null}
                   </div>

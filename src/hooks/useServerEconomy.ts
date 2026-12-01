@@ -10,7 +10,13 @@ import {
   type ServerEconomyState,
 } from '../net/economyApi';
 import { ECONOMY_STORAGE_KEY, parseEconomy, type MissionRewardBreakdown } from '../game/shop';
-import { ECONOMY_LIMITS, type MissionOutcome } from '../economy/rules';
+import {
+  ECONOMY_LIMITS,
+  withdrawKits,
+  type KitSettlement,
+  type MissionOutcome,
+} from '../economy/rules';
+import type { LoadoutId } from '../game/types';
 import {
   ECONOMY_IDEMPOTENCY_STORAGE_KEY,
   MISSION_RUN_STORAGE_KEY,
@@ -68,6 +74,8 @@ export function isMissionRunExpired(
 export interface CompletionResult {
   reward: MissionRewardBreakdown | null;
   note: string | null;
+  /** Bilan des dotations (rendues / perdues) si le serveur a clôturé la mission. */
+  kits?: KitSettlement | null;
 }
 
 export interface ActionResult<T = undefined> {
@@ -81,9 +89,11 @@ export interface ServerEconomyApi {
   state: ServerEconomyState | null;
   busy: boolean;
   buy: (itemId: string) => Promise<ActionResult>;
+  buyKit: (loadoutId: LoadoutId, quantity: number) => Promise<ActionResult>;
   openBooster: (boosterId: string) => Promise<ActionResult<BoosterResult>>;
-  startMission: (missionKey: string) => void;
+  startMission: (missionKey: string, kits?: readonly LoadoutId[]) => void;
   completeMission: (missionKey: string, outcome: MissionOutcome) => Promise<CompletionResult>;
+  failMission: (missionKey: string, outcome: MissionOutcome) => Promise<KitSettlement | null>;
   inspectResumedRun: (missionKey: string) => ResumedRunInspection;
   refresh: () => void;
 }
@@ -115,15 +125,27 @@ export interface EconomyApiClient {
     boosterId: string,
     idempotencyKey: string,
   ) => Promise<{ booster: BoosterResult; state: ServerEconomyState }>;
+  buyKit?: (
+    client: PocketBase,
+    loadoutId: LoadoutId,
+    quantity: number,
+    idempotencyKey: string,
+  ) => Promise<{ purchase: { message: string }; state: ServerEconomyState }>;
   startMission: (
     client: PocketBase,
     missionKey: string,
+    kits?: readonly LoadoutId[],
   ) => Promise<{ token: string | null; rewardable: boolean; reason?: string; expiresAt?: number }>;
   completeMission: (
     client: PocketBase,
     token: string,
     outcome: MissionOutcome,
-  ) => Promise<{ reward: MissionRewardBreakdown; state: ServerEconomyState }>;
+  ) => Promise<{ reward: MissionRewardBreakdown; kits?: KitSettlement; state: ServerEconomyState }>;
+  failMission?: (
+    client: PocketBase,
+    token: string,
+    outcome: MissionOutcome,
+  ) => Promise<{ kits: KitSettlement; state: ServerEconomyState }>;
   legacyImport: (
     client: PocketBase,
     economy: unknown,
@@ -267,9 +289,11 @@ export interface EconomyController {
   getMode: () => EconomyMode;
   getActiveTabToken: () => string | null;
   buy: (itemId: string) => Promise<ActionResult>;
+  buyKit: (loadoutId: LoadoutId, quantity: number) => Promise<ActionResult>;
   openBooster: (boosterId: string) => Promise<ActionResult<BoosterResult>>;
-  startMission: (missionKey: string) => Promise<void>;
+  startMission: (missionKey: string, kits?: readonly LoadoutId[]) => Promise<void>;
   completeMission: (missionKey: string, outcome: MissionOutcome) => Promise<CompletionResult>;
+  failMission: (missionKey: string, outcome: MissionOutcome) => Promise<KitSettlement | null>;
   inspectResumedRun: (missionKey: string) => ResumedRunInspection;
   refresh: () => Promise<void>;
   flushPendingCompletions: () => Promise<void>;
@@ -518,6 +542,31 @@ export function createServerEconomyController(
     }
   };
 
+  const buyKit = async (loadoutId: LoadoutId, quantity: number): Promise<ActionResult> => {
+    const client = deps.client;
+    if (!client || !userId || !api.buyKit) {
+      return { ok: false, message: 'Connectez-vous (Paramètres) pour acheter des dotations.' };
+    }
+    if (busy) {
+      return { ok: false, message: 'Opération déjà en cours, patientez un instant.' };
+    }
+    setBusy(true);
+    const intent = `kit:${userId}:${loadoutId}:${quantity}`;
+    const idemKey = getOrCreateIntentKey(intent);
+    try {
+      const res = await api.buyKit(client, loadoutId, quantity, idemKey);
+      clearIntentKey(intent);
+      accept(res.state);
+      return { ok: true, message: res.purchase.message };
+    } catch (err) {
+      const keepKey = err instanceof EconomyError && err.isNetwork;
+      if (!keepKey) clearIntentKey(intent);
+      return { ok: false, message: handleError(err) };
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const openBooster = async (boosterId: string): Promise<ActionResult<BoosterResult>> => {
     const client = deps.client;
     if (!client || !userId) {
@@ -543,7 +592,7 @@ export function createServerEconomyController(
     }
   };
 
-  const startMission = (missionKey: string): Promise<void> => {
+  const startMission = (missionKey: string, kits: readonly LoadoutId[] = []): Promise<void> => {
     const client = deps.client;
     const uid = userId;
     if (!client) return Promise.resolve();
@@ -573,12 +622,17 @@ export function createServerEconomyController(
     } satisfies MissionRunEntry);
 
     const p = api
-      .startMission(client, missionKey)
+      .startMission(client, missionKey, kits)
       .then((res) => {
         // Ignorer les réponses obsolètes si un démarrage plus récent a été lancé (course réseau)
         if (seq !== startSeq || userId !== uid) return;
         setReachable(true);
         activeTabToken = res.token;
+        // Le serveur a débité les dotations engagées : refléter le stock sans attendre.
+        const reserved = 'kits' in res && Array.isArray(res.kits) ? res.kits : [];
+        if (res.token && reserved.length > 0 && state) {
+          accept({ ...state, kits: withdrawKits(state.kits ?? {}, reserved) });
+        }
         writeJson(storage, RUN_KEY, {
           userId: uid,
           missionKey,
@@ -630,7 +684,7 @@ export function createServerEconomyController(
       writeJson(storage, RUN_KEY, null);
       activeTabToken = null;
       accept(res.state);
-      return { reward: res.reward, note: null };
+      return { reward: res.reward, note: null, kits: res.kits ?? null };
     } catch (err) {
       const message = handleError(err);
       if (err instanceof EconomyError && err.isNetwork && uid) {
@@ -661,6 +715,31 @@ export function createServerEconomyController(
       writeJson(storage, RUN_KEY, null);
       activeTabToken = null;
       return { reward: null, note: `Mission non récompensée : ${message}` };
+    }
+  };
+
+  /** Défaite : clôt le jeton et récupère les dotations des survivants. */
+  const failMission = async (
+    missionKey: string,
+    outcome: MissionOutcome,
+  ): Promise<KitSettlement | null> => {
+    const client = deps.client;
+    if (!client || !userId || !api.failMission) return null;
+    if (startPromise) await startPromise;
+    const entry = readJson<MissionRunEntry>(storage, RUN_KEY);
+    if (!entry || entry.missionKey !== missionKey || entry.userId !== userId || !entry.token) {
+      return null;
+    }
+    const token = entry.token;
+    writeJson(storage, RUN_KEY, null);
+    activeTabToken = null;
+    try {
+      const res = await api.failMission(client, token, outcome);
+      accept(res.state);
+      return res.kits;
+    } catch (err) {
+      handleError(err);
+      return null;
     }
   };
 
@@ -724,9 +803,11 @@ export function createServerEconomyController(
     getMode,
     getActiveTabToken: () => activeTabToken,
     buy,
+    buyKit,
     openBooster,
     startMission,
     completeMission,
+    failMission,
     inspectResumedRun,
     refresh,
     flushPendingCompletions,
@@ -838,9 +919,21 @@ export function useServerEconomy(
         : controllerRef.current!.openBooster(boosterId),
     [],
   );
-  const startMission = useCallback((missionKey: string) => {
-    void controllerRef.current!.startMission(missionKey);
+  const buyKit = useCallback(
+    (loadoutId: LoadoutId, quantity: number): Promise<ActionResult> =>
+      serverStatus.getSnapshot().status === 'offline'
+        ? Promise.resolve({ ok: false, message: NOTE_SERVER_DOWN })
+        : controllerRef.current!.buyKit(loadoutId, quantity),
+    [],
+  );
+  const startMission = useCallback((missionKey: string, kits?: readonly LoadoutId[]) => {
+    void controllerRef.current!.startMission(missionKey, kits);
   }, []);
+  const failMission = useCallback(
+    (missionKey: string, outcome: MissionOutcome) =>
+      controllerRef.current!.failMission(missionKey, outcome),
+    [],
+  );
   const completeMission = useCallback(
     (missionKey: string, outcome: MissionOutcome) =>
       controllerRef.current!.completeMission(missionKey, outcome),
@@ -860,12 +953,26 @@ export function useServerEconomy(
       state,
       busy,
       buy,
+      buyKit,
       openBooster,
       startMission,
       completeMission,
+      failMission,
       inspectResumedRun,
       refresh,
     }),
-    [mode, state, busy, buy, openBooster, startMission, completeMission, inspectResumedRun, refresh],
+    [
+      mode,
+      state,
+      busy,
+      buy,
+      buyKit,
+      openBooster,
+      startMission,
+      completeMission,
+      failMission,
+      inspectResumedRun,
+      refresh,
+    ],
   );
 }

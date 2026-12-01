@@ -351,6 +351,111 @@ try:
     s, r_late = call("POST", "/economy/missions/complete", B, {"token": tb, "outcome": {}})
     check("victoire en attente validée une fois la fenêtre libérée", s == 200 and r_late.get("reward"), r_late)
 
+    # 6 bis. Dotations d'armes consommables (A : proc:1 validé, licence CHAINFIST achetée)
+    def kits_of(user_token):
+        return call("GET", "/economy/state", user_token)[1].get("kits", {})
+
+    def start(user_token, key, kits):
+        return call("POST", "/economy/missions/start", user_token, {"missionKey": key, "kits": kits})
+
+    def age(token_value):
+        rec = call("GET", f"/collections/mission_runs/records?filter=token='{token_value}'", SU)[1]["items"][0]
+        call(
+            "PATCH",
+            f"/collections/mission_runs/records/{rec['id']}",
+            SU,
+            {"startedAt": rec["startedAt"] - 120_000},
+        )
+
+    wallet_rec = call("GET", f"/collections/wallets/records?filter=user='{IA}'", SU)[1]["items"][0]
+    call("PATCH", f"/collections/wallets/records/{wallet_rec['id']}", SU, {"balance": 1000})
+    check("licence de rôle = 1 dotation offerte", kits_of(A) == {"CHAINFIST": 1}, kits_of(A))
+    s, r = call(
+        "POST", "/economy/kits/buy", A, {"loadoutId": "LIBRARIAN", "quantity": 1, "idempotencyKey": idem()}
+    )
+    check("dotation d'un rôle verrouillé refusée", s == 400 and r.get("code") == "ROLE_LOCKED", r)
+    bal = call("GET", "/economy/state", A)[1]["balance"]
+    k = idem()
+    s, r = call("POST", "/economy/kits/buy", A, {"loadoutId": "HEAVY_FLAMER", "quantity": 3, "idempotencyKey": k})
+    check(
+        "achat 3 Lance-Flammes (3 × 20 ⚜)",
+        s == 200 and r["state"]["balance"] == bal - 45 and r["state"]["kits"].get("HEAVY_FLAMER") == 3,
+        r,
+    )
+    s, r = call("POST", "/economy/kits/buy", A, {"loadoutId": "HEAVY_FLAMER", "quantity": 3, "idempotencyKey": k})
+    check(
+        "rejeu idempotent d'un achat de dotations",
+        s == 200 and r["state"]["balance"] == bal - 45 and r["state"]["kits"].get("HEAVY_FLAMER") == 3,
+        r,
+    )
+    s, r = call("POST", "/economy/kits/buy", A, {"loadoutId": "HEAVY_FLAMER", "quantity": 6, "idempotencyKey": idem()})
+    check("quantité hors bornes refusée", s == 400 and r.get("code") == "INVALID_QUANTITY", r)
+    s, r = call("POST", "/economy/kits/buy", A, {"loadoutId": "STORM_BOLTER", "quantity": 1, "idempotencyKey": idem()})
+    check("équipement réglementaire non vendu", s == 400 and r.get("code") == "UNKNOWN_KIT", r)
+    call("POST", "/economy/kits/buy", A, {"loadoutId": "HEAVY_FLAMER", "quantity": 5, "idempotencyKey": idem()})
+    s, r = call("POST", "/economy/kits/buy", A, {"loadoutId": "HEAVY_FLAMER", "quantity": 5, "idempotencyKey": idem()})
+    check("plafond d'arsenal (10)", s == 400 and r.get("code") == "STOCK_FULL", r)
+    check("stock après achats", kits_of(A) == {"CHAINFIST": 1, "HEAVY_FLAMER": 8}, kits_of(A))
+
+    s, r = start(A, "proc:2", ["HEAVY_FLAMER", "CHAINFIST", "CHAINFIST"])
+    check(
+        "lancement refusé si dotations insuffisantes (stock intact)",
+        s == 200 and r.get("token") is None and r.get("code") == "KITS_MISSING"
+        and kits_of(A) == {"CHAINFIST": 1, "HEAVY_FLAMER": 8},
+        r,
+    )
+    s, r = start(A, "proc:2", ["HEAVY_FLAMER", "CHAINFIST", "STORM_BOLTER"])
+    tk = r.get("token")
+    check(
+        "lancement réserve les dotations (Fulgurant ignoré)",
+        s == 200 and tk and r.get("kits") == ["HEAVY_FLAMER", "CHAINFIST"]
+        and kits_of(A) == {"HEAVY_FLAMER": 7},
+        r,
+    )
+    age(tk)
+    s, r = call(
+        "POST",
+        "/economy/missions/complete",
+        A,
+        {
+            "token": tk,
+            "outcome": {"kills": 4, "marinesAlive": 4, "squadTotal": 5, "turns": 8,
+                        "survivingKits": ["HEAVY_FLAMER", "HEAVY_FLAMER", "LIBRARIAN"]},
+        },
+    )
+    check(
+        "victoire : survivant rendu, mort perdu, pas de dotation inventée",
+        s == 200 and r.get("kits") == {"returned": ["HEAVY_FLAMER"], "lost": ["CHAINFIST"]}
+        and r["state"]["kits"] == {"HEAVY_FLAMER": 8},
+        r,
+    )
+    s, r = start(A, "proc:2", ["HEAVY_FLAMER", "HEAVY_FLAMER"])
+    s, r = start(A, "proc:2", [])
+    check("abandon (relance) : dotations engagées perdues", kits_of(A) == {"HEAVY_FLAMER": 6}, kits_of(A))
+    tf = r.get("token")
+    s, r = call(
+        "POST", "/economy/missions/fail", A,
+        {"token": tf, "outcome": {"marinesAlive": 0, "squadTotal": 5, "survivingKits": []}},
+    )
+    check("défaite sans dotation engagée", s == 200 and r.get("kits") == {"returned": [], "lost": []}, r)
+    s, r = start(A, "proc:2", ["HEAVY_FLAMER"])
+    tf = r.get("token")
+    s, r = call(
+        "POST", "/economy/missions/fail", A,
+        {"token": tf, "outcome": {"marinesAlive": 2, "squadTotal": 5,
+                                  "survivingKits": ["HEAVY_FLAMER", "HEAVY_FLAMER"]}},
+    )
+    check(
+        "défaite : survivant rendu (une seule fois)",
+        s == 200 and r.get("kits") == {"returned": ["HEAVY_FLAMER"], "lost": []}
+        and r["state"]["kits"] == {"HEAVY_FLAMER": 6},
+        r,
+    )
+    s, r = call("POST", "/economy/missions/fail", A, {"token": tf, "outcome": {}})
+    check("défaite déjà clôturée (409)", s == 409, r)
+    s, r = start(A, "tuto:tuto1", ["HEAVY_FLAMER"])
+    check("tutoriel : aucune dotation engagée", r.get("kits") == [] and kits_of(A) == {"HEAVY_FLAMER": 6}, r)
+
     # 7. Collections de confort : CRUD propriétaire + isolation inter-comptes
     s, rec = call(
         "POST",

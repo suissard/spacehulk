@@ -9,12 +9,16 @@ import {
   type ShopItemDef,
 } from '../game/shop';
 import { BoosterPanel } from '../components/BoosterPanel';
+import { KitArmory } from '../components/KitArmory';
+import { KIT_CATALOG, kitCount } from '../economy/kits';
 import { useEconomy, usePreferences, useUiOverlay } from '../hooks/useGame';
+import type { ShopCategoryTab } from '../hooks/useUiOverlayContext';
 import { formatCurrencyAmount, formatTabularCounter } from '../utils/layoutStability';
 
-const CATEGORIES: readonly { id: ShopCategory; label: string; icon: string }[] = [
+const CATEGORIES: readonly { id: ShopCategoryTab; label: string; icon: string }[] = [
+  { id: 'dotations', label: 'Armes', icon: '🔫' },
   { id: 'roles', label: 'Rôles', icon: '⚔️' },
-  { id: 'armes', label: 'Armes', icon: '✨' },
+  { id: 'armes', label: 'Finitions', icon: '✨' },
   { id: 'apparences', label: 'Apparences', icon: '🎨' },
 ];
 
@@ -24,8 +28,15 @@ export interface ShopPageProps {
 
 export function ShopPage({ inModal = false }: ShopPageProps) {
   const { closeShop, openPaint, shopCategory, setShopCategory } = useUiOverlay();
-  const { economy, economyMode, economyBusy, shopProgression: progression, buyShopItem } =
-    useEconomy();
+  const {
+    economy,
+    economyMode,
+    economyBusy,
+    shopProgression: progression,
+    buyShopItem,
+    kitStock,
+  } = useEconomy();
+  const totalKits = KIT_CATALOG.reduce((sum, k) => sum + kitCount(kitStock, k.loadoutId), 0);
   const { equipChapterToSquad, equipWeaponFinishToSquad } = usePreferences();
 
   const [confirmItem, setConfirmItem] = useState<ShopItemDef | null>(null);
@@ -50,7 +61,10 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
   }, [economy, progression]);
 
   const items = useMemo(
-    () => SHOP_CATALOG.filter((item) => item.category === shopCategory),
+    () =>
+      shopCategory === 'dotations'
+        ? []
+        : SHOP_CATALOG.filter((item) => item.category === shopCategory),
     [shopCategory],
   );
 
@@ -108,11 +122,17 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
         <div
           role="tablist"
           aria-label="Catégories de la boutique"
-          className="grid grid-cols-3 gap-1.5"
+          className="grid grid-cols-2 sm:grid-cols-4 gap-1.5"
         >
           {CATEGORIES.map((cat) => {
             const active = cat.id === shopCategory;
-            const c = countsByCategory[cat.id];
+            const counter =
+              cat.id === 'dotations'
+                ? `×${totalKits}`
+                : formatTabularCounter(
+                    countsByCategory[cat.id as ShopCategory].owned,
+                    countsByCategory[cat.id as ShopCategory].total,
+                  );
             return (
               <button
                 key={cat.id}
@@ -131,9 +151,7 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
               >
                 <span aria-hidden="true">{cat.icon}</span>
                 <span className="truncate">{cat.label}</span>
-                <span className="text-[10px] opacity-85 sh-tabular">
-                  ({formatTabularCounter(c.owned, c.total)})
-                </span>
+                <span className="text-[10px] opacity-85 sh-tabular">({counter})</span>
               </button>
             );
           })}
@@ -154,7 +172,9 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
           <span className="leading-snug break-words" title={feedback?.text}>
             {feedback?.text ??
               transactBlockedReason ??
-              'Tous les rôles restent aussi déblocables gratuitement via les victoires.'}
+              (shopCategory === 'dotations'
+                ? 'Les armes des spécialistes tombés au combat sont perdues : gardez une réserve.'
+                : 'Tous les rôles restent aussi déblocables gratuitement via les victoires.')}
           </span>
           <ActionButton
             variant="neutre"
@@ -169,7 +189,10 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
 
       {/* Catalogue en cartes de hauteur fixe */}
       <div className={inModal ? 'p-3 sm:p-4 overflow-y-auto flex-1 min-h-0' : 'p-3 sm:p-4'}>
-        {shopCategory !== 'roles' && economyMode !== 'local' && (
+        {shopCategory === 'dotations' && (
+          <KitArmory onFeedback={(text, tone) => setFeedback({ text, tone })} />
+        )}
+        {(shopCategory === 'armes' || shopCategory === 'apparences') && economyMode !== 'local' && (
           <BoosterPanel canTransact={canTransact} blockedReason={transactBlockedReason} />
         )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -269,7 +292,22 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
                     {isOwned ? 'Acquis' : formatCurrencyAmount(item.price)}
                   </span>
 
-                  {isOwned ? (
+                  {isConfirming ? (
+                    <div className="flex items-center gap-1.5">
+                      <ActionButton variant="neutre" size="sm" onClick={() => setConfirmItem(null)}>
+                        Annuler
+                      </ActionButton>
+                      <ActionButton
+                        variant="valider"
+                        size="sm"
+                        onClick={() => void handleConfirmPurchase()}
+                        disabled={economyBusy}
+                        aria-busy={economyBusy}
+                      >
+                        {economyBusy ? 'Validation…' : `✓ Confirmer · ${item.price} ${CURRENCY_SYMBOL}`}
+                      </ActionButton>
+                    </div>
+                  ) : isOwned ? (
                     item.chapterPreset || item.weaponFinish ? (
                       <ActionButton
                         variant="deplacement"
@@ -321,43 +359,15 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
         </div>
       </div>
 
-      {/* Pied fixe à hauteur réservée pour la confirmation d'achat */}
-      <div className="min-h-[68px] p-3 bg-slate-950/95 border-t border-[var(--border-default)] flex flex-wrap items-center justify-between gap-2 shrink-0">
-        {confirmItem ? (
-          <>
-            <span className="text-xs font-semibold text-[var(--text-primary)] truncate flex-1 min-w-[180px]">
-              Confirmer l&apos;achat de <strong>{confirmItem.name}</strong> pour{' '}
-              <strong className="text-[var(--amber-300)] sh-tabular">
-                {formatCurrencyAmount(confirmItem.price)}
-              </strong>{' '}
-              ?
-            </span>
-            <div className="flex items-center gap-2 shrink-0">
-              <ActionButton variant="neutre" size="sm" onClick={() => setConfirmItem(null)}>
-                Annuler
-              </ActionButton>
-              <ActionButton
-                variant="valider"
-                size="sm"
-                onClick={() => void handleConfirmPurchase()}
-                disabled={economyBusy}
-                aria-busy={economyBusy}
-              >
-                {economyBusy ? 'Validation…' : '✓ Confirmer'}
-              </ActionButton>
-            </div>
-          </>
-        ) : (
-          <>
-            <span className="text-xs text-[var(--text-muted)] truncate sh-tabular">
-              Total cumulé en campagne : {formatCurrencyAmount(economy.totalEarned)}
-            </span>
-            {inModal && (
-              <ActionButton variant="neutre" size="sm" onClick={closeShop}>
-                Fermer
-              </ActionButton>
-            )}
-          </>
+      {/* Pied fixe (la confirmation d'achat se fait dans la carte, toujours visible) */}
+      <div className="min-h-[56px] p-3 bg-slate-950/95 border-t border-[var(--border-default)] flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <span className="text-xs text-[var(--text-muted)] truncate sh-tabular">
+          Total cumulé en campagne : {formatCurrencyAmount(economy.totalEarned)}
+        </span>
+        {inModal && (
+          <ActionButton variant="neutre" size="sm" onClick={closeShop}>
+            Fermer
+          </ActionButton>
         )}
       </div>
     </div>
