@@ -46,8 +46,8 @@ function makeMockApi(overrides: Partial<EconomyApiClient> = {}): EconomyApiClien
       state: makeState({ balance: 100, inventory: [itemId] }),
     })),
     openBooster: vi.fn(async (_c, boosterId) => ({
-      booster: { boosterId, itemId: 'skin:imperial-fists', duplicate: false, refund: 0 },
-      state: makeState({ balance: 110, inventory: ['skin:imperial-fists'] }),
+      booster: { boosterId, itemId: 'skin:laiton-lourd', duplicate: false, refund: 0 },
+      state: makeState({ balance: 110, inventory: ['skin:laiton-lourd'] }),
     })),
     startMission: vi.fn(async (_c, missionKey) => ({
       token: `tok_${missionKey}_12345678901234567890`,
@@ -112,20 +112,20 @@ describe('useServerEconomy controller (M1/M2)', () => {
     });
 
     // 1er essai : erreur réseau → clé conservée et mode bascule offline
-    const r1 = await ctrl.buy('skin:ultramarines');
+    const r1 = await ctrl.buy('skin:noir-carbone');
     expect(r1.ok).toBe(false);
     expect(ctrl.getMode()).toBe('offline');
 
     // 2e essai : même clé réutilisée, succès → clé effacée et mode repasse online
-    const r2 = await ctrl.buy('skin:ultramarines');
+    const r2 = await ctrl.buy('skin:noir-carbone');
     expect(r2.ok).toBe(true);
     expect(ctrl.getMode()).toBe('online');
     expect(keys[0]).toBe(keys[1]);
 
     // 3e essai sur autre article : erreur métier 400 → nouvelle clé puis effacée
-    const r3 = await ctrl.buy('skin:dark-angels');
+    const r3 = await ctrl.buy('skin:braise-soudure');
     expect(r3.ok).toBe(false);
-    const r4 = await ctrl.buy('skin:dark-angels');
+    const r4 = await ctrl.buy('skin:braise-soudure');
     expect(r4.ok).toBe(true);
     expect(keys[2]).not.toBe(keys[0]);
     expect(keys[3]).not.toBe(keys[2]);
@@ -140,8 +140,8 @@ describe('useServerEconomy controller (M1/M2)', () => {
           resolveCall = () =>
             resolve({
               booster: {
-                boosterId: 'cosmetic-reliquary',
-                itemId: 'skin:imperial-fists',
+                boosterId: 'conteneur-scelle',
+                itemId: 'skin:laiton-lourd',
                 duplicate: false,
                 refund: 0,
               },
@@ -157,8 +157,8 @@ describe('useServerEconomy controller (M1/M2)', () => {
       keyGen: () => 'idem-fixed',
     });
 
-    const p1 = ctrl.openBooster('cosmetic-reliquary');
-    const p2 = ctrl.openBooster('cosmetic-reliquary');
+    const p1 = ctrl.openBooster('conteneur-scelle');
+    const p2 = ctrl.openBooster('conteneur-scelle');
     expect(ctrl.getBusy()).toBe(true);
     const r2 = await p2;
     expect(r2.ok).toBe(false);
@@ -236,7 +236,7 @@ describe('useServerEconomy controller (M1/M2)', () => {
     await ctrl.startMission('classic:1');
     const comp = await ctrl.completeMission('classic:1', {
       kills: 4,
-      marinesAlive: 5,
+      salvagersAlive: 5,
       squadTotal: 5,
       turns: 6,
     });
@@ -343,7 +343,7 @@ describe('useServerEconomy controller (M1/M2)', () => {
     await ctrl.startMission('tuto:tuto1');
     const res = await ctrl.completeMission('tuto:tuto1', {
       kills: 0,
-      marinesAlive: 1,
+      salvagersAlive: 1,
       squadTotal: 1,
       turns: 2,
     });
@@ -362,13 +362,13 @@ describe('useServerEconomy controller (M1/M2)', () => {
     expect(localCtrl.getMode()).toBe('local');
     const guestCtrl = createServerEconomyController(null, { client: FAKE_PB, storage });
     expect(guestCtrl.getMode()).toBe('guest');
-    expect((await guestCtrl.buy('weapon:bolter-or')).ok).toBe(false);
-    expect((await guestCtrl.openBooster('reliquaire')).ok).toBe(false);
+    expect((await guestCtrl.buy('weapon:cuivre-usine')).ok).toBe(false);
+    expect((await guestCtrl.openBooster('conteneur-scelle')).ok).toBe(false);
   });
 });
 
 describe('relance programmée des victoires en attente (N2/N7)', () => {
-  const OUTCOME = { kills: 0, marinesAlive: 1, squadTotal: 1, turns: 2 };
+  const OUTCOME = { kills: 0, salvagersAlive: 1, squadTotal: 1, turns: 2 };
   const REWARD = { base: 25, intactBonus: 0, killsBonus: 0, total: 25, isFirstClear: true };
 
   function manualScheduler() {

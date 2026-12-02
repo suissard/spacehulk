@@ -23,55 +23,55 @@ import { getRoleUnlockRule } from '../../game/unlocks';
 import type { LoadoutId, MissionDef } from '../../game/types';
 
 describe('dotations : catalogue', () => {
-  it("l'équipement réglementaire n'est jamais consommable", () => {
+  it("l'équipement standard n'est jamais consommable", () => {
     for (const id of STANDARD_ISSUE_LOADOUTS) expect(isConsumableKit(id)).toBe(false);
-    expect(isConsumableKit('HEAVY_FLAMER')).toBe(true);
+    expect(isConsumableKit('TORCH_PURGER')).toBe(true);
     expect(isConsumableKit('nope')).toBe(false);
   });
 
   it('assainit stock et listes (clés inconnues, négatifs, flottants, longueur)', () => {
     expect(
-      sanitizeKitStock({ HEAVY_FLAMER: 2.7, CHAINFIST: -1, STORM_BOLTER: 4, X: 9, LIBRARIAN: '3' }),
-    ).toEqual({ HEAVY_FLAMER: 2 });
+      sanitizeKitStock({ TORCH_PURGER: 2.7, BREACH_SAW: -1, HEAVY_RIVETER: 4, X: 9, CEM_OPERATOR: '3' }),
+    ).toEqual({ TORCH_PURGER: 2 });
     expect(sanitizeKitStock(null)).toEqual({});
-    expect(sanitizeKitList(['HEAVY_FLAMER', 'STORM_BOLTER', 42, 'CHAINFIST'])).toEqual([
-      'HEAVY_FLAMER',
-      'CHAINFIST',
+    expect(sanitizeKitList(['TORCH_PURGER', 'HEAVY_RIVETER', 42, 'BREACH_SAW'])).toEqual([
+      'TORCH_PURGER',
+      'BREACH_SAW',
     ]);
-    expect(sanitizeKitList(Array(9).fill('CHAINFIST'))).toHaveLength(KIT_LIMITS.maxDeployed);
+    expect(sanitizeKitList(Array(9).fill('BREACH_SAW'))).toHaveLength(KIT_LIMITS.maxDeployed);
   });
 
   it('retrait / dépôt / manquants', () => {
-    const stock = { HEAVY_FLAMER: 2, CHAINFIST: 1 };
-    expect(missingKits(stock, ['HEAVY_FLAMER', 'CHAINFIST', 'CHAINFIST'])).toEqual(['CHAINFIST']);
-    expect(withdrawKits(stock, ['HEAVY_FLAMER', 'CHAINFIST'])).toEqual({ HEAVY_FLAMER: 1 });
-    expect(depositKits({}, ['LIBRARIAN', 'LIBRARIAN'])).toEqual({ LIBRARIAN: 2 });
+    const stock = { TORCH_PURGER: 2, BREACH_SAW: 1 };
+    expect(missingKits(stock, ['TORCH_PURGER', 'BREACH_SAW', 'BREACH_SAW'])).toEqual(['BREACH_SAW']);
+    expect(withdrawKits(stock, ['TORCH_PURGER', 'BREACH_SAW'])).toEqual({ TORCH_PURGER: 1 });
+    expect(depositKits({}, ['CEM_OPERATOR', 'CEM_OPERATOR'])).toEqual({ CEM_OPERATOR: 2 });
   });
 });
 
 describe('dotations : bilan de fin de mission', () => {
   it('rend les survivants, perd les morts', () => {
-    expect(settleKits(['HEAVY_FLAMER', 'CHAINFIST'], ['HEAVY_FLAMER'], 4)).toEqual({
-      returned: ['HEAVY_FLAMER'],
-      lost: ['CHAINFIST'],
+    expect(settleKits(['TORCH_PURGER', 'BREACH_SAW'], ['TORCH_PURGER'], 4)).toEqual({
+      returned: ['TORCH_PURGER'],
+      lost: ['BREACH_SAW'],
     });
   });
 
   it("ne rend jamais plus que ce qui a été engagé, ni plus d'une par survivant", () => {
     expect(
-      settleKits(['HEAVY_FLAMER'], ['HEAVY_FLAMER', 'HEAVY_FLAMER', 'LIBRARIAN'], 5).returned,
-    ).toEqual(['HEAVY_FLAMER']);
-    expect(settleKits(['CHAINFIST', 'LIBRARIAN'], ['CHAINFIST', 'LIBRARIAN'], 1)).toEqual({
-      returned: ['CHAINFIST'],
-      lost: ['LIBRARIAN'],
+      settleKits(['TORCH_PURGER'], ['TORCH_PURGER', 'TORCH_PURGER', 'CEM_OPERATOR'], 5).returned,
+    ).toEqual(['TORCH_PURGER']);
+    expect(settleKits(['BREACH_SAW', 'CEM_OPERATOR'], ['BREACH_SAW', 'CEM_OPERATOR'], 1)).toEqual({
+      returned: ['BREACH_SAW'],
+      lost: ['CEM_OPERATOR'],
     });
-    expect(settleKits(null, ['CHAINFIST'], 5)).toEqual({ returned: [], lost: [] });
+    expect(settleKits(null, ['BREACH_SAW'], 5)).toEqual({ returned: [], lost: [] });
   });
 });
 
 describe('dotations : achat', () => {
   const ok = (q: number, balance = 1000, stock = {}) =>
-    evaluateKitPurchase('HEAVY_FLAMER', q, balance, stock, true);
+    evaluateKitPurchase('TORCH_PURGER', q, balance, stock, true);
 
   it('prix serveur = prix unitaire × quantité', () => {
     const d = ok(3);
@@ -79,20 +79,20 @@ describe('dotations : achat', () => {
     expect(d.price).toBe(45);
   });
 
-  it('refuse rôle verrouillé, quantité invalide, arsenal plein, solde insuffisant', () => {
-    expect(evaluateKitPurchase('LIBRARIAN', 1, 1000, {}, false).errorCode).toBe('ROLE_LOCKED');
+  it('refuse rôle verrouillé, quantité invalide, soute pleine, solde insuffisant', () => {
+    expect(evaluateKitPurchase('CEM_OPERATOR', 1, 1000, {}, false).errorCode).toBe('ROLE_LOCKED');
     expect(ok(0).errorCode).toBe('INVALID_QUANTITY');
     expect(ok(1.5).errorCode).toBe('INVALID_QUANTITY');
     expect(ok(KIT_LIMITS.maxPerPurchase + 1).errorCode).toBe('INVALID_QUANTITY');
-    expect(ok(2, 1000, { HEAVY_FLAMER: 9 }).errorCode).toBe('STOCK_FULL');
+    expect(ok(2, 1000, { TORCH_PURGER: 9 }).errorCode).toBe('STOCK_FULL');
     expect(ok(1, 14).errorCode).toBe('INSUFFICIENT_FUNDS');
-    expect(evaluateKitPurchase('STORM_BOLTER', 1, 1000, {}, true).errorCode).toBe('UNKNOWN_KIT');
+    expect(evaluateKitPurchase('HEAVY_RIVETER', 1, 1000, {}, true).errorCode).toBe('UNKNOWN_KIT');
   });
 
-  it('rôle débloqué par missions validées ou licence achetée', () => {
-    expect(isRoleUnlockedForKits('CHAINFIST', [], [])).toBe(false);
-    expect(isRoleUnlockedForKits('CHAINFIST', ['role:CHAINFIST'], [])).toBe(true);
-    expect(isRoleUnlockedForKits('CHAINFIST', [], ['proc:1', 'proc:2'])).toBe(true);
+  it('rôle débloqué par contrats validés ou licence achetée', () => {
+    expect(isRoleUnlockedForKits('BREACH_SAW', [], [])).toBe(false);
+    expect(isRoleUnlockedForKits('BREACH_SAW', ['role:BREACH_SAW'], [])).toBe(true);
+    expect(isRoleUnlockedForKits('BREACH_SAW', [], ['proc:1', 'proc:2'])).toBe(true);
   });
 });
 
@@ -103,7 +103,7 @@ describe('dotations : équilibrage', () => {
       tier: 1,
       isFirstClear: false,
       kills: 8,
-      marinesAlive: 4,
+      salvagersAlive: 4,
       squadTotal: 5,
     }).total,
     firstClearTier3: calculateMissionReward({
@@ -111,12 +111,12 @@ describe('dotations : équilibrage', () => {
       tier: 3,
       isFirstClear: true,
       kills: 10,
-      marinesAlive: 4,
+      salvagersAlive: 4,
       squadTotal: 5,
     }).total,
   };
 
-  /** Gain d'une victoire rejouée (8 éliminations, 1 mort) au palier où le rôle se débloque. */
+  /** Gain d'une victoire rejouée (8 éliminations, 1 perte) au palier où le rôle se débloque. */
   const replayIncomeAtUnlock = (id: LoadoutId) => {
     const levels = getRoleUnlockRule(id).minLevelsCompleted;
     return calculateMissionReward({
@@ -124,7 +124,7 @@ describe('dotations : équilibrage', () => {
       tier: computeDifficultyProfile(Math.max(1, levels)).tier,
       isFirstClear: false,
       kills: 8,
-      marinesAlive: 4,
+      salvagersAlive: 4,
       squadTotal: 5,
     }).total;
   };
@@ -142,7 +142,7 @@ describe('dotations : équilibrage', () => {
     }
   });
 
-  it("déroute de l'escouade la plus chère ≈ 1 première victoire de palier 3", () => {
+  it("déroute de l'équipe la plus chère ≈ 1 première victoire de palier 3", () => {
     const priciest = [...KIT_CATALOG].sort((a, b) => b.price - a.price).slice(0, 5);
     const wipe = kitsValue(priciest.map((k) => k.loadoutId));
     expect(wipe).toBeLessThanOrEqual(1.25 * rewards.firstClearTier3);
@@ -155,7 +155,7 @@ describe('dotations : déploiement', () => {
   const all: LoadoutId[] = [...STANDARD_ISSUE_LOADOUTS, ...KIT_CATALOG.map((k) => k.loadoutId)];
   const codes = getActiveSlotCodes(mission);
   const squad = Object.fromEntries(
-    codes.map((c, i) => [c, i === 0 ? 'SERGEANT_SWORD' : 'CHAINFIST']),
+    codes.map((c, i) => [c, i === 0 ? 'FOREMAN_CUTTER' : 'BREACH_SAW']),
   ) as Record<string, LoadoutId>;
 
   it('sans dotations exigées (stock null) : composition inchangée, rien engagé', () => {
@@ -164,41 +164,41 @@ describe('dotations : déploiement', () => {
     expect(plan.deployedKits).toEqual([]);
   });
 
-  it('stock partiel : les premiers emplacements sont équipés, les autres au Fulgurant', () => {
-    const plan = planSquadDeployment(mission, squad, all, { CHAINFIST: 2 });
-    expect(plan.deployedKits).toEqual(['CHAINFIST', 'CHAINFIST']);
+  it('stock partiel : les premiers emplacements sont équipés, les autres au Rivetier Lourd', () => {
+    const plan = planSquadDeployment(mission, squad, all, { BREACH_SAW: 2 });
+    expect(plan.deployedKits).toEqual(['BREACH_SAW', 'BREACH_SAW']);
     expect(plan.downgradedCodes).toHaveLength(codes.length - 3);
-    for (const code of plan.downgradedCodes) expect(plan.loadouts?.[code]).toBe('STORM_BOLTER');
-    expect(plan.loadouts?.[codes[0]]).toBe('SERGEANT_SWORD');
+    for (const code of plan.downgradedCodes) expect(plan.loadouts?.[code]).toBe('HEAVY_RIVETER');
+    expect(plan.loadouts?.[codes[0]]).toBe('FOREMAN_CUTTER');
   });
 
   it('applyKitBudget consomme le prêt avant le stock', () => {
-    const r = applyKitBudget({ A: 'HEAVY_FLAMER', B: 'CHAINFIST' }, ['A', 'B'], { CHAINFIST: 1, HEAVY_FLAMER: 3 }, { HEAVY_FLAMER: 1 });
+    const r = applyKitBudget({ A: 'TORCH_PURGER', B: 'BREACH_SAW' }, ['A', 'B'], { BREACH_SAW: 1, TORCH_PURGER: 3 }, { TORCH_PURGER: 1 });
     expect(r.lentCodes).toEqual(['A']);
-    expect(r.deployed).toEqual(['CHAINFIST']);
+    expect(r.deployed).toEqual(['BREACH_SAW']);
   });
 
-  it.runIf(purge !== undefined)('mission Purge : le Lance-Flammes imposé est prêté, même sans stock', () => {
+  it.runIf(purge !== undefined)('contrat Purge : le Chalumeau Purgeur imposé est prêté, même sans stock', () => {
     const p = purge as MissionDef;
-    expect(getMissionLentKits(p)).toEqual({ HEAVY_FLAMER: 1 });
+    expect(getMissionLentKits(p)).toEqual({ TORCH_PURGER: 1 });
     const plan = planSquadDeployment(p, null, all, {});
-    const flamerCodes = Object.entries(plan.loadouts ?? {}).filter(([, id]) => id === 'HEAVY_FLAMER');
-    expect(flamerCodes).toHaveLength(1);
-    expect(plan.lentCodes).toEqual([flamerCodes[0][0]]);
-    expect(plan.deployedKits).not.toContain('HEAVY_FLAMER');
+    const torchCodes = Object.entries(plan.loadouts ?? {}).filter(([, id]) => id === 'TORCH_PURGER');
+    expect(torchCodes).toHaveLength(1);
+    expect(plan.lentCodes).toEqual([torchCodes[0][0]]);
+    expect(plan.deployedKits).not.toContain('TORCH_PURGER');
   });
 
-  it('survivants : exclut morts, prêts et équipement réglementaire', () => {
+  it('survivants : exclut morts, prêts et équipement standard', () => {
     expect(
       survivingKitsOf(
         [
-          { code: 'L', alive: true, loadout: 'SERGEANT_SWORD' },
-          { code: 'Z', alive: true, loadout: 'HEAVY_FLAMER' },
-          { code: 'G', alive: false, loadout: 'CHAINFIST' },
-          { code: 'D', alive: true, loadout: 'LIBRARIAN' },
+          { code: 'L', alive: true, loadout: 'FOREMAN_CUTTER' },
+          { code: 'Z', alive: true, loadout: 'TORCH_PURGER' },
+          { code: 'G', alive: false, loadout: 'BREACH_SAW' },
+          { code: 'D', alive: true, loadout: 'CEM_OPERATOR' },
         ],
         ['Z'],
       ),
-    ).toEqual(['LIBRARIAN']);
+    ).toEqual(['CEM_OPERATOR']);
   });
 });

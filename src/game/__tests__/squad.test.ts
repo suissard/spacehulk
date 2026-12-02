@@ -25,26 +25,26 @@ describe('squad composition, constraints and random generator', () => {
     }
   });
 
-  it('requires HEAVY_FLAMER on PURGE_ROOM missions and flags invalid compositions', () => {
+  it('requires TORCH_PURGER on PURGE_ROOM missions and flags invalid compositions', () => {
     const purgeMission = MISSIONS[0]; // PURGE_ROOM
     const killMission = MISSIONS[1]; // KILL_COUNT
 
     const purgeConstraints = getMissionSquadConstraints(purgeMission);
-    expect(purgeConstraints.requirements.some((r) => r.loadoutId === 'HEAVY_FLAMER' && r.mandatory)).toBe(true);
+    expect(purgeConstraints.requirements.some((r) => r.loadoutId === 'TORCH_PURGER' && r.mandatory)).toBe(true);
 
-    const noFlamer = {
-      L: 'SERGEANT_SWORD' as const,
-      Z: 'STORM_BOLTER' as const,
-      G: 'ASSAULT_CANNON' as const,
-      D: 'CHAINFIST' as const,
-      N: 'LIBRARIAN' as const,
+    const noTorch = {
+      L: 'FOREMAN_CUTTER' as const,
+      Z: 'HEAVY_RIVETER' as const,
+      G: 'ROTARY_AUTOCANNON' as const,
+      D: 'BREACH_SAW' as const,
+      N: 'CEM_OPERATOR' as const,
     };
 
-    expect(validateSquadLoadout(noFlamer, purgeMission).valid).toBe(false);
-    expect(validateSquadLoadout(noFlamer, killMission).valid).toBe(true);
+    expect(validateSquadLoadout(noTorch, purgeMission).valid).toBe(false);
+    expect(validateSquadLoadout(noTorch, killMission).valid).toBe(true);
 
-    const enforced = enforceMissionSquadRequirements(noFlamer, purgeMission);
-    expect(Object.values(enforced)).toContain('HEAVY_FLAMER');
+    const enforced = enforceMissionSquadRequirements(noTorch, purgeMission);
+    expect(Object.values(enforced)).toContain('TORCH_PURGER');
     expect(validateSquadLoadout(enforced, purgeMission).valid).toBe(true);
   });
 
@@ -56,29 +56,29 @@ describe('squad composition, constraints and random generator', () => {
       const rngPurge = createRng(s);
       const squadPurge = generateRandomSquadLoadout(purgeMission, () => rngPurge.next());
       const rolesPurge = SQUAD_SLOTS.map((slot) => squadPurge[slot.code]);
-      expect(rolesPurge).toContain('HEAVY_FLAMER');
-      expect(rolesPurge).toContain('SERGEANT_SWORD');
-      expect(rolesPurge.filter((r) => r === 'LIBRARIAN').length).toBeLessThanOrEqual(1);
+      expect(rolesPurge).toContain('TORCH_PURGER');
+      expect(rolesPurge).toContain('FOREMAN_CUTTER');
+      expect(rolesPurge.filter((r) => r === 'CEM_OPERATOR').length).toBeLessThanOrEqual(1);
       expect(validateSquadLoadout(squadPurge, purgeMission).valid).toBe(true);
 
       const rngKill = createRng(s + 100);
       const squadKill = generateRandomSquadLoadout(killMission, () => rngKill.next());
       const rolesKill = SQUAD_SLOTS.map((slot) => squadKill[slot.code]);
-      expect(rolesKill).toContain('SERGEANT_SWORD');
+      expect(rolesKill).toContain('FOREMAN_CUTTER');
       expect(validateSquadLoadout(squadKill, killMission).valid).toBe(true);
     }
   });
 
-  it('deploys custom squad loadouts in startMission while enforcing PURGE_ROOM flamer requirement', () => {
-    const customWithoutFlamer = {
-      L: 'LIBRARIAN' as const,
-      Z: 'LIGHTNING_CLAWS' as const,
-      G: 'THUNDER_HAMMER' as const,
-      D: 'CHAINFIST' as const,
-      N: 'ASSAULT_CANNON' as const,
+  it('deploys custom squad loadouts in startMission while enforcing PURGE_ROOM torch requirement', () => {
+    const customWithoutTorch = {
+      L: 'CEM_OPERATOR' as const,
+      Z: 'DUAL_SHEARS' as const,
+      G: 'RAM_SHIELD' as const,
+      D: 'BREACH_SAW' as const,
+      N: 'ROTARY_AUTOCANNON' as const,
     };
 
-    // Mission II (KILL_COUNT): garde exactement la composition personnalisée
+    // Contrat II (KILL_COUNT): garde exactement la composition personnalisée
     const rng2 = createRng(9);
     const m2 = startMission(
       createInitialState(1),
@@ -88,26 +88,26 @@ describe('squad composition, constraints and random generator', () => {
       undefined,
       undefined,
       undefined,
-      customWithoutFlamer,
+      customWithoutTorch,
     ).state;
-    expect(m2.marines[0].role).toBe('LIBRARIAN');
-    expect(m2.marines[1].melee).toBe('LIGHTNING_CLAWS');
-    expect(m2.marines[2].melee).toBe('THUNDER_HAMMER');
-    expect(m2.marines[3].melee).toBe('CHAINFIST');
-    expect(m2.marines[4].ranged).toBe('ASSAULT_CANNON');
+    expect(m2.salvagers[0].role).toBe('CEM_OP');
+    expect(m2.salvagers[1].melee).toBe('DUAL_SHEARS');
+    expect(m2.salvagers[2].melee).toBe('PNEUMATIC_RAM');
+    expect(m2.salvagers[3].melee).toBe('BREACH_SAW');
+    expect(m2.salvagers[4].ranged).toBe('ROTARY_AUTOCANNON');
 
-    // Mission I (PURGE_ROOM): impose automatiquement un Lance-Flammes Lourd à l'emplacement Z
+    // Contrat I (PURGE_ROOM): impose automatiquement un Chalumeau Purgeur à l'emplacement Z
     const m1 = applyGameAction(createInitialState(0), {
       type: 'START_MISSION',
       missionIndex: 0,
       timerEnabled: false,
       seed: 12,
-      customLoadouts: customWithoutFlamer,
+      customLoadouts: customWithoutTorch,
     }).state;
-    expect(m1.marines.some((m) => m.isFlamer)).toBe(true);
+    expect(m1.salvagers.some((m) => m.isTorch)).toBe(true);
   });
 
-  it('flamerLost only ends PURGE_ROOM defeat when the last living flamer dies', () => {
+  it('torchLost only ends PURGE_ROOM defeat when the last living torch dies', () => {
     const rng3 = createRng(3);
     const base = startMission(
       createInitialState(0),
@@ -117,34 +117,34 @@ describe('squad composition, constraints and random generator', () => {
       undefined,
       undefined,
       undefined,
-      { Z: 'HEAVY_FLAMER', D: 'HEAVY_FLAMER' },
+      { Z: 'TORCH_PURGER', D: 'TORCH_PURGER' },
     ).state;
-    const zael = { ...base.marines[1], alive: false };
-    const withOneFlamerLeft = {
+    const zora = { ...base.salvagers[1], alive: false };
+    const withOneTorchLeft = {
       ...base,
-      marines: base.marines.map((m) => (m.id === zael.id ? zael : m)),
+      salvagers: base.salvagers.map((m) => (m.id === zora.id ? zora : m)),
     };
-    const stillPlaying = evaluateEndConditions(withOneFlamerLeft, {
-      type: 'MARINE_DEATH',
-      marine: zael,
+    const stillPlaying = evaluateEndConditions(withOneTorchLeft, {
+      type: 'SALVAGER_DEATH',
+      salvager: zora,
     });
     expect(stillPlaying.phase).not.toBe('GAMEOVER');
 
-    const deino = { ...withOneFlamerLeft.marines[3], alive: false };
-    const noFlamerLeft = {
-      ...withOneFlamerLeft,
-      marines: withOneFlamerLeft.marines.map((m) => (m.id === deino.id ? deino : m)),
+    const dax = { ...withOneTorchLeft.salvagers[3], alive: false };
+    const noTorchLeft = {
+      ...withOneTorchLeft,
+      salvagers: withOneTorchLeft.salvagers.map((m) => (m.id === dax.id ? dax : m)),
     };
-    const lost = evaluateEndConditions(noFlamerLeft, {
-      type: 'MARINE_DEATH',
-      marine: deino,
+    const lost = evaluateEndConditions(noTorchLeft, {
+      type: 'SALVAGER_DEATH',
+      salvager: dax,
     });
     expect(lost.phase).toBe('GAMEOVER');
     expect(lost.gameOver?.victory).toBe(false);
   });
 
   it('parses valid saved loadout maps and ignores corrupted values', () => {
-    expect(parseSquadLoadoutConfig({ L: 'LIBRARIAN', Z: 'BOGUS' })).toEqual({ L: 'LIBRARIAN' });
+    expect(parseSquadLoadoutConfig({ L: 'CEM_OPERATOR', Z: 'BOGUS' })).toEqual({ L: 'CEM_OPERATOR' });
     expect(parseSquadLoadoutConfig({ Z: 'UNKNOWN' })).toBeNull();
     expect(resolveSquadTemplates(MISSIONS[1], null).length).toBe(5);
   });

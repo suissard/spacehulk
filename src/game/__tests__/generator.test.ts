@@ -79,20 +79,20 @@ describe('procedural mission generator (PRNG, invariants 1..200, difficulty curv
     expect(seenHashes.size).toBe(200);
   });
 
-  it('enforces a safe starting deployment where no enemy can reach or see Marines on turn 1', () => {
+  it('enforces a safe starting deployment where no enemy can reach or see Salvagers on turn 1', () => {
     for (const seed of [1, 2, 3, 5, 10, 20, 50, 100]) {
       const mission = generateMission(seed);
       const init = createInitialState(0, mission);
       const started = startMission(init, 0, true, { rng: () => 0.5 }, mission).state;
 
-      // Aucun Genestealer révélé au tour 1 (aucun blip en LdV au déploiement)
-      expect(started.stealers.filter((s) => s.alive)).toHaveLength(0);
+      // Aucun Sporulé révélé au tour 1 (aucun écho en LdV au déploiement)
+      expect(started.spored.filter((s) => s.alive)).toHaveLength(0);
       expect(started.blips.filter((b) => b.alive).length).toBe(mission.initialBlips.length);
 
-      // Distance BFS exacte depuis tous les Marines > 6 PA (portée max d'un tour Xenos)
+      // Distance BFS exacte depuis tous les Ferrailleurs > 6 PA (portée max d'un tour Sporulé)
       const bfs = computeBfsDistances(
         started.grid,
-        started.marines.map((m) => ({ x: m.x, y: m.y })),
+        started.salvagers.map((m) => ({ x: m.x, y: m.y })),
       );
       for (const b of started.blips) {
         const dist = bfs.get(`${b.x},${b.y}`);
@@ -114,7 +114,7 @@ describe('procedural mission generator (PRNG, invariants 1..200, difficulty curv
       expect(p.minSpawnDistance).toBeLessThanOrEqual(11);
       expect(p.initialBlipCount).toBeLessThanOrEqual(DIFFICULTY_BOUNDS.MAX_INITIAL_BLIPS);
       expect(p.entryPointCount).toBeLessThanOrEqual(DIFFICULTY_BOUNDS.MAX_ENTRY_POINTS);
-      expect(p.maxActiveStealers).toBeLessThanOrEqual(DIFFICULTY_BOUNDS.MAX_ACTIVE_STEALERS);
+      expect(p.maxActiveSpored).toBeLessThanOrEqual(DIFFICULTY_BOUNDS.MAX_ACTIVE_SPORED);
       expect(p.reinforcePerTurn).toBeLessThanOrEqual(DIFFICULTY_BOUNDS.MAX_REINFORCE_PER_TURN);
       prevBudget = p.difficultyBudget;
       prevMinSpawnDist = p.minSpawnDistance;
@@ -144,8 +144,8 @@ describe('procedural mission generator (PRNG, invariants 1..200, difficulty curv
         mission,
       ).state;
 
-      expect(state.phase).toBe('MARINES');
-      expect(state.marines).toHaveLength(5);
+      expect(state.phase).toBe('SALVAGERS');
+      expect(state.salvagers).toHaveLength(5);
       expect(state.entryPoints.length).toBeGreaterThanOrEqual(2);
       expect(Object.keys(state.doors).length).toBeGreaterThanOrEqual(3);
     }
@@ -155,11 +155,11 @@ describe('procedural mission generator (PRNG, invariants 1..200, difficulty curv
     const validMission = generateMission(7);
     const profile = computeDifficultyProfile(7);
 
-    // 1. Blip initial trop proche du déploiement -> rejeté
-    const marine0 = validMission.marines[0];
+    // 1. Écho initial trop proche du déploiement -> rejeté
+    const salvager0 = validMission.salvagers[0];
     const tooClose = {
       ...validMission,
-      initialBlips: [{ x: marine0.x, y: marine0.y }],
+      initialBlips: [{ x: salvager0.x, y: salvager0.y }],
     };
     const resClose = validateGeneratedMission(tooClose, profile);
     expect(resClose.valid).toBe(false);

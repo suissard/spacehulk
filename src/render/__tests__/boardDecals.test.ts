@@ -17,21 +17,21 @@ describe('procedural board decals (determinism, readability bounds, intensity sc
       missionIndex: 11,
       grid: board.grid,
       doors: board.doors,
-      catPos: board.catPos,
+      blackBoxPos: board.blackBoxPos,
     });
     const second = generateBoardDecals({
       mission,
       missionIndex: 11,
       grid: board.grid,
       doors: board.doors,
-      catPos: board.catPos,
+      blackBoxPos: board.blackBoxPos,
     });
 
     expect(first).toEqual(second);
     expect(first.length).toBeGreaterThan(0);
   });
 
-  it('respects opacity, density, and exclusion rules (no wall, entry, CAT, or double-door tiles)', () => {
+  it('respects opacity, density, and exclusion rules (no wall, entry, Black Box, or double-door tiles)', () => {
     for (const seed of [1, 5, 20, 50]) {
       const mission = generateMission(seed);
       const board = buildBoardFromMission(mission);
@@ -40,7 +40,7 @@ describe('procedural board decals (determinism, readability bounds, intensity sc
         missionIndex: seed - 1,
         grid: board.grid,
         doors: board.doors,
-        catPos: board.catPos,
+        blackBoxPos: board.blackBoxPos,
       });
 
       let walkable = 0;
@@ -62,8 +62,8 @@ describe('procedural board decals (determinism, readability bounds, intensity sc
         const tile = board.grid[d.y][d.x];
         expect(tile).not.toBe(0);
         expect(tile).not.toBe(5);
-        if (board.catPos) {
-          expect(d.x === board.catPos.x && d.y === board.catPos.y).toBe(false);
+        if (board.blackBoxPos) {
+          expect(d.x === board.blackBoxPos.x && d.y === board.blackBoxPos.y).toBe(false);
         }
 
         // Opacité faible garantie

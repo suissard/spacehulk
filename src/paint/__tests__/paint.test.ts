@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import REAL_TERMINATOR_SVG from '../../../public/sprites/terminator.svg?raw';
+import REAL_SALVAGER_SVG from '../../../public/sprites/salvager.svg?raw';
 import {
-  CHAPTER_PRESETS,
+  CONSORTIUM_PRESETS,
   createDefaultPalette,
-  DEFAULT_BLOOD_ANGELS_PALETTE,
+  DEFAULT_SALVAGE_PALETTE,
   hashPalette,
   isDefaultPalette,
   isValidHexColor,
@@ -14,16 +14,16 @@ import {
 import {
   createDefaultSquadPaintConfig,
   loadSquadPaintConfig,
-  MAX_TERMINATOR_NAME_LENGTH,
+  MAX_SALVAGER_NAME_LENGTH,
   PAINT_STORAGE_KEY,
   parseSquadPaintConfig,
-  sanitizeTerminatorName,
+  sanitizeSalvagerName,
   saveSquadPaintConfig,
 } from '../storage';
-import { recolorTerminatorSvg } from '../svgRecolor';
-import { composeTerminatorSvg, getMarineLoadoutId } from '../terminatorSvg';
+import { recolorSalvagerSvg } from '../svgRecolor';
+import { composeSalvagerSvg, getSalvagerLoadoutId } from '../salvagerSvg';
 import { LOADOUT_ORDER } from '../../game/squad';
-import { makeTerminatorLoadoutVariantKey } from '../../render/sprites';
+import { makeSalvagerLoadoutVariantKey } from '../../render/sprites';
 
 function countTag(svg: string, tagName: string): number {
   const re = new RegExp(`<${tagName}\\b`, 'g');
@@ -48,15 +48,15 @@ describe('paint palette validation and hashing', () => {
     });
     expect(merged.tronc).toBe('#112233');
     expect(merged.casque).toBe('#abcdef');
-    expect(merged.yeux).toBe(DEFAULT_BLOOD_ANGELS_PALETTE.yeux);
-    expect(merged.contours).toBe(DEFAULT_BLOOD_ANGELS_PALETTE.contours);
-    expect(merged.ornements).toBe(DEFAULT_BLOOD_ANGELS_PALETTE.ornements);
+    expect(merged.yeux).toBe(DEFAULT_SALVAGE_PALETTE.yeux);
+    expect(merged.contours).toBe(DEFAULT_SALVAGE_PALETTE.contours);
+    expect(merged.ornements).toBe(DEFAULT_SALVAGE_PALETTE.ornements);
   });
 
   it('produces identical hash for identical palettes and distinct hashes for different palettes', () => {
     const p1 = createDefaultPalette();
     const p2 = mergePaletteWithDefaults({
-      tronc: '#B91212', // casse différente mais même couleur
+      tronc: DEFAULT_SALVAGE_PALETTE.tronc.toUpperCase(), // casse différente mais même couleur
     });
     expect(hashPalette(p1)).toBe(hashPalette(p2));
     expect(isDefaultPalette(p1)).toBe(true);
@@ -65,13 +65,13 @@ describe('paint palette validation and hashing', () => {
     expect(hashPalette(p3)).not.toBe(hashPalette(p1));
     expect(isDefaultPalette(p3)).toBe(false);
 
-    // Tous les préréglages de chapitre ont des empreintes distinctes
-    const presetHashes = new Set(CHAPTER_PRESETS.map((preset) => hashPalette(preset.palette)));
-    expect(presetHashes.size).toBe(CHAPTER_PRESETS.length);
+    // Tous les préréglages de consortium ont des empreintes distinctes
+    const presetHashes = new Set(CONSORTIUM_PRESETS.map((preset) => hashPalette(preset.palette)));
+    expect(presetHashes.size).toBe(CONSORTIUM_PRESETS.length);
   });
 });
 
-describe('SVG palette substitution on terminator.svg', () => {
+describe('SVG palette substitution on salvager.svg', () => {
   it('replaces all palette variables, leaves zero unresolved var(--couleur-, and preserves SVG geometry', () => {
     // Palette unique avec 19 couleurs distinctes pour vérifier l'absence de collisions de noms
     const distinctPalette = PAINT_SLOTS.reduce((acc, def, idx) => {
@@ -80,7 +80,7 @@ describe('SVG palette substitution on terminator.svg', () => {
       return acc;
     }, {} as PaintPalette);
 
-    const produced = recolorTerminatorSvg(REAL_TERMINATOR_SVG, distinctPalette);
+    const produced = recolorSalvagerSvg(REAL_SALVAGER_SVG, distinctPalette);
 
     // Aucune variable CSS --couleur- non résolue ne doit subsister
     expect(produced).not.toContain('var(--couleur-');
@@ -100,11 +100,11 @@ describe('SVG palette substitution on terminator.svg', () => {
     expect(produced).toContain(`fill="${distinctPalette.yeuxReflet}"`);
 
     // Le reste du document SVG est intact (nombre de balises géométriques inchangé)
-    expect(countTag(produced, 'path')).toBe(countTag(REAL_TERMINATOR_SVG, 'path'));
-    expect(countTag(produced, 'use')).toBe(countTag(REAL_TERMINATOR_SVG, 'use'));
-    expect(countTag(produced, 'rect')).toBe(countTag(REAL_TERMINATOR_SVG, 'rect'));
-    expect(countTag(produced, 'circle')).toBe(countTag(REAL_TERMINATOR_SVG, 'circle'));
-    expect(countTag(produced, 'filter')).toBe(countTag(REAL_TERMINATOR_SVG, 'filter'));
+    expect(countTag(produced, 'path')).toBe(countTag(REAL_SALVAGER_SVG, 'path'));
+    expect(countTag(produced, 'use')).toBe(countTag(REAL_SALVAGER_SVG, 'use'));
+    expect(countTag(produced, 'rect')).toBe(countTag(REAL_SALVAGER_SVG, 'rect'));
+    expect(countTag(produced, 'circle')).toBe(countTag(REAL_SALVAGER_SVG, 'circle'));
+    expect(countTag(produced, 'filter')).toBe(countTag(REAL_SALVAGER_SVG, 'filter'));
   });
 });
 
@@ -119,13 +119,13 @@ describe('paint configuration localStorage persistence', () => {
     };
 
     const config = createDefaultSquadPaintConfig();
-    config.terminators.L = {
-      name: 'Frère Dante',
-      palette: { ...CHAPTER_PRESETS[1].palette },
+    config.salvagers.L = {
+      name: 'Chef Danto',
+      palette: { ...CONSORTIUM_PRESETS[1].palette },
     };
-    config.terminators.Z = {
-      name: 'Pyromancien Ignis',
-      palette: { ...CHAPTER_PRESETS[3].palette },
+    config.salvagers.Z = {
+      name: 'Soudeur Ignis',
+      palette: { ...CONSORTIUM_PRESETS[3].palette },
     };
 
     expect(saveSquadPaintConfig(config, storage)).toBe(true);
@@ -140,7 +140,7 @@ describe('paint configuration localStorage persistence', () => {
     expect(parseSquadPaintConfig(null)).toEqual(defaults);
     expect(parseSquadPaintConfig('{not-valid-json')).toEqual(defaults);
     expect(parseSquadPaintConfig('[]')).toEqual(defaults);
-    expect(parseSquadPaintConfig(JSON.stringify({ version: 99, terminators: {} }))).toEqual(
+    expect(parseSquadPaintConfig(JSON.stringify({ version: 99, salvagers: {} }))).toEqual(
       defaults,
     );
 
@@ -159,7 +159,7 @@ describe('paint configuration localStorage persistence', () => {
   it('merges partial palettes with defaults and falls back to default name on empty or control-only names', () => {
     const partialRaw = JSON.stringify({
       version: 1,
-      terminators: {
+      salvagers: {
         L: {
           name: '   ',
           palette: {
@@ -168,7 +168,7 @@ describe('paint configuration localStorage persistence', () => {
           },
         },
         Z: {
-          name: '\u0000\u0007  Frère\t\nVulcanus   ExtraLongNameBeyond24Chars  ',
+          name: '\u0000\u0007  Chef\t\nVulcanus   ExtraLongNameBeyond24Chars  ',
           palette: {
             armeGaucheEnergie: '#FF8800',
           },
@@ -177,68 +177,66 @@ describe('paint configuration localStorage persistence', () => {
     });
 
     const parsed = parseSquadPaintConfig(partialRaw);
-    expect(parsed.terminators.L.name).toBe('Sgt. Lorenzo');
-    expect(parsed.terminators.L.palette.tronc).toBe('#123456');
-    expect(parsed.terminators.L.palette.casque).toBe(DEFAULT_BLOOD_ANGELS_PALETTE.casque);
-    expect(parsed.terminators.L.palette.ornements).toBe(DEFAULT_BLOOD_ANGELS_PALETTE.ornements);
+    expect(parsed.salvagers.L.name).toBe('Chef Lask');
+    expect(parsed.salvagers.L.palette.tronc).toBe('#123456');
+    expect(parsed.salvagers.L.palette.casque).toBe(DEFAULT_SALVAGE_PALETTE.casque);
+    expect(parsed.salvagers.L.palette.ornements).toBe(DEFAULT_SALVAGE_PALETTE.ornements);
 
-    expect(parsed.terminators.Z.name.length).toBeLessThanOrEqual(MAX_TERMINATOR_NAME_LENGTH);
-    expect(parsed.terminators.Z.name).toBe('Frère Vulcanus ExtraLong');
-    expect(parsed.terminators.Z.palette.armeGaucheEnergie).toBe('#ff8800');
-    expect(parsed.terminators.Z.palette.tronc).toBe(DEFAULT_BLOOD_ANGELS_PALETTE.tronc);
+    expect(parsed.salvagers.Z.name.length).toBeLessThanOrEqual(MAX_SALVAGER_NAME_LENGTH);
+    expect(parsed.salvagers.Z.name).toBe('Chef Vulcanus ExtraLongN');
+    expect(parsed.salvagers.Z.palette.armeGaucheEnergie).toBe('#ff8800');
+    expect(parsed.salvagers.Z.palette.tronc).toBe(DEFAULT_SALVAGE_PALETTE.tronc);
 
-    // Terminators absents du JSON sont complétés par défaut
-    expect(parsed.terminators.G.name).toBe('Frère Goriel');
-    expect(parsed.terminators.D.name).toBe('Frère Deino');
-    expect(parsed.terminators.N.name).toBe('Frère Noctis');
+    // Ferrailleurs absents du JSON sont complétés par défaut
+    expect(parsed.salvagers.G.name).toBe('Gordo');
+    expect(parsed.salvagers.D.name).toBe('Dax');
+    expect(parsed.salvagers.N.name).toBe('Nori');
 
-    expect(sanitizeTerminatorName('', 'Sgt. Lorenzo')).toBe('Sgt. Lorenzo');
-    expect(sanitizeTerminatorName('\u0001\u001f', 'Frère Zael')).toBe('Frère Zael');
+    expect(sanitizeSalvagerName('', 'Chef Lask')).toBe('Chef Lask');
+    expect(sanitizeSalvagerName('\u0001\u001f', 'Zora')).toBe('Zora');
   });
 });
 
-describe('sliced Terminator SVG composition & Space Marine chapters', () => {
-  it('offers extended Space Marine chapters with authentic Deathwing bone-white Dark Angels armor', () => {
-    expect(CHAPTER_PRESETS.length).toBeGreaterThanOrEqual(10);
-    const deathwing = CHAPTER_PRESETS.find((c) => c.id === 'deathwing');
-    expect(deathwing).toBeDefined();
-    expect(deathwing!.name).toContain('Deathwing');
-    expect(deathwing!.palette.tronc).toBe('#e5dcc5');
-    expect(deathwing!.palette.bordureEpauliereDroite).toBe('#14532d');
+describe('sliced Salvager SVG composition & 2300 consortiums', () => {
+  it('offers extended consortium presets with distinct palettes', () => {
+    expect(CONSORTIUM_PRESETS.length).toBeGreaterThanOrEqual(10);
+    const orbital = CONSORTIUM_PRESETS.find((c) => c.id === 'acier-orbital');
+    expect(orbital).toBeDefined();
+    expect(orbital!.palette.tronc).toMatch(/^#[0-9a-f]{6}$/);
   });
 
-  it('assembles distinct valid SVGs with zero unresolved CSS color vars across all 8 loadouts', () => {
-    const deathwing = CHAPTER_PRESETS.find((c) => c.id === 'deathwing')!.palette;
+  it('assembles distinct valid SVGs with zero unresolved CSS color vars across all loadouts', () => {
+    const orbital = CONSORTIUM_PRESETS.find((c) => c.id === 'acier-orbital')!.palette;
     const svgs = new Set<string>();
 
     for (const loadoutId of LOADOUT_ORDER) {
-      const svg = composeTerminatorSvg(loadoutId, deathwing);
+      const svg = composeSalvagerSvg(loadoutId, orbital);
       expect(svg).toContain('<svg');
       expect(svg).toContain('</svg>');
       expect(svg).not.toContain('var(--couleur-');
       expect(svg).not.toContain('<!-- SLOT:');
-      expect(svg).toContain(deathwing.tronc);
+      expect(svg).toContain(orbital.tronc);
       svgs.add(svg);
     }
 
     expect(svgs.size).toBe(LOADOUT_ORDER.length);
   });
 
-  it('derives loadout IDs and unique sprite cache keys per loadout + chapter palette', () => {
+  it('derives loadout IDs and unique sprite cache keys per loadout + consortium palette', () => {
     expect(
-      getMarineLoadoutId({ role: 'LIBRARIAN', isFlamer: false, ranged: 'STORM_BOLTER', melee: 'FORCE_AXE' }),
-    ).toBe('LIBRARIAN');
+      getSalvagerLoadoutId({ role: 'CEM_OP', isTorch: false, ranged: 'HEAVY_RIVETER', melee: 'CEM_PIKE' }),
+    ).toBe('CEM_OPERATOR');
     expect(
-      getMarineLoadoutId({ role: 'FLAMER', isFlamer: true, ranged: 'HEAVY_FLAMER', melee: 'POWER_FIST' }),
-    ).toBe('HEAVY_FLAMER');
+      getSalvagerLoadoutId({ role: 'TORCH', isTorch: true, ranged: 'TORCH_PURGER', melee: 'HYDRAULIC_CLAW' }),
+    ).toBe('TORCH_PURGER');
     expect(
-      getMarineLoadoutId({ role: 'HAMMER', isFlamer: false, ranged: null, melee: 'THUNDER_HAMMER' }),
-    ).toBe('THUNDER_HAMMER');
+      getSalvagerLoadoutId({ role: 'RAM', isTorch: false, ranged: null, melee: 'PNEUMATIC_RAM' }),
+    ).toBe('RAM_SHIELD');
 
-    const baKey = makeTerminatorLoadoutVariantKey('HEAVY_FLAMER', DEFAULT_BLOOD_ANGELS_PALETTE);
-    const dwPalette = CHAPTER_PRESETS.find((c) => c.id === 'deathwing')!.palette;
-    const dwKey = makeTerminatorLoadoutVariantKey('HEAVY_FLAMER', dwPalette);
-    const acKey = makeTerminatorLoadoutVariantKey('ASSAULT_CANNON', dwPalette);
-    expect(new Set([baKey, dwKey, acKey]).size).toBe(3);
+    const rustKey = makeSalvagerLoadoutVariantKey('TORCH_PURGER', DEFAULT_SALVAGE_PALETTE);
+    const orbitalPalette = CONSORTIUM_PRESETS.find((c) => c.id === 'acier-orbital')!.palette;
+    const orbitalKey = makeSalvagerLoadoutVariantKey('TORCH_PURGER', orbitalPalette);
+    const acKey = makeSalvagerLoadoutVariantKey('ROTARY_AUTOCANNON', orbitalPalette);
+    expect(new Set([rustKey, orbitalKey, acKey]).size).toBe(3);
   });
 });

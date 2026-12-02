@@ -8,7 +8,11 @@ import {
   resolveUnitPreset,
 } from '../../game/catalog';
 import { dirToAngle } from '../../game/board';
-import { CHAPTER_PRESETS, DEFAULT_BLOOD_ANGELS_PALETTE, hashPalette } from '../../paint/palette';
+import {
+  CONSORTIUM_PRESETS,
+  DEFAULT_SALVAGE_PALETTE,
+  hashPalette,
+} from '../../paint/palette';
 import { drawComposedUnit } from '../drawUnits';
 import {
   MAX_COMPOSED_FRAME_CACHE_ENTRIES,
@@ -47,37 +51,37 @@ function makeMockCtx() {
 describe('layered unit composition & per-angle cache keys', () => {
   it('produces deterministic, collision-free cache keys for (bodyId, weapons, palette, angle)', () => {
     const k0 = makeUnitCompositionCacheKey({
-      bodyId: 'terminator_indomitus',
-      rightWeaponId: 'storm_bolter',
-      leftWeaponId: 'power_fist',
+      bodyId: 'exo_rig_heavy',
+      rightWeaponId: 'heavy_riveter',
+      leftWeaponId: 'hydraulic_claw',
       paletteHash: 'aabbcc',
       angleIndex: 0,
     });
     const k1 = makeUnitCompositionCacheKey({
-      bodyId: 'terminator_indomitus',
-      rightWeaponId: 'storm_bolter',
-      leftWeaponId: 'power_fist',
+      bodyId: 'exo_rig_heavy',
+      rightWeaponId: 'heavy_riveter',
+      leftWeaponId: 'hydraulic_claw',
       paletteHash: 'aabbcc',
       angleIndex: 1,
     });
     const kWeaponDiff = makeUnitCompositionCacheKey({
-      bodyId: 'terminator_indomitus',
-      rightWeaponId: 'heavy_flamer',
-      leftWeaponId: 'power_fist',
+      bodyId: 'exo_rig_heavy',
+      rightWeaponId: 'torch_purger',
+      leftWeaponId: 'hydraulic_claw',
       paletteHash: 'aabbcc',
       angleIndex: 0,
     });
     const kBodyDiff = makeUnitCompositionCacheKey({
-      bodyId: 'veteran_scout',
-      rightWeaponId: 'storm_bolter',
-      leftWeaponId: 'power_sword',
+      bodyId: 'salvager_scout',
+      rightWeaponId: 'heavy_riveter',
+      leftWeaponId: 'plasma_cutter',
       paletteHash: 'aabbcc',
       angleIndex: 0,
     });
     const kPalDiff = makeUnitCompositionCacheKey({
-      bodyId: 'terminator_indomitus',
-      rightWeaponId: 'storm_bolter',
-      leftWeaponId: 'power_fist',
+      bodyId: 'exo_rig_heavy',
+      rightWeaponId: 'heavy_riveter',
+      leftWeaponId: 'hydraulic_claw',
       paletteHash: '112233',
       angleIndex: 0,
     });
@@ -87,9 +91,9 @@ describe('layered unit composition & per-angle cache keys', () => {
     // Normalisation d'angle hors bornes (4 -> 0, -1 -> 3)
     expect(
       makeUnitCompositionCacheKey({
-        bodyId: 'terminator_indomitus',
-        rightWeaponId: 'storm_bolter',
-        leftWeaponId: 'power_fist',
+        bodyId: 'exo_rig_heavy',
+        rightWeaponId: 'heavy_riveter',
+        leftWeaponId: 'hydraulic_claw',
         paletteHash: 'aabbcc',
         angleIndex: 4,
       }),
@@ -97,12 +101,12 @@ describe('layered unit composition & per-angle cache keys', () => {
 
     // Pré-calcul des 4 clés d'orientation
     const keys = makeUnitCompositionAngleKeys(
-      resolveLoadoutToUnitSpec('SERGEANT_SWORD'),
-      DEFAULT_BLOOD_ANGELS_PALETTE,
+      resolveLoadoutToUnitSpec('FOREMAN_CUTTER'),
+      DEFAULT_SALVAGE_PALETTE,
     );
     expect(keys).toHaveLength(4);
     expect(new Set(keys).size).toBe(4);
-    expect(keys[0]).toContain(hashPalette(DEFAULT_BLOOD_ANGELS_PALETTE));
+    expect(keys[0]).toContain(hashPalette(DEFAULT_SALVAGE_PALETTE));
   });
 
   it('enforces bounded LRU eviction for per-angle composed frames', () => {
@@ -121,31 +125,31 @@ describe('layered unit composition & per-angle cache keys', () => {
   });
 
   it('computes rigid anchor alignment transforms without deforming the body', () => {
-    const term = BODY_CATALOG.terminator_indomitus;
-    const bolter = EQUIPMENT_CATALOG.storm_bolter;
-    const identity = computeAnchoredLayerTransform(term.anchors.right, bolter.anchorPoint);
+    const heavyRig = BODY_CATALOG.exo_rig_heavy;
+    const riveter = EQUIPMENT_CATALOG.heavy_riveter;
+    const identity = computeAnchoredLayerTransform(heavyRig.anchors.right, riveter.anchorPoint);
     expect(identity.isIdentity).toBe(true);
     expect(identity.svgTransformAttr).toBeNull();
 
-    // Monter le storm_bolter (ancré sur Terminator) sur le corps Scout translate vers la main du Scout
-    const scout = BODY_CATALOG.veteran_scout;
-    const shifted = computeAnchoredLayerTransform(scout.anchors.right, bolter.anchorPoint);
+    // Monter heavy_riveter (ancré sur exo_rig_heavy) sur salvager_scout translate vers la main du scout
+    const scout = BODY_CATALOG.salvager_scout;
+    const shifted = computeAnchoredLayerTransform(scout.anchors.right, riveter.anchorPoint);
     expect(shifted.isIdentity).toBe(false);
-    expect(shifted.dx).toBeCloseTo((scout.anchors.right.x - bolter.anchorPoint.x) * 400);
-    expect(shifted.dy).toBeCloseTo((scout.anchors.right.y - bolter.anchorPoint.y) * 400);
+    expect(shifted.dx).toBeCloseTo((scout.anchors.right.x - riveter.anchorPoint.x) * 400);
+    expect(shifted.dy).toBeCloseTo((scout.anchors.right.y - riveter.anchorPoint.y) * 400);
     expect(shifted.svgTransformAttr).toContain('translate(');
   });
 
   it('assembles valid SVGs for all 4 body archetypes and draws vector fallback when SVG is missing', () => {
-    const deathwing = CHAPTER_PRESETS.find((c) => c.id === 'deathwing')!.palette;
-    for (const presetId of ['terminator_sergeant', 'scout_recon', 'genestealer', 'broodlord']) {
+    const orbital = CONSORTIUM_PRESETS.find((c) => c.id === 'acier-orbital')!.palette;
+    for (const presetId of ['salvager_foreman', 'scout_recon', 'spored', 'mycelium_mother']) {
       const comp = resolveUnitPreset(presetId);
       expect(comp.ok).toBe(true);
-      const isImperium = presetId.startsWith('terminator') || presetId === 'scout_recon';
-      const svg = composeUnitSvg(comp, isImperium ? deathwing : null);
+      const isSalvager = presetId.startsWith('salvager') || presetId === 'scout_recon';
+      const svg = composeUnitSvg(comp, isSalvager ? orbital : null);
       expect(svg).toContain('<svg');
       expect(svg).toContain('</svg>');
-      if (isImperium) {
+      if (isSalvager) {
         expect(svg).not.toContain('var(--couleur-');
       }
       expect(svg).not.toContain('<!-- SLOT:');
@@ -153,9 +157,9 @@ describe('layered unit composition & per-angle cache keys', () => {
 
     // Fallback vectoriel lorsque le SVG du corps ET le SVG de l'arme manquent
     const comp = composeUnitSpec({
-      bodyId: 'veteran_scout',
+      bodyId: 'salvager_scout',
       roleId: 'TEST_FALLBACK',
-      equipment: { right: 'bolt_carbine', left: 'combat_blade' },
+      equipment: { right: 'rivet_carbine', left: 'utility_blade' },
     });
     expect(comp.ok).toBe(true);
     if (comp.ok) {
@@ -168,10 +172,10 @@ describe('layered unit composition & per-angle cache keys', () => {
           left: comp.equipment.left ? { ...comp.equipment.left, svgAsset: null } : null,
         },
       };
-      const fallbackSvg = composeUnitSvg(missingSvgComp, deathwing);
-      expect(fallbackSvg).toContain('id="fallback-body-veteran_scout"');
-      expect(fallbackSvg).toContain('id="fallback-bolt_carbine"');
-      expect(fallbackSvg).toContain('id="fallback-combat_blade"');
+      const fallbackSvg = composeUnitSvg(missingSvgComp, orbital);
+      expect(fallbackSvg).toContain('id="fallback-body-salvager_scout"');
+      expect(fallbackSvg).toContain('id="fallback-rivet_carbine"');
+      expect(fallbackSvg).toContain('id="fallback-utility_blade"');
       expect(fallbackSvg).not.toContain('var(--couleur-');
     }
   });
@@ -256,9 +260,9 @@ describe('layered unit composition & per-angle cache keys', () => {
       equipmentMarkers: string[];
     }> = [
       {
-        presetId: 'terminator_sergeant',
-        bodyMarker: 'id="terminator"',
-        equipmentMarkers: ['id="arme-droite"', 'id="arme-gauche"', 'id="role-sergeant"'],
+        presetId: 'salvager_foreman',
+        bodyMarker: 'id="salvager"',
+        equipmentMarkers: ['id="arme-droite"', 'id="arme-gauche"', 'id="role-foreman"'],
       },
       {
         presetId: 'scout_recon',
@@ -266,13 +270,13 @@ describe('layered unit composition & per-angle cache keys', () => {
         equipmentMarkers: ['id="arme-droite"', 'id="arme-gauche"'],
       },
       {
-        presetId: 'genestealer',
-        bodyMarker: 'id="genestealer"',
+        presetId: 'spored',
+        bodyMarker: 'id="spored"',
         equipmentMarkers: [],
       },
       {
-        presetId: 'broodlord',
-        bodyMarker: 'id="broodlord-body"',
+        presetId: 'mycelium_mother',
+        bodyMarker: 'id="mycelium-mother-body"',
         equipmentMarkers: ['id="arme-droite"', 'id="arme-gauche"'],
       },
     ];
@@ -282,8 +286,8 @@ describe('layered unit composition & per-angle cache keys', () => {
       expect(comp.ok).toBe(true);
       const svg = composeUnitSvg(
         comp,
-        c.presetId === 'terminator_sergeant' || c.presetId === 'scout_recon'
-          ? DEFAULT_BLOOD_ANGELS_PALETTE
+        c.presetId === 'salvager_foreman' || c.presetId === 'scout_recon'
+          ? DEFAULT_SALVAGE_PALETTE
           : null,
       );
       const { ids } = assertValidXmlSvg(svg);
@@ -312,7 +316,7 @@ describe('layered unit composition & per-angle cache keys', () => {
     expect(scoped).toContain('fill="url(#metal-acier)"');
 
     // Vérification bout-en-bout via composeUnitSvg avec deux armes ayant des ids en conflit
-    const baseComp = resolveUnitPreset('terminator_tactical');
+    const baseComp = resolveUnitPreset('salvager_riveter');
     expect(baseComp.ok).toBe(true);
     if (baseComp.ok && baseComp.equipment.right && baseComp.equipment.left) {
       const collidingComp = {
@@ -331,7 +335,7 @@ describe('layered unit composition & per-angle cache keys', () => {
           },
         },
       };
-      const assembled = composeUnitSvg(collidingComp, DEFAULT_BLOOD_ANGELS_PALETTE);
+      const assembled = composeUnitSvg(collidingComp, DEFAULT_SALVAGE_PALETTE);
       const ids = Array.from(assembled.matchAll(/\bid="([^"]+)"/g), (m) => m[1]);
       expect(new Set(ids).size).toBe(ids.length);
       expect(assembled).toContain('id="slot-right-geo-casque"');
@@ -341,7 +345,7 @@ describe('layered unit composition & per-angle cache keys', () => {
   });
 
   it('falls back to procedural vector equipment when an equipment SVG is malformed', () => {
-    const baseComp = resolveUnitPreset('terminator_tactical');
+    const baseComp = resolveUnitPreset('salvager_riveter');
     expect(baseComp.ok).toBe(true);
     if (baseComp.ok && baseComp.equipment.right) {
       const brokenComp = {
@@ -354,8 +358,8 @@ describe('layered unit composition & per-angle cache keys', () => {
           },
         },
       };
-      const assembled = composeUnitSvg(brokenComp, DEFAULT_BLOOD_ANGELS_PALETTE);
-      expect(assembled).toContain('id="fallback-storm_bolter"');
+      const assembled = composeUnitSvg(brokenComp, DEFAULT_SALVAGE_PALETTE);
+      expect(assembled).toContain('id="fallback-heavy_riveter"');
       expect(assembled).toContain('</svg>');
     }
   });

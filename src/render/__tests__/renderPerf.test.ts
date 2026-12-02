@@ -34,7 +34,7 @@ describe('render performance helpers (M5)', () => {
     ]);
   });
 
-  it('memoizes hovered stealer reach and invalidates on state change', () => {
+  it('memoizes hovered spored reach and invalidates on state change', () => {
     clearStaticBoardCache();
     const base = applyGameAction(createInitialState(0), {
       type: 'START_MISSION',
@@ -43,17 +43,17 @@ describe('render performance helpers (M5)', () => {
       seed: 1,
     }).state;
 
-    const stealer = { id: 's1', x: 6, y: 8, dir: 3 as const, ap: 6, actedThisTurn: false, alive: true };
-    const state1: GameState = { ...base, stealers: [stealer] };
+    const spored = { id: 's1', x: 6, y: 8, dir: 3 as const, ap: 6, actedThisTurn: false, alive: true };
+    const state1: GameState = { ...base, spored: [spored] };
 
-    const r1 = getMemoizedHoverReach(state1, stealer);
-    const r2 = getMemoizedHoverReach(state1, stealer);
+    const r1 = getMemoizedHoverReach(state1, spored);
+    const r2 = getMemoizedHoverReach(state1, spored);
     expect(r2).toBe(r1);
     expect(r1.tiles.length).toBeGreaterThan(0);
 
     // Changement de référence sur `doors` → recalcule
     const state2: GameState = { ...state1, doors: { ...state1.doors } };
-    const r3 = getMemoizedHoverReach(state2, stealer);
+    const r3 = getMemoizedHoverReach(state2, spored);
     expect(r3).not.toBe(r1);
   });
 });

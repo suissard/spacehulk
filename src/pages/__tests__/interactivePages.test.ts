@@ -24,47 +24,48 @@ function renderPage(route: string): string {
 describe('pages interactives : contrôles, textes critiques et accessibilité (M9/M11)', () => {
   it('HomePage affiche le déploiement rapide, les 4 indicateurs et les 5 cartes de navigation', () => {
     const html = renderPage(ROUTES.home);
-    expect(html).toContain('Prochaine mission');
+    expect(html).toContain('Prochain contrat');
     expect(html).toContain('JOUER');
-    expect(html).toContain('Tutoriel');
+    expect(html).toContain('Briefing');
     expect(html).toContain('Rôles débloqués');
-    expect(html).toContain('Missions réussies');
-    expect(html).toContain('Sceaux de Pureté');
-    expect(html).toContain('Boutique');
-    expect(html).toContain('Escouade');
+    expect(html).toContain('Contrats remplis');
+    expect(html).toContain('Crédits de Salvage');
+    expect(html).toContain('Comptoir');
+    expect(html).toContain('Équipe');
     // M11 : le h1 ne doit pas être tronqué
     expect(html).not.toMatch(/id="home-next-mission-title"[^>]*truncate/);
   });
 
   it('ShopPage expose les 3 onglets catégories, le statut live et les articles du catalogue', () => {
     const html = renderPage(ROUTES.shop);
-    expect(html).toContain('BOUTIQUE DU CHAPITRE');
+    expect(html).toContain('COMPTOIR DU CONSORTIUM');
     expect(html).toContain('Rôles');
     expect(html).toContain('Armes');
-    expect(html).toContain('Apparences');
+    expect(html).toContain('Finitions');
+    expect(html).toContain('Consortiums');
     expect(html).toContain('role="status"');
-    expect(html).toContain('Spécialiste Flamme');
-    expect(html).toContain('Archiviste');
+    expect(html).toContain('Opérateur Thermique');
+    expect(html).toContain('Opérateur CEM');
   });
 
-  it('CampPage et MissionsPage présentent les chapitres de tutoriel et les modes de mission', () => {
+  it('CampPage et MissionsPage présentent les chapitres de tutoriel et les modes de contrat', () => {
     const campHtml = renderPage(ROUTES.camp);
     expect(campHtml).toContain('TUTO I');
     expect(campHtml).toContain('TUTO IV');
 
     const missionsHtml = renderPage(ROUTES.missions);
-    expect(missionsHtml).toContain('MISSIONS &amp; SECTEURS');
-    expect(missionsHtml).toContain('Campagne');
+    expect(missionsHtml).toContain('CONTRATS &amp; ÉPAVES');
+    expect(missionsHtml).toContain('Contrats');
   });
 
   it('SquadPage, CodexPage et SettingsPage rendent leurs contrôles interactifs essentiels', () => {
     const squadHtml = renderPage(ROUTES.squad);
-    expect(squadHtml).toContain('Blood Angels');
-    expect(squadHtml).toContain('Sergent');
+    expect(squadHtml).toContain('Consortium Fer-Rouille');
+    expect(squadHtml).toContain('Chef d&#x27;équipe');
 
     const codexHtml = renderPage(ROUTES.codex);
-    expect(codexHtml).toContain('CODEX');
-    // B6 : raccourci cycle Terminator documenté sur N / Maj+N
+    expect(codexHtml).toContain('MANUEL');
+    // B6 : raccourci cycle Ferrailleur documenté sur N / Maj+N
     expect(codexHtml).toContain('N');
 
     const settingsHtml = renderPage(ROUTES.settings);

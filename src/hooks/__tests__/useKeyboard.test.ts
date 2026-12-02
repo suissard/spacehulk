@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { GameAction, Marine } from '../../game/types';
+import type { GameAction, Salvager } from '../../game/types';
 import { handleGameKeyDown, type KeyEventLike, type UseKeyboardOptions } from '../useKeyboard';
 
-function makeMarine(id: string, alive = true): Marine {
+function makeSalvager(id: string, alive = true): Salvager {
   return {
     id,
     code: id.toUpperCase(),
-    name: `Frère ${id}`,
+    name: `Ferrailleur ${id}`,
     x: 1,
     y: 1,
     dir: 1,
@@ -15,17 +15,16 @@ function makeMarine(id: string, alive = true): Marine {
     overwatch: false,
     guard: false,
     jammed: false,
-    hasCat: false,
-    sustainedTargetId: null,
-    role: 'BOLTER',
-    rangedWeapon: 'STORM_BOLTER',
-    meleeWeapon: 'POWER_FIST',
-    isFlamer: false,
-    flamerAmmo: 0,
-    assaultAmmo: 0,
-    assaultReloads: 0,
-    psiPoints: 0,
-  } as unknown as Marine;
+    hasBlackBox: false,
+    sustainedTarget: null,
+    role: 'SALVAGER',
+    ranged: 'HEAVY_RIVETER',
+    melee: 'HYDRAULIC_CLAW',
+    isTorch: false,
+    ammo: 0,
+    reloads: 0,
+    cem: 0,
+  } as unknown as Salvager;
 }
 
 function makeEvent(overrides: Partial<Omit<KeyEventLike, 'preventDefault'>> = {}) {
@@ -45,13 +44,13 @@ function makeEvent(overrides: Partial<Omit<KeyEventLike, 'preventDefault'>> = {}
 function makeOpts(overrides: Partial<Omit<UseKeyboardOptions, 'dispatch'>> = {}) {
   const dispatch = vi.fn<(action: GameAction) => void>();
   return {
-    phase: 'MARINES' as const,
+    phase: 'SALVAGERS' as const,
     isAnimating: false,
     prompt: null,
     disabled: false,
     targetMode: null,
-    marines: [makeMarine('m1', true), makeMarine('m2', false), makeMarine('m3', true)],
-    selectedMarineId: 'm1',
+    salvagers: [makeSalvager('m1', true), makeSalvager('m2', false), makeSalvager('m3', true)],
+    selectedSalvagerId: 'm1',
     onUndo: vi.fn(),
     onTogglePause: vi.fn(),
     onEndTurn: vi.fn(),
@@ -73,32 +72,32 @@ describe('handleGameKeyDown (accessibilité clavier /jeu — B6)', () => {
     expect(opts.dispatch).not.toHaveBeenCalled();
   });
 
-  it('cycle les Terminators vivants avec N (suivant) et Maj+N (précédent)', () => {
-    const opts = makeOpts({ selectedMarineId: 'm1' });
+  it('cycle les Ferrailleurs vivants avec N (suivant) et Maj+N (précédent)', () => {
+    const opts = makeOpts({ selectedSalvagerId: 'm1' });
 
-    // m1 -> m3 (m2 est mort, sauté)
+    // m1 -> m3 (m2 est hors combat, sauté)
     const nextEv = makeEvent({ key: 'n' });
     expect(handleGameKeyDown(nextEv, opts)).toBe(true);
     expect(nextEv.preventDefault).toHaveBeenCalledTimes(1);
-    expect(opts.dispatch).toHaveBeenLastCalledWith({ type: 'SELECT_MARINE', marineId: 'm3' });
+    expect(opts.dispatch).toHaveBeenLastCalledWith({ type: 'SELECT_SALVAGER', salvagerId: 'm3' });
 
     // Maj+N depuis m1 -> revient en boucle sur m3
     const prevEv = makeEvent({ key: 'N', shiftKey: true });
     expect(handleGameKeyDown(prevEv, opts)).toBe(true);
     expect(prevEv.preventDefault).toHaveBeenCalledTimes(1);
-    expect(opts.dispatch).toHaveBeenLastCalledWith({ type: 'SELECT_MARINE', marineId: 'm3' });
+    expect(opts.dispatch).toHaveBeenLastCalledWith({ type: 'SELECT_SALVAGER', salvagerId: 'm3' });
 
     // N depuis m3 -> boucle sur m1
-    const wrapOpts = makeOpts({ selectedMarineId: 'm3' });
+    const wrapOpts = makeOpts({ selectedSalvagerId: 'm3' });
     const wrapEv = makeEvent({ key: 'n' });
     expect(handleGameKeyDown(wrapEv, wrapOpts)).toBe(true);
-    expect(wrapOpts.dispatch).toHaveBeenCalledWith({ type: 'SELECT_MARINE', marineId: 'm1' });
+    expect(wrapOpts.dispatch).toHaveBeenCalledWith({ type: 'SELECT_SALVAGER', salvagerId: 'm1' });
   });
 
   it('conserve la sélection directe par 1..5 et ignore les champs de saisie', () => {
     const opts = makeOpts();
     expect(handleGameKeyDown(makeEvent({ key: '3' }), opts)).toBe(true);
-    expect(opts.dispatch).toHaveBeenCalledWith({ type: 'SELECT_MARINE', marineId: 'm3' });
+    expect(opts.dispatch).toHaveBeenCalledWith({ type: 'SELECT_SALVAGER', salvagerId: 'm3' });
 
     const inputEv = makeEvent({ key: 'n', target: { tagName: 'INPUT' } });
     expect(handleGameKeyDown(inputEv, opts)).toBe(false);
@@ -108,10 +107,10 @@ describe('handleGameKeyDown (accessibilité clavier /jeu — B6)', () => {
   it('gère les déplacements, rotations, actions tactiques, pause et annulation (M9)', () => {
     const opts = makeOpts();
     expect(handleGameKeyDown(makeEvent({ key: 'ArrowUp' }), opts)).toBe(true);
-    expect(opts.dispatch).toHaveBeenLastCalledWith({ type: 'MOVE_MARINE', moveType: 'FWD' });
+    expect(opts.dispatch).toHaveBeenLastCalledWith({ type: 'MOVE_SALVAGER', moveType: 'FWD' });
 
     expect(handleGameKeyDown(makeEvent({ key: 'q' }), opts)).toBe(true);
-    expect(opts.dispatch).toHaveBeenLastCalledWith({ type: 'TURN_MARINE', deltaDir: -1 });
+    expect(opts.dispatch).toHaveBeenLastCalledWith({ type: 'TURN_SALVAGER', deltaDir: -1 });
 
     expect(handleGameKeyDown(makeEvent({ key: 'o' }), opts)).toBe(true);
     expect(opts.dispatch).toHaveBeenLastCalledWith({ type: 'OVERWATCH' });
@@ -152,10 +151,10 @@ describe('handleGameKeyDown (accessibilité clavier /jeu — B6)', () => {
     expect(handleGameKeyDown(makeEvent({ key: ' ' }), cmdOpts)).toBe(true);
     expect(cmdOpts.dispatch).toHaveBeenCalledWith({ type: 'CONFIRM_CP' });
 
-    // Échap annule le ciblage FLAMER ou ferme le sélecteur de porte
-    const flamerOpts = makeOpts({ targetMode: 'FLAMER' });
-    expect(handleGameKeyDown(makeEvent({ key: 'Escape' }), flamerOpts)).toBe(true);
-    expect(flamerOpts.dispatch).toHaveBeenCalledWith({ type: 'FIRE_BUTTON' });
+    // Échap annule le ciblage TORCH ou ferme le sélecteur de porte
+    const torchOpts = makeOpts({ targetMode: 'TORCH' });
+    expect(handleGameKeyDown(makeEvent({ key: 'Escape' }), torchOpts)).toBe(true);
+    expect(torchOpts.dispatch).toHaveBeenCalledWith({ type: 'FIRE_BUTTON' });
 
     const onCloseDoorPicker = vi.fn();
     const onSelectDoorFromPicker = vi.fn();

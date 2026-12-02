@@ -1,18 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { canMarineAct } from '../actions';
+import { canSalvagerAct } from '../actions';
 import {
-  checkMarineRevealBlips,
-  convertBlipToStealers,
+  checkSalvagerRevealBlips,
+  convertBlipToSpored,
   createBlipDeck,
   initAiTurn,
   isBlipSpotted,
-  isTileWatchedByMarine,
+  isTileWatchedBySalvager,
   runAiTurnToCompletion,
   stepAiTurn,
 } from '../ai';
-import { computeMarineDistanceField, planStealer, stealerStepCost } from '../aiPlanning';
+import { computeSalvagerDistanceField, planSpored, sporedStepCost } from '../aiPlanning';
 import { getEdgeKey, getStepDirection } from '../board';
-import { createInitialState, marineFireButton, placeStealer, startMission } from '../engine';
+import { createInitialState, placeSpored, salvagerFireButton, startMission } from '../engine';
 import type { GameState } from '../types';
 
 function makeRng(rolls: number[]): () => number {
@@ -24,8 +24,8 @@ function makeRng(rolls: number[]): () => number {
   };
 }
 
-describe('Genestealer AI & strict Blip revelation rules', () => {
-  it('converts a spotted Blip involuntarily: first figure on the Blip, the Marine player places the others', () => {
+describe('Spored AI & strict Blip revelation rules', () => {
+  it('converts a spotted Blip involuntarily: first figure on the Blip, the Salvager player places the others', () => {
     const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
     const d1 = getEdgeKey(4, 8, 5, 8);
     const state: GameState = {
@@ -34,42 +34,42 @@ describe('Genestealer AI & strict Blip revelation rules', () => {
       blips: [{ id: 'b10', x: 6, y: 8, count: 3, alive: true }],
     };
 
-    const res = checkMarineRevealBlips(state);
+    const res = checkSalvagerRevealBlips(state);
     expect(res.state.blips.find((b) => b.id === 'b10')!.alive).toBe(false);
-    expect(res.state.stealers.filter((s) => s.alive).map((s) => [s.x, s.y])).toEqual([[6, 8]]);
-    expect(res.state.stealers[0].dir).toBe(3); // le joueur Genestealer l'oriente vers les Terminators
+    expect(res.state.spored.filter((s) => s.alive).map((s) => [s.x, s.y])).toEqual([[6, 8]]);
+    expect(res.state.spored[0].dir).toBe(3); // la Verdure l'oriente vers les Ferrailleurs
     expect(res.sounds).toContain('SCREECH');
-    // Les 2 autres : cases vides adjacentes (diagonales comprises) choisies par le joueur Marine.
+    // Les 2 autres : cases vides adjacentes (diagonales comprises) choisies par le joueur Ferrailleur.
     expect(res.state.placement?.remaining).toBe(2);
     expect(res.state.placement?.candidates).toHaveLength(8);
-    expect(canMarineAct(res.state)).toBe(false);
+    expect(canSalvagerAct(res.state)).toBe(false);
 
-    const first = placeStealer(res.state, 7, 8).state;
+    const first = placeSpored(res.state, 7, 8).state;
     expect(first.placement?.remaining).toBe(1);
-    const done = placeStealer(first, 7, 7).state;
+    const done = placeSpored(first, 7, 7).state;
     expect(done.placement).toBeNull();
-    expect(done.stealers.filter((s) => s.alive)).toHaveLength(3);
-    expect(placeStealer(res.state, 9, 8).toast).toContain('surbrillance');
+    expect(done.spored.filter((s) => s.alive)).toHaveLength(3);
+    expect(placeSpored(res.state, 9, 8).toast).toContain('surbrillance');
   });
 
-  it('loses the extra Genestealers when no adjacent tile is free (not counted as kills)', () => {
+  it('loses the extra Spored when no adjacent tile is free (not counted as kills)', () => {
     const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
-    // Couloir de déploiement y=8 : Blip en (4,8) au contact de Lorenzo en (3,8) face Est, porte fermée devant.
+    // Couloir de déploiement y=8 : Écho en (4,8) au contact de Lask en (3,8) face Est, sas fermé devant.
     const state: GameState = {
       ...base,
-      marines: base.marines.map((m, i) => (i === 0 ? { ...m, x: 3, y: 8, dir: 1 } : { ...m, x: i - 1, y: 8, dir: 1 })),
+      salvagers: base.salvagers.map((m, i) => (i === 0 ? { ...m, x: 3, y: 8, dir: 1 } : { ...m, x: i - 1, y: 8, dir: 1 })),
       blips: [{ id: 'b11', x: 4, y: 8, count: 3, alive: true }],
     };
-    const res = checkMarineRevealBlips(state);
-    expect(res.state.stealers.filter((s) => s.alive)).toHaveLength(1);
+    const res = checkSalvagerRevealBlips(state);
+    expect(res.state.spored.filter((s) => s.alive)).toHaveLength(1);
     expect(res.state.placement).toBeNull();
     expect(res.state.kills).toBe(0);
-    expect(res.state.logs.some((l) => l.msg.includes('perdus faute de place'))).toBe(true);
+    expect(res.state.logs.some((l) => l.msg.includes('dispersés faute de place'))).toBe(true);
   });
 
   it('grants 6 PA (active same turn) on voluntary Blip revelation within 6 steps before moving', () => {
     const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
-    // Placer un seul Blip (count=1) en (9,8), à 5 cases de Lorenzo (4,8), sans renforts
+    // Placer un seul Écho (count=1) en (9,8), à 5 cases de Lask (4,8), sans renforts
     const d1 = getEdgeKey(4, 8, 5, 8);
     const d2 = getEdgeKey(7, 8, 8, 8);
     const state: GameState = {
@@ -80,8 +80,8 @@ describe('Genestealer AI & strict Blip revelation rules', () => {
         [d1]: { ...base.doors[d1], open: true },
         [d2]: { ...base.doors[d2], open: true },
       },
-      // Lorenzo regarde vers l'Ouest (3) pour ne pas bloquer la LdV avant son tour
-      marines: base.marines.map((m) => (m.id === 'm1' ? { ...m, dir: 3 } : m)),
+      // Lask regarde vers l'Ouest (3) pour ne pas bloquer la LdV avant son tour
+      salvagers: base.salvagers.map((m) => (m.id === 'm1' ? { ...m, dir: 3 } : m)),
       blips: [{ id: 'b1', x: 9, y: 8, count: 1, alive: true }],
     };
 
@@ -90,18 +90,18 @@ describe('Genestealer AI & strict Blip revelation rules', () => {
     const step1 = stepAiTurn(afterInit, { rng: () => 0.5 }); // REINFORCE
     const step2 = stepAiTurn(step1.state, { rng: () => 0.5 }); // VOLUNTARY reveal
 
-    expect(step2.state.stealers).toHaveLength(1);
-    expect(step2.state.stealers[0].ap).toBe(6);
-    expect(step2.state.stealers[0].actedThisTurn).toBe(false);
+    expect(step2.state.spored).toHaveLength(1);
+    expect(step2.state.spored[0].ap).toBe(6);
+    expect(step2.state.spored[0].actedThisTurn).toBe(false);
   });
 
-  it('forbids a Blip from stepping onto a Marine-visible tile: it lurks out of sight instead', () => {
+  it('forbids a Blip from stepping onto a Salvager-visible tile: it lurks out of sight instead', () => {
     const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
-    // Lorenzo (m1) en (4,8) face Est, portes (4,8)|(5,8) et (7,8)|(8,8) ouvertes.
-    // Un Blip caché au détour du couloir en (15,6) descend en (15,7) (1 PA, toujours hors LdV),
-    // mais (15,8) est visible par Lorenzo : le Blip ne peut pas y entrer. Il cherche la case
-    // cachée la plus proche des Terminators — l'alcôve (11,7), via la porte (12,6)|(11,6) —
-    // et y reste tapi sous forme de Blip (embuscade).
+    // Lask (m1) en (4,8) face Est, sas (4,8)|(5,8) et (7,8)|(8,8) ouverts.
+    // Un Écho caché au détour du couloir en (15,6) descend en (15,7) (1 PA, toujours hors LdV),
+    // mais (15,8) est visible par Lask : l'Écho ne peut pas y entrer. Il cherche la case
+    // cachée la plus proche des Ferrailleurs — l'alcôve (11,7), via le sas (12,6)|(11,6) —
+    // et y reste tapi sous forme d'Écho (embuscade).
     const d1 = getEdgeKey(4, 8, 5, 8);
     const d2 = getEdgeKey(7, 8, 8, 8);
     const state: GameState = {
@@ -118,21 +118,21 @@ describe('Genestealer AI & strict Blip revelation rules', () => {
     const result = runAiTurnToCompletion(state, { rng: () => 0.5 });
     const blip = result.state.blips[0];
     expect(blip.alive).toBe(true);
-    expect(result.state.stealers).toHaveLength(0);
+    expect(result.state.spored).toHaveLength(0);
     expect(isBlipSpotted(result.state, blip)).toBe(false);
     expect([blip.x, blip.y]).toEqual([11, 7]);
     expect(result.state.turn).toBe(2);
   });
 
-  it('does not spot a Blip in a Marine blind spot (flank or rear) and reveals hidden Blips when killing an obstructing Genestealer', () => {
+  it('does not spot a Blip in a Salvager blind spot (flank or rear) and reveals hidden Blips when killing an obstructing Spored', () => {
     const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
     const d1 = getEdgeKey(4, 8, 5, 8);
-    // Lorenzo en (5,8) face Est (1) ; un Blip juste dans son dos en (4,8) ou sur son flanc en (5,7)
+    // Lask en (5,8) face Est (1) ; un Écho juste dans son dos en (4,8) ou sur son flanc en (5,7)
     // reste hors champ de vision (angle mort).
     const blindSpotState: GameState = {
       ...base,
       doors: { ...base.doors, [d1]: { ...base.doors[d1], open: true } },
-      marines: base.marines.map((m, idx) =>
+      salvagers: base.salvagers.map((m, idx) =>
         idx === 0 ? { ...m, x: 5, y: 8, dir: 1 } : { ...m, alive: false },
       ),
       blips: [
@@ -142,23 +142,23 @@ describe('Genestealer AI & strict Blip revelation rules', () => {
     };
     expect(isBlipSpotted(blindSpotState, blindSpotState.blips[0])).toBe(false);
     expect(isBlipSpotted(blindSpotState, blindSpotState.blips[1])).toBe(false);
-    expect(checkMarineRevealBlips(blindSpotState).state.stealers).toHaveLength(0);
+    expect(checkSalvagerRevealBlips(blindSpotState).state.spored).toHaveLength(0);
 
-    // Un Genestealer en (6,8) masque la LdV de Lorenzo (5,8, Est) vers le Blip en (7,8) :
-    // dès que Lorenzo l'abat au Fulgurant, le Blip en (7,8) est immédiatement révélé !
-    // Le 2e Genestealer devrait apparaître derrière, en (8,8), mais la porte est fermée.
+    // Un Sporulé en (6,8) masque la LdV de Lask (5,8, Est) vers l'Écho en (7,8) :
+    // dès que Lask l'abat au Rivetier Lourd, l'Écho en (7,8) est immédiatement révélé !
+    // Le 2e Sporulé devrait apparaître derrière, en (8,8), mais le sas est fermé.
     const maskedState: GameState = {
       ...blindSpotState,
-      stealers: [{ id: 's_mask', x: 6, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
+      spored: [{ id: 's_mask', x: 6, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
       blips: [{ id: 'b_behind', x: 7, y: 8, count: 2, alive: true }],
     };
-    const fireRes = marineFireButton(maskedState, { rng: makeRng([6, 1]) });
-    expect(fireRes.state.stealers.find((s) => s.id === 's_mask')!.alive).toBe(false);
+    const fireRes = salvagerFireButton(maskedState, { rng: makeRng([6, 1]) });
+    expect(fireRes.state.spored.find((s) => s.id === 's_mask')!.alive).toBe(false);
     expect(fireRes.state.blips.find((b) => b.id === 'b_behind')!.alive).toBe(false);
-    expect(fireRes.state.stealers.filter((s) => s.alive)).toHaveLength(1);
+    expect(fireRes.state.spored.filter((s) => s.alive)).toHaveLength(1);
   });
 
-  it('triggers Overwatch fire automatically when a Genestealer advances into line of sight', () => {
+  it('triggers Overwatch fire automatically when a Spored advances into line of sight', () => {
     const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
     const d1 = getEdgeKey(4, 8, 5, 8);
     const d2 = getEdgeKey(7, 8, 8, 8);
@@ -171,26 +171,26 @@ describe('Genestealer AI & strict Blip revelation rules', () => {
         [d1]: { ...base.doors[d1], open: true },
         [d2]: { ...base.doors[d2], open: true },
       },
-      marines: base.marines.map((m) => (m.id === 'm1' ? { ...m, overwatch: true } : m)),
-      stealers: [{ id: 's1', x: 10, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
+      salvagers: base.salvagers.map((m) => (m.id === 'm1' ? { ...m, overwatch: true } : m)),
+      spored: [{ id: 's1', x: 10, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
     };
 
-    // Overwatch roule [6, 2] -> abat le Genestealer avant qu'il n'atteigne Lorenzo !
+    // Overwatch roule [6, 2] -> abat le Sporulé avant qu'il n'atteigne Lask !
     const result = runAiTurnToCompletion(state, { rng: makeRng([6, 2, 3]) });
-    expect(result.state.stealers[0].alive).toBe(false);
+    expect(result.state.spored[0].alive).toBe(false);
     expect(result.state.kills).toBe(1);
-    expect(result.state.marines[0].alive).toBe(true);
-    expect(result.sounds).toContain('BOLTER');
+    expect(result.state.salvagers[0].alive).toBe(true);
+    expect(result.sounds).toContain('RIVETER');
   });
 
-  it('extinguishes fire tiles at end of Stealer turn and triggers Mission IV survival victory after turn 6', () => {
+  it('extinguishes fire tiles at end of Spored turn and triggers Contract IV survival victory after turn 6', () => {
     const base = startMission(createInitialState(3), 3, true, { rng: () => 0.5 }).state;
     const turn6: GameState = {
       ...base,
       turn: 6,
       entryPoints: [],
       blips: [],
-      stealers: [],
+      spored: [],
       fireTiles: { '8,4': true },
     };
 
@@ -203,7 +203,7 @@ describe('Genestealer AI & strict Blip revelation rules', () => {
   });
 });
 
-describe('Genestealer facing orientation on movement', () => {
+describe('Spored facing orientation on movement', () => {
   it('computes cardinal step direction and keeps fallback when stationary', () => {
     expect(getStepDirection(5, 5, 5, 4, 2)).toBe(0); // Nord
     expect(getStepDirection(5, 5, 6, 5, 2)).toBe(1); // Est
@@ -213,35 +213,35 @@ describe('Genestealer facing orientation on movement', () => {
   });
 
   it('pays 1 PA forward or sideways and 2 PA backward, depending on its facing', () => {
-    expect(stealerStepCost(1, 1, 0)).toBe(1); // avancer
-    expect(stealerStepCost(1, 1, 1)).toBe(1); // diagonale avant
-    expect(stealerStepCost(1, 0, 1)).toBe(1); // pas de côté
-    expect(stealerStepCost(1, -1, 0)).toBe(2); // reculer
-    expect(stealerStepCost(1, -1, -1)).toBe(2); // diagonale arrière
+    expect(sporedStepCost(1, 1, 0)).toBe(1); // avancer
+    expect(sporedStepCost(1, 1, 1)).toBe(1); // diagonale avant
+    expect(sporedStepCost(1, 0, 1)).toBe(1); // pas de côté
+    expect(sporedStepCost(1, -1, 0)).toBe(2); // reculer
+    expect(sporedStepCost(1, -1, -1)).toBe(2); // diagonale arrière
   });
 
-  it('only strikes the tile directly in front: turns first (1 PA) when the Terminator is beside it', () => {
+  it('only strikes the tile directly in front: turns first (1 PA) when the Salvager is beside it', () => {
     const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
     const state: GameState = {
       ...base,
       entryPoints: [],
       blips: [],
-      marines: base.marines.map((m, idx) =>
+      salvagers: base.salvagers.map((m, idx) =>
         idx === 0 ? { ...m, x: 15, y: 8, dir: 1 } : { ...m, alive: false },
       ),
-      // Genestealer au nord du Terminator mais tourné vers l'Est.
-      stealers: [{ id: 's1', x: 15, y: 7, dir: 1, ap: 6, actedThisTurn: false, alive: true }],
+      // Sporulé au nord du Ferrailleur mais tourné vers l'Est.
+      spored: [{ id: 's1', x: 15, y: 7, dir: 1, ap: 6, actedThisTurn: false, alive: true }],
     };
-    const plan = planStealer(state, state.stealers[0], 6, {
-      field: computeMarineDistanceField(state),
+    const plan = planSpored(state, state.spored[0], 6, {
+      field: computeSalvagerDistanceField(state),
     });
     expect(plan.kind).toBe('ATTACK');
     if (plan.kind === 'ATTACK') {
       expect(plan.node.firstStep).toEqual({ kind: 'TURN', dir: 2, cost: 1 });
     }
     const step = stepAiTurn(stepAiTurn(initAiTurn(state), { rng: () => 0.5 }).state, { rng: () => 0.5 }).state;
-    expect(step.stealers[0].dir).toBe(2);
-    expect(step.stealers[0].ap).toBe(5);
+    expect(step.spored[0].dir).toBe(2);
+    expect(step.spored[0].ap).toBe(5);
   });
 
   it('keeps its facing when blocked and across turns', () => {
@@ -251,32 +251,32 @@ describe('Genestealer facing orientation on movement', () => {
       entryPoints: [],
       blips: [],
       fireTiles: { '15,4': true, '15,6': true, '14,6': true, '16,6': true },
-      marines: base.marines.map((m, idx) =>
+      salvagers: base.salvagers.map((m, idx) =>
         idx === 0 ? { ...m, x: 15, y: 10, dir: 0 } : { ...m, alive: false },
       ),
-      stealers: [
+      spored: [
         { id: 's_immobile', x: 15, y: 5, dir: 3, ap: 6, actedThisTurn: false, alive: true },
       ],
     };
     const res = runAiTurnToCompletion(blockedState, { rng: () => 0.5 });
-    const immobile = res.state.stealers.find((s) => s.id === 's_immobile')!;
+    const immobile = res.state.spored.find((s) => s.id === 's_immobile')!;
     expect([immobile.x, immobile.y, immobile.dir]).toEqual([15, 5, 3]);
-    expect(initAiTurn(res.state).stealers[0].dir).toBe(3);
+    expect(initAiTurn(res.state).spored[0].dir).toBe(3);
   });
 
-  it('advances toward a distant Terminator along a corridor', () => {
+  it('advances toward a distant Salvager along a corridor', () => {
     const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
     const state: GameState = {
       ...base,
       entryPoints: [],
       blips: [],
-      marines: base.marines.map((m, idx) =>
+      salvagers: base.salvagers.map((m, idx) =>
         idx === 0 ? { ...m, x: 15, y: 12, dir: 2 } : { ...m, alive: false },
       ),
-      stealers: [{ id: 's_south', x: 15, y: 4, dir: 0, ap: 6, actedThisTurn: false, alive: true }],
+      spored: [{ id: 's_south', x: 15, y: 4, dir: 0, ap: 6, actedThisTurn: false, alive: true }],
     };
     const res = runAiTurnToCompletion(state, { rng: () => 0.5 });
-    const st = res.state.stealers.find((s) => s.id === 's_south')!;
+    const st = res.state.spored.find((s) => s.id === 's_south')!;
     expect(st.x).toBe(15);
     // Demi-tour (1 PA) puis 5 pas vers le Sud.
     expect(st.y).toBe(9);
@@ -292,14 +292,14 @@ describe('Blip reinforcements: hidden deck, entry reserves and proximity lock', 
     expect(deck.filter((v) => v === 3)).toHaveLength(9);
   });
 
-  it('places reinforcements in reserve at the entries, delayed one turn if a Terminator is within 6 squares', () => {
+  it('places reinforcements in reserve at the entries, delayed one turn if a Salvager is within 6 squares', () => {
     const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
     const state: GameState = {
       ...base,
       blips: [],
-      stealers: [],
-      // Lorenzo en (19,7) : à 2 cases des entrées (19,5) et (19,9).
-      marines: base.marines.map((m, idx) => (idx === 0 ? { ...m, x: 19, y: 7, dir: 0 } : m)),
+      spored: [],
+      // Lask en (19,7) : à 2 cases des entrées (19,5) et (19,9).
+      salvagers: base.salvagers.map((m, idx) => (idx === 0 ? { ...m, x: 19, y: 7, dir: 0 } : m)),
       entryPoints: [{ x: 19, y: 5 }],
     };
     const res = stepAiTurn(initAiTurn(state), { rng: () => 0.5 }).state;
@@ -308,7 +308,7 @@ describe('Blip reinforcements: hidden deck, entry reserves and proximity lock', 
     expect(res.blipReserve[0].availableTurn).toBe(state.turn + 1);
     expect(res.ai?.blipQueue).not.toContain(res.blipReserve[0].id);
 
-    const far: GameState = { ...state, marines: base.marines };
+    const far: GameState = { ...state, salvagers: base.salvagers };
     const resFar = stepAiTurn(initAiTurn(far), { rng: () => 0.5 }).state;
     expect(resFar.blipReserve[0].availableTurn).toBe(state.turn);
     expect(resFar.ai?.blipQueue).toContain(resFar.blipReserve[0].id);
@@ -326,13 +326,13 @@ describe('Blip reinforcements: hidden deck, entry reserves and proximity lock', 
     expect(res.blipReserve).toHaveLength(3);
   });
 
-  it('enters the board for 1 PA, never onto an entry watched by a Terminator', () => {
+  it('enters the board for 1 PA, never onto an entry watched by a Salvager', () => {
     const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
     const reserve = [{ id: 'r1', count: 1, entryIndex: 0, availableTurn: 1 }];
     const state: GameState = {
       ...base,
       blips: [],
-      stealers: [],
+      spored: [],
       entryPoints: [{ x: 19, y: 5 }],
       blipReserve: reserve,
       mission: { ...base.mission, balance: undefined, initialBlips: [] },
@@ -344,35 +344,35 @@ describe('Blip reinforcements: hidden deck, entry reserves and proximity lock', 
     expect(entered.blips.map((b) => [b.x, b.y])).toEqual([[19, 5]]);
     expect(entered.ai?.activeBlipAp).toBe(5);
 
-    // Lorenzo regarde l'entrée depuis (19,8) face Nord : le Blip reste en réserve.
+    // Lask regarde l'entrée depuis (19,8) face Nord : l'Écho reste en réserve.
     const watched: GameState = {
       ...init,
-      marines: base.marines.map((m, idx) => (idx === 0 ? { ...m, x: 19, y: 8, dir: 0 } : m)),
+      salvagers: base.salvagers.map((m, idx) => (idx === 0 ? { ...m, x: 19, y: 8, dir: 0 } : m)),
     };
-    expect(isTileWatchedByMarine(watched, { x: 19, y: 5 })).toBe(true);
+    expect(isTileWatchedBySalvager(watched, { x: 19, y: 5 })).toBe(true);
     const blocked = stepAiTurn(watched, { rng: () => 0.5 }).state;
     expect(blocked.blipReserve).toHaveLength(1);
     expect(blocked.blips).toHaveLength(0);
   });
 });
 
-describe('Genestealer AI tactics', () => {
-  it('voluntary conversion: the Genestealer player places the extras next to the Blip, out of sight', () => {
+describe('Spored AI tactics', () => {
+  it('voluntary conversion: the Spored AI places the extras next to the Blip, out of sight', () => {
     const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
     const state: GameState = {
       ...base,
-      marines: base.marines.map((m, idx) =>
+      salvagers: base.salvagers.map((m, idx) =>
         idx === 0 ? { ...m, x: 19, y: 8, dir: 3 } : { ...m, alive: false },
       ),
       blips: [{ id: 'b_col', x: 15, y: 10, count: 3, alive: true, dir: 2 }],
     };
-    const res = convertBlipToStealers(state, 'b_col', true, 'GENESTEALER');
-    const alive = res.state.stealers.filter((s) => s.alive);
+    const res = convertBlipToSpored(state, 'b_col', true, 'SPORED');
+    const alive = res.state.spored.filter((s) => s.alive);
     expect(alive).toHaveLength(3);
     expect(res.state.placement).toBeNull();
     for (const s of alive) {
       expect(Math.max(Math.abs(s.x - 15), Math.abs(s.y - 10))).toBeLessThanOrEqual(1);
-      expect(isTileWatchedByMarine(res.state, s)).toBe(false);
+      expect(isTileWatchedBySalvager(res.state, s)).toBe(false);
       expect(s.ap).toBe(6);
     }
   });
@@ -381,7 +381,7 @@ describe('Genestealer AI tactics', () => {
     const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
     const d1 = getEdgeKey(4, 8, 5, 8);
     const d2 = getEdgeKey(7, 8, 8, 8);
-    // Lorenzo regarde vers l'Ouest : le couloir y=8 n'est pas surveillé.
+    // Lask regarde vers l'Ouest : le couloir y=8 n'est pas surveillé.
     const state: GameState = {
       ...base,
       entryPoints: [],
@@ -390,14 +390,15 @@ describe('Genestealer AI tactics', () => {
         [d1]: { ...base.doors[d1], open: true },
         [d2]: { ...base.doors[d2], open: true },
       },
-      marines: base.marines.map((m) => ({ ...m, dir: 3 })),
-      // Ordre volontairement inversé : le Blip de queue est activé en premier dans l'ancien code.
+      salvagers: base.salvagers.map((m) => ({ ...m, dir: 3 })),
+      // Ordre volontairement inversé : l'Écho de queue était activé en premier dans l'ancien code.
       blips: [
         { id: 'b_rear', x: 19, y: 8, count: 1, alive: true },
         { id: 'b_mid', x: 18, y: 8, count: 1, alive: true },
         { id: 'b_front', x: 17, y: 8, count: 1, alive: true },
       ],
     };
+
     const result = runAiTurnToCompletion(state, { rng: () => 0.5 });
     for (const id of ['b_rear', 'b_mid', 'b_front']) {
       const before = state.blips.find((b) => b.id === id)!;
@@ -407,25 +408,25 @@ describe('Genestealer AI tactics', () => {
     }
   });
 
-  it('goes around to strike a Terminator from the flank rather than from the front', () => {
+  it('goes around to strike a Salvager from the flank rather than from the front', () => {
     const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
-    // Terminator en (15,8) face Est. Depuis (19,6) : 5 pas jusqu'au front (16,8)
-    // ou 5 pas jusqu'au flanc nord (15,7) -> le Genestealer choisit le flanc (mise à mort).
+    // Ferrailleur en (15,8) face Est. Depuis (19,6) : 5 pas jusqu'au front (16,8)
+    // ou 5 pas jusqu'au flanc nord (15,7) -> le Sporulé choisit le flanc (mise à mort).
     const state: GameState = {
       ...base,
       entryPoints: [],
       blips: [],
-      marines: base.marines.map((m, idx) => {
+      salvagers: base.salvagers.map((m, idx) => {
         if (idx === 0) return { ...m, x: 15, y: 8, dir: 1 };
         if (idx === 1) return { ...m, x: 0, y: 8, dir: 3 };
         return { ...m, alive: false };
       }),
-      stealers: [{ id: 's_flank', x: 19, y: 6, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
+      spored: [{ id: 's_flank', x: 19, y: 6, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
     };
     const result = runAiTurnToCompletion(state, { rng: () => 0.5 });
-    const st = result.state.stealers.find((s) => s.id === 's_flank')!;
+    const st = result.state.spored.find((s) => s.id === 's_flank')!;
     expect([st.x, st.y]).toEqual([15, 7]);
-    // De flanc, le Terminator ne peut pas tuer le Genestealer : l'assaut a bien eu lieu.
+    // De flanc, le Ferrailleur ne peut pas tuer le Sporulé : l'assaut a bien eu lieu.
     expect(result.state.logs.some((l) => l.msg.includes('CàC'))).toBe(true);
   });
 
@@ -442,21 +443,21 @@ describe('Genestealer AI tactics', () => {
         [d1]: { ...base.doors[d1], open: true },
         [d2]: { ...base.doors[d2], open: true },
       },
-      marines: base.marines.map((m) => (m.id === 'm1' ? { ...m, overwatch: true } : m)),
-      stealers: [{ id: 's_lurk', x: 15, y: 5, dir: 2, ap: 6, actedThisTurn: false, alive: true }],
+      salvagers: base.salvagers.map((m) => (m.id === 'm1' ? { ...m, overwatch: true } : m)),
+      spored: [{ id: 's_lurk', x: 15, y: 5, dir: 2, ap: 6, actedThisTurn: false, alive: true }],
     };
     const cautious = runAiTurnToCompletion(state, { rng: () => 0.5 }).state;
-    const lurker = cautious.stealers.find((s) => s.id === 's_lurk')!;
+    const lurker = cautious.spored.find((s) => s.id === 's_lurk')!;
     expect(lurker.alive).toBe(true);
-    expect(isTileWatchedByMarine(cautious, lurker)).toBe(false);
+    expect(isTileWatchedBySalvager(cautious, lurker)).toBe(false);
 
     // Après 2 tours d'attente, il passe en mode assaut et s'engage dans le couloir.
     const impatient: GameState = {
       ...state,
-      stealers: [{ ...state.stealers[0], x: lurker.x, y: lurker.y, idleTurns: 2 }],
+      spored: [{ ...state.spored[0], x: lurker.x, y: lurker.y, idleTurns: 2 }],
     };
     const charge = runAiTurnToCompletion(impatient, { rng: () => 0.99 }).state;
-    const charger = charge.stealers.find((s) => s.id === 's_lurk')!;
+    const charger = charge.spored.find((s) => s.id === 's_lurk')!;
     expect(charger.alive ? charger.y : 8).toBe(8);
   });
 
@@ -472,7 +473,7 @@ describe('Genestealer AI tactics', () => {
       ],
     };
     const result = runAiTurnToCompletion(state, { rng: () => 0.5 });
-    expect(result.state.phase).toBe('MARINES');
+    expect(result.state.phase).toBe('SALVAGERS');
     expect(result.state.turn).toBe(2);
     expect(result.state.blips.every((b) => b.alive && (b.idleTurns ?? 0) === 1)).toBe(true);
   });

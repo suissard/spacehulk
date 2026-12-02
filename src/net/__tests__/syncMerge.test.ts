@@ -18,7 +18,7 @@ const win = (key: string, turns: number, kills: number, at: string) =>
     missionKey: key,
     turns,
     kills,
-    marinesAlive: 3,
+    salvagersAlive: 3,
     completedAt: at,
   });
 
@@ -50,13 +50,13 @@ describe('resolveDoc', () => {
   const dirty: LocalDocMeta = { updatedAt: 5000, dirty: true };
 
   it('envoie le local quand le serveur est vide', () => {
-    const res = resolveDoc('squad_loadout', { A: 'STORM_BOLTER' }, dirty, null, true);
+    const res = resolveDoc('squad_loadout', { A: 'HEAVY_RIVETER' }, dirty, null, true);
     expect(res).toMatchObject({ push: true, changedLocally: false });
   });
 
   it('fait gagner le serveur pour les données d’un autre compte', () => {
-    const remote = { v: 1 as const, updatedAt: 1, payload: { A: 'ASSAULT_CANNON' } as const };
-    const res = resolveDoc('squad_loadout', { A: 'STORM_BOLTER' }, dirty, remote, false);
+    const remote = { v: 1 as const, updatedAt: 1, payload: { A: 'ROTARY_AUTOCANNON' } as const };
+    const res = resolveDoc('squad_loadout', { A: 'HEAVY_RIVETER' }, dirty, remote, false);
     expect(res).toMatchObject({ value: remote.payload, push: false, changedLocally: true });
   });
 
@@ -71,8 +71,8 @@ describe('resolveDoc', () => {
       updatedAt: 0,
     });
 
-    // Dotations d'escouade locales remplies
-    const loadoutRes = resolveDoc('squad_loadout', { L: 'LIBRARIAN' }, dirty, null, false);
+    // Dotations d'équipe locales remplies
+    const loadoutRes = resolveDoc('squad_loadout', { L: 'CEM_OPERATOR' }, dirty, null, false);
     expect(loadoutRes).toEqual({
       value: null,
       push: false,
@@ -82,9 +82,9 @@ describe('resolveDoc', () => {
 
     // Peinture locale personnalisée
     const customPaint = createDefaultSquadPaintConfig();
-    customPaint.terminators.L = {
-      ...customPaint.terminators.L,
-      name: 'Frère A',
+    customPaint.salvagers.L = {
+      ...customPaint.salvagers.L,
+      name: 'Ferrailleur A',
     };
     const paintRes = resolveDoc('paint', customPaint, dirty, null, false);
     expect(paintRes).toEqual({
@@ -104,20 +104,20 @@ describe('resolveDoc', () => {
     });
   });
 
-  it('dernière écriture gagnante pour l’escouade', () => {
-    const remoteOld = { v: 1 as const, updatedAt: 2000, payload: { A: 'ASSAULT_CANNON' } as const };
+  it('dernière écriture gagnante pour l’équipe', () => {
+    const remoteOld = { v: 1 as const, updatedAt: 2000, payload: { A: 'ROTARY_AUTOCANNON' } as const };
     expect(
-      resolveDoc('squad_loadout', { A: 'STORM_BOLTER' }, dirty, remoteOld, true),
-    ).toMatchObject({ value: { A: 'STORM_BOLTER' }, push: true });
+      resolveDoc('squad_loadout', { A: 'HEAVY_RIVETER' }, dirty, remoteOld, true),
+    ).toMatchObject({ value: { A: 'HEAVY_RIVETER' }, push: true });
     const remoteNew = { ...remoteOld, updatedAt: 9000 };
     expect(
-      resolveDoc('squad_loadout', { A: 'STORM_BOLTER' }, dirty, remoteNew, true),
+      resolveDoc('squad_loadout', { A: 'HEAVY_RIVETER' }, dirty, remoteNew, true),
     ).toMatchObject({ value: remoteNew.payload, push: false, changedLocally: true });
   });
 
   it('prend le serveur si rien n’a changé localement', () => {
-    const remote = { v: 1 as const, updatedAt: 1, payload: { A: 'ASSAULT_CANNON' } as const };
-    expect(resolveDoc('squad_loadout', { A: 'STORM_BOLTER' }, clean, remote, true).value).toEqual(
+    const remote = { v: 1 as const, updatedAt: 1, payload: { A: 'ROTARY_AUTOCANNON' } as const };
+    expect(resolveDoc('squad_loadout', { A: 'HEAVY_RIVETER' }, clean, remote, true).value).toEqual(
       remote.payload,
     );
   });
@@ -166,19 +166,19 @@ describe('parsing', () => {
 describe('purgeSessionStorage', () => {
   it('purge les clés liées au compte sans toucher aux préférences UI ni à l’onboarding', () => {
     const store = new Map<string, string>([
-      ['spacehulk_progression_v1', '{"version":1,"completed":{"proc:1":{}}}'],
-      ['spacehulk_squad_loadout_v1', '{"L":"LIBRARIAN"}'],
-      ['spacehulk.paint.v1', '{"version":1}'],
-      ['spacehulk_economy_server_v1', '{"userId":"u1"}'],
-      ['spacehulk_mission_run_v1', '{"token":"secret"}'],
-      ['spacehulk_save_v2', '{"version":2}'],
-      ['spacehulk_sync_meta_v1', '{"userId":"u1"}'],
+      ['terranullius_progression_v1', '{"version":1,"completed":{"proc:1":{}}}'],
+      ['terranullius_squad_loadout_v1', '{"L":"CEM_OPERATOR"}'],
+      ['terranullius.paint.v1', '{"version":1}'],
+      ['terranullius_economy_server_v1', '{"userId":"u1"}'],
+      ['terranullius_mission_run_v1', '{"token":"secret"}'],
+      ['terranullius_save_v2', '{"version":2}'],
+      ['terranullius_sync_meta_v1', '{"userId":"u1"}'],
       // Préférences appareil conservées
-      ['spacehulk_ai_speed_v1', '2'],
-      ['spacehulk_timer_seconds_v1', '180'],
-      ['spacehulk_timer_enabled_v1', '1'],
-      ['spacehulk_clean_mode_v1', 'on'],
-      ['spacehulk_onboarding_seen_v1', '1'],
+      ['terranullius_ai_speed_v1', '2'],
+      ['terranullius_timer_seconds_v1', '180'],
+      ['terranullius_timer_enabled_v1', '1'],
+      ['terranullius_clean_mode_v1', 'on'],
+      ['terranullius_onboarding_seen_v1', '1'],
     ]);
 
     purgeSessionStorage({
@@ -190,10 +190,10 @@ describe('purgeSessionStorage', () => {
     for (const key of SESSION_STORAGE_KEYS) {
       expect(store.has(key)).toBe(false);
     }
-    expect(store.get('spacehulk_ai_speed_v1')).toBe('2');
-    expect(store.get('spacehulk_timer_seconds_v1')).toBe('180');
-    expect(store.get('spacehulk_timer_enabled_v1')).toBe('1');
-    expect(store.get('spacehulk_clean_mode_v1')).toBe('on');
-    expect(store.get('spacehulk_onboarding_seen_v1')).toBe('1');
+    expect(store.get('terranullius_ai_speed_v1')).toBe('2');
+    expect(store.get('terranullius_timer_seconds_v1')).toBe('180');
+    expect(store.get('terranullius_timer_enabled_v1')).toBe('1');
+    expect(store.get('terranullius_clean_mode_v1')).toBe('on');
+    expect(store.get('terranullius_onboarding_seen_v1')).toBe('1');
   });
 });

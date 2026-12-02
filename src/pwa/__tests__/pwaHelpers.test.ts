@@ -19,11 +19,11 @@ import {
 } from '../pwaHelpers';
 
 describe('isAppCacheKey', () => {
-  it('identifie uniquement les caches portant le préfixe de Space Hulk', () => {
-    expect(isAppCacheKey('spacehulk-precache-v2-https://server-mini.tail6fe568.ts.net/spacehulk/')).toBe(
+  it('identifie uniquement les caches portant le préfixe de Terra Nullius', () => {
+    expect(isAppCacheKey('terranullius-precache-v2-https://server-mini.tail6fe568.ts.net/terra-nullius/')).toBe(
       true,
     );
-    expect(isAppCacheKey('spacehulk-runtime')).toBe(true);
+    expect(isAppCacheKey('terranullius-runtime')).toBe(true);
     expect(isAppCacheKey('other-app-precache-v2')).toBe(false);
     expect(isAppCacheKey('workbox-precache-v2-https://server-mini.tail6fe568.ts.net/')).toBe(false);
     expect(isAppCacheKey('')).toBe(false);
@@ -31,7 +31,7 @@ describe('isAppCacheKey', () => {
 
   it('accepte un préfixe personnalisé', () => {
     expect(isAppCacheKey('custom-v1', 'custom-')).toBe(true);
-    expect(isAppCacheKey('spacehulk-v1', 'custom-')).toBe(false);
+    expect(isAppCacheKey('terranullius-v1', 'custom-')).toBe(false);
   });
 });
 
@@ -56,7 +56,7 @@ describe('forceServerReload', () => {
       keys: vi.fn(async () => {
         callOrder.push('caches.keys');
         return [
-          `${APP_CACHE_PREFIX}-precache-v2-https://host/spacehulk/`,
+          `${APP_CACHE_PREFIX}-precache-v2-https://host/terra-nullius/`,
           'other-app-v1',
           `${APP_CACHE_PREFIX}-assets`,
           'root-site-cache',
@@ -81,7 +81,7 @@ describe('forceServerReload', () => {
     expect(result).toEqual({
       unregisteredCount: 2,
       deletedCaches: [
-        `${APP_CACHE_PREFIX}-precache-v2-https://host/spacehulk/`,
+        `${APP_CACHE_PREFIX}-precache-v2-https://host/terra-nullius/`,
         `${APP_CACHE_PREFIX}-assets`,
       ],
     });
@@ -95,7 +95,7 @@ describe('forceServerReload', () => {
       'unregister:1',
       'unregister:2',
       'caches.keys',
-      `caches.delete:${APP_CACHE_PREFIX}-precache-v2-https://host/spacehulk/`,
+      `caches.delete:${APP_CACHE_PREFIX}-precache-v2-https://host/terra-nullius/`,
       `caches.delete:${APP_CACHE_PREFIX}-assets`,
       'reload',
     ]);
@@ -155,7 +155,7 @@ describe('forceServerReload', () => {
   it('ne recharge pas et remonte l’erreur si la suppression d’un cache échoue', async () => {
     const reload = vi.fn();
     const caches: CacheStorageLike = {
-      keys: vi.fn(async () => ['spacehulk-precache-v2']),
+      keys: vi.fn(async () => ['terranullius-precache-v2']),
       delete: vi.fn(async () => {
         throw new Error('Quota / accès refusé');
       }),
@@ -175,7 +175,7 @@ describe('forceServerReload', () => {
   it('ne recharge pas et remonte une erreur si caches.delete() renvoie false', async () => {
     const reload = vi.fn();
     const caches: CacheStorageLike = {
-      keys: vi.fn(async () => ['spacehulk-precache-v2']),
+      keys: vi.fn(async () => ['terranullius-precache-v2']),
       delete: vi.fn(async () => false),
     };
 
@@ -185,13 +185,13 @@ describe('forceServerReload', () => {
         caches,
         reload,
       }),
-    ).rejects.toThrow(/spacehulk-precache-v2/);
+    ).rejects.toThrow(/terranullius-precache-v2/);
 
     expect(reload).not.toHaveBeenCalled();
   });
   it('ne désinscrit que les SW correspondant au scope de l’application (M8)', async () => {
     const appReg: ServiceWorkerRegistrationLike = {
-      scope: 'https://host.example/spacehulk/',
+      scope: 'https://host.example/terra-nullius/',
       unregister: vi.fn(async () => true),
     };
     const otherAppReg: ServiceWorkerRegistrationLike = {
@@ -204,31 +204,31 @@ describe('forceServerReload', () => {
       registrations: [appReg, otherAppReg],
       caches: null,
       reload,
-      appScope: normalizeAppScope('https://host.example', '/spacehulk/'),
+      appScope: normalizeAppScope('https://host.example', '/terra-nullius/'),
     });
 
     expect(result.unregisteredCount).toBe(1);
     expect(appReg.unregister).toHaveBeenCalledTimes(1);
     expect(otherAppReg.unregister).not.toHaveBeenCalled();
-    expect(isRegistrationInScope(appReg, 'https://host.example/spacehulk/')).toBe(true);
-    expect(isRegistrationInScope(otherAppReg, 'https://host.example/spacehulk/')).toBe(false);
+    expect(isRegistrationInScope(appReg, 'https://host.example/terra-nullius/')).toBe(true);
+    expect(isRegistrationInScope(otherAppReg, 'https://host.example/terra-nullius/')).toBe(false);
     expect(reload).toHaveBeenCalledTimes(1);
   });
 });
 
 describe('buildNavigateFallbackDenylist (M8)', () => {
   it('protège /api/, /_/ ainsi que les préfixes BASE et VITE_PB_URL', () => {
-    const deny = buildNavigateFallbackDenylist('/spacehulk/', '/pb');
+    const deny = buildNavigateFallbackDenylist('/terra-nullius/', '/pb');
     const isDenied = (path: string) => deny.some((re) => re.test(path));
 
     expect(isDenied('/api/economy/state')).toBe(true);
     expect(isDenied('/_/')).toBe(true);
-    expect(isDenied('/spacehulk/api/economy/state')).toBe(true);
-    expect(isDenied('/spacehulk/_/')).toBe(true);
+    expect(isDenied('/terra-nullius/api/economy/state')).toBe(true);
+    expect(isDenied('/terra-nullius/_/')).toBe(true);
     expect(isDenied('/pb/api/collections/users/records')).toBe(true);
     expect(isDenied('/pb/_/')).toBe(true);
-    expect(isDenied('/spacehulk/boutique')).toBe(false);
-    expect(isDenied('/spacehulk/jeu')).toBe(false);
+    expect(isDenied('/terra-nullius/boutique')).toBe(false);
+    expect(isDenied('/terra-nullius/jeu')).toBe(false);
   });
 
   it('prend en charge une URL absolue avec chemin dans VITE_PB_URL', () => {

@@ -59,7 +59,7 @@ describe('pathfinding & line of sight', () => {
 
   it('blocks line of sight on closed doors, fire tiles and intermediate units', () => {
     const state = makeMission1State();
-    // Sgt. Lorenzo en (4,8) face Est, porte fermée en (4,8)|(5,8)
+    // Sgt. Lask en (4,8) face Est, porte fermée en (4,8)|(5,8)
     expect(hasLineOfSight(state, 4, 8, 1, 6, 8, 18)).toBe(false);
 
     // Ouvrir la porte (4,8)|(5,8) et vérifier que le feu en (6,8) bloque la vision vers (7,8)
@@ -80,7 +80,7 @@ describe('pathfinding & line of sight', () => {
     const withBlocker: GameState = {
       ...withFire,
       fireTiles: {},
-      stealers: [
+      spored: [
         { id: 's1', x: 6, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true },
       ],
     };
@@ -120,19 +120,19 @@ describe('pathfinding & line of sight', () => {
     expect(bfsPath(passableFire, 15, 8, 15, 1, true)).not.toBeNull();
   });
 
-  it('calculates enemy 6 PA reach including +1 PA door opening cost and threatened marines', () => {
+  it('calculates enemy 6 PA reach including +1 PA door opening cost and threatened salvagers', () => {
     const state = makeMission1State();
-    // Genestealer en (9,8) à 5 cases de Lorenzo (4,8), avec 2 portes fermées (7,8)|(8,8) et (4,8)|(5,8)
-    // Coût total : 5 pas + 2 portes = 7 PA > 6 PA -> Lorenzo non menacé
+    // Sporulé en (9,8) à 5 cases de Lask (4,8), avec 2 portes fermées (7,8)|(8,8) et (4,8)|(5,8)
+    // Coût total : 5 pas + 2 portes = 7 PA > 6 PA -> Lask non menacé
     const reachFar = computeEnemyReach(state, 9, 8, 6, true);
-    expect(reachFar.threatenedMarineIds.has('m1')).toBe(false);
+    expect(reachFar.threatenedSalvagerIds.has('m1')).toBe(false);
 
-    // En (8,8), coût : 4 pas + 2 portes = 6 PA -> Lorenzo est à portée de menace !
+    // En (8,8), coût : 4 pas + 2 portes = 6 PA -> Lask est à portée de menace !
     const reachThreat = computeEnemyReach(state, 8, 8, 6, true);
-    expect(reachThreat.threatenedMarineIds.has('m1')).toBe(true);
+    expect(reachThreat.threatenedSalvagerIds.has('m1')).toBe(true);
   });
 
-  it('enforces Space Hulk corner rules: applies the corner rule: a ray through a grid corner is blocked only when both diagonal cells are obstructed', () => {
+  it('enforces tactical corner rules: a ray through a grid corner is blocked only when both diagonal cells are obstructed', () => {
     const base = makeMission1State();
     const makeGridState = (grid: GameState['grid']): GameState => ({
       ...base,
@@ -141,8 +141,8 @@ describe('pathfinding & line of sight', () => {
       grid,
       doors: {},
       fireTiles: {},
-      marines: [],
-      stealers: [],
+      salvagers: [],
+      spored: [],
       blips: [],
     });
 
@@ -196,10 +196,10 @@ describe('pathfinding & line of sight', () => {
     expect(hasLineOfSight(openRoom, 0, 0, 1, 2, 2, 18)).toBe(true);
   });
 
-  it('computes squad visible tiles including marines own tiles and excluding blind spots', () => {
+  it('computes squad visible tiles including salvagers own tiles and excluding blind spots', () => {
     const base = makeMission1State();
     const visible = getSquadVisibleTileKeys(base, 18);
-    // Baie de déploiement (0..4, 8) : chaque Marine voit sa propre case et devant lui jusqu'à la porte fermée (4,8)|(5,8)
+    // Baie de déploiement (0..4, 8) : chaque Ferrailleur voit sa propre case et devant lui jusqu'à la porte fermée (4,8)|(5,8)
     expect(visible.has('0,8')).toBe(true);
     expect(visible.has('4,8')).toBe(true);
     // Derrière la porte fermée (5,8) : non visible

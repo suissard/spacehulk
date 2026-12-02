@@ -71,46 +71,46 @@ describe('minRunDurationMs & missionOutcomeBounds', () => {
     expect(procT1).toBeLessThan(procT5);
   });
 
-  it('écrête les valeurs absurdes sans rejeter selon les bornes de chaque mission', () => {
-    // Mission très courte sans ennemi (Tuto I : 0 ennemi, 1 Marine)
+  it('écrête les valeurs absurdes sans rejeter selon les bornes de chaque contrat', () => {
+    // Contrat très court sans ennemi (Tuto I : 0 ennemi, 1 Ferrailleur)
     const tuto1 = parseMissionKey('tuto:tuto1')!;
     expect(missionOutcomeBounds(tuto1)).toEqual({ maxKills: 0, maxSquad: 1, maxTurns: 60 });
     expect(
-      sanitizeOutcome({ kills: 9999, marinesAlive: 5, squadTotal: 5, turns: 9999 }, tuto1),
+      sanitizeOutcome({ kills: 9999, salvagersAlive: 5, squadTotal: 5, turns: 9999 }, tuto1),
     ).toEqual({
       kills: 0,
-      marinesAlive: 1,
+      salvagersAlive: 1,
       squadTotal: 1,
       turns: 60,
     });
 
-    // Tutoriel combat (Tuto II : objectif 2 kills + marge 3 = 5, escouade 2)
+    // Tutoriel combat (Tuto II : objectif 2 kills + marge 3 = 5, équipe 2)
     const tuto2 = parseMissionKey('tuto:tuto2')!;
     expect(
-      sanitizeOutcome({ kills: 500, marinesAlive: 5, squadTotal: 5, turns: -4 }, tuto2),
+      sanitizeOutcome({ kills: 500, salvagersAlive: 5, squadTotal: 5, turns: -4 }, tuto2),
     ).toEqual({
       kills: 5,
-      marinesAlive: 2,
+      salvagersAlive: 2,
       squadTotal: 2,
       turns: 1,
     });
 
-    // Mission classique II (Extermination : objectif 10 kills + marge 5 = 15, escouade 5)
+    // Contrat classique II (Extermination : objectif 10 kills + marge 5 = 15, équipe 5)
     const mission2 = parseMissionKey('classic:mission2')!;
     expect(
-      sanitizeOutcome({ kills: 1e6, marinesAlive: 99, squadTotal: 99, turns: 999 }, mission2),
+      sanitizeOutcome({ kills: 1e6, salvagersAlive: 99, squadTotal: 99, turns: 999 }, mission2),
     ).toEqual({
       kills: 15,
-      marinesAlive: 5,
+      salvagersAlive: 5,
       squadTotal: 5,
       turns: 120,
     });
 
-    // Mission classique IV (Survie 6 tours : tours bornés à 10)
+    // Contrat classique IV (Survie 6 tours : tours bornés à 10)
     const mission4 = parseMissionKey('classic:mission4')!;
-    expect(sanitizeOutcome({ kills: 999, marinesAlive: 4, squadTotal: 5, turns: 99 }, mission4)).toEqual({
+    expect(sanitizeOutcome({ kills: 999, salvagersAlive: 4, squadTotal: 5, turns: 99 }, mission4)).toEqual({
       kills: missionOutcomeBounds(mission4).maxKills,
-      marinesAlive: 4,
+      salvagersAlive: 4,
       squadTotal: 5,
       turns: 10,
     });
@@ -118,12 +118,12 @@ describe('minRunDurationMs & missionOutcomeBounds', () => {
     // Valeurs négatives / non numériques : ramenées aux minimums sans exception
     expect(
       sanitizeOutcome(
-        { kills: -10, marinesAlive: -2, squadTotal: Number.NaN, turns: 'oops' },
+        { kills: -10, salvagersAlive: -2, squadTotal: Number.NaN, turns: 'oops' },
         mission2,
       ),
     ).toEqual({
       kills: 0,
-      marinesAlive: 0,
+      salvagersAlive: 0,
       squadTotal: 1,
       turns: 1,
     });
@@ -131,21 +131,21 @@ describe('minRunDurationMs & missionOutcomeBounds', () => {
 
   it('préserve intactes les valeurs normales dans les bornes', () => {
     const proc1 = parseMissionKey('proc:1')!;
-    const normal = { kills: 7, marinesAlive: 4, squadTotal: 5, turns: 9 };
+    const normal = { kills: 7, salvagersAlive: 4, squadTotal: 5, turns: 9 };
     expect(sanitizeOutcome(normal, proc1)).toEqual(normal);
 
     const tuto4 = parseMissionKey('tuto:tuto4')!;
-    const normalTuto = { kills: 2, marinesAlive: 3, squadTotal: 3, turns: 6 };
+    const normalTuto = { kills: 2, salvagersAlive: 3, squadTotal: 3, turns: 6 };
     expect(sanitizeOutcome(normalTuto, tuto4)).toEqual(normalTuto);
   });
 });
 
 describe('computeServerReward', () => {
   it('borne les valeurs envoyées par le client', () => {
-    const outcome = sanitizeOutcome({ kills: 1e9, marinesAlive: 99, squadTotal: -3, turns: 'x' });
+    const outcome = sanitizeOutcome({ kills: 1e9, salvagersAlive: 99, squadTotal: -3, turns: 'x' });
     expect(outcome).toEqual({
       kills: ECONOMY_LIMITS.maxKills,
-      marinesAlive: 1,
+      salvagersAlive: 1,
       squadTotal: 1,
       turns: 1,
     });
@@ -157,17 +157,17 @@ describe('computeServerReward', () => {
 
 describe('evaluatePurchase', () => {
   it('applique solde, possession et prérequis validés serveur', () => {
-    expect(evaluatePurchase('skin:sanguinary-gold', 10, [], []).errorCode).toBe(
+    expect(evaluatePurchase('skin:laiton-lourd', 10, [], []).errorCode).toBe(
       'INSUFFICIENT_FUNDS',
     );
     expect(
-      evaluatePurchase('skin:sanguinary-gold', 500, ['skin:sanguinary-gold'], []).errorCode,
+      evaluatePurchase('skin:laiton-lourd', 500, ['skin:laiton-lourd'], []).errorCode,
     ).toBe('ALREADY_OWNED');
-    expect(evaluatePurchase('skin:custodes-auramite', 500, [], []).errorCode).toBe(
+    expect(evaluatePurchase('skin:chrome-directoire', 500, [], []).errorCode).toBe(
       'PREREQUISITE_MISSING',
     );
     const keys = ['proc:1', 'proc:2', 'proc:3', 'proc:4', 'proc:5'];
-    expect(evaluatePurchase('skin:custodes-auramite', 500, [], keys)).toMatchObject({
+    expect(evaluatePurchase('skin:chrome-directoire', 500, [], keys)).toMatchObject({
       ok: true,
       price: 220,
     });
@@ -175,14 +175,14 @@ describe('evaluatePurchase', () => {
   });
 });
 
-describe('reliquaires', () => {
+describe('conteneurs scellés', () => {
   const booster = BOOSTERS[0];
 
   it('ne contient que des cosmétiques, les plus chers étant les plus rares', () => {
     const weights = boosterWeights(booster);
     expect(weights.every((w) => !w.itemId.startsWith('role:'))).toBe(true);
-    const cheap = weights.find((w) => w.itemId === 'weapon:bolter-or')!;
-    const rare = weights.find((w) => w.itemId === 'skin:custodes-auramite')!;
+    const cheap = weights.find((w) => w.itemId === 'weapon:cuivre-usine')!;
+    const rare = weights.find((w) => w.itemId === 'skin:chrome-directoire')!;
     expect(cheap.weight).toBeGreaterThan(rare.weight);
   });
 
@@ -193,15 +193,15 @@ describe('reliquaires', () => {
   });
 
   it('rembourse la moitié du prix d’un doublon', () => {
-    const roll = rollBooster(booster, ['weapon:bolter-or'], () => 0);
-    expect(roll).toEqual({ itemId: 'weapon:bolter-or', duplicate: true, refund: 30 });
+    const roll = rollBooster(booster, ['weapon:cuivre-usine'], () => 0);
+    expect(roll).toEqual({ itemId: 'weapon:cuivre-usine', duplicate: true, refund: 30 });
   });
 
   it('filtre le pool selon les prérequis quand validatedKeys est fourni (M3)', () => {
     const lvl0Weights = boosterWeights(booster, [], []);
     const lvl0Ids = lvl0Weights.map((w) => w.itemId);
-    expect(lvl0Ids).not.toContain('skin:custodes-auramite');
-    expect(lvl0Ids).not.toContain('weapon:warp-amethyste');
+    expect(lvl0Ids).not.toContain('skin:chrome-directoire');
+    expect(lvl0Ids).not.toContain('weapon:bobine-cem');
     expect(lvl0Ids.length).toBeGreaterThan(0);
 
     // Même aux extrémités du RNG, impossible de tirer un article verrouillé au niveau 0
@@ -210,11 +210,11 @@ describe('reliquaires', () => {
       expect(lvl0Ids).toContain(rolled.itemId);
     }
 
-    // Une fois 5 missions validées + Archiviste débloqué, ils réapparaissent dans le pool
+    // Une fois 5 contrats validés + Opérateur CEM débloqué, ils réapparaissent dans le pool
     const veteranKeys = ['proc:1', 'proc:2', 'proc:3', 'proc:4', 'proc:5', 'proc:6'];
-    const veteranIds = boosterWeights(booster, veteranKeys, ['role:LIBRARIAN']).map((w) => w.itemId);
-    expect(veteranIds).toContain('skin:custodes-auramite');
-    expect(veteranIds).toContain('weapon:warp-amethyste');
+    const veteranIds = boosterWeights(booster, veteranKeys, ['role:CEM_OPERATOR']).map((w) => w.itemId);
+    expect(veteranIds).toContain('skin:chrome-directoire');
+    expect(veteranIds).toContain('weapon:bobine-cem');
   });
 });
 
@@ -269,47 +269,47 @@ describe('evaluateLegacyImportAvailability', () => {
 });
 
 describe('computeLegacyImport', () => {
-  it('exclut les rôles, applique les prérequis de mission et plafonne sous 500 ⚜', () => {
+  it('exclut les rôles, applique les prérequis de contrat et plafonne sous 500 Cr', () => {
     expect(ECONOMY_LIMITS.legacyImportCap).toBeLessThanOrEqual(500);
-    // Sans mission validée : role:LIBRARIAN exclu, skin:custodes-auramite verrouillé (5 missions)
+    // Sans contrat validé : role:CEM_OPERATOR exclu, skin:chrome-directoire verrouillé (5 contrats)
     const noMissions = computeLegacyImport(
       {
         balance: 99999,
         purchasedIds: [
-          'role:LIBRARIAN',
-          'role:HEAVY_FLAMER',
-          'skin:custodes-auramite',
-          'skin:sanguinary-gold',
-          'weapon:bolter-or',
+          'role:CEM_OPERATOR',
+          'role:TORCH_PURGER',
+          'skin:chrome-directoire',
+          'skin:laiton-lourd',
+          'weapon:cuivre-usine',
           'fake',
-          'weapon:bolter-or',
+          'weapon:cuivre-usine',
         ],
       },
       [],
       [],
       500,
     );
-    expect(noMissions.itemIds).toEqual(['weapon:bolter-or', 'skin:sanguinary-gold']);
+    expect(noMissions.itemIds).toEqual(['weapon:cuivre-usine', 'skin:laiton-lourd']);
     expect(noMissions.balance).toBe(500 - 60 - 80);
 
-    // Avec 5 missions validées : les cosmétiques débloqués deviennent éligibles, jamais les rôles
+    // Avec 5 contrats validés : les cosmétiques débloqués deviennent éligibles, jamais les rôles
     const withMissions = computeLegacyImport(
       {
         balance: 99999,
-        purchasedIds: ['role:LIBRARIAN', 'skin:custodes-auramite', 'weapon:bolter-or'],
+        purchasedIds: ['role:CEM_OPERATOR', 'skin:chrome-directoire', 'weapon:cuivre-usine'],
       },
       ['proc:1', 'proc:2', 'proc:3', 'proc:4', 'proc:5'],
       [],
       500,
     );
-    expect(withMissions.itemIds).toEqual(['weapon:bolter-or', 'skin:custodes-auramite']);
+    expect(withMissions.itemIds).toEqual(['weapon:cuivre-usine', 'skin:chrome-directoire']);
     expect(withMissions.balance).toBe(500 - 60 - 220);
 
     // Déjà possédé : ignoré
     const alreadyOwned = computeLegacyImport(
-      { balance: 100, purchasedIds: ['weapon:bolter-or'] },
+      { balance: 100, purchasedIds: ['weapon:cuivre-usine'] },
       [],
-      ['weapon:bolter-or'],
+      ['weapon:cuivre-usine'],
       500,
     );
     expect(alreadyOwned).toEqual({ itemIds: [], balance: 100 });
@@ -342,10 +342,10 @@ describe('bundle serveur', () => {
         id: m.id,
         winType: m.winType,
         winTarget: m.winTarget,
-        marineCount: m.marines.length,
+        salvagerCount: m.salvagers.length,
         initialBlipCount: m.initialBlips.length,
         reinforcePerTurn: m.balance?.reinforcePerTurn ?? 0,
-        maxActiveStealers: m.balance?.maxActiveStealers ?? 0,
+        maxActiveSpored: m.balance?.maxActiveSpored ?? 0,
         maxBlipSize: m.balance?.maxBlipSize ?? 3,
       })),
     );
@@ -354,9 +354,9 @@ describe('bundle serveur', () => {
         id: m.id,
         winType: m.winType,
         winTarget: m.winTarget,
-        marineCount: m.marines.length,
+        salvagerCount: m.salvagers.length,
         initialBlipCount: m.initialBlips.length,
-        broodlord: Boolean(m.broodlord),
+        myceliumMother: Boolean(m.myceliumMother),
       })),
     );
     expect(SHOP_CATALOG_META).toEqual(

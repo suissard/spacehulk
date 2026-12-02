@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHAPTER_PRESETS, createDefaultPalette, hashPalette, isValidHexColor } from '../../paint/palette';
+import { CONSORTIUM_PRESETS, createDefaultPalette, hashPalette, isValidHexColor } from '../../paint/palette';
 import {
   createEmptyProgression,
   recordMissionVictory,
@@ -10,13 +10,13 @@ import {
   ECONOMY_SCHEMA_VERSION,
   ECONOMY_STORAGE_KEY,
   SHOP_CATALOG,
-  SHOP_CHAPTER_PRESETS,
+  SHOP_CONSORTIUM_PRESETS,
   WEAPON_FINISHES,
   applyWeaponFinishToPalette,
   calculateMissionReward,
   createEmptyEconomy,
   creditCurrency,
-  getPurchasedChapterPresets,
+  getPurchasedConsortiumPresets,
   getPurchasedLoadoutIds,
   getPurchasedWeaponFinishes,
   getShopItemById,
@@ -35,7 +35,7 @@ function progressionWithLevels(count: number): ProgressionData {
       missionNumber: i,
       turns: 6,
       kills: 8,
-      marinesAlive: 5,
+      salvagersAlive: 5,
     });
   }
   return prog;
@@ -47,7 +47,7 @@ describe('economy rewards and persistence (localStorage)', () => {
       isTutorial: true,
       isFirstClear: true,
       kills: 5,
-      marinesAlive: 3,
+      salvagersAlive: 3,
       squadTotal: 3,
     });
     expect(tutoFirst).toEqual({
@@ -62,7 +62,7 @@ describe('economy rewards and persistence (localStorage)', () => {
       isTutorial: true,
       isFirstClear: false,
       kills: 5,
-      marinesAlive: 3,
+      salvagersAlive: 3,
       squadTotal: 3,
     });
     expect(tutoReplay.total).toBe(5);
@@ -72,7 +72,7 @@ describe('economy rewards and persistence (localStorage)', () => {
       isProcedural: false,
       isFirstClear: true,
       kills: 20, // 20*2 = 40 -> plafonné à 30
-      marinesAlive: 5,
+      salvagersAlive: 5,
       squadTotal: 5,
     });
     expect(classicFirst).toEqual({
@@ -88,7 +88,7 @@ describe('economy rewards and persistence (localStorage)', () => {
       isProcedural: false,
       isFirstClear: false,
       kills: 4,
-      marinesAlive: 4,
+      salvagersAlive: 4,
       squadTotal: 5,
     });
     expect(classicReplay).toEqual({
@@ -104,7 +104,7 @@ describe('economy rewards and persistence (localStorage)', () => {
       tier: 1,
       isFirstClear: true,
       kills: 0,
-      marinesAlive: 3,
+      salvagersAlive: 3,
       squadTotal: 5,
     });
     expect(procTier1.base).toBe(55);
@@ -114,7 +114,7 @@ describe('economy rewards and persistence (localStorage)', () => {
       tier: 5,
       isFirstClear: true,
       kills: 0,
-      marinesAlive: 3,
+      salvagersAlive: 3,
       squadTotal: 5,
     });
     expect(procTier5.base).toBe(115);
@@ -136,7 +136,7 @@ describe('economy rewards and persistence (localStorage)', () => {
     expect(econ.balance).toBe(180);
     expect(econ.totalEarned).toBe(180);
 
-    const buy = purchaseShopItem(econ, 'role:HEAVY_FLAMER', createEmptyProgression());
+    const buy = purchaseShopItem(econ, 'role:TORCH_PURGER', createEmptyProgression());
     expect(buy.ok).toBe(true);
     expect(saveEconomy(buy.economy, storage)).toBe(true);
     expect(store.has(ECONOMY_STORAGE_KEY)).toBe(true);
@@ -154,12 +154,12 @@ describe('economy rewards and persistence (localStorage)', () => {
         version: ECONOMY_SCHEMA_VERSION,
         balance: -10,
         totalEarned: 25,
-        purchasedIds: ['role:HEAVY_FLAMER', 'role:HEAVY_FLAMER', 'unknown:item', 42],
+        purchasedIds: ['role:TORCH_PURGER', 'role:TORCH_PURGER', 'unknown:item', 42],
       }),
     );
     expect(sanitized.balance).toBe(0);
     expect(sanitized.totalEarned).toBe(25);
-    expect(sanitized.purchasedIds).toEqual(['role:HEAVY_FLAMER']);
+    expect(sanitized.purchasedIds).toEqual(['role:TORCH_PURGER']);
 
     // Storage throwing quota / security error
     const throwingStorage = {
@@ -181,39 +181,39 @@ describe('shop purchases, prerequisites, and unlocks coherence', () => {
 
     // Solde insuffisant
     const poor = creditCurrency(createEmptyEconomy(), 40);
-    const failFunds = purchaseShopItem(poor, 'role:HEAVY_FLAMER', emptyProg);
+    const failFunds = purchaseShopItem(poor, 'role:TORCH_PURGER', emptyProg);
     expect(failFunds.ok).toBe(false);
     expect(failFunds.errorCode).toBe('INSUFFICIENT_FUNDS');
     expect(failFunds.economy.balance).toBe(40);
 
-    // Prérequis de niveaux manquant (ASSAULT_CANNON exige 1 niveau)
+    // Prérequis de niveaux manquant (ROTARY_AUTOCANNON exige 1 contrat)
     const rich = creditCurrency(createEmptyEconomy(), 500);
-    const failLevel = purchaseShopItem(rich, 'role:ASSAULT_CANNON', emptyProg);
+    const failLevel = purchaseShopItem(rich, 'role:ROTARY_AUTOCANNON', emptyProg);
     expect(failLevel.ok).toBe(false);
     expect(failLevel.errorCode).toBe('PREREQUISITE_MISSING');
     expect(failLevel.economy.balance).toBe(500);
 
-    // Prérequis de rôle manquant (weapon:pyro-forge exige HEAVY_FLAMER)
-    const failRoleReq = purchaseShopItem(rich, 'weapon:pyro-forge', emptyProg);
+    // Prérequis de rôle manquant (weapon:chalumeau-forge exige TORCH_PURGER)
+    const failRoleReq = purchaseShopItem(rich, 'weapon:chalumeau-forge', emptyProg);
     expect(failRoleReq.ok).toBe(false);
     expect(failRoleReq.errorCode).toBe('PREREQUISITE_MISSING');
 
-    // Achat valide de HEAVY_FLAMER puis déblocage de weapon:pyro-forge
-    const buyFlamer = purchaseShopItem(rich, 'role:HEAVY_FLAMER', emptyProg);
-    expect(buyFlamer.ok).toBe(true);
-    expect(buyFlamer.economy.balance).toBe(500 - 75);
-    expect(buyFlamer.economy.purchasedIds).toContain('role:HEAVY_FLAMER');
+    // Achat valide de TORCH_PURGER puis déblocage de weapon:chalumeau-forge
+    const buyTorch = purchaseShopItem(rich, 'role:TORCH_PURGER', emptyProg);
+    expect(buyTorch.ok).toBe(true);
+    expect(buyTorch.economy.balance).toBe(500 - 75);
+    expect(buyTorch.economy.purchasedIds).toContain('role:TORCH_PURGER');
 
     // Achat en doublon refusé
-    const buyDuplicate = purchaseShopItem(buyFlamer.economy, 'role:HEAVY_FLAMER', emptyProg);
+    const buyDuplicate = purchaseShopItem(buyTorch.economy, 'role:TORCH_PURGER', emptyProg);
     expect(buyDuplicate.ok).toBe(false);
     expect(buyDuplicate.errorCode).toBe('ALREADY_OWNED');
     expect(buyDuplicate.economy.balance).toBe(425);
 
-    // Maintenant weapon:pyro-forge devient achetable grâce au rôle acheté
-    const buyPyro = purchaseShopItem(buyFlamer.economy, 'weapon:pyro-forge', emptyProg);
-    expect(buyPyro.ok).toBe(true);
-    expect(buyPyro.economy.balance).toBe(425 - 120);
+    // Maintenant weapon:chalumeau-forge devient achetable grâce au rôle acheté
+    const buyForge = purchaseShopItem(buyTorch.economy, 'weapon:chalumeau-forge', emptyProg);
+    expect(buyForge.ok).toBe(true);
+    expect(buyForge.economy.balance).toBe(425 - 120);
 
     // Article inconnu
     const unknown = purchaseShopItem(rich, 'does:not:exist', emptyProg);
@@ -222,32 +222,32 @@ describe('shop purchases, prerequisites, and unlocks coherence', () => {
   });
 
   it('marks progression-unlocked roles as already owned and keeps unlocks.ts coherent', () => {
-    const prog1 = progressionWithLevels(1); // débloque HEAVY_FLAMER gratuitement
+    const prog1 = progressionWithLevels(1); // débloque TORCH_PURGER gratuitement
     const rich = creditCurrency(createEmptyEconomy(), 500);
-    const flamerItem = getShopItemById('role:HEAVY_FLAMER')!;
-    const evalFlamer = getShopItemState(flamerItem, rich, prog1);
-    expect(evalFlamer.status).toBe('owned');
-    expect(evalFlamer.ownedViaProgression).toBe(true);
-    expect(evalFlamer.canBuy).toBe(false);
+    const torchItem = getShopItemById('role:TORCH_PURGER')!;
+    const evalTorch = getShopItemState(torchItem, rich, prog1);
+    expect(evalTorch.status).toBe('owned');
+    expect(evalTorch.ownedViaProgression).toBe(true);
+    expect(evalTorch.canBuy).toBe(false);
 
-    const buyAttempt = purchaseShopItem(rich, 'role:HEAVY_FLAMER', prog1);
+    const buyAttempt = purchaseShopItem(rich, 'role:TORCH_PURGER', prog1);
     expect(buyAttempt.ok).toBe(false);
     expect(buyAttempt.errorCode).toBe('ALREADY_OWNED');
 
-    // Un rôle acheté en boutique complète unlocks.ts sans casser l'API existante
+    // Un rôle acheté au comptoir complète unlocks.ts sans casser l'API existante
     const emptyProg = createEmptyProgression();
-    const bought = purchaseShopItem(rich, 'role:CHAINFIST', emptyProg);
+    const bought = purchaseShopItem(rich, 'role:BREACH_SAW', emptyProg);
     expect(bought.ok).toBe(true);
     const purchasedLoadouts = getPurchasedLoadoutIds(bought.economy);
-    expect(purchasedLoadouts).toEqual(['CHAINFIST']);
+    expect(purchasedLoadouts).toEqual(['BREACH_SAW']);
 
-    expect(isLoadoutUnlocked('CHAINFIST', emptyProg)).toBe(false);
-    expect(isLoadoutUnlocked('CHAINFIST', emptyProg, purchasedLoadouts)).toBe(true);
-    expect(getUnlockedLoadoutList(emptyProg, purchasedLoadouts)).toContain('CHAINFIST');
-    expect(getNextRoleUnlock(emptyProg, purchasedLoadouts)?.loadoutId).toBe('HEAVY_FLAMER');
+    expect(isLoadoutUnlocked('BREACH_SAW', emptyProg)).toBe(false);
+    expect(isLoadoutUnlocked('BREACH_SAW', emptyProg, purchasedLoadouts)).toBe(true);
+    expect(getUnlockedLoadoutList(emptyProg, purchasedLoadouts)).toContain('BREACH_SAW');
+    expect(getNextRoleUnlock(emptyProg, purchasedLoadouts)?.loadoutId).toBe('TORCH_PURGER');
   });
 
-  it('verifies catalog integrity, unique chapter hashes, and cosmetic weapon finishes', () => {
+  it('verifies catalog integrity, unique consortium hashes, and cosmetic weapon finishes', () => {
     const ids = SHOP_CATALOG.map((i) => i.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const item of SHOP_CATALOG) {
@@ -255,9 +255,9 @@ describe('shop purchases, prerequisites, and unlocks coherence', () => {
       expect(Number.isInteger(item.price)).toBe(true);
     }
 
-    const baseHashes = new Set(CHAPTER_PRESETS.map((c) => hashPalette(c.palette)));
-    const shopHashes = new Set(SHOP_CHAPTER_PRESETS.map((c) => hashPalette(c.palette)));
-    expect(shopHashes.size).toBe(SHOP_CHAPTER_PRESETS.length);
+    const baseHashes = new Set(CONSORTIUM_PRESETS.map((c) => hashPalette(c.palette)));
+    const shopHashes = new Set(SHOP_CONSORTIUM_PRESETS.map((c) => hashPalette(c.palette)));
+    expect(shopHashes.size).toBe(SHOP_CONSORTIUM_PRESETS.length);
     for (const h of shopHashes) {
       expect(baseHashes.has(h)).toBe(false);
     }
@@ -273,10 +273,10 @@ describe('shop purchases, prerequisites, and unlocks coherence', () => {
 
     let econ = creditCurrency(createEmptyEconomy(), 500);
     const prog3 = progressionWithLevels(3);
-    econ = purchaseShopItem(econ, 'skin:sanguinary-gold', prog3).economy;
-    econ = purchaseShopItem(econ, 'weapon:bolter-or', prog3).economy;
-    expect(getPurchasedChapterPresets(econ).map((c) => c.id)).toEqual(['sanguinary-gold']);
-    expect(getPurchasedWeaponFinishes(econ).map((w) => w.id)).toEqual(['bolter-or']);
+    econ = purchaseShopItem(econ, 'skin:laiton-lourd', prog3).economy;
+    econ = purchaseShopItem(econ, 'weapon:cuivre-usine', prog3).economy;
+    expect(getPurchasedConsortiumPresets(econ).map((c) => c.id)).toEqual(['laiton-lourd']);
+    expect(getPurchasedWeaponFinishes(econ).map((w) => w.id)).toEqual(['cuivre-usine']);
   });
 
   it('returns 0 buyable items in guest/offline modes and counts accurately in online/local modes (M3)', () => {

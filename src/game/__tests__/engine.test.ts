@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { getEdgeKey } from '../board';
-import { fireBolterAt, fireFlamerAt, killMarine } from '../combat';
+import { fireRiveterAt, fireTorchAt, killSalvager } from '../combat';
 import {
   createInitialState,
   dispatchGameAction,
-  marineGuard,
-  marineMove,
-  marineOverwatch,
-  marineToggleDoor,
-  marineTurn,
-  marineUnjam,
+  salvagerGuard,
+  salvagerMove,
+  salvagerOverwatch,
+  salvagerToggleDoor,
+  salvagerTurn,
+  salvagerUnjam,
   spendCommandPoint,
   startMission,
   tickTimer,
@@ -21,118 +21,118 @@ const fixedRng = () => 0.5; // rollD6 -> 4
 describe('engine: PA/PC management, doors, timer and victory conditions', () => {
   it('enforces PA costs for door opening, forward/backward movement, turning, guard, overwatch and CP spending', () => {
     const init = startMission(createInitialState(0), 0, true, { rng: fixedRng }).state;
-    // Lorenzo (m1) commence en (4,8) face Est, 4 PA, CP = 4
+    // Chef Lask (m1) commence en (4,8) face Est, 4 PA, CP = 4
     expect(init.cp).toBe(4);
-    expect(init.marines[0].ap).toBe(4);
+    expect(init.salvagers[0].ap).toBe(4);
 
     // Ouvrir la porte devant (4,8)|(5,8) -> 1 PA
-    const s1 = marineToggleDoor(init, null).state;
+    const s1 = salvagerToggleDoor(init, null).state;
     expect(s1.doors[getEdgeKey(4, 8, 5, 8)].open).toBe(true);
-    expect(s1.marines[0].ap).toBe(3);
+    expect(s1.salvagers[0].ap).toBe(3);
 
     // Avancer FWD vers (5,8) -> 1 PA
-    const s2 = marineMove(s1, 'FWD').state;
-    expect(s2.marines[0].x).toBe(5);
-    expect(s2.marines[0].y).toBe(8);
-    expect(s2.marines[0].ap).toBe(2);
+    const s2 = salvagerMove(s1, 'FWD').state;
+    expect(s2.salvagers[0].x).toBe(5);
+    expect(s2.salvagers[0].y).toBe(8);
+    expect(s2.salvagers[0].ap).toBe(2);
 
     // Reculer BACK vers (4,8) -> 2 PA
-    const s3 = marineMove(s2, 'BACK').state;
-    expect(s3.marines[0].x).toBe(4);
-    expect(s3.marines[0].ap).toBe(0);
+    const s3 = salvagerMove(s2, 'BACK').state;
+    expect(s3.salvagers[0].x).toBe(4);
+    expect(s3.salvagers[0].ap).toBe(0);
 
     // À 0 PA, pivoter est refusé
-    const deniedTurn = marineTurn(s3, 1);
+    const deniedTurn = salvagerTurn(s3, 1);
     expect(deniedTurn.toast).toContain('1 PA');
-    expect(deniedTurn.state.marines[0].dir).toBe(1);
+    expect(deniedTurn.state.salvagers[0].dir).toBe(1);
 
     // Dépenser 2 PC -> +2 PA, puis activer Garde (2 PA)
     const s4 = spendCommandPoint(spendCommandPoint(s3).state).state;
     expect(s4.cp).toBe(2);
-    expect(s4.marines[0].ap).toBe(2);
-    const s5 = marineGuard(s4).state;
-    expect(s5.marines[0].guard).toBe(true);
-    expect(s5.marines[0].ap).toBe(0);
+    expect(s4.salvagers[0].ap).toBe(2);
+    const s5 = salvagerGuard(s4).state;
+    expect(s5.salvagers[0].guard).toBe(true);
+    expect(s5.salvagers[0].ap).toBe(0);
 
-    // Interdire l'État d'Alerte au Lance-Flammes (Frère Zael m2)
-    const selZael = dispatchGameAction(s5, { type: 'SELECT_MARINE', marineId: 'm2' }).state;
-    const owZael = marineOverwatch(selZael);
-    expect(owZael.toast).toContain('Lance-Flammes');
-    expect(owZael.state.marines[1].overwatch).toBe(false);
+    // Interdire l'État d'Alerte au Chalumeau Purgeur (Zora m2)
+    const selZora = dispatchGameAction(s5, { type: 'SELECT_SALVAGER', salvagerId: 'm2' }).state;
+    const owZora = salvagerOverwatch(selZora);
+    expect(owZora.toast).toContain('Chalumeau');
+    expect(owZora.state.salvagers[1].overwatch).toBe(false);
   });
 
-  it('unjams a jammed storm bolter for 1 PA', () => {
+  it('unjams a jammed heavy riveter for 1 PA', () => {
     const base = startMission(createInitialState(0), 0, true, { rng: fixedRng }).state;
     const jammed: GameState = {
       ...base,
-      marines: base.marines.map((m) => (m.id === 'm1' ? { ...m, jammed: true, ap: 2 } : m)),
+      salvagers: base.salvagers.map((m) => (m.id === 'm1' ? { ...m, jammed: true, ap: 2 } : m)),
     };
-    const res = marineUnjam(jammed);
-    expect(res.state.marines[0].jammed).toBe(false);
-    expect(res.state.marines[0].ap).toBe(1);
+    const res = salvagerUnjam(jammed);
+    expect(res.state.salvagers[0].jammed).toBe(false);
+    expect(res.state.salvagers[0].ap).toBe(1);
     expect(res.sounds).toContain('DOOR');
   });
 
-  it('triggers Mission I victory when Frère Zael flames the Control Room and defeat if Zael dies', () => {
+  it('triggers Contract I victory when Zora purges the Reactor Bay and defeat if Zora dies', () => {
     const base = startMission(createInitialState(0), 0, true, { rng: fixedRng }).state;
     const doorKey = getEdgeKey(15, 2, 15, 3);
     const ready: GameState = {
       ...base,
       doors: { ...base.doors, [doorKey]: { ...base.doors[doorKey], open: true } },
-      marines: base.marines.map((m) =>
+      salvagers: base.salvagers.map((m) =>
         m.id === 'm2' ? { ...m, x: 15, y: 3, dir: 0, ap: 4, ammo: 6 } : m,
       ),
     };
 
-    // Tir de lance-flammes sur (15,2) (Salle de Contrôle, tuile 3) -> Victoire immédiate
-    const win = fireFlamerAt(ready, 'm2', 15, 2, { rng: fixedRng }).state;
+    // Tir de chalumeau sur (15,2) (Baie des Réacteurs, tuile 3) -> Victoire immédiate
+    const win = fireTorchAt(ready, 'm2', 15, 2, { rng: fixedRng }).state;
     expect(win.phase).toBe('GAMEOVER');
     expect(win.gameOver?.victory).toBe(true);
 
-    // Mort de Frère Zael en Mission I -> Défaite immédiate même si 4 autres Marines vivent
-    const loss = killMarine(base, 'm2', 'tué en test').state;
+    // Mort de Zora en Contrat I -> Défaite immédiate même si 4 autres Ferrailleurs vivent
+    const loss = killSalvager(base, 'm2', 'tombée au test').state;
     expect(loss.phase).toBe('GAMEOVER');
     expect(loss.gameOver?.victory).toBe(false);
   });
 
-  it('handles Mission III C.A.T. pickup, drop on death, and extraction victory', () => {
+  it('handles Contract III Black Box pickup, drop on death, and extraction victory', () => {
     const base = startMission(createInitialState(2), 2, true, { rng: fixedRng }).state;
-    // Placer Lorenzo (m1) juste à côté du C.A.T. (14,6) -> en (13,6) face Est
-    const nearCat: GameState = {
+    // Placer Lask (m1) juste à côté de la Boîte Noire (14,6) -> en (13,6) face Est
+    const nearBox: GameState = {
       ...base,
-      marines: base.marines.map((m) =>
+      salvagers: base.salvagers.map((m) =>
         m.id === 'm1' ? { ...m, x: 13, y: 6, dir: 1, ap: 4 } : m,
       ),
     };
 
-    const picked = marineMove(nearCat, 'FWD');
-    expect(picked.state.catPos).toBeNull();
-    expect(picked.state.marines[0].hasCat).toBe(true);
+    const picked = salvagerMove(nearBox, 'FWD');
+    expect(picked.state.blackBoxPos).toBeNull();
+    expect(picked.state.salvagers[0].hasBlackBox).toBe(true);
 
-    // Si le porteur meurt, le C.A.T. tombe au sol à sa position
-    const dropped = killMarine(picked.state, 'm1', 'tombé au combat').state;
-    expect(dropped.catPos).toEqual({ x: 14, y: 6 });
+    // Si le porteur meurt, la Boîte Noire tombe au sol à sa position
+    const dropped = killSalvager(picked.state, 'm1', 'tombé au combat').state;
+    expect(dropped.blackBoxPos).toEqual({ x: 14, y: 6 });
 
-    // Si un porteur entre dans la zone d'extraction (tuile 4 en (2,6)), victoire immédiate !
+    // Si un porteur entre dans le sas d'extraction (tuile 4 en (2,6)), victoire immédiate !
     const doorExit = getEdgeKey(2, 6, 3, 6);
     const atExitDoor: GameState = {
       ...base,
-      catPos: null,
+      blackBoxPos: null,
       doors: { ...base.doors, [doorExit]: { ...base.doors[doorExit], open: true } },
-      marines: base.marines.map((m) =>
+      salvagers: base.salvagers.map((m) =>
         m.id === 'm1'
-          ? { ...m, x: 3, y: 6, dir: 3, ap: 4, hasCat: true }
+          ? { ...m, x: 3, y: 6, dir: 3, ap: 4, hasBlackBox: true }
           : m.x === 2 && m.y === 6
             ? { ...m, x: 1, y: 7 }
             : m,
       ),
     };
-    const extracted = marineMove(atExitDoor, 'FWD').state;
+    const extracted = salvagerMove(atExitDoor, 'FWD').state;
     expect(extracted.phase).toBe('GAMEOVER');
     expect(extracted.gameOver?.victory).toBe(true);
   });
 
-  it('defaults createInitialState timerEnabled to false (unlimited) and auto-ends Marine turn immediately when timed turn hits zero', () => {
+  it('defaults createInitialState timerEnabled to false (unlimited) and auto-ends Salvager turn immediately when timed turn hits zero', () => {
     expect(createInitialState(0).timerEnabled).toBe(false);
 
     const base = startMission(createInitialState(0), 0, true, { rng: fixedRng }).state;
@@ -140,23 +140,23 @@ describe('engine: PA/PC management, doors, timer and victory conditions', () => 
     expect(base.commandPhase).toBe(false);
     const almostOut: GameState = { ...base, timeLeft: 1 };
     const res = tickTimer(almostOut);
-    expect(res.state.phase).toBe('STEALERS');
+    expect(res.state.phase).toBe('SPORED');
     expect(res.state.isAnimating).toBe(true);
-    expect(res.toast).toContain('Sablier écoulé');
+    expect(res.toast).toContain('Chrono écoulé');
   });
 
-  it('triggers Mission II victory when reaching 10 Genestealer kills', () => {
+  it('triggers Contract II victory when reaching 10 Spored kills', () => {
     const base = startMission(createInitialState(1), 1, true, { rng: fixedRng }).state;
     const doorKey = getEdgeKey(2, 6, 3, 6);
     const state: GameState = {
       ...base,
       kills: 9,
       doors: { ...base.doors, [doorKey]: { ...base.doors[doorKey], open: true } },
-      stealers: [{ id: 's_last', x: 5, y: 6, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
+      spored: [{ id: 's_last', x: 5, y: 6, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
     };
 
-    // Tir qui touche sur 6 -> 10e kill -> victoire Mission II
-    const res = fireBolterAt(state, 'm1', 's_last', false, {
+    // Tir qui touche sur 6 -> 10e kill -> victoire Contrat II
+    const res = fireRiveterAt(state, 'm1', 's_last', false, {
       rng: () => 5.5 / 6,
     });
     expect(res.state.kills).toBe(10);
@@ -164,39 +164,39 @@ describe('engine: PA/PC management, doors, timer and victory conditions', () => 
     expect(res.state.gameOver?.victory).toBe(true);
   });
 
-  it('applies custom Terminator names on mission start and live mid-game without disrupting state', () => {
+  it('applies custom Salvager names on mission start and live mid-game without disrupting state', () => {
     const started = dispatchGameAction(
       createInitialState(0),
       {
         type: 'START_MISSION',
         missionIndex: 0,
         timerEnabled: true,
-        customNames: { L: 'Capitaine Tycho', Z: 'Frère Ignis' },
+        customNames: { L: 'Chef Varek', Z: 'Sora-9' },
       },
       { rng: fixedRng },
     ).state;
 
-    expect(started.marines[0].name).toBe('Capitaine Tycho');
-    expect(started.marines[1].name).toBe('Frère Ignis');
-    expect(started.marines[2].name).toBe('Frère Goriel');
+    expect(started.salvagers[0].name).toBe('Chef Varek');
+    expect(started.salvagers[1].name).toBe('Sora-9');
+    expect(started.salvagers[2].name).toBe('Gordo');
 
     // Renommage à chaud en cours de partie sans toucher aux PA, positions ni tour
     const renamed = dispatchGameAction(started, {
-      type: 'APPLY_TERMINATOR_NAMES',
-      namesByCode: { L: 'Sgt. Dante', Z: 'Frère Pyros' },
+      type: 'APPLY_SALVAGER_NAMES',
+      namesByCode: { L: 'Chef Kael', Z: 'Zora-B' },
     }).state;
 
     expect(renamed.turn).toBe(started.turn);
     expect(renamed.phase).toBe(started.phase);
-    expect(renamed.marines[0].name).toBe('Sgt. Dante');
-    expect(renamed.marines[0].x).toBe(started.marines[0].x);
-    expect(renamed.marines[0].ap).toBe(started.marines[0].ap);
+    expect(renamed.salvagers[0].name).toBe('Chef Kael');
+    expect(renamed.salvagers[0].x).toBe(started.salvagers[0].x);
+    expect(renamed.salvagers[0].ap).toBe(started.salvagers[0].ap);
 
     // Les journaux et bilans utilisent le nom personnalisé
-    const guarded = marineGuard(renamed).state;
-    expect(guarded.logs[0].msg).toContain('Sgt. Dante');
+    const guarded = salvagerGuard(renamed).state;
+    expect(guarded.logs[0].msg).toContain('Chef Kael');
 
-    const loss = killMarine(renamed, 'm2', 'tué en test').state;
-    expect(loss.gameOver?.message).toContain('Frère Pyros');
+    const loss = killSalvager(renamed, 'm2', 'tombée en test').state;
+    expect(loss.gameOver?.message).toContain('Zora-B');
   });
 });
