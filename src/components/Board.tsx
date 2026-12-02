@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState, type MouseEvent, type WheelEvent } from 'react';
-import { canMarineAct } from '../game/actions';
+import { canSalvagerAct } from '../game/actions';
 import {
   findHitActionableDoors,
-  getActionableDoorsForMarine,
-  getSelectedMarine,
+  getActionableDoorsForSalvager,
+  getSelectedSalvager,
 } from '../game/board';
 import type { Point } from '../game/types';
 import { useGame } from '../hooks/useGame';
 import { useReducedMotion } from '../hooks/useReducedMotion';
-import { getTerminatorConfig } from '../paint/storage';
-import { getMarineLoadoutId } from '../paint/terminatorSvg';
+import { getSalvagerConfig } from '../paint/storage';
+import { getSalvagerLoadoutId } from '../paint/salvagerSvg';
 import {
   ZOOM_SCALES,
   clampZoomLevel,
@@ -25,7 +25,7 @@ import {
   type ClickFeedback,
   type RenderUiOverlay,
 } from '../render/effects';
-import { preloadSquadTerminatorVariants, preloadUnitSprites } from '../render/sprites';
+import { preloadSquadSalvagerVariants, preloadUnitSprites } from '../render/sprites';
 import { resolveCleanMode } from '../utils/preferences';
 import { explainCanvasClick, hasTacticalPrompt } from '../utils/uxHelpers';
 import { ActionButton } from './ActionButton';
@@ -40,7 +40,7 @@ export function Board() {
     paused,
     halted,
     paintConfig,
-    terminatorVariantKeys,
+    salvagerVariantKeys,
     turnBanner,
     locatorPing,
     canReopenEndModal,
@@ -84,7 +84,7 @@ export function Board() {
   const stateRef = useRef(state);
   const visualsRef = useRef(visuals);
   const paintConfigRef = useRef(paintConfig);
-  const variantKeysRef = useRef(terminatorVariantKeys);
+  const variantKeysRef = useRef(salvagerVariantKeys);
   const reducedMotionRef = useRef(reducedMotion);
   const tileSizeRef = useRef(32);
   const dprRef = useRef(1);
@@ -96,7 +96,7 @@ export function Board() {
     hoverTile: null,
     clickFeedback: null,
     reducedMotion: false,
-    terminatorVariantKeys: undefined,
+    salvagerVariantKeys: undefined,
     visuals: undefined,
   });
 
@@ -108,25 +108,25 @@ export function Board() {
     visualsRef.current = visuals;
   }, [visuals]);
 
-  // Clé stable de préchargement dérivée uniquement de (loadout + palette) : jamais de state.marines (M4)
-  const squadVariantSignature = Object.entries(terminatorVariantKeys)
+  // Clé stable de préchargement dérivée uniquement de (loadout + palette) : jamais de state.salvagers (M4)
+  const squadVariantSignature = Object.entries(salvagerVariantKeys)
     .map(([code, key]) => `${code}=${key ?? ''}`)
     .join('|');
 
   useEffect(() => {
     paintConfigRef.current = paintConfig;
-    variantKeysRef.current = terminatorVariantKeys;
-    const currentMarines = stateRef.current.marines;
-    if (currentMarines.length === 0) return;
-    preloadSquadTerminatorVariants(
-      currentMarines.map((m) => ({
-        loadout: getMarineLoadoutId(m),
-        palette: getTerminatorConfig(paintConfig, m.code).palette,
+    variantKeysRef.current = salvagerVariantKeys;
+    const currentSalvagers = stateRef.current.salvagers;
+    if (currentSalvagers.length === 0) return;
+    preloadSquadSalvagerVariants(
+      currentSalvagers.map((m) => ({
+        loadout: getSalvagerLoadoutId(m),
+        palette: getSalvagerConfig(paintConfig, m.code).palette,
       })),
       tileSizeRef.current,
       dprRef.current,
     );
-  }, [paintConfig, terminatorVariantKeys, squadVariantSignature]);
+  }, [paintConfig, salvagerVariantKeys, squadVariantSignature]);
 
   useEffect(() => {
     reducedMotionRef.current = reducedMotion;
@@ -151,10 +151,10 @@ export function Board() {
     const triggerSpritePreload = (tileSize: number, dpr: number) => {
       const current = stateRef.current;
       preloadUnitSprites(tileSize, dpr);
-      preloadSquadTerminatorVariants(
-        current.marines.map((m) => ({
-          loadout: getMarineLoadoutId(m),
-          palette: getTerminatorConfig(paintConfigRef.current, m.code).palette,
+      preloadSquadSalvagerVariants(
+        current.salvagers.map((m) => ({
+          loadout: getSalvagerLoadoutId(m),
+          palette: getSalvagerConfig(paintConfigRef.current, m.code).palette,
         })),
         tileSize,
         dpr,
@@ -209,7 +209,7 @@ export function Board() {
 
       const scroller = scrollRef.current;
       if (scroller && zoomLevel > 0) {
-        const sel = getSelectedMarine(current);
+        const sel = getSelectedSalvager(current);
         const focusX = sel ? (sel.x + 0.5) * layout.tileSize : layout.cssWidth / 2;
         const focusY = sel ? (sel.y + 0.5) * layout.tileSize : layout.cssHeight / 2;
         scroller.scrollLeft = Math.max(0, focusX - scroller.clientWidth / 2);
@@ -242,13 +242,13 @@ export function Board() {
     };
   }, [state.cols, state.rows, zoomLevel]);
 
-  // Si la carte est zoomée, recentrer automatiquement sur le Terminator localisé
+  // Si la carte est zoomée, recentrer automatiquement sur le Ferrailleur localisé
   useEffect(() => {
     if (!locatorPing || zoomLevel <= 0) return;
     const scroller = scrollRef.current;
     if (!scroller) return;
-    const target = stateRef.current.marines.find(
-      (u) => u.id === locatorPing.marineId && u.alive,
+    const target = stateRef.current.salvagers.find(
+      (u) => u.id === locatorPing.salvagerId && u.alive,
     );
     if (!target) return;
     const ts = tileSizeRef.current;
@@ -289,7 +289,7 @@ export function Board() {
     overlay.reducedMotion = rm;
     overlay.cleanMode = cleanModeRef.current;
     overlay.doorPickerOpen = doorPickerOpenRef.current;
-    overlay.terminatorVariantKeys = variantKeysRef.current;
+    overlay.salvagerVariantKeys = variantKeysRef.current;
     overlay.visuals = visualsRef.current;
     overlay.dpr = dpr;
 
@@ -446,7 +446,7 @@ export function Board() {
     const pt = { x: Math.floor(floatPt.x), y: Math.floor(floatPt.y) };
     const now = Date.now();
     const current = stateRef.current;
-    const sel = getSelectedMarine(current);
+    const sel = getSelectedSalvager(current);
 
     // 1. Si le sélecteur de porte est ouvert, un clic/toucher sur une porte proposée l'actionne
     if (doorPickerChoices && doorPickerChoices.length > 0) {
@@ -480,9 +480,9 @@ export function Board() {
       closeDoorPicker();
     }
 
-    // 2. Hit-testing direct sur l'arête dessinée d'une porte actionnable (alignement rendu ↔ interaction)
-    if (canMarineAct(current) && sel && !current.targetMode && !current.placement) {
-      const actionableDoors = getActionableDoorsForMarine(current, sel);
+    // 2. Hit-testing direct sur l'arête dessinée d'un sas actionnable (alignement rendu ↔ interaction)
+    if (canSalvagerAct(current) && sel && !current.targetMode && !current.placement) {
+      const actionableDoors = getActionableDoorsForSalvager(current, sel);
       if (actionableDoors.length > 0) {
         const edgeHits = findHitActionableDoors(floatPt.x, floatPt.y, actionableDoors, 0.32);
         if (edgeHits.length === 1) {
@@ -567,7 +567,7 @@ export function Board() {
           id="gameCanvas"
           role="img"
           aria-label={`Carte ${state.mission.title}, tour ${state.turn}, phase ${
-            state.phase === 'STEALERS' ? 'Genestealers' : 'Blood Angels'
+            state.phase === 'SPORED' ? 'la Verdure' : 'Ferrailleurs'
           }`}
           onClick={handleClick}
           onMouseDown={handleMouseDown}
@@ -593,7 +593,7 @@ export function Board() {
           aria-label={
             detailsPeek
               ? 'Revenir au mode épuré (masquer les pastilles secondaires)'
-              : 'Afficher les détails du plateau (initiales, coûts PA, portées Xenos)'
+              : 'Afficher les détails du plateau (initiales, coûts PA, portées Sporulés)'
           }
           data-tooltip={
             detailsPeek
@@ -638,7 +638,7 @@ export function Board() {
           aria-label={`Niveau de zoom ${zoomLevel + 1} sur ${ZOOM_SCALES.length} (${ZOOM_SCALES[zoomLevel]}×)`}
           data-tooltip={
             zoomLevel === 0
-              ? 'Zoomer sur le Terminator sélectionné (×1.4)'
+              ? 'Zoomer sur le Ferrailleur sélectionné (×1.4)'
               : 'Réinitialiser le zoom pour afficher toute la carte (×1)'
           }
           className="min-w-[48px] min-h-[44px] px-2 font-orbitron text-[11px] font-bold text-[var(--amber-300)] sh-tabular"
@@ -664,21 +664,21 @@ export function Board() {
         </ActionButton>
       </div>
 
-      {/* Bandeau persistant du mode ciblage Lance-Flammes */}
-      {state.targetMode === 'FLAMER' && (state.phase === 'MARINES' || state.reaction) && (
+      {/* Bandeau persistant du mode ciblage Chalumeau Purgeur */}
+      {state.targetMode === 'TORCH' && (state.phase === 'SALVAGERS' || state.reaction) && (
         <div
           role="status"
           aria-live="polite"
           className="absolute top-2 left-1/2 -translate-x-1/2 max-w-[95%] flex items-center gap-2 px-3 py-1.5 rounded-xl bg-orange-950/95 border border-orange-400 text-orange-100 shadow-xl z-20"
         >
           <span className="text-xs sm:text-sm font-bold leading-tight">
-            🔥 Ciblage Lance-Flammes : touchez une case orange (toute sa section s&apos;embrase)
+            🔥 Ciblage Chalumeau Purgeur : touchez une case orange (toute sa section s&apos;embrase)
           </span>
           <ActionButton
             variant="neutre"
             size="md"
             onClick={() => dispatch({ type: 'FIRE_BUTTON' })}
-            data-tooltip="Annuler le tir de Lance-Flammes et revenir aux actions normales [Échap]"
+            data-tooltip="Annuler le tir de Chalumeau Purgeur et revenir aux actions normales [Échap]"
             className="font-orbitron shrink-0"
           >
             Annuler
@@ -692,7 +692,7 @@ export function Board() {
 
       {/* Bannière de transition de tour (temporaire) */}
       {turnBanner &&
-        state.targetMode !== 'FLAMER' &&
+        state.targetMode !== 'TORCH' &&
         !hasTacticalPrompt(state) &&
         !(doorPickerChoices && doorPickerChoices.length > 0) && (
         <div
@@ -700,9 +700,9 @@ export function Board() {
           role="status"
           aria-live="polite"
           className={`sh-turn-banner absolute top-2 left-1/2 -translate-x-1/2 max-w-[92%] px-4 py-2 rounded-xl border text-center shadow-2xl pointer-events-none z-20 ${
-            turnBanner.tone === 'stealers'
-              ? 'bg-purple-950/95 border-purple-400 text-purple-100'
-              : 'bg-red-950/95 border-amber-400 text-amber-100'
+            turnBanner.tone === 'spored'
+              ? 'bg-lime-950/95 border-lime-400 text-lime-100'
+              : 'bg-amber-950/95 border-amber-400 text-amber-100'
           }`}
         >
           <div className="font-orbitron text-xs sm:text-sm font-black tracking-wider">
@@ -713,13 +713,13 @@ export function Board() {
       )}
 
       {/* Indicateur persistant pendant le tour IA (une fois la bannière passée) */}
-      {state.phase === 'STEALERS' && !turnBanner && !hasTacticalPrompt(state) && (
+      {state.phase === 'SPORED' && !turnBanner && !hasTacticalPrompt(state) && (
         <div
           role="status"
           aria-live="polite"
-          className="absolute top-2 left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-full bg-purple-950/95 border border-purple-400 text-purple-100 font-orbitron text-xs font-bold shadow-lg pointer-events-none z-20"
+          className="absolute top-2 left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-full bg-lime-950/95 border border-lime-400 text-lime-100 font-orbitron text-xs font-bold shadow-lg pointer-events-none z-20"
         >
-          PHASE GENESTEALER…
+          PHASE SPORULÉE…
         </div>
       )}
 

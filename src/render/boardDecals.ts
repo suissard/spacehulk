@@ -35,17 +35,17 @@ export function computeDecalIntensity(missionNumber: number): number {
 }
 
 /**
- * Génère la liste déterministe des griffures, impacts et taches de sang discrètes
- * pour une carte donnée. Stable d'un rendu à l'autre et d'un rechargement à l'autre.
+ * Génère la liste déterministe des griffures, impacts et traces de fluide organique discrètes
+ * pour un secteur donné. Stable d'un rendu à l'autre et d'un rechargement à l'autre.
  */
 export function generateBoardDecals(params: {
   mission: MissionDef;
   missionIndex: number;
   grid: TileType[][];
   doors: Record<string, Door>;
-  catPos: Point | null;
+  blackBoxPos: Point | null;
 }): BoardDecal[] {
-  const { mission, missionIndex, grid, doors, catPos } = params;
+  const { mission, missionIndex, grid, doors, blackBoxPos } = params;
   const rows = grid.length;
   const cols = grid[0]?.length ?? 0;
   if (rows === 0 || cols === 0) return [];
@@ -55,9 +55,9 @@ export function generateBoardDecals(params: {
   const rng = createRng(mixSeed(baseSeed, 0x7a3d91b5));
   const intensity = computeDecalIntensity(missionNum);
 
-  // Coordonnées à exclure (centre Salle de Contrôle 'PURGE', C.A.T., emplacements initiaux des Marines)
+  // Coordonnées à exclure (centre Salle de Purge, Boîte Noire, emplacements initiaux des Ferrailleurs)
   const excluded = new Set<string>();
-  if (catPos) excluded.add(`${catPos.x},${catPos.y}`);
+  if (blackBoxPos) excluded.add(`${blackBoxPos.x},${blackBoxPos.y}`);
   if (mission.purgeRoomCenter) {
     excluded.add(`${mission.purgeRoomCenter.x},${mission.purgeRoomCenter.y}`);
   } else if (mission.winType === 'PURGE_ROOM' || mission.winType === 'REACH_EXIT') {
@@ -78,7 +78,7 @@ export function generateBoardDecals(params: {
     }
   }
 
-  // Recenser les cases éligibles (jamais sur mur 0, jamais sur entrée Xenos 5)
+  // Recenser les cases éligibles (jamais sur cloison 0, jamais sur brèche fongique 5)
   const eligible: { x: number; y: number; doorMask: number }[] = [];
   for (let y = 0; y < rows; y++) {
     for (let x = 0; x < cols; x++) {
@@ -116,7 +116,7 @@ export function generateBoardDecals(params: {
   const selected = rng.shuffle(eligible).slice(0, maxDecals);
   const decals: BoardDecal[] = [];
 
-  // Plus le numéro de mission monte, plus les taches de sang et impacts sont présents
+  // Plus le numéro de contrat monte, plus les traces fongiques et impacts sont présents
   const bloodWeight = 0.16 + intensity * 0.18;
   const impactWeight = 0.18 + intensity * 0.1;
   const longScratchWeight = 0.34;
@@ -249,13 +249,13 @@ export function drawBoardDecal(
       ctx.stroke();
     }
   } else {
-    // Tache de sang séché discrète + micro-éclaboussures
-    ctx.fillStyle = '#7f1d1d';
+    // Tache de rouille / résidu fongique discret + micro-éclaboussures
+    ctx.fillStyle = '#3f6212';
     ctx.beginPath();
     ctx.ellipse(0, 0, Math.max(2, s * 0.55), Math.max(1.5, s * 0.36), 0, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = '#991b1b';
+    ctx.fillStyle = '#65a30d';
     const drops = 2 + Math.floor(subRng.next() * 3);
     for (let i = 0; i < drops; i++) {
       const a = subRng.next() * Math.PI * 2;

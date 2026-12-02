@@ -10,7 +10,7 @@ import {
   type MutableRefObject,
   type ReactNode,
 } from 'react';
-import type { ChapterPreset } from '../domain/paintPalette';
+import type { ConsortiumPreset } from '../domain/paintPalette';
 import type { ProgressionData } from '../domain/progression';
 import { applyWeaponFinishToPalette, type WeaponFinishDef } from '../game/shop';
 import type { SquadLoadoutMap } from '../game/squad';
@@ -18,7 +18,7 @@ import type { SoundId } from '../game/types';
 import type { SyncPayloads } from '../net/syncMerge';
 import {
   cloneSquadPaintConfig,
-  getTerminatorNamesByCode,
+  getSalvagerNamesByCode,
   loadSquadPaintConfig,
   saveSquadPaintConfig,
   type SquadPaintConfig,
@@ -49,7 +49,7 @@ export interface PreferencesContextValue {
   initAudio: () => void;
   playSounds: (sounds: SoundId[]) => void;
   toggleAudio: () => void;
-  updateAmbientTension: (stealers: number, reducedMotion: boolean) => void;
+  updateAmbientTension: (spored: number, reducedMotion: boolean) => void;
   reducedMotion: boolean;
   docVisible: boolean;
   aiSpeed: AiSpeed;
@@ -76,7 +76,7 @@ export interface PreferencesContextValue {
     nextPaint: SquadPaintConfig,
     nextLoadouts: SquadLoadoutMap | null,
   ) => void;
-  equipChapterToSquad: (preset: ChapterPreset) => void;
+  equipConsortiumToSquad: (preset: ConsortiumPreset) => void;
   equipWeaponFinishToSquad: (finish: WeaponFinishDef) => void;
 }
 
@@ -142,7 +142,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     paint: (next) => {
       saveSquadPaintConfig(next);
       setPaintConfig(next);
-      sessionBridgeRef.current.applyNames(getTerminatorNamesByCode(next));
+      sessionBridgeRef.current.applyNames(getSalvagerNamesByCode(next));
     },
   });
 
@@ -173,8 +173,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     (next: SquadPaintConfig) => {
       setPaintConfig(next);
       saveSquadPaintConfig(next);
-      sessionBridgeRef.current.applyNames(getTerminatorNamesByCode(next));
-      notify('🎨 Personnalisation de l’escouade appliquée.', 'success');
+      sessionBridgeRef.current.applyNames(getSalvagerNamesByCode(next));
+      notify('🎨 Personnalisation de l’équipe appliquée.', 'success');
     },
     [notify],
   );
@@ -185,29 +185,29 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       saveSquadPaintConfig(nextPaint);
       setSquadLoadouts(nextLoadouts);
       saveSquadLoadoutConfig(nextLoadouts);
-      sessionBridgeRef.current.applyNames(getTerminatorNamesByCode(nextPaint));
+      sessionBridgeRef.current.applyNames(getSalvagerNamesByCode(nextPaint));
       const inPlay = sessionBridgeRef.current.isInPlay();
       notify(
         inPlay
-          ? '⚔️ Escouade enregistrée (couleurs/noms appliqués, armes au prochain déploiement).'
-          : "⚔️ Composition et apparence de l'escouade appliquées.",
+          ? '⚔️ Équipe enregistrée (couleurs/noms appliqués, armes au prochain déploiement).'
+          : "⚔️ Composition et apparence de l'équipe appliquées.",
         'success',
       );
     },
     [notify],
   );
 
-  const equipChapterToSquad = useCallback(
-    (preset: ChapterPreset) => {
+  const equipConsortiumToSquad = useCallback(
+    (preset: ConsortiumPreset) => {
       const next = cloneSquadPaintConfig(paintConfig);
-      for (const code of Object.keys(next.terminators)) {
-        next.terminators[code] = {
-          ...next.terminators[code],
+      for (const code of Object.keys(next.salvagers)) {
+        next.salvagers[code] = {
+          ...next.salvagers[code],
           palette: { ...preset.palette },
         };
       }
       applyPaintConfig(next);
-      notify(`🎨 Chapitre « ${preset.name} » appliqué à toute l’escouade.`, 'success');
+      notify(`🎨 Consortium « ${preset.name} » appliqué à toute l’équipe.`, 'success');
     },
     [applyPaintConfig, notify, paintConfig],
   );
@@ -215,14 +215,14 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const equipWeaponFinishToSquad = useCallback(
     (finish: WeaponFinishDef) => {
       const next = cloneSquadPaintConfig(paintConfig);
-      for (const code of Object.keys(next.terminators)) {
-        next.terminators[code] = {
-          ...next.terminators[code],
-          palette: applyWeaponFinishToPalette(next.terminators[code].palette, finish),
+      for (const code of Object.keys(next.salvagers)) {
+        next.salvagers[code] = {
+          ...next.salvagers[code],
+          palette: applyWeaponFinishToPalette(next.salvagers[code].palette, finish),
         };
       }
       applyPaintConfig(next);
-      notify(`✨ Finition « ${finish.name} » appliquée aux armes de l’escouade.`, 'success');
+      notify(`✨ Finition « ${finish.name} » appliquée aux armes de l’équipe.`, 'success');
     },
     [applyPaintConfig, notify, paintConfig],
   );
@@ -253,7 +253,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       registerSessionBridge,
       applyPaintConfig,
       applySquadEditorConfig,
-      equipChapterToSquad,
+      equipConsortiumToSquad,
       equipWeaponFinishToSquad,
     }),
     [
@@ -280,7 +280,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       registerSessionBridge,
       applyPaintConfig,
       applySquadEditorConfig,
-      equipChapterToSquad,
+      equipConsortiumToSquad,
       equipWeaponFinishToSquad,
     ],
   );

@@ -2,15 +2,15 @@ import { useEffect, useState } from 'react';
 import { useGame } from '../hooks/useGame';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import {
-  computeTerminatorLocatorSegment,
+  computeSalvagerLocatorSegment,
   type LocatorSegment,
 } from '../utils/uxHelpers';
 
 /**
- * Affiche fugacement (~950 ms) un trait pointillé Auspex reliant le bouton du personnage
- * sélectionné dans `SquadBar` directement à sa figurine sur le plateau.
+ * Affiche fugacement (~950 ms) un trait pointillé télémétrique reliant le bouton du Ferrailleur
+ * sélectionné dans `SquadBar` directement à son exosquelette sur le plateau.
  */
-export function TerminatorLocatorOverlay() {
+export function SalvagerLocatorOverlay() {
   const {
     state,
     locatorPing,
@@ -40,28 +40,28 @@ export function TerminatorLocatorOverlay() {
       return;
     }
 
-    const marine = state.marines.find((u) => u.id === locatorPing.marineId && u.alive);
-    if (!marine) {
+    const salvager = state.salvagers.find((u) => u.id === locatorPing.salvagerId && u.alive);
+    if (!salvager) {
       setSegment(null);
       return;
     }
 
     const measure = () => {
       const chipEl = document.querySelector<HTMLElement>(
-        `[data-marine-chip="${marine.id}"]`,
+        `[data-salvager-chip="${salvager.id}"]`,
       );
       const canvasEl = document.getElementById('gameCanvas');
       if (!chipEl || !canvasEl) {
         setSegment(null);
         return;
       }
-      const computed = computeTerminatorLocatorSegment(
+      const computed = computeSalvagerLocatorSegment(
         chipEl.getBoundingClientRect(),
         canvasEl.getBoundingClientRect(),
         state.cols,
         state.rows,
-        marine.x,
-        marine.y,
+        salvager.x,
+        salvager.y,
       );
       setSegment(computed ? { ...computed, seq: locatorPing.seq } : null);
     };
@@ -80,7 +80,7 @@ export function TerminatorLocatorOverlay() {
     modalOpen,
     state.started,
     state.phase,
-    state.marines,
+    state.salvagers,
     state.cols,
     state.rows,
   ]);
@@ -104,7 +104,7 @@ export function TerminatorLocatorOverlay() {
         strokeDasharray="8 6"
         strokeLinecap="round"
       />
-      {/* Trait pointillé Auspex animé vers le Terminator */}
+      {/* Trait pointillé télémétrique animé vers le Ferrailleur */}
       <line
         x1={segment.x1}
         y1={segment.y1}
@@ -116,7 +116,7 @@ export function TerminatorLocatorOverlay() {
         strokeLinecap="round"
         className={reducedMotion ? '' : 'sh-locator-dash'}
       />
-      {/* Point d'ancrage côté bouton du personnage */}
+      {/* Point d'ancrage côté bouton du Ferrailleur */}
       <circle
         cx={segment.x1}
         cy={segment.y1}
@@ -125,7 +125,7 @@ export function TerminatorLocatorOverlay() {
         stroke="#0f172a"
         strokeWidth="1.5"
       />
-      {/* Réticule pointillé autour du Terminator sur le plateau */}
+      {/* Réticule pointillé autour du Ferrailleur sur le plateau */}
       <circle
         cx={segment.x2}
         cy={segment.y2}

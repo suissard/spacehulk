@@ -12,7 +12,7 @@ import {
 } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ROUTES } from '../domain/routes';
-import { getActionableDoorsForMarine, getSelectedMarine, type ActionableDoor } from '../game/board';
+import { getActionableDoorsForSalvager, getSelectedSalvager, type ActionableDoor } from '../game/board';
 import { planSquadDeployment, survivingKitsOf } from '../economy/deployment';
 import { createInitialState } from '../game/engine';
 import { getMissionByIndex, getProceduralMission } from '../game/missions';
@@ -25,10 +25,10 @@ import {
 } from '../game/tutorial';
 import type { GameAction, GameState, LoadoutId, MissionDef } from '../game/types';
 import { getUnlockedLoadoutList } from '../game/unlocks';
-import { getTerminatorConfig, getTerminatorNamesByCode } from '../paint/storage';
-import { getMarineLoadoutId } from '../paint/terminatorSvg';
+import { getSalvagerConfig, getSalvagerNamesByCode } from '../paint/storage';
+import { getSalvagerLoadoutId } from '../paint/salvagerSvg';
 import type { VisualTimeline } from '../render/effects';
-import { makeTerminatorLoadoutVariantKey } from '../render/sprites';
+import { makeSalvagerLoadoutVariantKey } from '../render/sprites';
 import { getMissionProgressKey } from '../utils/progression';
 import { clearSavedGame, saveGame } from '../utils/savegame';
 import {
@@ -53,14 +53,14 @@ function newGameSeed(): number {
 }
 
 function remainingSquadAp(game: GameState): number {
-  return game.marines.reduce((acc, m) => acc + (m.alive ? m.ap : 0), 0);
+  return game.salvagers.reduce((acc, m) => acc + (m.alive ? m.ap : 0), 0);
 }
 
 export interface GameStateContextValue {
   state: GameState;
   visuals: VisualTimeline;
   squadEditorMission: MissionDef;
-  terminatorVariantKeys: Readonly<Record<string, string | null>>;
+  salvagerVariantKeys: Readonly<Record<string, string | null>>;
   showEndModal: boolean;
   canReopenEndModal: boolean;
   halted: boolean;
@@ -115,7 +115,7 @@ export function GameSessionProvider({
     paintReturnToRef,
     notify,
     flashBanner,
-    pingMarineLocator,
+    pingSalvagerLocator,
   } = useUiOverlay();
   const {
     initAudio,
@@ -150,7 +150,7 @@ export function GameSessionProvider({
   const [doorPickerChoices, setDoorPickerChoices] = useState<ActionableDoor[] | null>(null);
   const endTurnConfirmUntilRef = useRef(0);
   const victoryRecordedRef = useRef(false);
-  const prevSelectedMarineRef = useRef<string>(store.game.selectedMarineId);
+  const prevSelectedSalvagerRef = useRef<string>(store.game.selectedSalvagerId);
   const prevPhaseRef = useRef<string>(store.game.phase);
   const prevTurnRef = useRef<number>(store.game.turn);
 
@@ -165,7 +165,7 @@ export function GameSessionProvider({
       applyNames: (namesByCode) => {
         rawDispatch({
           kind: 'GAME',
-          action: { type: 'APPLY_TERMINATOR_NAMES', namesByCode },
+          action: { type: 'APPLY_SALVAGER_NAMES', namesByCode },
           now: Date.now(),
         });
       },
@@ -209,7 +209,7 @@ export function GameSessionProvider({
       lentCodesRef.current = plan.lentCodes;
       if (plan.downgradedCodes.length > 0) {
         notify(
-          `⚠️ Dotations insuffisantes : ${plan.downgradedCodes.length} Terminator${plan.downgradedCodes.length > 1 ? 's' : ''} déployé${plan.downgradedCodes.length > 1 ? 's' : ''} au Fulgurant réglementaire (rachat en Boutique › Armes).`,
+          `⚠️ Dotations insuffisantes : ${plan.downgradedCodes.length} Ferrailleur${plan.downgradedCodes.length > 1 ? 's' : ''} déployé${plan.downgradedCodes.length > 1 ? 's' : ''} à la Riveteuse standard (rachat au Comptoir › Armes).`,
           'warning',
         );
       }
@@ -227,7 +227,7 @@ export function GameSessionProvider({
           missionIndex,
           timerEnabled: effectiveTimerEnabled,
           mission,
-          customNames: getTerminatorNamesByCode(paintConfig),
+          customNames: getSalvagerNamesByCode(paintConfig),
           customLoadouts: plan.loadouts ?? undefined,
           unlockedLoadouts,
           seed: newGameSeed(),
@@ -295,11 +295,11 @@ export function GameSessionProvider({
   }, [inGameRoute, initialSave, notify, serverEconomyRef]);
 
   // Signature stable (code + équipement) : ne change jamais lors d'un déplacement ou d'une dépense de PA (M4)
-  const squadLoadoutSignature = store.game.marines
-    .map((m) => `${m.code}:${getMarineLoadoutId(m)}`)
+  const squadLoadoutSignature = store.game.salvagers
+    .map((m) => `${m.code}:${getSalvagerLoadoutId(m)}`)
     .join('|');
 
-  const terminatorVariantKeys = useMemo<Readonly<Record<string, string | null>>>(() => {
+  const salvagerVariantKeys = useMemo<Readonly<Record<string, string | null>>>(() => {
     const keys: Record<string, string | null> = {};
     if (!squadLoadoutSignature) return keys;
     for (const pair of squadLoadoutSignature.split('|')) {
@@ -307,25 +307,25 @@ export function GameSessionProvider({
       if (sep <= 0) continue;
       const code = pair.slice(0, sep);
       const loadout = pair.slice(sep + 1) as LoadoutId;
-      const palette = getTerminatorConfig(paintConfig, code).palette;
-      keys[code] = makeTerminatorLoadoutVariantKey(loadout, palette);
+      const palette = getSalvagerConfig(paintConfig, code).palette;
+      keys[code] = makeSalvagerLoadoutVariantKey(loadout, palette);
     }
     return keys;
   }, [paintConfig, squadLoadoutSignature]);
 
   useEffect(() => {
-    const prevId = prevSelectedMarineRef.current;
-    const nextId = store.game.selectedMarineId;
-    prevSelectedMarineRef.current = nextId;
+    const prevId = prevSelectedSalvagerRef.current;
+    const nextId = store.game.selectedSalvagerId;
+    prevSelectedSalvagerRef.current = nextId;
     if (
       prevId !== nextId &&
       store.game.started &&
       store.game.phase !== 'GAMEOVER' &&
       store.game.phase !== 'MENU'
     ) {
-      pingMarineLocator(nextId);
+      pingSalvagerLocator(nextId);
     }
-  }, [store.game.selectedMarineId, store.game.started, store.game.phase, pingMarineLocator]);
+  }, [store.game.selectedSalvagerId, store.game.started, store.game.phase, pingSalvagerLocator]);
 
   useEffect(() => {
     if (initialSave) {
@@ -358,28 +358,28 @@ export function GameSessionProvider({
     prevTurnRef.current = turn;
     if (!started) return;
 
-    if (phase === 'MARINES' && (prevPhase !== 'MARINES' || prevTurn !== turn)) {
+    if (phase === 'SALVAGERS' && (prevPhase !== 'SALVAGERS' || prevTurn !== turn)) {
       flashBanner(
-        `TOUR ${turn} — BLOOD ANGELS`,
-        `${RULES.marineAp} PA par Terminator · +${cp} PC de Commandement`,
-        'marines',
+        `TOUR ${turn} — ÉQUIPE SALVAGE`,
+        `${RULES.salvagerAp} PA par Ferrailleur · +${cp} PC de Coordination`,
+        'salvagers',
       );
-    } else if (phase === 'STEALERS' && prevPhase !== 'STEALERS') {
-      flashBanner('PHASE GENESTEALER', 'Les Xenos progressent dans les coursives…', 'stealers');
+    } else if (phase === 'SPORED' && prevPhase !== 'SPORED') {
+      flashBanner('PHASE SPORULÉE', 'La Verdure progresse dans les coursives…', 'spored');
     }
   }, [store.game, flashBanner]);
 
   useEffect(() => {
-    if (store.game.phase !== 'STEALERS') setSkippingAi(false);
+    if (store.game.phase !== 'SPORED') setSkippingAi(false);
   }, [store.game.phase]);
 
-  const visibleStealers =
+  const visibleSpored =
     store.game.started && store.game.phase !== 'GAMEOVER'
-      ? store.game.stealers.filter((s) => s.alive).length
+      ? store.game.spored.filter((s) => s.alive).length
       : 0;
   useEffect(() => {
-    updateAmbientTension(visibleStealers, reducedMotion);
-  }, [visibleStealers, reducedMotion, updateAmbientTension]);
+    updateAmbientTension(visibleSpored, reducedMotion);
+  }, [visibleSpored, reducedMotion, updateAmbientTension]);
 
   // Enregistrement de victoire (progression + économie)
   useEffect(() => {
@@ -393,9 +393,9 @@ export function GameSessionProvider({
       mission: store.game.mission,
       turns: store.game.turn,
       kills: store.game.kills,
-      marinesAlive: store.game.marines.filter((m) => m.alive).length,
-      squadTotal: store.game.marines.length || 5,
-      survivingKits: survivingKitsOf(store.game.marines, lentCodesRef.current),
+      salvagersAlive: store.game.salvagers.filter((m) => m.alive).length,
+      squadTotal: store.game.salvagers.length || 5,
+      survivingKits: survivingKitsOf(store.game.salvagers, lentCodesRef.current),
     };
     if (store.game.gameOver.victory) recordVictory(params);
     else recordDefeat(params);
@@ -415,9 +415,9 @@ export function GameSessionProvider({
     return () => window.removeEventListener('pagehide', flush);
   }, []);
 
-  // Sablier du tour Marine
+  // Sablier du tour Ferrailleur
   useEffect(() => {
-    if (store.game.phase !== 'MARINES' || !store.game.timerEnabled || halted) return;
+    if (store.game.phase !== 'SALVAGERS' || !store.game.timerEnabled || halted) return;
     if (store.game.placement) return;
     const id = window.setInterval(() => {
       rawDispatch({ kind: 'GAME', action: { type: 'TICK_TIMER' }, now: Date.now() });
@@ -425,9 +425,9 @@ export function GameSessionProvider({
     return () => window.clearInterval(id);
   }, [store.game.phase, store.game.timerEnabled, store.game.placement, halted]);
 
-  // Boucle pas-à-pas de la phase IA Genestealer
+  // Boucle pas-à-pas de la phase IA Sporulée
   useEffect(() => {
-    if (store.game.phase !== 'STEALERS' || !store.game.ai || halted) return;
+    if (store.game.phase !== 'SPORED' || !store.game.ai || halted) return;
     if (store.game.reaction || store.game.placement) return;
     const delay = skippingAi ? 0 : Math.max(0, store.aiDelayMs) / aiSpeed;
     const id = window.setTimeout(() => {
@@ -463,7 +463,7 @@ export function GameSessionProvider({
         notify('⏸ Jeu en pause — appuyez sur P pour reprendre.', 'info');
         return;
       }
-      if (action.type !== 'END_MARINE_TURN') endTurnConfirmUntilRef.current = 0;
+      if (action.type !== 'END_SALVAGER_TURN') endTurnConfirmUntilRef.current = 0;
       rawDispatch({ kind: 'GAME', action, now: Date.now() });
     },
     [initAudio, notify, pausedRef],
@@ -494,8 +494,8 @@ export function GameSessionProvider({
 
   const requestToggleDoor = useCallback(() => {
     const game = gameRef.current;
-    const sel = getSelectedMarine(game);
-    const doors = getActionableDoorsForMarine(game, sel);
+    const sel = getSelectedSalvager(game);
+    const doors = getActionableDoorsForSalvager(game, sel);
     if (doors.length > 1) {
       setDoorPickerChoices(doors);
       return;
@@ -506,16 +506,16 @@ export function GameSessionProvider({
 
   const requestEndTurn = useCallback(() => {
     const game = gameRef.current;
-    if (game.phase !== 'MARINES' || game.isAnimating) return;
+    if (game.phase !== 'SALVAGERS' || game.isAnimating) return;
     const now = Date.now();
     const ap = remainingSquadAp(game);
     if (ap > 0 && now > endTurnConfirmUntilRef.current) {
       endTurnConfirmUntilRef.current = now + END_TURN_CONFIRM_MS;
-      notify(`Il reste ${ap} PA à l'escouade — confirmez pour terminer le tour.`, 'warning');
+      notify(`Il reste ${ap} PA à l'équipe — confirmez pour terminer le tour.`, 'warning');
       return;
     }
     endTurnConfirmUntilRef.current = 0;
-    dispatch({ type: 'END_MARINE_TURN' });
+    dispatch({ type: 'END_SALVAGER_TURN' });
   }, [dispatch, notify]);
 
   const abandonMission = useCallback(() => {
@@ -587,7 +587,7 @@ export function GameSessionProvider({
       state: store.game,
       visuals: store.visuals,
       squadEditorMission: paintTargetMission ?? store.game.mission,
-      terminatorVariantKeys,
+      salvagerVariantKeys,
       showEndModal,
       canReopenEndModal,
       halted,
@@ -599,7 +599,7 @@ export function GameSessionProvider({
       store.game,
       store.visuals,
       paintTargetMission,
-      terminatorVariantKeys,
+      salvagerVariantKeys,
       showEndModal,
       canReopenEndModal,
       halted,

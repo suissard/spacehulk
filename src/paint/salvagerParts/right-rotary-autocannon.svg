@@ -5,14 +5,14 @@
     <circle cx="88" cy="264" r="10" fill="var(--couleur-arme-droite)" stroke="var(--couleur-contours)" stroke-width="1.4" />
     <circle cx="88" cy="264" r="4" fill="var(--couleur-ornements)" />
 
-    <!-- Culasse lourde du Canon d'Assaut -->
+    <!-- Culasse lourde de l'Autocanon Rotatif -->
     <rect x="95" y="238" width="42" height="50" rx="5" fill="var(--couleur-arme-droite-metal)" stroke="#0f172a" stroke-width="2" />
     <rect x="95" y="238" width="42" height="50" rx="5" fill="url(#ombrage-horizontal)" />
     <rect x="99" y="242" width="34" height="36" rx="3" fill="var(--couleur-arme-droite)" stroke="var(--couleur-contours)" stroke-width="1.5" />
     <rect x="99" y="242" width="34" height="36" rx="3" fill="url(#ombrage-vertical)" />
     <polygon points="116,250 122,258 116,266 110,258" fill="var(--couleur-ornements)" />
 
-    <!-- Faisceau rotatif multi-tubes (6 canons longs) -->
+    <!-- Faisceau rotatif multi-tubes (6 canons) -->
     <rect x="100" y="286" width="6" height="54" rx="1.5" fill="url(#metal-acier)" stroke="#090d16" stroke-width="1.2" />
     <rect x="107" y="286" width="6" height="56" rx="1.5" fill="url(#metal-acier)" stroke="#090d16" stroke-width="1.2" />
     <rect x="115" y="286" width="6" height="56" rx="1.5" fill="url(#metal-acier)" stroke="#090d16" stroke-width="1.2" />

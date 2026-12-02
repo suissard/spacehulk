@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Lance tout Space Hulk en local pour le DÉVELOPPEMENT, en une commande :
+# Lance tout Terra Nullius en local pour le DÉVELOPPEMENT, en une commande :
 #   - PocketBase  http://127.0.0.1:8091   (base server/pb_data, hooks rechargés à chaud)
-#   - Vite        http://localhost:5173/spacehulk/   (rechargement à chaud du front)
+#   - Vite        http://localhost:5173/terra-nullius/   (rechargement à chaud du front)
 #
 #   npm start                # ou : ./scripts/dev.sh
 #
@@ -49,7 +49,7 @@ else
 fi
 
 ok "Serveur prêt."
-info "Jeu       : http://localhost:$VITE_PORT/spacehulk/"
+info "Jeu       : http://localhost:$VITE_PORT/terra-nullius/"
 info "Admin PB  : $PB_URL/_/   (1er lancement : lien de création du superuser dans les logs [pocketbase])"
 info "Ctrl+C pour tout arrêter."
 echo

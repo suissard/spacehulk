@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
   <g id="arme-gauche">
-    <!-- Halo énergétique de l'Épée Énergétique -->
+    <!-- Halo énergétique du Découpeur Plasma -->
     <ellipse cx="284" cy="306" rx="18" ry="38" fill="var(--couleur-arme-gauche-energie)" opacity="0.24" filter="url(#power-glow)" />
 
     <!-- Pommeau et poignée dans le poing -->

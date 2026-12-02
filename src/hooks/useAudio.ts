@@ -4,7 +4,7 @@ import type { SoundId } from '../game/types';
 
 type ToneModule = typeof import('tone');
 
-export const AUDIO_ENABLED_STORAGE_KEY = 'spacehulk_audio_enabled_v1';
+export const AUDIO_ENABLED_STORAGE_KEY = 'terranullius_audio_enabled_v1';
 
 export function loadAudioEnabled(): boolean {
   try {
@@ -67,7 +67,7 @@ export function playToneSound(Tone: ToneModule, sound: SoundId): void {
       schedule(() => synth.dispose(), 500);
       break;
     }
-    case 'BOLTER': {
+    case 'RIVETER': {
       const synth = new Tone.NoiseSynth({
         noise: { type: 'white' },
         envelope: { attack: 0.002, decay: 0.1, sustain: 0 },
@@ -133,7 +133,7 @@ export function playToneSound(Tone: ToneModule, sound: SoundId): void {
       }, 1100);
       break;
     }
-    case 'PSI': {
+    case 'CEM': {
       const synth = new Tone.FMSynth({
         modulationIndex: 14,
         harmonicity: 3.5,
@@ -146,7 +146,7 @@ export function playToneSound(Tone: ToneModule, sound: SoundId): void {
       schedule(() => synth.dispose(), 850);
       break;
     }
-    case 'FLAMER': {
+    case 'TORCH': {
       const synth = new Tone.NoiseSynth({
         noise: { type: 'pink' },
         envelope: { attack: 0.05, decay: 0.45, sustain: 0.1, release: 0.2 },
@@ -241,7 +241,7 @@ export function playToneSound(Tone: ToneModule, sound: SoundId): void {
       break;
     }
     case 'REWARD': {
-      // Petite fanfare impériale ascendante (do majeur) avec basse
+      // Signal industriel ascendant (do majeur) avec basse
       const lead = new Tone.Synth({
         oscillator: { type: 'square' },
         envelope: { attack: 0.01, decay: 0.18, sustain: 0.25, release: 0.3 },
@@ -323,8 +323,8 @@ export function useAudio() {
   const toneRef = useRef<ToneModule | null>(null);
   const loadingRef = useRef<Promise<ToneModule | null> | null>(null);
   const ambientRef = useRef<AmbientMusicEngine | null>(null);
-  const tensionRef = useRef<{ stealers: number; reducedMotion: boolean }>({
-    stealers: 0,
+  const tensionRef = useRef<{ spored: number; reducedMotion: boolean }>({
+    spored: 0,
     reducedMotion: false,
   });
 
@@ -332,7 +332,7 @@ export function useAudio() {
     if (!ambientRef.current) {
       ambientRef.current = new AmbientMusicEngine(
         Tone,
-        tensionRef.current.stealers,
+        tensionRef.current.spored,
         tensionRef.current.reducedMotion,
       );
       const hidden = typeof document !== 'undefined' && document.hidden;
@@ -375,9 +375,9 @@ export function useAudio() {
     });
   }, [ensureTone, ensureAmbientStarted]);
 
-  const updateAmbientTension = useCallback((stealers: number, reducedMotion: boolean) => {
-    tensionRef.current = { stealers, reducedMotion };
-    ambientRef.current?.updateTension(stealers, reducedMotion);
+  const updateAmbientTension = useCallback((spored: number, reducedMotion: boolean) => {
+    tensionRef.current = { spored, reducedMotion };
+    ambientRef.current?.updateTension(spored, reducedMotion);
   }, []);
 
   useEffect(() => {

@@ -11,7 +11,7 @@
     <rect x="100" y="254" width="32" height="28" rx="7" fill="url(#ombrage-dome)" />
     <rect x="105" y="264" width="22" height="8" rx="2" fill="var(--couleur-arme-droite-metal)" stroke="#0f172a" stroke-width="1.2" />
 
-    <!-- Tête massive du Marteau Tonnerre -->
+    <!-- Tête massive du Marteau-Pilon Pneumatique -->
     <path d="M 78 302 L 144 302 L 148 310 L 148 326 L 144 334 L 78 334 L 74 326 L 74 310 Z" fill="var(--couleur-arme-droite-metal)" stroke="#090d16" stroke-width="2.2" />
     <path d="M 78 302 L 144 302 L 148 310 L 148 326 L 144 334 L 78 334 L 74 326 L 74 310 Z" fill="url(#ombrage-vertical)" />
     <rect x="86" y="305" width="50" height="26" rx="3" fill="var(--couleur-arme-droite)" stroke="var(--couleur-contours)" stroke-width="1.4" />

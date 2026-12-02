@@ -9,7 +9,7 @@ import { TUTORIAL_MISSIONS } from '../game/tutorial';
 import type { MissionDef, WinType } from '../game/types';
 import { ROLE_UNLOCK_SCHEDULE, getNextRoleUnlock, isLoadoutUnlocked } from '../game/unlocks';
 import { useGame } from '../hooks/useGame';
-import { formatTextWithTerminatorNames } from '../paint/storage';
+import { formatTextWithSalvagerNames } from '../paint/storage';
 import { formatCurrencyAmount, formatTabularCounter } from '../utils/layoutStability';
 import { TIMER_PRESETS, formatTimerPreset } from '../utils/preferences';
 import {
@@ -34,8 +34,8 @@ function getObjectiveIcon(winType: WinType): string {
       return '🔥';
     case 'KILL_COUNT':
       return '💀';
-    case 'CAT_RETRIEVAL':
-      return '🤖';
+    case 'BOX_RETRIEVAL':
+      return '📦';
     case 'SURVIVE_TURNS':
       return '🛡';
     case 'REACH_EXIT':
@@ -193,17 +193,17 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
       className={
         inModal
           ? 'p-3 sm:p-4 overflow-y-auto space-y-3 flex-1 min-h-0'
-          : 'rounded-2xl border border-[var(--blood-700)]/80 bg-[var(--surface-panel)] p-3.5 sm:p-5 space-y-3.5 shadow-xl'
+          : 'rounded-2xl border border-[var(--rust-700)]/80 bg-[var(--surface-panel)] p-3.5 sm:p-5 space-y-3.5 shadow-xl'
       }
     >
       {/* Compteurs & accès rapides */}
       <div className="px-3 py-2 rounded-lg bg-slate-950/90 border border-[var(--border-default)] flex items-center justify-between gap-2 flex-wrap text-xs">
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="px-2 py-0.5 rounded-full bg-emerald-950/90 border border-emerald-500/70 text-[11px] font-bold text-emerald-200 sh-tabular">
-            ✓ {formatTabularCounter(levelsCompletedCount)} niv.
+          <span className="px-2 py-0.5 rounded-full bg-cyan-950/90 border border-cyan-500/70 text-[11px] font-bold text-cyan-200 sh-tabular">
+            ✓ {formatTabularCounter(levelsCompletedCount)} sect.
           </span>
           <span className="px-2 py-0.5 rounded-full bg-sky-950/90 border border-sky-500/70 text-[11px] font-bold text-sky-200 sh-tabular">
-            🎓 {formatTabularCounter(tutorialsCompletedCount, TUTORIAL_MISSIONS.length)} tuto
+            🎓 {formatTabularCounter(tutorialsCompletedCount, TUTORIAL_MISSIONS.length)} form.
           </span>
           <span className="font-orbitron font-bold text-[var(--amber-300)] sh-tabular">
             🔓 {unlockedLoadouts.length}/{ROLE_UNLOCK_SCHEDULE.length} rôles
@@ -225,18 +225,18 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
             onClick={() => openPaint('missions', cur)}
             className="font-orbitron"
           >
-            ⚔️ Escouade
+            ⚒️ Équipe
           </ActionButton>
           <ActionButton variant="neutre" size="sm" onClick={openOnboarding}>
-            🎓 Camp
+            🎓 Briefing
           </ActionButton>
         </div>
       </div>
 
-      {/* Onglets Tutoriel / Procédurales / Classiques */}
+      {/* Onglets Formation / Aléatoires / Secteurs */}
       <div
         role="tablist"
-        aria-label="Mode de mission"
+        aria-label="Type de contrat"
         className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-950/90 border border-[var(--border-default)]"
       >
         <button
@@ -249,11 +249,11 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
           }}
           className={`min-h-[44px] px-2 rounded-lg font-orbitron text-[11px] sm:text-xs font-bold transition cursor-pointer ${
             missionsTab === 'tutorial'
-              ? 'bg-emerald-900/90 text-white border border-emerald-400/80 shadow'
+              ? 'bg-cyan-900/90 text-white border border-cyan-400/80 shadow'
               : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
           }`}
         >
-          🎓 TUTORIEL (I–IV)
+          🎓 BRIEFING (I–IV)
         </button>
         <button
           type="button"
@@ -265,11 +265,11 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
           }}
           className={`min-h-[44px] px-2 rounded-lg font-orbitron text-[11px] sm:text-xs font-bold transition cursor-pointer ${
             missionsTab === 'procedural'
-              ? 'bg-red-900/90 text-white border border-amber-400/80 shadow'
+              ? 'bg-amber-900/85 text-white border border-amber-400/80 shadow'
               : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
           }`}
         >
-          ∞ PROCÉDURALES
+          ∞ ALÉATOIRES
         </button>
         <button
           type="button"
@@ -281,11 +281,11 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
           }}
           className={`min-h-[44px] px-2 rounded-lg font-orbitron text-[11px] sm:text-xs font-bold transition cursor-pointer ${
             missionsTab === 'classic'
-              ? 'bg-red-900/90 text-white border border-amber-400/80 shadow'
+              ? 'bg-amber-900/85 text-white border border-amber-400/80 shadow'
               : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
           }`}
         >
-          ⚔ CLASSIQUES
+          ⚒ SECTEURS
         </button>
       </div>
 
@@ -293,7 +293,7 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
         <div
           className="grid grid-cols-1 sm:grid-cols-2 gap-2"
           role="radiogroup"
-          aria-label="Chapitres du tutoriel"
+          aria-label="Modules de formation"
         >
           {TUTORIAL_MISSIONS.map((mis, idx) => {
             const active = idx === missionsTutorialIdx;
@@ -308,22 +308,22 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
                 style={{ '--stagger-index': idx } as CSSProperties}
                 className={`sh-stagger-item sh-menu-card h-[72px] p-2.5 rounded-lg border text-left cursor-pointer flex flex-col justify-between ${
                   active
-                    ? 'bg-emerald-950/85 border-emerald-400 shadow'
+                    ? 'bg-cyan-950/85 border-cyan-400 shadow'
                     : done
-                      ? 'bg-emerald-950/35 border-emerald-600/60 hover:border-emerald-400'
+                      ? 'bg-cyan-950/35 border-cyan-600/60 hover:border-cyan-400'
                       : 'bg-slate-800/85 border-[var(--border-default)] hover:border-[var(--border-strong)]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-1">
                   <span
                     className={`font-orbitron text-[11px] font-bold sh-tabular ${
-                      active ? 'text-emerald-300' : 'text-[var(--amber-300)]'
+                      active ? 'text-cyan-300' : 'text-[var(--amber-300)]'
                     }`}
                   >
-                    {mis.code} · {mis.marines.length} Marine{mis.marines.length > 1 ? 's' : ''}
+                    {mis.code} · {mis.salvagers.length} Ferrailleur{mis.salvagers.length > 1 ? 's' : ''}
                   </span>
                   <span
-                    className={`px-1.5 py-0.5 rounded bg-emerald-900/90 text-[11px] font-bold text-emerald-200 shrink-0 ${
+                    className={`px-1.5 py-0.5 rounded bg-cyan-900/90 text-[11px] font-bold text-cyan-200 shrink-0 ${
                       done ? 'visible' : 'invisible'
                     }`}
                   >
@@ -484,9 +484,9 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
                   onClick={() => handleSelectProcedural(num)}
                   className={`relative h-[54px] px-2 py-1.5 rounded-lg border text-left transition cursor-pointer flex flex-col justify-between ${
                     active
-                      ? 'bg-red-950/90 border-[var(--amber-400)] shadow-[var(--shadow-glow-amber)]'
+                      ? 'bg-amber-950/85 border-[var(--amber-400)] shadow-[var(--shadow-glow-amber)]'
                       : done
-                        ? 'bg-emerald-950/45 border-emerald-600/70 hover:border-emerald-400'
+                        ? 'bg-cyan-950/45 border-cyan-600/70 hover:border-cyan-400'
                         : 'bg-slate-800/85 border-[var(--border-default)] hover:border-[var(--border-strong)]'
                   }`}
                 >
@@ -507,7 +507,7 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
                       {mis.map[0]?.length}×{mis.map.length}
                     </span>
                     <span
-                      className={`text-xs font-black text-emerald-400 ${
+                      className={`text-xs font-black text-cyan-400 ${
                         done ? 'visible' : 'invisible'
                       }`}
                     >
@@ -520,7 +520,7 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Missions classiques">
+        <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Contrats de secteur">
           {CLASSIC_MISSIONS.map((mis, idx) => {
             const active = idx === missionsClassicIdx;
             const done = Boolean(progression.completed[getClassicProgressKey(mis.id)]);
@@ -534,9 +534,9 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
                 style={{ '--stagger-index': idx } as CSSProperties}
                 className={`sh-stagger-item sh-menu-card h-[64px] p-2.5 rounded-lg border text-left cursor-pointer flex flex-col justify-between ${
                   active
-                    ? 'bg-red-950/85 border-[var(--amber-400)] shadow-[var(--shadow-glow-amber)]'
+                    ? 'bg-amber-950/85 border-[var(--amber-400)] shadow-[var(--shadow-glow-amber)]'
                     : done
-                      ? 'bg-emerald-950/40 border-emerald-600/70 hover:border-emerald-400'
+                      ? 'bg-cyan-950/40 border-cyan-600/70 hover:border-cyan-400'
                       : 'bg-slate-800/85 border-[var(--border-default)] hover:border-[var(--border-strong)]'
                 }`}
               >
@@ -549,7 +549,7 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
                     {mis.code}
                   </span>
                   <span
-                    className={`px-1.5 py-0.5 rounded bg-emerald-900/90 text-[11px] font-bold text-emerald-200 shrink-0 ${
+                    className={`px-1.5 py-0.5 rounded bg-cyan-900/90 text-[11px] font-bold text-cyan-200 shrink-0 ${
                       done ? 'visible' : 'invisible'
                     }`}
                   >
@@ -574,8 +574,8 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
                 {cur.code}
               </span>
               {cur.isTutorial && (
-                <span className="text-[11px] px-2 py-0.5 rounded bg-emerald-950 border border-emerald-600/70 text-emerald-200 font-semibold">
-                  Entraînement guidé pas-à-pas
+                <span className="text-[11px] px-2 py-0.5 rounded bg-cyan-950 border border-cyan-600/70 text-cyan-200 font-semibold">
+                  Formation guidée pas-à-pas
                 </span>
               )}
               {curProfile && (
@@ -585,7 +585,7 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
                 </span>
               )}
             </div>
-            <span className="text-xs px-2 py-0.5 rounded bg-red-950 border border-red-700 text-red-100 font-semibold">
+            <span className="text-xs px-2 py-0.5 rounded bg-amber-950 border border-amber-700 text-amber-100 font-semibold">
               {getObjectiveIcon(cur.winType)} {cur.shortObj}
             </span>
           </div>
@@ -595,15 +595,15 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
               {cur.title}
             </h2>
             <span className="text-xs text-[var(--text-muted)] sh-tabular">
-              Carte {cur.map[0]?.length}×{cur.map.length} · {cur.doors.length} porte
-              {cur.doors.length > 1 ? 's' : ''} · {cur.initialBlips.length} écho
+              Carte {cur.map[0]?.length}×{cur.map.length} · {cur.doors.length} sas
+              · {cur.initialBlips.length} écho
               {cur.initialBlips.length > 1 ? 's' : ''}
               {cur.maxTurns ? ` · max ${cur.maxTurns} tours` : ''}
             </span>
           </div>
 
           <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-            {formatTextWithTerminatorNames(cur.desc, paintConfig)}
+            {formatTextWithSalvagerNames(cur.desc, paintConfig)}
           </p>
         </div>
 
@@ -611,7 +611,7 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
           <div className="pt-1.5 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-1 flex-wrap text-[11px]">
               <span className="font-orbitron font-bold text-[var(--text-muted)] mr-0.5">
-                ESCOUADE :
+                ÉQUIPE :
               </span>
               {curSquad.map((tpl) => {
                 const meta = tpl.loadout ? LOADOUT_CATALOG[tpl.loadout] : null;
@@ -644,8 +644,8 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
               })}
             </div>
             {cur.isTutorial ? (
-              <span className="text-[11px] text-emerald-300/90 font-semibold">
-                Dotation fixe d&apos;instruction
+              <span className="text-[11px] text-cyan-300/90 font-semibold">
+                Dotation fixe de briefing
               </span>
             ) : (
               <button
@@ -661,10 +661,10 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
           <div className="pt-1.5 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 flex-wrap text-xs sh-tabular min-h-[24px]">
             {curRecord ? (
               <>
-                <span className="text-emerald-300 font-semibold">
-                  ✓ Réussie ({curRecord.completions}×) — Record : {curRecord.bestTurns} tour
-                  {curRecord.bestTurns > 1 ? 's' : ''} · {curRecord.bestKills} Xenos ·{' '}
-                  {curRecord.bestMarinesAlive}/{curSquad.length} Marine
+                <span className="text-cyan-300 font-semibold">
+                  ✓ Rempli ({curRecord.completions}×) — Record : {curRecord.bestTurns} tour
+                  {curRecord.bestTurns > 1 ? 's' : ''} · {curRecord.bestKills} Sporulés ·{' '}
+                  {curRecord.bestSalvagersAlive}/{curSquad.length} Ferrailleur
                   {curSquad.length > 1 ? 's' : ''}
                 </span>
                 <span className="text-[11px] text-[var(--amber-300)] font-semibold">
@@ -677,10 +677,10 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
             ) : (
               <>
                 <span className="text-[var(--text-muted)] font-semibold">
-                  Mission non validée
+                  Contrat non rempli
                 </span>
                 <span className="text-[var(--amber-300)] font-bold">
-                  Prime 1re victoire : +{formatCurrencyAmount(estReward)}
+                  Prime 1er salvage : +{formatCurrencyAmount(estReward)}
                 </span>
               </>
             )}
@@ -692,7 +692,7 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
         <div className="flex items-center justify-between gap-3 min-h-[52px] p-3 rounded-lg bg-slate-800/75 border border-[var(--border-default)]">
           <label htmlFor="turn-timer-select" className="flex-1">
             <div className="text-sm font-bold text-[var(--text-primary)]">
-              ⏱ Durée du tour Marine
+              ⏱ Durée du tour Ferrailleur
             </div>
             <div className="text-xs text-[var(--text-muted)]">
               {timerEnabled
@@ -702,7 +702,7 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
           </label>
           <select
             id="turn-timer-select"
-            aria-label="Durée du tour Marine"
+            aria-label="Durée du tour Ferrailleur"
             value={timerEnabled ? String(timerSeconds) : 'unlimited'}
             onChange={(e) => {
               const val = e.target.value;
@@ -729,13 +729,13 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
         variant="valider"
         size="lg"
         fullWidth
-        data-tooltip="Lancer la mission sélectionnée"
+        data-tooltip="Déployer sur le contrat sélectionné"
         onClick={handleDeploy}
         className="font-orbitron tracking-wider"
       >
         {cur.isTutorial
-          ? `🎓 LANCER L'ENTRAÎNEMENT (${cur.code})`
-          : `⚔️ DÉPLOYER L'ESCOUADE (${cur.code})`}
+          ? `🎓 LANCER LA FORMATION (${cur.code})`
+          : `⚒️ DÉPLOYER L'ÉQUIPE (${cur.code})`}
       </ActionButton>
     </div>
   );

@@ -1,7 +1,7 @@
 import { BODY_LIST, EQUIPMENT_LIST } from '../game/catalog';
 import { RULES } from '../game/rules';
 import { useGame } from '../hooks/useGame';
-import { getTerminatorConfig } from '../paint/storage';
+import { getSalvagerConfig } from '../paint/storage';
 import { ActionButton } from '../components/ActionButton';
 
 export interface CodexPageProps {
@@ -10,9 +10,9 @@ export interface CodexPageProps {
 
 export function CodexPage({ inModal = false }: CodexPageProps) {
   const { paintConfig, openOnboarding } = useGame();
-  const flamerName = getTerminatorConfig(paintConfig, 'Z').name;
-  const sergeantName = getTerminatorConfig(paintConfig, 'L').name;
-  const c = RULES.marineCosts;
+  const torchName = getSalvagerConfig(paintConfig, 'Z').name;
+  const foremanName = getSalvagerConfig(paintConfig, 'L').name;
+  const c = RULES.salvagerCosts;
   const d = RULES.dice;
 
   return (
@@ -25,55 +25,55 @@ export function CodexPage({ inModal = false }: CodexPageProps) {
     >
       <div className="space-y-3">
         <p>
-          <strong className="text-[var(--text-primary)]">PA &amp; Commandement :</strong> Chaque
-          Terminator dispose de <strong>{RULES.marineAp} PA</strong> par tour. Vous tirez{' '}
-          <strong>1D6 PC</strong> (Points de Commandement) au début du tour pour octroyer des PA
+          <strong className="text-[var(--text-primary)]">PA &amp; Coordination :</strong> Chaque
+          Ferrailleur dispose de <strong>{RULES.salvagerAp} PA</strong> par tour. Vous tirez{' '}
+          <strong>1D6 PC</strong> (Points de Coordination) au début du tour pour octroyer des PA
           bonus.
         </p>
         <p>
-          <strong className="text-[var(--text-primary)]">Déplacements &amp; Portes :</strong>{' '}
+          <strong className="text-[var(--text-primary)]">Déplacements &amp; Sas :</strong>{' '}
           Avancer (ou diag. avant) = <strong>{c.forward} PA</strong>, Pivot 90° ={' '}
-          <strong>{c.turn} PA</strong>, Reculer = <strong>{c.back} PA</strong>. Les portes blindées
-          sont situées <em>entre deux cases</em> et coûtent <strong>{c.door} PA</strong> à
+          <strong>{c.turn} PA</strong>, Reculer = <strong>{c.back} PA</strong>. Les sas pressurisés
+          sont situés <em>entre deux cases</em> et coûtent <strong>{c.door} PA</strong> à
           ouvrir/fermer.
         </p>
         <p>
-          <strong className="text-[var(--text-primary)]">Fulgurant &amp; Tir Soutenu :</strong>{' '}
-          <strong>{c.shoot} PA</strong>, {d.bolterDice}D6 dans l&apos;arc frontal 90° (touche sur{' '}
-          <strong>{d.bolterHit}</strong>). Tirer de nouveau sur la même cible active le{' '}
+          <strong className="text-[var(--text-primary)]">Riveteuse Lourde &amp; Tir Soutenu :</strong>{' '}
+          <strong>{c.shoot} PA</strong>, {d.riveterDice}D6 dans l&apos;arc frontal 90° (touche sur{' '}
+          <strong>{d.riveterHit}</strong>). Tirer de nouveau sur la même cible active le{' '}
           <strong>Tir Soutenu</strong> (touche sur <strong>{d.sustainedHit}+</strong>).
         </p>
         <p>
-          <strong className="text-[var(--text-primary)]">État d&apos;Alerte (Overwatch) :</strong>{' '}
-          Coûte <strong>{c.overwatch} PA</strong>. Le Marine tire automatiquement à chaque action
-          ennemie dans sa ligne de vue, mais son Fulgurant{' '}
+          <strong className="text-[var(--text-primary)]">État d&apos;Alerte :</strong>{' '}
+          Coûte <strong>{c.overwatch} PA</strong>. Le Ferrailleur tire automatiquement à chaque
+          action ennemie dans sa ligne de vue, mais sa Riveteuse{' '}
           <strong>s&apos;enraye sur tout double</strong> ({c.unjam} PA pour désenrayer).
         </p>
         <p>
           <strong className="text-[var(--text-primary)]">
-            Lance-Flammes Lourd ({flamerName}) :
+            Chalumeau Purgeur ({torchName}) :
           </strong>{' '}
-          <strong>{c.flamer} PA</strong> ({RULES.flamerAmmo} charges non rechargeables), portée{' '}
-          {RULES.flamerRange} cases, <strong>Alerte et Tir Soutenu interdits</strong>. Embrase{' '}
-          <strong>toute une section</strong> (salle, couloir ou intersection — tir ami inclus) et
-          détruit chaque figurine ou Blip sur <strong>{d.flamerKill}+</strong> (le Genestealer Alpha
-          est immunisé).
+          <strong>{c.torch} PA</strong> ({RULES.torchAmmo} charges non rechargeables), portée{' '}
+          {RULES.torchRange} cases, <strong>Alerte et Tir Soutenu interdits</strong>. Embrase{' '}
+          <strong>toute une section</strong> (baie, coursive ou carrefour — tir ami inclus) et
+          neutralise chaque Sporulé ou Écho sur <strong>{d.torchKill}+</strong> (la Mycète-Mère
+          est immunisée).
         </p>
         <p>
           <strong className="text-[var(--text-primary)]">Corps-à-Corps &amp; Garde :</strong> Un
-          Genestealer lance <strong>{d.stealerMeleeDice}D6</strong> contre <strong>1D6</strong>{' '}
-          pour un Marine (+1 pour {sergeantName}). De flanc ou de dos, le défenseur ne peut pas tuer
-          : s&apos;il tient (≥), il pivote face à l&apos;attaquant. La{' '}
+          Sporulé lance <strong>{d.sporedMeleeDice}D6</strong> contre <strong>1D6</strong>{' '}
+          pour un Ferrailleur (+1 pour {foremanName}). De flanc ou de dos, le défenseur ne peut pas
+          tuer : s&apos;il tient (≥), il pivote face à l&apos;attaquant. La{' '}
           <strong>Garde ({c.guard} PA)</strong> permet de relancer un dé.
         </p>
         <p>
-          <strong className="text-[var(--text-primary)]">Échos Radar (Blips) :</strong> Chaque Blip
-          cache <strong>1 à {RULES.maxBlipSize} Genestealers</strong>. Aucun Blip ne peut apparaître
-          sur une entrée Genestealer tant qu&apos;un Terminator a une ligne de vue dessus.
+          <strong className="text-[var(--text-primary)]">Échos Spores (Blips) :</strong> Chaque Écho
+          cache <strong>1 à {RULES.maxBlipSize} Sporulés</strong>. Aucun Écho ne peut apparaître
+          sur une brèche fongique tant qu&apos;un Ferrailleur a une ligne de vue dessus.
         </p>
       </div>
 
-      {/* Section catalogue extensible : châssis & arsenal enregistrés */}
+      {/* Section catalogue extensible : châssis & équipements enregistrés */}
       <section
         aria-label="Châssis et équipements du registre"
         className="p-3 rounded-xl bg-slate-950/85 border border-[var(--border-default)] space-y-2"
@@ -83,7 +83,7 @@ export function CodexPage({ inModal = false }: CodexPageProps) {
             Registre des Châssis ({BODY_LIST.length}) &amp; Équipements ({EQUIPMENT_LIST.length})
           </h3>
           <ActionButton variant="neutre" size="sm" onClick={openOnboarding}>
-            🎓 Camp d&apos;entraînement
+            🎓 Briefing terrain
           </ActionButton>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
@@ -99,11 +99,11 @@ export function CodexPage({ inModal = false }: CodexPageProps) {
                 <span
                   className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
                     body.playable
-                      ? 'bg-emerald-950 border border-emerald-500/60 text-emerald-200'
-                      : 'bg-purple-950 border border-purple-500/60 text-purple-200'
+                      ? 'bg-cyan-950 border border-cyan-500/60 text-cyan-200'
+                      : 'bg-lime-950 border border-lime-500/60 text-lime-200'
                   }`}
                 >
-                  {body.playable ? 'Jouable' : 'Xenos'}
+                  {body.playable ? 'Équipe' : 'Verdure'}
                 </span>
               </div>
               <div className="text-[11px] text-[var(--text-muted)] sh-tabular">
@@ -118,11 +118,11 @@ export function CodexPage({ inModal = false }: CodexPageProps) {
       <div className="pt-2 border-t border-[var(--border-subtle)] text-xs text-[var(--text-muted)]">
         <strong className="text-[var(--text-secondary)]">Raccourcis clavier :</strong>{' '}
         <code>Z/S/Q/D</code> ou Flèches (mouvement/pivot), <code>A</code>/<code>R</code>{' '}
-        (diagonale gauche/droite), <code>1–5</code> ou <code>N</code> / <code>Maj+N</code> (Marine
-        suivant/précédent), <code>F</code>{' '}
-        (tir/CàC), <code>O</code> (Alerte), <code>E</code> (porte), <code>G</code> (Garde),{' '}
+        (diagonale gauche/droite), <code>1–5</code> ou <code>N</code> / <code>Maj+N</code>{' '}
+        (Ferrailleur suivant/précédent), <code>F</code>{' '}
+        (tir/CàC), <code>O</code> (Alerte), <code>E</code> (sas), <code>G</code> (Garde),{' '}
         <code>C</code> (+{RULES.apPerCommandPoint} PA contre 1 PC), <code>V</code> (portées
-        Xenos), <code>U</code> ou <code>Ctrl+Z</code> (annuler), <code>P</code> (pause),{' '}
+        Sporulés), <code>U</code> ou <code>Ctrl+Z</code> (annuler), <code>P</code> (pause),{' '}
         <code>Espace</code> (fin du tour), <code>Échap</code> (annuler ciblage / fermer).
       </div>
     </div>

@@ -69,7 +69,7 @@ export function PageLayout({
       </nav>
 
       {/* En-tête de page unifié */}
-      <header className="rounded-2xl border border-[var(--border-default)] bg-gradient-to-r from-red-950/90 via-slate-900/95 to-slate-950 p-3.5 sm:p-4 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <header className="rounded-2xl border border-[var(--border-default)] bg-gradient-to-r from-amber-950/70 via-stone-900/95 to-slate-950 p-3.5 sm:p-4 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="min-w-0 space-y-1">
           {eyebrow && (
             <p className="font-orbitron text-[11px] font-bold uppercase tracking-wider text-[var(--amber-300)] truncate">

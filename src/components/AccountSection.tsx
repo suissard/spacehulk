@@ -17,13 +17,13 @@ const STATUS_LABELS: Record<CloudStatus, string> = {
 function statusBadgeClass(status: CloudStatus): string {
   switch (status) {
     case 'synced':
-      return 'bg-emerald-950/85 border-emerald-500/70 text-emerald-200';
+      return 'bg-cyan-950/85 border-cyan-500/70 text-cyan-200';
     case 'syncing':
       return 'bg-slate-800 border-slate-500/70 text-slate-200';
     case 'offline':
       return 'bg-amber-950/85 border-amber-400/80 text-amber-200';
     case 'error':
-      return 'bg-red-950/85 border-red-400/80 text-red-200';
+      return 'bg-orange-950/85 border-orange-400/80 text-orange-200';
     default:
       return 'bg-slate-900 border-slate-600 text-slate-300';
   }
@@ -163,7 +163,7 @@ export function AccountSection() {
           <form onSubmit={(e) => void onSubmit(e)} className="space-y-2.5">
             <p className="text-xs text-[var(--text-secondary)]">
               Le jeu reste entièrement jouable sans compte. Un compte sauvegarde votre progression
-              en ligne et permet de gagner des {'⚜'} Sceaux de Pureté.
+              en ligne et permet de gagner des {'¤'} Crédits de Salvage.
             </p>
             {serverHint && (
               <div className="space-y-2">

@@ -1,13 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
   <g id="arme-droite">
-    <!-- Tuyau souple et réservoir latéral de prométhium -->
+    <!-- Tuyau souple et réservoir latéral de combustible -->
     <path d="M 92 228 Q 76 242 84 260" fill="none" stroke="#09090b" stroke-width="6" stroke-linecap="round" />
     <path d="M 92 228 Q 76 242 84 260" fill="none" stroke="url(#rayures-danger)" stroke-width="3.5" stroke-linecap="round" />
     <rect x="75" y="254" width="22" height="44" rx="8" fill="#ea580c" stroke="var(--couleur-contours)" stroke-width="2" />
     <rect x="75" y="254" width="22" height="44" rx="8" fill="url(#ombrage-horizontal)" />
     <rect x="79" y="264" width="14" height="6" rx="1" fill="var(--couleur-ornements)" />
 
-    <!-- Corps principal blindé du Lance-Flammes Lourd -->
+    <!-- Corps principal blindé du Chalumeau Purgeur -->
     <rect x="95" y="242" width="42" height="66" rx="6" fill="var(--couleur-arme-droite-metal)" stroke="#0f172a" stroke-width="2" />
     <rect x="95" y="242" width="42" height="66" rx="6" fill="url(#ombrage-horizontal)" />
 

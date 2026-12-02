@@ -14,7 +14,7 @@ export interface StoreState {
   game: GameState;
   /** Effets visuels horodatés et secousse en cours (purement cosmétique). */
   visuals: VisualTimeline;
-  /** Instantanés annulables du tour Marine en cours (le plus récent en dernier). */
+  /** Instantanés annulables du tour Ferrailleur en cours (le plus récent en dernier). */
   history: GameState[];
   lastSounds: SoundId[];
   lastToast: string | null;
@@ -43,14 +43,14 @@ export function createStore(game: GameState = createInitialState(0)): StoreState
 }
 
 /**
- * Une action est irréversible si elle a lancé des dés, révélé ou modifié des Xenos,
+ * Une action est irréversible si elle a lancé des dés, révélé ou modifié des Sporulés,
  * ou changé de phase : l'annuler permettrait de relancer un jet ou d'oublier une information.
  */
 function isIrreversible(prev: GameState, next: GameState): boolean {
   return (
     next.rngState !== prev.rngState ||
     next.phase !== prev.phase ||
-    next.stealers !== prev.stealers ||
+    next.spored !== prev.spored ||
     next.blips !== prev.blips ||
     next.gameOver !== prev.gameOver
   );
@@ -59,10 +59,10 @@ function isIrreversible(prev: GameState, next: GameState): boolean {
 /** Changement de plateau qui mérite un point d'annulation (pas la sélection ni le ciblage). */
 function isUndoableChange(prev: GameState, next: GameState): boolean {
   return (
-    next.marines !== prev.marines ||
+    next.salvagers !== prev.salvagers ||
     next.doors !== prev.doors ||
     next.cp !== prev.cp ||
-    next.catPos !== prev.catPos
+    next.blackBoxPos !== prev.blackBoxPos
   );
 }
 
@@ -74,7 +74,7 @@ function nextHistory(prev: StoreState, action: GameAction, next: GameState): Gam
   ) {
     return [];
   }
-  if (prev.game.phase !== 'MARINES') return [];
+  if (prev.game.phase !== 'SALVAGERS') return [];
   if (next === prev.game) return prev.history;
   if (isIrreversible(prev.game, next)) return [];
   if (isUndoableChange(prev.game, next)) {
@@ -85,14 +85,14 @@ function nextHistory(prev: StoreState, action: GameAction, next: GameState): Gam
 
 /**
  * Le sélecteur de portes doit se refermer quand le contexte du choix change
- * (déplacement, porte ouverte/fermée, autre Terminator, phase…), mais PAS sur un
+ * (déplacement, porte ouverte/fermée, autre Ferrailleur, phase…), mais PAS sur un
  * simple tick du sablier (`timeLeft`) ou un changement purement cosmétique.
  */
 export function isDoorPickerInvalidated(prev: GameState, next: GameState): boolean {
   return (
-    prev.marines !== next.marines ||
+    prev.salvagers !== next.salvagers ||
     prev.doors !== next.doors ||
-    prev.selectedMarineId !== next.selectedMarineId ||
+    prev.selectedSalvagerId !== next.selectedSalvagerId ||
     prev.phase !== next.phase ||
     prev.placement !== next.placement ||
     prev.reaction !== next.reaction ||
@@ -102,7 +102,7 @@ export function isDoorPickerInvalidated(prev: GameState, next: GameState): boole
 }
 
 export function canUndo(store: StoreState): boolean {
-  return store.game.phase === 'MARINES' && !store.game.isAnimating && store.history.length > 0;
+  return store.game.phase === 'SALVAGERS' && !store.game.isAnimating && store.history.length > 0;
 }
 
 export function storeReducer(prev: StoreState, act: StoreAction): StoreState {
@@ -132,7 +132,7 @@ export function storeReducer(prev: StoreState, act: StoreAction): StoreState {
         lastToast: res.toast,
         lastToastTone: res.toastTone ?? 'warning',
         eventSeq: prev.eventSeq + 1,
-        aiDelayMs: act.action.type === 'END_MARINE_TURN' ? 50 : 0,
+        aiDelayMs: act.action.type === 'END_SALVAGER_TURN' ? 50 : 0,
       };
     }
 

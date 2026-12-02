@@ -1,43 +1,43 @@
-import { getSelectedMarine } from '../game/board';
+import { getSelectedSalvager } from '../game/board';
 import { useGame } from '../hooks/useGame';
-import { getTerminatorConfig } from '../paint/storage';
-import { getMarineLoadoutId } from '../paint/terminatorSvg';
+import { getSalvagerConfig } from '../paint/storage';
+import { getSalvagerLoadoutId } from '../paint/salvagerSvg';
 import { formatTabularCounter, getFixedApPipCount } from '../utils/layoutStability';
 import {
   ROLE_WEAPON_ACCENT,
-  formatMarineWeapon,
-  getMarineStatusInfo,
-  type MarineStatusTone,
+  formatSalvagerWeapon,
+  getSalvagerStatusInfo,
+  type SalvagerStatusTone,
 } from '../utils/uxHelpers';
 import { RoleWeaponIcon } from './RoleWeaponIcon';
 
-const STATUS_BADGE_CLASSES: Record<MarineStatusTone, string> = {
+const STATUS_BADGE_CLASSES: Record<SalvagerStatusTone, string> = {
   ready: 'bg-slate-800 border-[var(--border-default)] text-[var(--text-secondary)]',
   spent: 'bg-slate-900 border-[var(--border-subtle)] text-[var(--text-muted)]',
   jammed: 'bg-amber-950 border-amber-400 text-amber-200',
   overwatch: 'bg-sky-950 border-sky-400 text-sky-200',
-  guard: 'bg-indigo-950 border-indigo-400 text-indigo-200',
-  cat: 'bg-cyan-950 border-cyan-400 text-cyan-200',
+  guard: 'bg-cyan-950 border-cyan-500 text-cyan-200',
+  box: 'bg-cyan-950 border-cyan-400 text-cyan-200',
 };
 
 export function SquadBar() {
-  const { state, paintConfig, dispatch, pingMarineLocator } = useGame();
-  const sel = getSelectedMarine(state);
-  const statusInfo = getMarineStatusInfo(sel);
-  const activePaint = getTerminatorConfig(paintConfig, sel?.code ?? 'L');
-  const selLoadout = sel ? getMarineLoadoutId(sel) : 'SERGEANT_SWORD';
+  const { state, paintConfig, dispatch, pingSalvagerLocator } = useGame();
+  const sel = getSelectedSalvager(state);
+  const statusInfo = getSalvagerStatusInfo(sel);
+  const activePaint = getSalvagerConfig(paintConfig, sel?.code ?? 'L');
+  const selLoadout = sel ? getSalvagerLoadoutId(sel) : 'FOREMAN_CUTTER';
 
   const apCount = sel ? sel.ap : 4;
   const apPips = getFixedApPipCount(apCount, 4);
   const activeName = sel?.name ?? activePaint.name;
-  const activeWeapon = sel ? formatMarineWeapon(sel) : 'Fulgurant';
+  const activeWeapon = sel ? formatSalvagerWeapon(sel) : 'Riveteuse Lourde';
 
   return (
     <section
-      aria-label="Escouade Blood Angels"
+      aria-label="Équipe de Ferrailleurs"
       className="px-2.5 py-2 border-b border-[var(--border-subtle)] bg-[var(--surface-panel)] space-y-2"
     >
-      {/* Fiche du Terminator actif avec hauteur et largeurs réservées */}
+      {/* Fiche du Ferrailleur actif avec hauteur et largeurs réservées */}
       <div className="min-h-[44px] flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <span
@@ -81,7 +81,7 @@ export function SquadBar() {
           </span>
 
           <div
-            className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-emerald-950/90 border border-emerald-500/70 min-h-[30px]"
+            className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-cyan-950/90 border border-cyan-500/70 min-h-[30px]"
             aria-label={`${apCount} points d'action restants`}
           >
             <span className="hidden sm:inline-flex items-center gap-0.5 shrink-0" aria-hidden="true">
@@ -92,32 +92,32 @@ export function SquadBar() {
                     i < apPips.filled
                       ? apPips.overflow > 0
                         ? 'bg-amber-400'
-                        : 'bg-emerald-400'
+                        : 'bg-cyan-400'
                       : 'bg-slate-700'
                   }`}
                 />
               ))}
             </span>
-            <span className="font-orbitron text-xs sm:text-sm font-bold text-[var(--auspex-300)] leading-none sh-tabular min-w-[4.5ch] text-right">
+            <span className="font-orbitron text-xs sm:text-sm font-bold text-[var(--lidar-300)] leading-none sh-tabular min-w-[4.5ch] text-right">
               {formatTabularCounter(apCount)} PA
             </span>
           </div>
         </div>
       </div>
 
-      {/* Sélecteur rapide des Terminators déployés à hauteur fixe */}
+      {/* Sélecteur rapide des Ferrailleurs déployés à hauteur fixe */}
       <div
         className="grid gap-1.5"
         style={{
-          gridTemplateColumns: `repeat(${Math.max(1, state.marines.length || 5)}, minmax(0, 1fr))`,
+          gridTemplateColumns: `repeat(${Math.max(1, state.salvagers.length || 5)}, minmax(0, 1fr))`,
         }}
         role="group"
-        aria-label="Sélectionner un Terminator (touches 1 à 5, N / Maj+N)"
+        aria-label="Sélectionner un Ferrailleur (touches 1 à 5, N / Maj+N)"
       >
-        {state.marines.map((u, idx) => {
+        {state.salvagers.map((u, idx) => {
           const active = sel?.id === u.id;
-          const uStatus = getMarineStatusInfo(u);
-          const uLoadout = getMarineLoadoutId(u);
+          const uStatus = getSalvagerStatusInfo(u);
+          const uLoadout = getSalvagerLoadoutId(u);
           const weaponAccent = ROLE_WEAPON_ACCENT[uLoadout];
 
           const ariaLabel = !u.alive
@@ -128,21 +128,21 @@ export function SquadBar() {
 
           const tooltip = !u.alive
             ? `${u.name} est hors de combat`
-            : `Sélectionner et localiser ${u.name} (${formatMarineWeapon(u)}, ${u.ap} PA) [${idx + 1} · N / Maj+N]`;
+            : `Sélectionner et localiser ${u.name} (${formatSalvagerWeapon(u)}, ${u.ap} PA) [${idx + 1} · N / Maj+N]`;
 
           return (
             <button
               key={u.id}
               type="button"
-              data-marine-chip={u.id}
+              data-salvager-chip={u.id}
               disabled={!u.alive}
               aria-pressed={active}
               aria-label={ariaLabel}
               data-tooltip={tooltip}
               onClick={() => {
-                pingMarineLocator(u.id);
+                pingSalvagerLocator(u.id);
                 if (!active) {
-                  dispatch({ type: 'SELECT_MARINE', marineId: u.id });
+                  dispatch({ type: 'SELECT_SALVAGER', salvagerId: u.id });
                 }
               }}
               className="squad-chip px-1.5 py-1 flex flex-col items-center justify-between gap-0.5 h-[54px]"
@@ -154,11 +154,11 @@ export function SquadBar() {
                     !u.alive
                       ? 'text-[var(--text-muted)]'
                       : u.ap > 0
-                        ? 'text-[var(--auspex-400)]'
+                        ? 'text-[var(--lidar-400)]'
                         : 'text-[var(--text-muted)]'
                   }`}
                 >
-                  {u.alive ? formatTabularCounter(u.ap) : '☠'}
+                  {u.alive ? formatTabularCounter(u.ap) : '✕'}
                 </span>
               </div>
 
@@ -173,8 +173,8 @@ export function SquadBar() {
                       : u.overwatch
                         ? 'text-sky-300'
                         : u.guard
-                          ? 'text-indigo-300'
-                          : u.hasCat
+                          ? 'text-cyan-300'
+                          : u.hasBlackBox
                             ? 'text-cyan-300'
                             : 'text-[var(--text-muted)]'
                   }`}

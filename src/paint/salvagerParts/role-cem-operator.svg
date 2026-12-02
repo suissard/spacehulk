@@ -1,14 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
-  <g id="role-librarian">
-    <!-- Coiffe Psychique (Psychic Hood) arquée derrière et autour du casque -->
+  <g id="role-cem-operator">
+    <!-- Antenne CEM arquée derrière et autour du casque -->
     <path d="M 167 224 C 167 195, 233 195, 233 224 L 226 230 C 224 205, 176 205, 174 230 Z" fill="#1e3a8a" stroke="var(--couleur-contours)" stroke-width="2" stroke-linejoin="round" />
     <path d="M 171 222 C 173 200, 227 200, 229 222" fill="none" stroke="var(--couleur-arme-gauche-energie)" stroke-width="2" filter="url(#power-glow)" />
-    <!-- Électrodes et gemme psychique sommitale -->
+    <!-- Électrodes et condensateur CEM sommital -->
     <circle cx="172" cy="222" r="3.2" fill="var(--couleur-ornements)" stroke="var(--couleur-contours)" stroke-width="1" />
     <circle cx="228" cy="222" r="3.2" fill="var(--couleur-ornements)" stroke="var(--couleur-contours)" stroke-width="1" />
     <circle cx="200" cy="200" r="5" fill="#1e3a8a" stroke="var(--couleur-ornements)" stroke-width="1.6" />
     <circle cx="200" cy="200" r="2.8" fill="var(--couleur-arme-gauche-energie)" filter="url(#lens-glow)" />
-    <!-- Sceau runique sur la crête de carapace -->
+    <!-- Balise d'induction sur la crête du blindage -->
     <polygon points="200,178 206,189 200,196 194,189" fill="var(--couleur-arme-gauche-energie)" stroke="var(--couleur-ornements)" stroke-width="1.2" filter="url(#lens-glow)" />
   </g>
 </svg>

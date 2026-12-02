@@ -23,7 +23,7 @@ function resolveReproducibleBuildId(): string {
   );
 }
 
-const BASE = normalizeBase(process.env.VITE_APP_BASE ?? '/spacehulk/');
+const BASE = normalizeBase(process.env.VITE_APP_BASE ?? '/terra-nullius/');
 const APP_BUILD = resolveReproducibleBuildId();
 
 export default defineConfig(({ command, mode }) => {
@@ -40,7 +40,7 @@ export default defineConfig(({ command, mode }) => {
   const DENYLIST = buildNavigateFallbackDenylist(BASE, pbUrl);
 
   return {
-    // Base configurable via VITE_APP_BASE (défaut '/spacehulk/' pour déploiement
+    // Base configurable via VITE_APP_BASE (défaut '/terra-nullius/' pour déploiement
     // sous préfixe, ou '/' pour la racine d'un sous-domaine dédié). Source unique
     // pour les assets, le manifest PWA et le navigateFallback du service worker.
     base: BASE,
@@ -83,16 +83,16 @@ export default defineConfig(({ command, mode }) => {
         includeManifestIcons: false,
         manifestFilename: 'manifest.webmanifest',
         manifest: {
-          name: 'Space Hulk — Édition Tactique',
-          short_name: 'Space Hulk',
+          name: 'Terra Nullius — Salvage Tactique',
+          short_name: 'Terra Nullius',
           description:
-            'Jeu de plateau tactique Space Hulk : Terminators Blood Angels contre Genestealers, jouable hors ligne.',
+            'Jeu de plateau tactique Terra Nullius (2300) : Ferrailleurs de l’espace contre la Verdure fongique dans des épaves en dérive, jouable hors ligne.',
           lang: 'fr',
           start_url: BASE,
           scope: BASE,
           display: 'standalone',
-          background_color: '#05030a',
-          theme_color: '#0b0710',
+          background_color: '#08090a',
+          theme_color: '#0c0e10',
           orientation: 'any',
           categories: ['games'],
           icons: [

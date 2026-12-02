@@ -2,7 +2,7 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "spacehulk-dev",
+      "name": "terra-nullius-dev",
       "runtimeExecutable": "npm",
       "runtimeArgs": [
         "run",

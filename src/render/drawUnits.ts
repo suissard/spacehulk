@@ -1,24 +1,24 @@
-import { dirToAngle, getSelectedMarine, getSpendableAp } from '../game/board';
-import { canMarineAct, getActionCost } from '../game/actions';
+import { dirToAngle, getSelectedSalvager, getSpendableAp } from '../game/board';
+import { isDirectWeapon, weaponHasLimitedAmmo, weaponRange } from '../game/weapons';
+import { canSalvagerAct, getActionCost } from '../game/actions';
 import {
   UNIT_PRESETS,
   type ResolvedUnitComposition,
 } from '../game/catalog';
 import {
-  getFlamerKillChance,
+  getTorchKillChance,
   getMeleeOdds,
   getRangedHitChance,
   getRangedWeapon,
 } from '../game/combat';
 import { selectEnemyThreats } from '../game/derived';
 import {
-  getMeleeTargetForMarine,
+  getMeleeTargetForSalvager,
   hasLineOfSight,
   isDirectlyInFront,
 } from '../game/pathfinding';
-import { RULES } from '../game/rules';
-import type { AllEnemyThreats, Direction, GameState, Marine, MarineRole } from '../game/types';
-import { getMarineStatusInfo } from '../utils/uxHelpers';
+import type { AllEnemyThreats, Direction, GameState, Salvager, SalvagerRole } from '../game/types';
+import { getSalvagerStatusInfo } from '../utils/uxHelpers';
 import { drawBoardLayers } from './drawBoard';
 import {
   applyShakeTransform,
@@ -40,7 +40,7 @@ import {
   makeUnitCompositionAngleKeys,
 } from './unitComposer';
 
-const BROODLORD_ANGLE_KEYS = makeUnitCompositionAngleKeys(UNIT_PRESETS.broodlord, null);
+const MOTHER_ANGLE_KEYS = makeUnitCompositionAngleKeys(UNIT_PRESETS.mycelium_mother, null);
 
 export function drawBlips(
   ctx: CanvasRenderingContext2D,
@@ -58,15 +58,15 @@ export function drawBlips(
     const cy = (pos.y + 0.5) * tileSize;
 
     ctx.save();
-    ctx.fillStyle = 'rgba(34, 197, 94, 0.28)';
+    ctx.fillStyle = 'rgba(132, 204, 22, 0.28)';
     ctx.beginPath();
     ctx.arc(cx, cy, tileSize * (pulse + 0.12), 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#22c55e';
+    ctx.fillStyle = '#84cc16';
     ctx.beginPath();
     ctx.arc(cx, cy, tileSize * 0.22, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#052e16';
+    ctx.fillStyle = '#1a2e05';
     ctx.font = `bold ${Math.max(8, Math.floor(tileSize * 0.3))}px Orbitron`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -75,7 +75,7 @@ export function drawBlips(
   }
 }
 
-export function drawGenestealer(
+export function drawSpored(
   ctx: CanvasRenderingContext2D,
   rx: number,
   ry: number,
@@ -86,7 +86,7 @@ export function drawGenestealer(
 ): void {
   const frame =
     (composedAngleKey ? sprites.getComposedFrame?.(composedAngleKey) : null) ??
-    sprites.getFrame('genestealer', dir);
+    sprites.getFrame('spored', dir);
   if (frame) {
     const rect = computeSpriteDrawRect(rx, ry, tileSize);
     ctx.drawImage(frame, rect.x, rect.y, rect.size, rect.size);
@@ -99,16 +99,16 @@ export function drawGenestealer(
 
   ctx.save();
   ctx.translate(cx, cy);
-  ctx.fillStyle = '#581c87';
-  ctx.strokeStyle = '#c084fc';
+  ctx.fillStyle = '#3f6212';
+  ctx.strokeStyle = '#84cc16';
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
-  // Griffes stylisées
-  ctx.strokeStyle = '#e9d5ff';
+  // Vrilles fongiques stylisées
+  ctx.strokeStyle = '#bef264';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.moveTo(-r * 0.5, -r * 0.4);
@@ -120,28 +120,28 @@ export function drawGenestealer(
 }
 
 /** Couleur d'identification de chaque équipement (pastille d'initiale). */
-export const ROLE_COLORS: Record<MarineRole, string> = {
-  SERGEANT: '#fbbf24',
-  FLAMER: '#f97316',
-  ASSAULT_CANNON: '#38bdf8',
-  CLAWS: '#22d3ee',
-  HAMMER: '#818cf8',
-  LIBRARIAN: '#c084fc',
-  MARINE: '#fca5a5',
+export const ROLE_COLORS: Record<SalvagerRole, string> = {
+  FOREMAN: '#fbbf24',
+  TORCH: '#f97316',
+  AUTOCANNON: '#38bdf8',
+  SHEARS: '#2dd4bf',
+  RAM: '#60a5fa',
+  CEM_OP: '#22d3ee',
+  SALVAGER: '#cbd5e1',
 };
 
-/** Pictogramme d'équipement affiché sous la figurine (aucun pour le Fulgurant standard). */
-export const ROLE_GLYPHS: Partial<Record<MarineRole, string>> = {
-  SERGEANT: '★',
-  FLAMER: '♨',
-  ASSAULT_CANNON: '⊕',
-  CLAWS: '≋',
-  HAMMER: 'T',
-  LIBRARIAN: 'Ψ',
+/** Pictogramme d'équipement affiché sous l'unité (aucun pour la Riveteuse standard). */
+export const ROLE_GLYPHS: Partial<Record<SalvagerRole, string>> = {
+  FOREMAN: '★',
+  TORCH: '♨',
+  AUTOCANNON: '⊕',
+  SHEARS: '≋',
+  RAM: 'T',
+  CEM_OP: '⚡',
 };
 
-/** Aura et pastille « α » du Genestealer Alpha. */
-export function drawBroodlordAura(
+/** Aura bioluminescente et pastille « M » de la Mycète-Mère. */
+export function drawMotherAura(
   ctx: CanvasRenderingContext2D,
   rx: number,
   ry: number,
@@ -153,29 +153,29 @@ export function drawBroodlordAura(
   const cy = (ry + 0.5) * tileSize;
   const pulse = reducedMotion ? 0.5 : 0.4 + 0.2 * Math.sin(now / 240);
   ctx.save();
-  ctx.fillStyle = `rgba(250, 204, 21, ${pulse * 0.45})`;
+  ctx.fillStyle = `rgba(132, 204, 22, ${pulse * 0.42})`;
   ctx.beginPath();
   ctx.arc(cx, cy, tileSize * 0.48, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = '#facc15';
+  ctx.strokeStyle = '#bef264';
   ctx.lineWidth = 2;
   ctx.stroke();
   const br = Math.max(5, tileSize * 0.15);
-  ctx.fillStyle = '#facc15';
+  ctx.fillStyle = '#a3e635';
   ctx.beginPath();
   ctx.arc(cx + tileSize * 0.32, cy - tileSize * 0.32, br, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = '#422006';
+  ctx.fillStyle = '#1a2e05';
   ctx.font = `bold ${Math.max(7, Math.floor(br * 1.4))}px sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('α', cx + tileSize * 0.32, cy - tileSize * 0.32 + 0.5);
+  ctx.fillText('M', cx + tileSize * 0.32, cy - tileSize * 0.32 + 0.5);
   ctx.restore();
 }
 
-export function drawTerminator(
+export function drawSalvager(
   ctx: CanvasRenderingContext2D,
-  m: Marine,
+  m: Salvager,
   rx: number,
   ry: number,
   angle: number,
@@ -195,14 +195,14 @@ export function drawTerminator(
   ctx.save();
   ctx.translate(cx, cy);
 
-  // Alerte rouge si le Terminator est à portée d'attaque d'un Genestealer
+  // Alerte fongique si le Ferrailleur est à portée d'assaut d'un Sporulé
   if (isThreatened) {
     const dangerPulse = reducedMotion ? 0.8 : 0.65 + 0.35 * Math.sin(now / 160);
-    ctx.fillStyle = `rgba(239, 68, 68, ${0.22 * dangerPulse})`;
+    ctx.fillStyle = `rgba(132, 204, 22, ${0.22 * dangerPulse})`;
     ctx.fillRect(-tileSize * 0.46, -tileSize * 0.46, tileSize * 0.92, tileSize * 0.92);
 
-    ctx.fillStyle = `rgba(239, 68, 68, ${dangerPulse})`;
-    ctx.shadowColor = '#ef4444';
+    ctx.fillStyle = `rgba(163, 230, 53, ${dangerPulse})`;
+    ctx.shadowColor = '#84cc16';
     ctx.shadowBlur = 8;
     ctx.fillRect(
       -tileSize * 0.42,
@@ -232,8 +232,8 @@ export function drawTerminator(
   ctx.fillStyle = m.overwatch
     ? 'rgba(245, 158, 11, 0.26)'
     : isSelected
-      ? 'rgba(251, 191, 36, 0.18)'
-      : 'rgba(239, 68, 68, 0.10)';
+      ? 'rgba(34, 211, 238, 0.18)'
+      : 'rgba(56, 189, 248, 0.10)';
   ctx.beginPath();
   ctx.moveTo(0, 0);
   ctx.arc(0, 0, tileSize * 0.85, angle - Math.PI / 4, angle + Math.PI / 4);
@@ -241,8 +241,8 @@ export function drawTerminator(
   ctx.fill();
 
   const frame = variantKey
-    ? sprites.getFrame('terminator', m.dir, variantKey)
-    : sprites.getFrame('terminator', m.dir);
+    ? sprites.getFrame('salvager', m.dir, variantKey)
+    : sprites.getFrame('salvager', m.dir);
   if (frame) {
     // Sprite pré-rasterisé (4 orientations en cache) avec rotation résiduelle pendant la transition
     const rect = computeSpriteDrawRect(rx, ry, tileSize);
@@ -262,8 +262,8 @@ export function drawTerminator(
       const codeBadgeR = Math.max(4, tileSize * 0.14);
       const codeX = -tileSize * 0.34;
       const codeY = -tileSize * 0.34;
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-      ctx.strokeStyle = ROLE_COLORS[m.role] ?? '#fca5a5';
+      ctx.fillStyle = 'rgba(12, 14, 16, 0.9)';
+      ctx.strokeStyle = ROLE_COLORS[m.role] ?? '#cbd5e1';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.arc(codeX, codeY, codeBadgeR, 0, Math.PI * 2);
@@ -277,9 +277,9 @@ export function drawTerminator(
       ctx.fillText(m.code, codeX, codeY + 0.5);
     }
   } else {
-    // Repli procédural : armure Terminator Blood Angels + flèche directionnelle + initiale centrée
-    ctx.fillStyle = m.isFlamer ? '#c2410c' : '#b91c1c';
-    ctx.strokeStyle = ROLE_COLORS[m.role] ?? '#fca5a5';
+    // Repli procédural : exosquelette industriel acier/rouille + flèche directionnelle + initiale centrée
+    ctx.fillStyle = m.isTorch ? '#c2410c' : '#475569';
+    ctx.strokeStyle = ROLE_COLORS[m.role] ?? '#cbd5e1';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, Math.PI * 2);
@@ -298,7 +298,7 @@ export function drawTerminator(
     ctx.fill();
     ctx.restore();
 
-    // Initiale du Marine (L, Z, G, D, N) — masquée en mode épuré
+    // Initiale du Ferrailleur (L, Z, G, D, N) — masquée en mode épuré
     if (!cleanMode) {
       ctx.fillStyle = '#ffffff';
       ctx.font = `bold ${Math.max(9, Math.floor(tileSize * 0.34))}px Orbitron`;
@@ -314,7 +314,7 @@ export function drawTerminator(
     const gr = Math.max(4, tileSize * 0.13);
     const gx = -tileSize * 0.34;
     const gy = tileSize * 0.32;
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    ctx.fillStyle = 'rgba(12, 14, 16, 0.9)';
     ctx.strokeStyle = ROLE_COLORS[m.role];
     ctx.lineWidth = 1.1;
     ctx.beginPath();
@@ -328,9 +328,9 @@ export function drawTerminator(
     ctx.fillText(glyph, gx, gy + 0.5);
   }
 
-  // Activation en cours (activation séquentielle) : anneau vert discontinu
+  // Activation en cours (activation séquentielle) : anneau cyan discontinu
   if (m.activation === 'ACTIVE' && !isSelected) {
-    ctx.strokeStyle = 'rgba(74, 222, 128, 0.85)';
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.85)';
     ctx.lineWidth = 1.6;
     ctx.setLineDash([3, 3]);
     ctx.beginPath();
@@ -339,10 +339,10 @@ export function drawTerminator(
     ctx.setLineDash([]);
   }
 
-  // Pastille d'état accessible (couleur + lettre : !, A, G, C)
-  // En mode épuré, seul le porteur du C.A.T. (objectif de mission) garde un repère discret.
-  const statusInfo = getMarineStatusInfo(m);
-  if (statusInfo.canvasColor && (!cleanMode || m.hasCat)) {
+  // Pastille d'état accessible (couleur + lettre : !, A, G, B)
+  // En mode épuré, seul le porteur de la Boîte Noire garde un repère discret.
+  const statusInfo = getSalvagerStatusInfo(m);
+  if (statusInfo.canvasColor && (!cleanMode || m.hasBlackBox)) {
     const badgeR = cleanMode ? Math.max(4, tileSize * 0.14) : Math.max(6, tileSize * 0.2);
     const bx = r * 0.78;
     const by = -r * 0.78;
@@ -373,42 +373,44 @@ export function drawTargetBadges(
   tileSize: number,
   cleanMode = false,
 ): void {
-  const selMarine = getSelectedMarine(state);
-  if (!selMarine || !canMarineAct(state)) return;
+  const selSalvager = getSelectedSalvager(state);
+  if (!selSalvager || !canSalvagerAct(state)) return;
 
-  const meleeTarget = getMeleeTargetForMarine(state, selMarine);
-  const budget = getSpendableAp(state, selMarine);
-  const weapon = getRangedWeapon(selMarine);
+  const meleeTarget = getMeleeTargetForSalvager(state, selSalvager);
+  const budget = getSpendableAp(state, selSalvager);
+  const weapon = getRangedWeapon(selSalvager);
+  const shotRange = weaponRange(weapon);
   const canShoot =
-    (weapon === 'STORM_BOLTER' || (weapon === 'ASSAULT_CANNON' && selMarine.ammo > 0)) &&
-    !selMarine.jammed &&
+    isDirectWeapon(weapon) &&
+    !(weaponHasLimitedAmmo(weapon) && selSalvager.ammo <= 0) &&
+    !selSalvager.jammed &&
     budget >= getActionCost('SHOOT');
 
-  for (const s of state.stealers) {
+  for (const s of state.spored) {
     if (!s.alive) continue;
     let badgeText: string | null = null;
-    let badgeColor = '#ef4444';
+    let badgeColor = '#f59e0b';
 
     if (
-      state.targetMode === 'FLAMER' &&
-      hasLineOfSight(state, selMarine.x, selMarine.y, selMarine.dir, s.x, s.y, RULES.flamerRange)
+      state.targetMode === 'TORCH' &&
+      hasLineOfSight(state, selSalvager.x, selSalvager.y, selSalvager.dir, s.x, s.y, shotRange)
     ) {
-      badgeText = s.broodlord ? '🔥 immunisé' : `🔥${getFlamerKillChance()}%`;
+      badgeText = s.myceliumMother ? '🔥 immunisé' : `🔥${getTorchKillChance(weapon)}%`;
       badgeColor = '#f97316';
     } else if (meleeTarget && meleeTarget.id === s.id && budget >= getActionCost('MELEE')) {
       const odds = getMeleeOdds({
-        marine: selMarine,
-        marineAttacks: true,
-        marineFront: true,
-        stealerFront: isDirectlyInFront(state, s.x, s.y, s.dir, selMarine.x, selMarine.y),
-        broodlord: Boolean(s.broodlord),
+        salvager: selSalvager,
+        salvagerAttacks: true,
+        salvagerFront: true,
+        sporedFront: isDirectlyInFront(state, s.x, s.y, s.dir, selSalvager.x, selSalvager.y),
+        myceliumMother: Boolean(s.myceliumMother),
       });
       if (
         canShoot &&
-        hasLineOfSight(state, selMarine.x, selMarine.y, selMarine.dir, s.x, s.y, RULES.bolterRange)
+        hasLineOfSight(state, selSalvager.x, selSalvager.y, selSalvager.dir, s.x, s.y, shotRange)
       ) {
-        const isSustained = selMarine.sustainedTarget === s.id;
-        const shootPct = getRangedHitChance(weapon, isSustained, s.broodlord ? 2 : 1);
+        const isSustained = selSalvager.sustainedTarget === s.id;
+        const shootPct = getRangedHitChance(weapon, isSustained, s.myceliumMother ? 2 : 1);
         badgeText = `⚔${odds.win}% · ${shootPct}%`;
       } else {
         badgeText = `⚔${odds.win}%`;
@@ -416,11 +418,11 @@ export function drawTargetBadges(
       badgeColor = '#f59e0b';
     } else if (
       canShoot &&
-      hasLineOfSight(state, selMarine.x, selMarine.y, selMarine.dir, s.x, s.y, RULES.bolterRange)
+      hasLineOfSight(state, selSalvager.x, selSalvager.y, selSalvager.dir, s.x, s.y, shotRange)
     ) {
-      const isSustained = selMarine.sustainedTarget === s.id;
-      badgeText = `${getRangedHitChance(weapon, isSustained, s.broodlord ? 2 : 1)}%`;
-      badgeColor = isSustained ? '#22c55e' : '#ef4444';
+      const isSustained = selSalvager.sustainedTarget === s.id;
+      badgeText = `${getRangedHitChance(weapon, isSustained, s.myceliumMother ? 2 : 1)}%`;
+      badgeColor = isSustained ? '#22d3ee' : '#f59e0b';
     }
 
     if (badgeText) {
@@ -445,7 +447,7 @@ export function drawTargetBadges(
         ctx.font = `bold ${fontSize}px Orbitron`;
         const tw = ctx.measureText(badgeText).width + 6;
         const th = fontSize + 4;
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+        ctx.fillStyle = 'rgba(12, 14, 16, 0.94)';
         ctx.strokeStyle = badgeColor;
         ctx.lineWidth = 1.4;
         ctx.beginPath();
@@ -524,53 +526,53 @@ export function renderGameCanvas(
     state.showEnemyRange && state.started && !cleanMode
       ? selectEnemyThreats(state)
       : {
-          stealerTiles: new Set<string>(),
+          sporedTiles: new Set<string>(),
           blipTiles: new Set<string>(),
-          threatenedMarineIds: new Set<string>(),
+          threatenedSalvagerIds: new Set<string>(),
         };
 
   drawBoardLayers(ctx, canvasWidth, canvasHeight, state, anim, threats, tileSize, now, overlay);
 
-  // 6. Blips
+  // 6. Échos spores (Blips)
   drawBlips(ctx, state, anim, tileSize, now, reducedMotion);
 
-  // 7. Genestealers (l'Alpha est entouré d'une aura dorée et utilise son châssis dédié)
-  for (const s of state.stealers) {
+  // 7. Sporulés (la Mycète-Mère est entourée d'une aura bioluminescente verte et utilise son châssis dédié)
+  for (const s of state.spored) {
     if (!s.alive) continue;
     const pos = anim.positions[s.id] ?? { x: s.x, y: s.y };
-    if (s.broodlord) {
-      drawBroodlordAura(ctx, pos.x, pos.y, tileSize, now, reducedMotion);
-      drawGenestealer(
+    if (s.myceliumMother) {
+      drawMotherAura(ctx, pos.x, pos.y, tileSize, now, reducedMotion);
+      drawSpored(
         ctx,
         pos.x,
         pos.y,
         tileSize,
         s.dir,
         sprites,
-        BROODLORD_ANGLE_KEYS[orientationToAngleIndex(s.dir)],
+        MOTHER_ANGLE_KEYS[orientationToAngleIndex(s.dir)],
       );
     } else {
-      drawGenestealer(ctx, pos.x, pos.y, tileSize, s.dir, sprites);
+      drawSpored(ctx, pos.x, pos.y, tileSize, s.dir, sprites);
     }
   }
 
-  // 8. Terminators Blood Angels (ou personnalisés via l'Atelier de peinture)
-  const selMarine = getSelectedMarine(state);
-  const variantKeys = overlay?.terminatorVariantKeys;
-  for (const m of state.marines) {
+  // 8. Ferrailleurs (couleurs Consortium personnalisées via l'Atelier de peinture)
+  const selSalvager = getSelectedSalvager(state);
+  const variantKeys = overlay?.salvagerVariantKeys;
+  for (const m of state.salvagers) {
     if (!m.alive) continue;
     const pos = anim.positions[m.id] ?? { x: m.x, y: m.y };
     const angle = anim.angles[m.id] ?? dirToAngle(m.dir);
-    const isThreatened = threats.threatenedMarineIds.has(m.id);
+    const isThreatened = threats.threatenedSalvagerIds.has(m.id);
     const variantKey = variantKeys ? variantKeys[m.code] : null;
-    drawTerminator(
+    drawSalvager(
       ctx,
       m,
       pos.x,
       pos.y,
       angle,
       tileSize,
-      Boolean(selMarine && m.id === selMarine.id),
+      Boolean(selSalvager && m.id === selSalvager.id),
       isThreatened,
       now,
       reducedMotion,

@@ -28,8 +28,8 @@ export function EndDialog() {
   const { playSounds } = usePreferences();
   const gameOver = state.gameOver;
   const victory = gameOver?.victory ?? false;
-  const aliveCount = state.marines.filter((u) => u.alive).length;
-  const squadTotal = state.marines.length || 5;
+  const aliveCount = state.salvagers.filter((u) => u.alive).length;
+  const squadTotal = state.salvagers.length || 5;
   const isTutorial = Boolean(state.mission.isTutorial);
   const nextTutorial = isTutorial ? getNextTutorialMission(state.mission.id) : null;
   const nextMissionNum =
@@ -58,7 +58,7 @@ export function EndDialog() {
         () =>
           sparkBurst(trophyRef.current, {
             count: 26,
-            glyphs: ['✦', '⚜', '★', '✧'],
+            glyphs: ['✦', '¤', '★', '✧'],
             spread: 170,
             duration: 1000,
           }),
@@ -78,7 +78,7 @@ export function EndDialog() {
       descriptionId="end-dialog-desc"
       maxWidthClass="max-w-sm"
       borderClass={
-        victory ? 'border-2 border-[var(--amber-400)]' : 'border-2 border-[var(--blood-500)]'
+        victory ? 'border-2 border-[var(--amber-400)]' : 'border-2 border-[var(--rust-500)]'
       }
     >
       {gameOver && (
@@ -97,14 +97,14 @@ export function EndDialog() {
             <h2
               id="end-dialog-title"
               className={`relative font-orbitron text-lg font-black tracking-wide ${
-                victory ? 'text-[var(--amber-300)] sh-juice-title' : 'text-[var(--blood-400)]'
+                victory ? 'text-[var(--amber-300)] sh-juice-title' : 'text-[var(--rust-400)]'
               }`}
             >
               {victory
                 ? isTutorial
                   ? `${state.mission.code} VALIDÉ`
-                  : 'VICTOIRE IMPÉRIALE'
-                : 'MISSION ÉCHOUÉE'}
+                  : 'CONTRAT REMPLI'
+                : 'CONTRAT ÉCHOUÉ'}
             </h2>
             <p
               id="end-dialog-desc"
@@ -122,32 +122,32 @@ export function EndDialog() {
               </div>
             </div>
             <div style={{ '--rise-index': 1 } as CSSProperties} className="sh-juice-rise p-2.5 rounded-lg bg-slate-950 border border-[var(--border-subtle)]">
-              <div className="text-[11px] uppercase text-[var(--text-muted)]">Xenos</div>
-              <div className="font-orbitron text-base font-bold text-[var(--xenos-300)] sh-tabular">
+              <div className="text-[11px] uppercase text-[var(--text-muted)]">Sporulés</div>
+              <div className="font-orbitron text-base font-bold text-[var(--spore-300)] sh-tabular">
                 {formatTabularCounter(state.kills)}
               </div>
             </div>
             <div style={{ '--rise-index': 2 } as CSSProperties} className="sh-juice-rise p-2.5 rounded-lg bg-slate-950 border border-[var(--border-subtle)]">
-              <div className="text-[11px] uppercase text-[var(--text-muted)]">Marines</div>
-              <div className="font-orbitron text-base font-bold text-[var(--auspex-400)] sh-tabular">
+              <div className="text-[11px] uppercase text-[var(--text-muted)]">Ferrailleurs</div>
+              <div className="font-orbitron text-base font-bold text-[var(--lidar-400)] sh-tabular">
                 {formatTabularCounter(aliveCount, squadTotal)}
               </div>
             </div>
           </div>
 
           {victory && lastVictoryReward && (
-            <div className="sh-juice-reward p-2.5 rounded-xl bg-emerald-950/60 border border-emerald-500/70 text-xs flex items-center justify-between gap-2">
+            <div className="sh-juice-reward p-2.5 rounded-xl bg-cyan-950/60 border border-cyan-500/70 text-xs flex items-center justify-between gap-2">
               <div className="text-left min-w-0">
-                <div className="font-orbitron font-bold text-emerald-200">
-                  Sceaux de Pureté gagnés
+                <div className="font-orbitron font-bold text-cyan-200">
+                  Crédits de Salvage versés
                 </div>
-                <div className="text-[11px] text-emerald-100/85 truncate sh-tabular">
+                <div className="text-[11px] text-cyan-100/85 truncate sh-tabular">
                   Base {lastVictoryReward.base}
                   {lastVictoryReward.intactBonus > 0
-                    ? ` · Escouade intacte +${lastVictoryReward.intactBonus}`
+                    ? ` · Équipe intacte +${lastVictoryReward.intactBonus}`
                     : ''}
                   {lastVictoryReward.killsBonus > 0
-                    ? ` · Xenos +${lastVictoryReward.killsBonus}`
+                    ? ` · Sporulés +${lastVictoryReward.killsBonus}`
                     : ''}
                 </div>
               </div>
@@ -165,11 +165,11 @@ export function EndDialog() {
               role="status"
               className="p-2.5 rounded-xl bg-slate-900/90 border border-amber-500/60 text-xs text-amber-100 text-left"
             >
-              ⚜ {victoryRewardNote}
+              ¤ {victoryRewardNote}
             </div>
           )}
 
-          {/* Célébration de déblocage d'un nouveau rôle Terminator */}
+          {/* Célébration de déblocage d'un nouveau rôle Ferrailleur */}
           {victory && newlyUnlockedLoadouts.length > 0 && (
             <div className="sh-juice-unlock p-3 rounded-xl bg-amber-950/80 border border-amber-400 text-left space-y-1.5">
               <div className="font-orbitron text-xs font-black text-amber-300 uppercase tracking-wider">
@@ -210,15 +210,15 @@ export function EndDialog() {
               fullWidth
               data-tooltip={
                 nextTutorial
-                  ? `Passer au chapitre suivant : ${nextTutorial.code} — ${nextTutorial.title}`
-                  : 'Le tutoriel est terminé ! Lancer la première mission procédurale'
+                  ? `Passer au module suivant : ${nextTutorial.code} — ${nextTutorial.title}`
+                  : 'La formation est terminée ! Lancer le premier contrat aléatoire'
               }
               onClick={startNextTutorialMission}
               className="font-orbitron tracking-wide"
             >
               {nextTutorial
                 ? `🎓 ${nextTutorial.code} : ${nextTutorial.title} →`
-                : '⚔️ LANCER MISSION #1 →'}
+                : '⚒️ LANCER CONTRAT #1 →'}
             </ActionButton>
           )}
 
@@ -227,11 +227,11 @@ export function EndDialog() {
               variant="valider"
               size="lg"
               fullWidth
-              data-tooltip={`Déployer immédiatement l'escouade dans la mission procédurale #${nextMissionNum}`}
+              data-tooltip={`Déployer immédiatement l'équipe sur le contrat aléatoire #${nextMissionNum}`}
               onClick={startNextProceduralMission}
               className="font-orbitron tracking-wide"
             >
-              MISSION #{nextMissionNum} →
+              CONTRAT #{nextMissionNum} →
             </ActionButton>
           )}
 
@@ -239,7 +239,7 @@ export function EndDialog() {
             <ActionButton
               variant="combat"
               size="md"
-              data-tooltip="Recommencer la même mission depuis le début"
+              data-tooltip="Recommencer ce contrat depuis le début"
               onClick={replayMission}
               className="font-orbitron"
             >
@@ -248,11 +248,11 @@ export function EndDialog() {
             <ActionButton
               variant="neutre"
               size="md"
-              data-tooltip="Ouvrir la liste des tutoriels, missions classiques et procédurales"
+              data-tooltip="Ouvrir la liste des formations, contrats et archives"
               onClick={openMissionsFromEnd}
               className="font-orbitron"
             >
-              MISSIONS
+              CONTRATS
             </ActionButton>
           </div>
 

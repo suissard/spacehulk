@@ -54,33 +54,33 @@ export function HomePage() {
     {
       to: ROUTES.camp,
       icon: '🎓',
-      title: 'Camp',
-      subtitle: `Entraînement ${formatTabularCounter(completedTutorials, TUTORIAL_MISSIONS.length)}`,
-      tooltip: 'Apprendre les règles pas à pas en 4 chapitres',
+      title: 'Briefing',
+      subtitle: `Formation ${formatTabularCounter(completedTutorials, TUTORIAL_MISSIONS.length)}`,
+      tooltip: 'Apprendre les manœuvres pas à pas en 4 modules',
       badge: 0,
     },
     {
       to: ROUTES.missions,
       icon: '🗺️',
-      title: 'Missions',
-      subtitle: 'Secteurs & Campagne',
-      tooltip: 'Choisir une mission procédurale, classique ou tutoriel',
+      title: 'Contrats',
+      subtitle: 'Épaves & Secteurs',
+      tooltip: 'Choisir un contrat aléatoire, une archive ou un briefing',
       badge: 0,
     },
     {
       to: ROUTES.shop,
       icon: '🛒',
-      title: 'Boutique',
-      subtitle: 'Rôles, armes & skins',
-      tooltip: "Débloquer des rôles, finitions d'armes et chapitres avec vos Sceaux",
+      title: 'Comptoir',
+      subtitle: 'Rôles, armes & livrées',
+      tooltip: "Débloquer des rôles, finitions d'armes et consortiums avec vos Crédits",
       badge: buyableCount,
     },
     {
       to: ROUTES.squad,
-      icon: '⚔️',
-      title: 'Escouade',
-      subtitle: `Rôles ${formatTabularCounter(unlockedLoadouts.length, ROLE_UNLOCK_SCHEDULE.length)} & Peinture`,
-      tooltip: 'Composer votre escouade, renommer et peindre les armures',
+      icon: '⚒️',
+      title: 'Équipe',
+      subtitle: `Rôles ${formatTabularCounter(unlockedLoadouts.length, ROLE_UNLOCK_SCHEDULE.length)} & Atelier`,
+      tooltip: 'Composer votre équipe, renommer et peindre les exosquelettes',
       badge: 0,
     },
     {
@@ -94,9 +94,9 @@ export function HomePage() {
     {
       to: ROUTES.codex,
       icon: '📖',
-      title: 'Codex',
+      title: 'Manuel',
       subtitle: 'Règles & châssis',
-      tooltip: 'Consulter les règles strictes, châssis et raccourcis clavier',
+      tooltip: 'Consulter le manuel tactique, châssis et raccourcis clavier',
       badge: 0,
     },
   ] as const;
@@ -107,11 +107,11 @@ export function HomePage() {
       {hasActiveGame && (
         <section
           aria-label="Partie en cours"
-          className="sh-menu-card min-h-[60px] px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-emerald-500/70 flex items-center justify-between gap-2.5 shadow-lg"
+          className="sh-menu-card min-h-[60px] px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-cyan-500/70 flex items-center justify-between gap-2.5 shadow-lg"
         >
           <div className="min-w-0">
-            <div className="font-orbitron text-xs font-bold text-emerald-300 truncate">
-              Partie en cours · {state.mission.code}
+            <div className="font-orbitron text-xs font-bold text-cyan-300 truncate">
+              Contrat en cours · {state.mission.code}
             </div>
             <div className="text-xs text-[var(--text-secondary)] truncate sh-tabular">
               {state.mission.title} · Tour {state.turn}
@@ -128,16 +128,16 @@ export function HomePage() {
         </section>
       )}
 
-      {/* Bandeau héro « Prochaine mission » */}
+      {/* Bandeau héro « Prochain contrat » */}
       <section
         aria-labelledby="home-next-mission-title"
-        className="rounded-2xl border border-[var(--blood-700)] bg-gradient-to-br from-red-950/90 via-slate-900/95 to-slate-950 p-3.5 sm:p-5 shadow-2xl space-y-3"
+        className="rounded-2xl border border-[var(--rust-700)] bg-gradient-to-br from-amber-950/60 via-stone-900/95 to-slate-950 p-3.5 sm:p-5 shadow-2xl space-y-3"
       >
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 space-y-1">
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="px-2 py-0.5 rounded bg-amber-950/90 border border-amber-500/70 font-orbitron text-[11px] font-bold text-amber-200 uppercase">
-                Prochaine mission
+                Prochain contrat
               </span>
               <span className="px-2 py-0.5 rounded bg-slate-900/90 border border-[var(--border-default)] text-[11px] font-semibold text-[var(--text-secondary)] sh-tabular">
                 Palier {nextProfile.tier} · {nextProfile.tierLabel}
@@ -202,9 +202,9 @@ export function HomePage() {
       >
         {[
           {
-            label: 'Tutoriel',
+            label: 'Formation',
             value: formatTabularCounter(completedTutorials, TUTORIAL_MISSIONS.length),
-            cls: 'text-[var(--auspex-300)]',
+            cls: 'text-[var(--lidar-300)]',
           },
           {
             label: 'Rôles débloqués',
@@ -212,7 +212,7 @@ export function HomePage() {
             cls: 'text-[var(--amber-300)]',
           },
           {
-            label: 'Missions réussies',
+            label: 'Contrats remplis',
             value: formatTabularCounter(completedLevels),
             cls: 'text-[var(--text-primary)]',
           },
@@ -255,7 +255,7 @@ export function HomePage() {
                 aria-hidden="true"
                 className={`px-1.5 py-0.5 rounded-full text-[10px] font-orbitron font-bold sh-tabular shrink-0 ${
                   card.badge > 0
-                    ? 'bg-emerald-900 border border-emerald-400 text-emerald-100 visible'
+                    ? 'bg-cyan-900 border border-cyan-400 text-cyan-100 visible'
                     : 'invisible'
                 }`}
               >

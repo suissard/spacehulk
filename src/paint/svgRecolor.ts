@@ -7,7 +7,7 @@ function escapeRegexLiteral(text: string): string {
 const STYLE_BLOCK_RE = /(<style\b[^>]*>)([\s\S]*?)(<\/style>)/i;
 
 /**
- * Produit une variante SVG recolorée de `terminator.svg` :
+ * Produit une variante SVG recolorée d'un exosquelette de Ferrailleur :
  * 1. Met à jour de manière ciblée les déclarations `--couleur-…: #rrggbb;`
  *    strictement à l'intérieur du bloc `<style>…</style>`.
  * 2. Résout chaque référence `var(--couleur-…)` dans le reste du document
@@ -15,7 +15,7 @@ const STYLE_BLOCK_RE = /(<style\b[^>]*>)([\s\S]*?)(<\/style>)/i;
  *    compatibilité universelle de rastérisation via `Blob` + `Image`), sans
  *    jamais altérer la géométrie (`<path>`, `<use>`, `<defs>`, `<filter>`).
  */
-export function recolorTerminatorSvg(svgSource: string, palette: PaintPalette): string {
+export function recolorSalvagerSvg(svgSource: string, palette: PaintPalette): string {
   const resolved = mergePaletteWithDefaults(palette);
 
   const styleMatch = STYLE_BLOCK_RE.exec(svgSource);

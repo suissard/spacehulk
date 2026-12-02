@@ -8,12 +8,12 @@ import type {
 import { composeUnitSpec } from '../game/catalog';
 import type { Direction } from '../game/types';
 import {
-  DEFAULT_BLOOD_ANGELS_PALETTE,
+  DEFAULT_SALVAGE_PALETTE,
   DEFAULT_PALETTE_HASH,
   hashPalette,
   type PaintPalette,
 } from './palette';
-import { recolorTerminatorSvg } from './svgRecolor';
+import { recolorSalvagerSvg } from './svgRecolor';
 
 const VIEWBOX_SIZE = 400;
 
@@ -220,9 +220,9 @@ export function scopeConflictingSvgIds(
  */
 export function buildVectorFallbackBodySvg(body: BodyDef): string {
   const primary =
-    body.faction === 'imperium' ? 'var(--couleur-tronc)' : body.fallbackVisual.primaryColor;
+    body.faction === 'salvage' ? 'var(--couleur-tronc)' : body.fallbackVisual.primaryColor;
   const accent =
-    body.faction === 'imperium' ? 'var(--couleur-ornements)' : body.fallbackVisual.accentColor;
+    body.faction === 'salvage' ? 'var(--couleur-ornements)' : body.fallbackVisual.accentColor;
   const rx = body.anchors.right.x * VIEWBOX_SIZE;
   const ry = body.anchors.right.y * VIEWBOX_SIZE;
   const lx = body.anchors.left.x * VIEWBOX_SIZE;
@@ -286,7 +286,7 @@ function renderEquipmentLayerSvg(
 ): string {
   if (!equip || !bodyAnchor) return '';
 
-  // Si le corps utilise déjà ses membres natifs intégrés (ex. genestealer.svg) et que l'équipement
+  // Si le corps utilise déjà ses membres natifs intégrés (ex. spored.svg) et que l'équipement
   // n'a pas de SVG propre, on évite de superposer un placeholder redondant sur ses griffes déjà dessinées.
   if (!equip.svgAsset && bodyHasSvg && !bodyHasSlotMarker) {
     return '';
@@ -374,10 +374,10 @@ export function composeUnitSvg(
   assembled = injectSlotOrAppend(assembled, '<!-- SLOT:ROLE_OVERLAY -->', overlayLayer);
 
   if (palette) {
-    return recolorTerminatorSvg(assembled, palette);
+    return recolorSalvagerSvg(assembled, palette);
   }
-  if (body.faction === 'imperium') {
-    return recolorTerminatorSvg(assembled, DEFAULT_BLOOD_ANGELS_PALETTE);
+  if (body.faction === 'salvage') {
+    return recolorSalvagerSvg(assembled, DEFAULT_SALVAGE_PALETTE);
   }
   return assembled;
 }

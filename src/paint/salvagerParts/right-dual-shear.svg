@@ -2,7 +2,7 @@
   <g id="arme-droite">
     <ellipse cx="114" cy="296" rx="26" ry="34" fill="var(--couleur-arme-gauche-energie)" opacity="0.22" filter="url(#power-glow)" />
 
-    <!-- Coque blindée de la Griffe Éclair droite -->
+    <!-- Carénage blindé de la Cisaille d'Arc droite -->
     <path d="M 96 244 L 138 244 L 140 286 C 140 295, 94 295, 94 286 Z" fill="var(--couleur-arme-droite)" stroke="var(--couleur-contours)" stroke-width="2" />
     <path d="M 96 244 L 138 244 L 140 286 C 140 295, 94 295, 94 286 Z" fill="url(#ombrage-dome)" />
     <rect x="100" y="256" width="34" height="10" rx="2" fill="var(--couleur-ornements)" stroke="var(--couleur-contours)" stroke-width="1.2" />

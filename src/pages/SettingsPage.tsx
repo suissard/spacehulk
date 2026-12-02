@@ -31,11 +31,11 @@ const CLEAN_MODE_OPTIONS: readonly { value: CleanModePref; label: string; desc: 
 function swBadgeClass(status: ServiceWorkerStatus): string {
   switch (status) {
     case 'active':
-      return 'bg-emerald-950/85 border-emerald-500/70 text-emerald-200';
+      return 'bg-cyan-950/85 border-cyan-500/70 text-cyan-200';
     case 'update-available':
       return 'bg-amber-950/85 border-amber-400/80 text-amber-200';
     case 'error':
-      return 'bg-red-950/85 border-red-400/80 text-red-200';
+      return 'bg-orange-950/85 border-orange-400/80 text-orange-200';
     case 'registering':
       return 'bg-slate-800 border-slate-500/70 text-slate-200';
     case 'unsupported':
@@ -145,7 +145,7 @@ export function SettingsPage({ inModal = false }: SettingsPageProps) {
         </h3>
         <div className="p-3 rounded-lg bg-slate-900/80 border border-[var(--border-subtle)] flex items-center justify-between gap-3">
           <div className="text-xs text-[var(--text-secondary)]">
-            Bruitages tactiques (bolter, lance-flammes, portes) et ambiance dynamique.
+            Bruitages tactiques (rivetier, chalumeau, sas) et ambiance dynamique.
           </div>
           <ActionButton
             variant={audioEnabled ? 'valider' : 'neutre'}
@@ -250,8 +250,8 @@ export function SettingsPage({ inModal = false }: SettingsPageProps) {
         {installAvailability === 'prompt-ready' && (
           <div className="p-3 rounded-lg border border-[var(--border-default)] bg-slate-900/60 space-y-2">
             <p className="text-xs text-[var(--text-secondary)]">
-              Installez Space Hulk sur votre appareil pour le lancer en plein écran et y jouer hors
-              ligne.
+              Installez Terra Nullius sur votre appareil pour le lancer en plein écran et y jouer
+              hors ligne.
             </p>
             <ActionButton
               variant="valider"
@@ -273,14 +273,14 @@ export function SettingsPage({ inModal = false }: SettingsPageProps) {
           </div>
         )}
 
-        <div className="p-3 rounded-lg border border-red-900/80 bg-red-950/25 space-y-2.5">
+        <div className="p-3 rounded-lg border border-orange-900/80 bg-orange-950/25 space-y-2.5">
           <div>
-            <h4 className="text-xs font-bold text-red-200 uppercase tracking-wide">
+            <h4 className="text-xs font-bold text-orange-200 uppercase tracking-wide">
               Cache &amp; rechargement forcé
             </h4>
             <p className="text-xs text-[var(--text-secondary)] mt-1">
-              Désinscrit tous les service workers, vide le cache local de Space Hulk puis recharge
-              l&apos;application depuis le serveur. Votre sauvegarde de partie est conservée.
+              Désinscrit tous les service workers, vide le cache local de Terra Nullius puis
+              recharge l&apos;application depuis le serveur. Votre sauvegarde de partie est conservée.
             </p>
           </div>
 
@@ -301,9 +301,9 @@ export function SettingsPage({ inModal = false }: SettingsPageProps) {
             <div
               role="region"
               aria-label="Confirmation du rechargement forcé"
-              className="p-2.5 rounded-lg border border-red-500/70 bg-slate-950/80 space-y-2.5"
+              className="p-2.5 rounded-lg border border-orange-500/70 bg-slate-950/80 space-y-2.5"
             >
-              <p className="text-xs text-red-100">
+              <p className="text-xs text-orange-100">
                 Confirmer la suppression du cache local et la désinscription du service worker ?
               </p>
               {!isOnline && (
@@ -338,7 +338,7 @@ export function SettingsPage({ inModal = false }: SettingsPageProps) {
           {serverReloadError && (
             <div
               role="alert"
-              className="p-2.5 rounded-lg border border-red-400/80 bg-red-950/90 text-xs text-red-100"
+              className="p-2.5 rounded-lg border border-orange-400/80 bg-orange-950/90 text-xs text-orange-100"
             >
               {serverReloadError}
             </div>
