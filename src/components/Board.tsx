@@ -31,6 +31,7 @@ import { explainCanvasClick, hasTacticalPrompt } from '../utils/uxHelpers';
 import { ActionButton } from './ActionButton';
 import { TacticalPrompts } from './TacticalPrompts';
 import { Toasts } from './Toasts';
+import { KillStreak } from './KillStreak';
 
 export function Board() {
   const {
@@ -686,6 +687,8 @@ export function Board() {
       )}
 
       <TacticalPrompts />
+
+      <KillStreak />
 
       {/* Bannière de transition de tour (temporaire) */}
       {turnBanner &&

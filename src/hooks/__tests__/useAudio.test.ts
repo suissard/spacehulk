@@ -20,6 +20,9 @@ const ALL_SOUNDS: SoundId[] = [
   'CANNON',
   'PSI',
   'EXPLOSION',
+  'PURCHASE',
+  'REWARD',
+  'STREAK',
 ];
 
 function createMockTone() {

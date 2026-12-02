@@ -208,6 +208,108 @@ export function playToneSound(Tone: ToneModule, sound: SoundId): void {
       schedule(() => synth.dispose(), 420);
       break;
     }
+    case 'PURCHASE': {
+      // Cascade de pièces : notes aiguës rapides + tintement métallique
+      const synth = new Tone.Synth({
+        oscillator: { type: 'triangle' },
+        envelope: { attack: 0.002, decay: 0.12, sustain: 0, release: 0.1 },
+      }).toDestination();
+      const clink = new Tone.MetalSynth({
+        envelope: { attack: 0.001, decay: 0.16, release: 0.06 },
+        harmonicity: 8.5,
+        modulationIndex: 12,
+        resonance: 5200,
+        octaves: 0.8,
+      }).toDestination();
+      synth.volume.value = -13;
+      clink.volume.value = -24;
+      const notes = ['E6', 'G6', 'B6', 'E7'];
+      const playNote = (i: number) => {
+        try {
+          synth.triggerAttackRelease(notes[i], '32n');
+          if (i % 2 === 0) clink.triggerAttackRelease(1800 + i * 400, '32n');
+        } catch {
+          // ignore si déjà libéré
+        }
+      };
+      playNote(0);
+      for (let i = 1; i < notes.length; i++) schedule(() => playNote(i), i * 55);
+      schedule(() => {
+        synth.dispose();
+        clink.dispose();
+      }, 700);
+      break;
+    }
+    case 'REWARD': {
+      // Petite fanfare impériale ascendante (do majeur) avec basse
+      const lead = new Tone.Synth({
+        oscillator: { type: 'square' },
+        envelope: { attack: 0.01, decay: 0.18, sustain: 0.25, release: 0.3 },
+      }).toDestination();
+      const bass = new Tone.MembraneSynth({
+        pitchDecay: 0.06,
+        octaves: 2,
+        envelope: { attack: 0.005, decay: 0.4, sustain: 0 },
+      }).toDestination();
+      lead.volume.value = -19;
+      bass.volume.value = -14;
+      const seq: [string, string, number][] = [
+        ['C5', '16n', 0],
+        ['E5', '16n', 110],
+        ['G5', '16n', 220],
+        ['C6', '4n', 340],
+      ];
+      bass.triggerAttackRelease('C2', '8n');
+      for (const [note, dur, at] of seq) {
+        schedule(() => {
+          try {
+            lead.triggerAttackRelease(note, dur);
+          } catch {
+            // ignore si déjà libéré
+          }
+        }, at);
+      }
+      schedule(() => {
+        try {
+          bass.triggerAttackRelease('G1', '8n');
+        } catch {
+          // ignore si déjà libéré
+        }
+      }, 340);
+      schedule(() => {
+        lead.dispose();
+        bass.dispose();
+      }, 1300);
+      break;
+    }
+    case 'STREAK': {
+      const synth = new Tone.FMSynth({
+        modulationIndex: 6,
+        harmonicity: 1.5,
+        envelope: { attack: 0.005, decay: 0.25, sustain: 0.05, release: 0.2 },
+      }).toDestination();
+      const hit = new Tone.MembraneSynth({
+        pitchDecay: 0.03,
+        octaves: 4,
+        envelope: { attack: 0.002, decay: 0.2, sustain: 0 },
+      }).toDestination();
+      synth.volume.value = -14;
+      hit.volume.value = -10;
+      hit.triggerAttackRelease('A1', '16n');
+      synth.triggerAttackRelease('A4', '16n');
+      schedule(() => {
+        try {
+          synth.triggerAttackRelease('E5', '8n');
+        } catch {
+          // ignore si déjà libéré
+        }
+      }, 90);
+      schedule(() => {
+        synth.dispose();
+        hit.dispose();
+      }, 700);
+      break;
+    }
     default: {
       const _exhaustive: never = sound;
       void _exhaustive;

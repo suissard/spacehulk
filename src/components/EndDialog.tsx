@@ -1,7 +1,10 @@
+import { useEffect, useRef, type CSSProperties } from 'react';
 import { LOADOUT_CATALOG } from '../game/squad';
 import { getNextTutorialMission } from '../game/tutorial';
 import { getNextRoleUnlock } from '../game/unlocks';
-import { useGame } from '../hooks/useGame';
+import { useGame, usePreferences } from '../hooks/useGame';
+import { useCountUp } from '../hooks/useCountUp';
+import { haptic, sparkBurst } from '../utils/juice';
 import { formatCurrencyAmount, formatTabularCounter } from '../utils/layoutStability';
 import { ActionButton } from './ActionButton';
 import { ModalDialog } from './ModalDialog';
@@ -22,6 +25,7 @@ export function EndDialog() {
     openMissionsFromEnd,
     goHome,
   } = useGame();
+  const { playSounds } = usePreferences();
   const gameOver = state.gameOver;
   const victory = gameOver?.victory ?? false;
   const aliveCount = state.marines.filter((u) => u.alive).length;
@@ -33,6 +37,38 @@ export function EndDialog() {
       ? state.mission.missionNumber + 1
       : null;
   const nextRoleUnlock = getNextRoleUnlock(progression, purchasedLoadouts);
+  const open = Boolean(showEndModal && gameOver);
+  const rewardTotal = victory && lastVictoryReward ? lastVictoryReward.total : 0;
+  const rewardShown = useCountUp(open ? rewardTotal : 0, 1100, 0);
+  const trophyRef = useRef<HTMLDivElement>(null);
+  const celebratedRef = useRef(false);
+
+  // Célébration unique à l'ouverture du bilan : fanfare + gerbe dorée, ou vibration de défaite.
+  useEffect(() => {
+    if (!open) {
+      celebratedRef.current = false;
+      return;
+    }
+    if (celebratedRef.current) return;
+    celebratedRef.current = true;
+    if (victory) {
+      playSounds(['REWARD']);
+      haptic([20, 60, 20, 60, 50]);
+      const t = window.setTimeout(
+        () =>
+          sparkBurst(trophyRef.current, {
+            count: 26,
+            glyphs: ['✦', '⚜', '★', '✧'],
+            spread: 170,
+            duration: 1000,
+          }),
+        380,
+      );
+      return () => window.clearTimeout(t);
+    }
+    haptic([80, 40, 120]);
+    return undefined;
+  }, [open, victory, playSounds]);
 
   return (
     <ModalDialog
@@ -46,15 +82,22 @@ export function EndDialog() {
       }
     >
       {gameOver && (
-        <div className="p-5 text-center space-y-3.5 overflow-y-auto">
-          <div className="text-4xl" aria-hidden="true">
-            {victory ? (isTutorial ? '🎓' : '🏆') : '☠️'}
+        <div
+          className={`relative p-5 text-center space-y-3.5 overflow-y-auto overflow-x-hidden ${
+            victory ? '' : 'sh-juice-defeat'
+          }`}
+        >
+          {victory && <div aria-hidden="true" className="sh-juice-rays" />}
+          <div ref={trophyRef} className="relative text-4xl" aria-hidden="true">
+            <span className={victory ? 'sh-juice-trophy' : ''}>
+              {victory ? (isTutorial ? '🎓' : '🏆') : '☠️'}
+            </span>
           </div>
           <div className="space-y-1.5">
             <h2
               id="end-dialog-title"
-              className={`font-orbitron text-lg font-black tracking-wide ${
-                victory ? 'text-[var(--amber-300)]' : 'text-[var(--blood-400)]'
+              className={`relative font-orbitron text-lg font-black tracking-wide ${
+                victory ? 'text-[var(--amber-300)] sh-juice-title' : 'text-[var(--blood-400)]'
               }`}
             >
               {victory
@@ -72,19 +115,19 @@ export function EndDialog() {
           </div>
 
           <div className="grid grid-cols-3 gap-2">
-            <div className="p-2.5 rounded-lg bg-slate-950 border border-[var(--border-subtle)]">
+            <div style={{ '--rise-index': 0 } as CSSProperties} className="sh-juice-rise p-2.5 rounded-lg bg-slate-950 border border-[var(--border-subtle)]">
               <div className="text-[11px] uppercase text-[var(--text-muted)]">Tours</div>
               <div className="font-orbitron text-base font-bold text-[var(--text-primary)] sh-tabular">
                 {formatTabularCounter(state.turn)}
               </div>
             </div>
-            <div className="p-2.5 rounded-lg bg-slate-950 border border-[var(--border-subtle)]">
+            <div style={{ '--rise-index': 1 } as CSSProperties} className="sh-juice-rise p-2.5 rounded-lg bg-slate-950 border border-[var(--border-subtle)]">
               <div className="text-[11px] uppercase text-[var(--text-muted)]">Xenos</div>
               <div className="font-orbitron text-base font-bold text-[var(--xenos-300)] sh-tabular">
                 {formatTabularCounter(state.kills)}
               </div>
             </div>
-            <div className="p-2.5 rounded-lg bg-slate-950 border border-[var(--border-subtle)]">
+            <div style={{ '--rise-index': 2 } as CSSProperties} className="sh-juice-rise p-2.5 rounded-lg bg-slate-950 border border-[var(--border-subtle)]">
               <div className="text-[11px] uppercase text-[var(--text-muted)]">Marines</div>
               <div className="font-orbitron text-base font-bold text-[var(--auspex-400)] sh-tabular">
                 {formatTabularCounter(aliveCount, squadTotal)}
@@ -93,7 +136,7 @@ export function EndDialog() {
           </div>
 
           {victory && lastVictoryReward && (
-            <div className="p-2.5 rounded-xl bg-emerald-950/60 border border-emerald-500/70 text-xs flex items-center justify-between gap-2">
+            <div className="sh-juice-reward p-2.5 rounded-xl bg-emerald-950/60 border border-emerald-500/70 text-xs flex items-center justify-between gap-2">
               <div className="text-left min-w-0">
                 <div className="font-orbitron font-bold text-emerald-200">
                   Sceaux de Pureté gagnés
@@ -108,8 +151,11 @@ export function EndDialog() {
                     : ''}
                 </div>
               </div>
-              <span className="font-orbitron text-sm font-black text-[var(--amber-300)] shrink-0 sh-tabular">
-                +{formatCurrencyAmount(lastVictoryReward.total)}
+              <span
+                aria-label={`+${lastVictoryReward.total}`}
+                className="font-orbitron text-base font-black text-[var(--amber-300)] shrink-0 sh-tabular"
+              >
+                +{formatCurrencyAmount(rewardShown)}
               </span>
             </div>
           )}
@@ -125,7 +171,7 @@ export function EndDialog() {
 
           {/* Célébration de déblocage d'un nouveau rôle Terminator */}
           {victory && newlyUnlockedLoadouts.length > 0 && (
-            <div className="p-3 rounded-xl bg-amber-950/80 border border-amber-400 text-left space-y-1.5">
+            <div className="sh-juice-unlock p-3 rounded-xl bg-amber-950/80 border border-amber-400 text-left space-y-1.5">
               <div className="font-orbitron text-xs font-black text-amber-300 uppercase tracking-wider">
                 🔓 Nouveau
                 {newlyUnlockedLoadouts.length > 1 ? 'x rôles débloqués' : ' rôle débloqué'} !

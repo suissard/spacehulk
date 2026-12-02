@@ -8,7 +8,8 @@ import { MobileControls } from '../components/MobileControls';
 import { ServerStatusBadge } from '../components/ServerStatusBadge';
 import { SquadBar } from '../components/SquadBar';
 import { TerminatorLocatorOverlay } from '../components/TerminatorLocatorOverlay';
-import { CURRENCY_NAME, selectBuyableCount } from '../game/shop';
+import { selectBuyableCount } from '../game/shop';
+import { CurrencyCounter } from '../components/CurrencyCounter';
 import {
   useEconomy,
   useGameDispatch,
@@ -18,7 +19,6 @@ import {
 import { useKeyboard } from '../hooks/useKeyboard';
 import { GameLayout, ModalLayout, PageLayout, RootLayout, type RootNavItem } from '../layouts';
 import { usePwa } from '../pwa/usePwa';
-import { formatCurrencyAmount } from '../utils/layoutStability';
 import { ROUTES, resolveRouteMeta } from './routes';
 
 export function AppRootLayout() {
@@ -58,15 +58,7 @@ export function AppRootLayout() {
     }
   };
 
-  const currencySlot = (
-    <div
-      title={`${CURRENCY_NAME} : ${economy.balance}`}
-      aria-label={`${economy.balance} ${CURRENCY_NAME}`}
-      className="min-h-[44px] min-w-[80px] px-2.5 rounded-lg bg-slate-900/90 border border-amber-500/65 flex items-center justify-center gap-1 font-orbitron text-xs sm:text-sm font-bold text-[var(--amber-300)] sh-tabular"
-    >
-      <span>{formatCurrencyAmount(economy.balance)}</span>
-    </div>
-  );
+  const currencySlot = <CurrencyCounter balance={economy.balance} />;
 
   const quickActions = (
     <>

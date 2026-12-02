@@ -1,9 +1,11 @@
-import { useState, type CSSProperties } from 'react';
+import { useRef, useState, type CSSProperties } from 'react';
 import { ActionButton } from './ActionButton';
 import { RoleWeaponIcon } from './RoleWeaponIcon';
 import { KIT_CATALOG, KIT_LIMITS, kitCount, type KitDef } from '../economy/kits';
 import { LOADOUT_CATALOG } from '../game/squad';
 import { useEconomy } from '../hooks/useEconomyContext';
+import { usePreferences } from '../hooks/usePreferencesContext';
+import { celebratePurchase, haptic, nope } from '../utils/juice';
 import { formatCurrencyAmount } from '../utils/layoutStability';
 
 const QUANTITIES = [1, 3] as const;
@@ -18,7 +20,10 @@ export interface KitArmoryProps {
  */
 export function KitArmory({ onFeedback }: KitArmoryProps) {
   const { economy, economyMode, economyBusy, kitStock, unlockedLoadouts, buyKit } = useEconomy();
+  const { playSounds } = usePreferences();
   const [pending, setPending] = useState<{ kit: KitDef; quantity: number } | null>(null);
+  const [justBought, setJustBought] = useState<{ id: string; qty: number; n: number } | null>(null);
+  const cardRefs = useRef(new Map<string, HTMLElement>());
 
   const canTransact = economyMode === 'online';
   const blockedReason =
@@ -30,7 +35,18 @@ export function KitArmory({ onFeedback }: KitArmoryProps) {
 
   const confirm = async () => {
     if (!pending || economyBusy) return;
-    const res = await buyKit(pending.kit.loadoutId, pending.quantity);
+    const { kit, quantity } = pending;
+    const res = await buyKit(kit.loadoutId, quantity);
+    const card = cardRefs.current.get(kit.loadoutId);
+    if (res.ok) {
+      playSounds(['PURCHASE']);
+      celebratePurchase(card);
+      setJustBought((j) => ({ id: kit.loadoutId, qty: quantity, n: (j?.n ?? 0) + 1 }));
+    } else {
+      playSounds(['JAM']);
+      haptic(30);
+      nope(card);
+    }
     onFeedback(res.message, res.ok ? 'success' : 'warn');
     setPending(null);
   };
@@ -77,13 +93,22 @@ export function KitArmory({ onFeedback }: KitArmoryProps) {
           return (
             <article
               key={kit.loadoutId}
+              ref={(el) => {
+                if (el) cardRefs.current.set(kit.loadoutId, el);
+                else cardRefs.current.delete(kit.loadoutId);
+              }}
               style={{ '--stagger-index': idx } as CSSProperties}
               className={`sh-stagger-item sh-menu-card min-h-[176px] p-3 rounded-xl border flex flex-col justify-between gap-2 ${
                 isConfirming
-                  ? 'bg-emerald-950/35 border-emerald-400'
+                  ? 'bg-emerald-950/35 border-emerald-400 sh-juice-confirming'
                   : 'bg-slate-900/85 border-[var(--border-default)]'
               }`}
             >
+              {justBought?.id === kit.loadoutId && (
+                <span key={justBought.n} aria-hidden="true" className="sh-juice-stamp">
+                  +{justBought.qty} EN STOCK
+                </span>
+              )}
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <span
@@ -102,8 +127,9 @@ export function KitArmory({ onFeedback }: KitArmoryProps) {
                   </div>
                 </div>
                 <span
+                  key={`${kit.loadoutId}:${stock}`}
                   aria-label={`${stock} en stock`}
-                  className={`min-w-[64px] px-2 py-0.5 rounded-md border text-[11px] font-bold text-center shrink-0 sh-tabular ${
+                  className={`${justBought?.id === kit.loadoutId ? 'sh-juice-bump ' : ''}min-w-[64px] px-2 py-0.5 rounded-md border text-[11px] font-bold text-center shrink-0 sh-tabular ${
                     stock > 0
                       ? 'bg-emerald-950 border-emerald-500/80 text-emerald-200'
                       : unlocked
@@ -152,11 +178,14 @@ export function KitArmory({ onFeedback }: KitArmoryProps) {
                           variant={ok ? 'valider' : 'neutre'}
                           size="sm"
                           ariaDisabled={!ok}
-                          onClick={() => {
+                          onClick={(e) => {
                             if (ok) {
+                              playSounds(['PING']);
                               setPending({ kit, quantity: q });
                               return;
                             }
+                            nope(e.currentTarget);
+                            haptic(20);
                             onFeedback(
                               !canTransact || !unlocked || q > room
                                 ? reason

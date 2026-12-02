@@ -360,15 +360,84 @@ export function drawEffects(
       ctx.restore();
     } else if (ef.type === 'TEXT') {
       if (cleanMode) continue;
+      // Apparition « pop » (dépassement puis retour), montée et fondu en fin de vie
+      const pop = p < 0.18 ? 0.5 + (p / 0.18) * 0.75 : p < 0.3 ? 1.25 - ((p - 0.18) / 0.12) * 0.25 : 1;
+      const alpha = p < 0.7 ? 1 : 1 - (p - 0.7) / 0.3;
+      const size = Math.max(10, Math.floor(tileSize * 0.4));
+      const tx = (ef.x + 0.5) * tileSize;
+      const ty = (ef.y + 0.2 - easeOutQuad(p) * 0.7) * tileSize;
       ctx.save();
-      ctx.globalAlpha = 1 - p;
-      ctx.fillStyle = ef.color;
-      ctx.font = `bold ${Math.max(10, Math.floor(tileSize * 0.38))}px Orbitron`;
+      ctx.globalAlpha = Math.max(0, alpha);
+      ctx.translate(tx, ty);
+      ctx.scale(pop, pop);
+      ctx.font = `900 ${size}px Orbitron`;
       ctx.textAlign = 'center';
-      ctx.fillText(ef.text, (ef.x + 0.5) * tileSize, (ef.y + 0.2 - p * 0.6) * tileSize);
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = Math.max(2.5, size * 0.22);
+      ctx.strokeStyle = 'rgba(2, 6, 23, 0.92)';
+      ctx.strokeText(ef.text, 0, 0);
+      ctx.shadowColor = ef.color;
+      ctx.shadowBlur = size * 0.6;
+      ctx.fillStyle = ef.color;
+      ctx.fillText(ef.text, 0, 0);
       ctx.restore();
+    } else if (ef.type === 'KILL_BURST') {
+      drawKillBurst(ctx, ef.x, ef.y, ef.color, p, tileSize);
     }
   }
+}
+
+function easeOutQuad(t: number): number {
+  return 1 - (1 - t) * (1 - t);
+}
+
+/**
+ * Onde de choc + gerbe d'ichor déterministe (angles fixes : pas de Math.random,
+ * pour que l'effet soit stable d'une image à l'autre).
+ */
+export function drawKillBurst(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  color: string,
+  p: number,
+  tileSize: number,
+): void {
+  const cx = (x + 0.5) * tileSize;
+  const cy = (y + 0.5) * tileSize;
+  const e = easeOutQuad(p);
+  ctx.save();
+  // Flash central
+  if (p < 0.25) {
+    ctx.globalAlpha = (1 - p / 0.25) * 0.9;
+    ctx.fillStyle = '#fefce8';
+    ctx.beginPath();
+    ctx.arc(cx, cy, tileSize * (0.2 + p * 1.2), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Onde de choc
+  ctx.globalAlpha = Math.max(0, 1 - p) * 0.9;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = Math.max(1.5, tileSize * 0.09 * (1 - p));
+  ctx.beginPath();
+  ctx.arc(cx, cy, tileSize * (0.25 + e * 0.75), 0, Math.PI * 2);
+  ctx.stroke();
+  // Gouttes d'ichor projetées (légère gravité)
+  const drops = 10;
+  ctx.fillStyle = color;
+  for (let i = 0; i < drops; i++) {
+    const a = (i / drops) * Math.PI * 2 + (i % 3) * 0.35;
+    const reach = tileSize * (0.45 + ((i * 7) % 5) * 0.12) * e;
+    const dx = Math.cos(a) * reach;
+    const dy = Math.sin(a) * reach + tileSize * 0.35 * p * p;
+    const r = Math.max(1, tileSize * (0.075 - ((i * 3) % 4) * 0.012) * (1 - p * 0.6));
+    ctx.globalAlpha = Math.max(0, 1 - p);
+    ctx.beginPath();
+    ctx.arc(cx + dx, cy + dy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
 }
 
 export function drawClickFeedback(

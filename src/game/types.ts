@@ -230,7 +230,13 @@ export type SoundId =
   | 'RICOCHET'
   | 'CANNON'
   | 'PSI'
-  | 'EXPLOSION';
+  | 'EXPLOSION'
+  /** Interface : achat validé (cascade de pièces). */
+  | 'PURCHASE'
+  /** Interface : récompense, victoire, butin de reliquaire (fanfare ascendante). */
+  | 'REWARD'
+  /** Interface : série d'éliminations (accord percutant). */
+  | 'STREAK';
 
 export interface BolterTracer {
   /** Coordonnée X finale de la balle (en unités de case, flottant). */
@@ -260,7 +266,9 @@ export type VisualEffectSpec =
   | { type: 'FLAME_BURST'; x1: number; y1: number; x2: number; y2: number }
   | { type: 'MELEE_SLASH'; x: number; y: number }
   | { type: 'RADAR_PING'; x: number; y: number; color: string }
-  | { type: 'TEXT'; x: number; y: number; text: string; color: string };
+  | { type: 'TEXT'; x: number; y: number; text: string; color: string }
+  /** Éclatement d'un Xenos abattu : onde de choc + gerbe d'ichor. */
+  | { type: 'KILL_BURST'; x: number; y: number; color: string };
 
 /** Effet visuel horodaté par la couche UI au moment où l'événement est reçu. */
 export type VisualEffect = VisualEffectSpec & { start: number; expires: number };

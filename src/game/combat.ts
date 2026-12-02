@@ -651,6 +651,7 @@ export function fireBolterAt(
     next = removeStealer(next, target.id);
     next = withShake(next, 5, 220);
     next = appendLog(next, `🎯 ${marine.name}${tag} abat ${stealerLabel(target)} [${shown}] !`, 'kill');
+    next = appendEffect(next, { type: 'KILL_BURST', x: target.x, y: target.y, color: '#a3e635' }, 620);
     next = appendFloatingText(next, target.x, target.y, 'ÉLIMINÉ !', '#22c55e');
   } else if (hits > 0) {
     next = appendLog(
@@ -776,6 +777,7 @@ export function fireFlamerAt(
     }
     if (rollD6(rng) >= RULES.dice.flamerKill) {
       next = removeStealer(next, st.id);
+      next = appendEffect(next, { type: 'KILL_BURST', x: st.x, y: st.y, color: '#fb923c' }, 620);
       burned++;
     }
   }
@@ -893,6 +895,7 @@ export function resolveCloseAssault(
       sounds.push('SCREECH');
       next = removeStealer(next, stealer.id);
       next = appendLog(next, `⚔️ CàC : ${marine.name} pulvérise ${foe} — ${score}.`, 'kill');
+      next = appendEffect(next, { type: 'KILL_BURST', x: stealer.x, y: stealer.y, color: '#a3e635' }, 620);
       next = appendFloatingText(next, stealer.x, stealer.y, 'TUÉ !', '#22c55e');
       next = evaluateEndConditions(next, { type: 'KILL' });
       return { state: next, sounds };

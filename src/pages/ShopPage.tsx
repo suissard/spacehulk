@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties } from 'react';
+import { useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ActionButton } from '../components/ActionButton';
 import { RoleWeaponIcon } from '../components/RoleWeaponIcon';
 import {
@@ -14,6 +14,7 @@ import { KIT_CATALOG, kitCount } from '../economy/kits';
 import { useEconomy, usePreferences, useUiOverlay } from '../hooks/useGame';
 import type { ShopCategoryTab } from '../hooks/useUiOverlayContext';
 import { formatCurrencyAmount, formatTabularCounter } from '../utils/layoutStability';
+import { celebratePurchase, flash, haptic, nope } from '../utils/juice';
 
 const CATEGORIES: readonly { id: ShopCategoryTab; label: string; icon: string }[] = [
   { id: 'dotations', label: 'Armes', icon: '🔫' },
@@ -37,7 +38,9 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
     kitStock,
   } = useEconomy();
   const totalKits = KIT_CATALOG.reduce((sum, k) => sum + kitCount(kitStock, k.loadoutId), 0);
-  const { equipChapterToSquad, equipWeaponFinishToSquad } = usePreferences();
+  const { equipChapterToSquad, equipWeaponFinishToSquad, playSounds } = usePreferences();
+  const cardRefs = useRef(new Map<string, HTMLElement>());
+  const [justBought, setJustBought] = useState<{ id: string; n: number } | null>(null);
 
   const [confirmItem, setConfirmItem] = useState<ShopItemDef | null>(null);
   const [feedback, setFeedback] = useState<{
@@ -78,7 +81,17 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
 
   const handleConfirmPurchase = async () => {
     if (!confirmItem || economyBusy) return;
-    const res = await buyShopItem(confirmItem.id);
+    const item = confirmItem;
+    const res = await buyShopItem(item.id);
+    if (res.ok) {
+      playSounds(['PURCHASE']);
+      celebratePurchase(cardRefs.current.get(item.id));
+      setJustBought((j) => ({ id: item.id, n: (j?.n ?? 0) + 1 }));
+    } else {
+      playSounds(['JAM']);
+      haptic(30);
+      nope(cardRefs.current.get(item.id));
+    }
     setFeedback({
       text: res.message,
       tone: res.ok ? 'success' : 'warn',
@@ -87,6 +100,8 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
   };
 
   const handleEquipOwned = (item: ShopItemDef) => {
+    playSounds(['PING']);
+    flash(cardRefs.current.get(item.id));
     if (item.chapterPreset) {
       equipChapterToSquad(item.chapterPreset);
       setFeedback({
@@ -224,15 +239,24 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
             return (
               <article
                 key={item.id}
+                ref={(el) => {
+                  if (el) cardRefs.current.set(item.id, el);
+                  else cardRefs.current.delete(item.id);
+                }}
                 style={{ '--stagger-index': idx } as CSSProperties}
                 className={`sh-stagger-item sh-menu-card min-h-[196px] p-3 rounded-xl border flex flex-col justify-between gap-2 ${
                   isConfirming
-                    ? 'bg-emerald-950/35 border-emerald-400'
+                    ? 'bg-emerald-950/35 border-emerald-400 sh-juice-confirming'
                     : isOwned
                       ? 'bg-slate-900/90 border-emerald-700/60'
                       : 'bg-slate-900/85 border-[var(--border-default)]'
                 }`}
               >
+                {justBought?.id === item.id && (
+                  <span key={justBought.n} aria-hidden="true" className="sh-juice-stamp">
+                    ACQUIS ✓
+                  </span>
+                )}
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <span
@@ -328,7 +352,14 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
                       </ActionButton>
                     )
                   ) : evalState.canBuy && canTransact ? (
-                    <ActionButton variant="valider" size="sm" onClick={() => setConfirmItem(item)}>
+                    <ActionButton
+                      variant="valider"
+                      size="sm"
+                      onClick={() => {
+                        playSounds(['PING']);
+                        setConfirmItem(item);
+                      }}
+                    >
                       Acheter · {item.price} {CURRENCY_SYMBOL}
                     </ActionButton>
                   ) : (
@@ -336,12 +367,14 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
                       variant="neutre"
                       size="sm"
                       ariaDisabled
-                      onClick={() =>
+                      onClick={(e) => {
+                        nope(e.currentTarget);
+                        haptic(20);
                         setFeedback({
                           text: evalState.canBuy ? (transactBlockedReason ?? '') : evalState.reason,
                           tone: 'warn',
-                        })
-                      }
+                        });
+                      }}
                     >
                       {evalState.canBuy
                         ? economyMode === 'guest'

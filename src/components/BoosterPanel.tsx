@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ActionButton } from './ActionButton';
 import { BOOSTERS, boosterWeights } from '../economy/rules';
 import { CURRENCY_SYMBOL, getShopItemById } from '../game/shop';
-import { useEconomy } from '../hooks/useGame';
+import { useEconomy, usePreferences } from '../hooks/useGame';
+import { acquire, haptic, nope, sparkBurst } from '../utils/juice';
 import { formatCurrencyAmount } from '../utils/layoutStability';
 import type { BoosterResult } from '../net/economyApi';
 
@@ -28,7 +29,39 @@ function dropRate(
 /** Reliquaires : tirage aléatoire réalisé exclusivement par le serveur. */
 export function BoosterPanel({ canTransact, blockedReason }: BoosterPanelProps) {
   const { economy, economyBusy, shopProgression, openBooster } = useEconomy();
+  const { playSounds } = usePreferences();
   const [last, setLast] = useState<BoosterResult | null>(null);
+  const [opening, setOpening] = useState<string | null>(null);
+  const [reveal, setReveal] = useState(0);
+  const cardRefs = useRef(new Map<string, HTMLElement>());
+
+  const open = async (boosterId: string) => {
+    const card = cardRefs.current.get(boosterId);
+    setOpening(boosterId);
+    playSounds(['PING']);
+    haptic([8, 30, 8, 30, 8]);
+    // Le reliquaire tremble au moins 700 ms : le suspense fait partie du plaisir.
+    const [res] = await Promise.all([
+      openBooster(boosterId),
+      new Promise((r) => window.setTimeout(r, 700)),
+    ]);
+    setOpening(null);
+    if (res.ok && res.data) {
+      setLast(res.data);
+      setReveal((n) => n + 1);
+      playSounds([res.data.duplicate ? 'PURCHASE' : 'REWARD']);
+      haptic(res.data.duplicate ? 15 : [20, 50, 40]);
+      acquire(card);
+      sparkBurst(card, {
+        count: res.data.duplicate ? 10 : 24,
+        glyphs: res.data.duplicate ? ['♻', '⚜'] : ['✦', '✧', '⚜', '★'],
+        spread: res.data.duplicate ? 90 : 150,
+      });
+    } else {
+      playSounds(['JAM']);
+      nope(card);
+    }
+  };
   const validatedKeys = Object.keys(shopProgression.completed);
 
   return (
@@ -39,13 +72,19 @@ export function BoosterPanel({ canTransact, blockedReason }: BoosterPanelProps) 
         return (
           <article
             key={booster.id}
-            className="p-3 rounded-xl border border-amber-500/70 bg-gradient-to-br from-amber-950/60 to-slate-900/90 space-y-2"
+            ref={(el) => {
+              if (el) cardRefs.current.set(booster.id, el);
+              else cardRefs.current.delete(booster.id);
+            }}
+            className="relative p-3 rounded-xl border border-amber-500/70 bg-gradient-to-br from-amber-950/60 to-slate-900/90 space-y-2"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <span
                   aria-hidden="true"
-                  className="w-9 h-9 rounded-lg border border-amber-400/70 bg-slate-950 flex items-center justify-center text-lg shrink-0"
+                  className={`w-9 h-9 rounded-lg border border-amber-400/70 bg-slate-950 flex items-center justify-center text-lg shrink-0 ${
+                    opening === booster.id ? 'sh-juice-rattle' : ''
+                  }`}
                 >
                   {booster.icon}
                 </span>
@@ -62,7 +101,7 @@ export function BoosterPanel({ canTransact, blockedReason }: BoosterPanelProps) 
                 variant="valider"
                 size="sm"
                 className="shrink-0"
-                disabled={!canTransact || !affordable || economyBusy}
+                disabled={!canTransact || !affordable || economyBusy || opening !== null}
                 aria-busy={economyBusy}
                 data-tooltip={
                   !canTransact
@@ -71,19 +110,18 @@ export function BoosterPanel({ canTransact, blockedReason }: BoosterPanelProps) 
                       ? 'Solde insuffisant'
                       : undefined
                 }
-                onClick={() =>
-                  void openBooster(booster.id).then((res) => {
-                    if (res.ok && res.data) setLast(res.data);
-                  })
-                }
+                onClick={() => void open(booster.id)}
               >
-                {economyBusy ? 'Ouverture…' : `Ouvrir · ${booster.price} ${CURRENCY_SYMBOL}`}
+                {opening === booster.id || economyBusy ? 'Ouverture…' : `Ouvrir · ${booster.price} ${CURRENCY_SYMBOL}`}
               </ActionButton>
             </div>
 
             <div role="status" aria-live="polite" className="min-h-[1.25rem] text-xs">
               {won && last ? (
-                <span className={last.duplicate ? 'text-amber-200' : 'text-emerald-200'}>
+                <span
+                  key={reveal}
+                  className={`sh-juice-reveal ${last.duplicate ? 'text-amber-200' : 'text-emerald-200'}`}
+                >
                   {last.duplicate ? '♻️ Doublon : ' : '✨ Obtenu : '}
                   <strong>{won.name}</strong>
                   <span className="text-[var(--text-muted)]">
