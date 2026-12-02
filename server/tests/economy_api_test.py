@@ -94,7 +94,7 @@ SU = su_resp["token"]
 
 
 def mk(tag):
-    email = f"eco-{tag}-{random.randint(0, 1 << 30)}@spacehulk.test"
+    email = f"eco-{tag}-{random.randint(0, 1 << 30)}@terranullius.test"
     s1, r1 = call(
         "POST",
         "/collections/users/records",
@@ -131,7 +131,7 @@ try:
         "POST",
         "/economy/shop/buy",
         A,
-        {"itemId": "skin:sanguinary-gold", "idempotencyKey": idem()},
+        {"itemId": "skin:laiton-lourd", "idempotencyKey": idem()},
     )
     check("achat sans solde refusé", s == 400 and r.get("code") == "INSUFFICIENT_FUNDS", r)
 
@@ -140,7 +140,7 @@ try:
         "POST",
         "/economy/legacy-import",
         A,
-        {"economy": {"balance": 99999, "purchasedIds": ["role:LIBRARIAN", "weapon:bolter-or"]}},
+        {"economy": {"balance": 99999, "purchasedIds": ["role:CEM_OPERATOR", "weapon:cuivre-usine"]}},
     )
     check(
         "legacy-import refusé par défaut (403 LEGACY_IMPORT_DISABLED)",
@@ -167,7 +167,7 @@ try:
         "POST",
         "/economy/missions/complete",
         A,
-        {"token": t, "outcome": {"kills": 999, "marinesAlive": 9, "squadTotal": 1, "turns": 3}},
+        {"token": t, "outcome": {"kills": 999, "salvagersAlive": 9, "squadTotal": 1, "turns": 3}},
     )
     check(
         "victoire trop rapide = 422 RUN_TOO_FAST non destructif",
@@ -227,52 +227,52 @@ try:
     )
     assert s_led in (200, 201), f"seed ledger échoué: {s_led} {r_led}"
 
-    # 4. Achats, idempotence et prérequis serveur (CHAINFIST = 110 ⚜, débloqué seulement après 2 niveaux)
+    # 4. Achats, idempotence et prérequis serveur (BREACH_SAW = 110 Cr)
     bal = call("GET", "/economy/state", A)[1]["balance"]
     k = idem()
     s, r1 = call(
-        "POST", "/economy/shop/buy", A, {"itemId": "role:CHAINFIST", "idempotencyKey": k}
+        "POST", "/economy/shop/buy", A, {"itemId": "role:BREACH_SAW", "idempotencyKey": k}
     )
-    check("achat Brèche (CHAINFIST)", s == 200 and r1["state"]["balance"] == bal - 110, r1.get("purchase"))
+    check("achat Scie de Brèche (BREACH_SAW)", s == 200 and r1["state"]["balance"] == bal - 110, r1.get("purchase"))
     s, r2 = call(
-        "POST", "/economy/shop/buy", A, {"itemId": "role:CHAINFIST", "idempotencyKey": k}
+        "POST", "/economy/shop/buy", A, {"itemId": "role:BREACH_SAW", "idempotencyKey": k}
     )
     check(
         "rejeu idempotent sans double débit",
         s == 200
         and r2["state"]["balance"] == bal - 110
-        and r2["purchase"]["itemId"] == "role:CHAINFIST",
+        and r2["purchase"]["itemId"] == "role:BREACH_SAW",
         r2.get("purchase"),
     )
     s, r = call(
-        "POST", "/economy/shop/buy", A, {"itemId": "role:CHAINFIST", "idempotencyKey": idem()}
+        "POST", "/economy/shop/buy", A, {"itemId": "role:BREACH_SAW", "idempotencyKey": idem()}
     )
     check("rachat refusé (déjà possédé)", s == 400 and r.get("code") == "ALREADY_OWNED", r)
     s, r = call(
         "POST",
         "/economy/shop/buy",
         A,
-        {"itemId": "skin:custodes-auramite", "idempotencyKey": idem()},
+        {"itemId": "skin:chrome-directoire", "idempotencyKey": idem()},
     )
     check(
-        "prérequis serveur (5 missions validées)",
+        "prérequis serveur (5 contrats validés)",
         s == 400 and r.get("code") == "PREREQUISITE_MISSING",
         r,
     )
     s, r = call("POST", "/economy/shop/buy", A, {"itemId": "x", "idempotencyKey": "short"})
     check("clé d'idempotence invalide", s == 400, r)
 
-    # 5. Reliquaires : respect des prérequis (M3) + concurrence (30 appels parallèles)
+    # 5. Conteneurs scellés : respect des prérequis (M3) + concurrence (30 appels parallèles)
     bal = call("GET", "/economy/state", A)[1]["balance"]
     s, r = call(
-        "POST", "/economy/boosters/open", A, {"boosterId": "reliquaire", "idempotencyKey": idem()}
+        "POST", "/economy/boosters/open", A, {"boosterId": "conteneur-scelle", "idempotencyKey": idem()}
     )
     b = r.get("booster", {})
     check(
-        "reliquaire ouvert (et aucun article verrouillé niveau 5 tiré)",
+        "conteneur scellé ouvert (et aucun article verrouillé niveau 5 tiré)",
         s == 200
         and r["state"]["balance"] == bal - 90 + b.get("refund", 0)
-        and b.get("itemId") not in ("skin:custodes-auramite", "weapon:warp-amethyste"),
+        and b.get("itemId") not in ("skin:chrome-directoire", "role:GRAVITY_LANCE", "weapon:bobine-cem"),
         b,
     )
 
@@ -283,7 +283,7 @@ try:
                     "POST",
                     "/economy/boosters/open",
                     A,
-                    {"boosterId": "reliquaire", "idempotencyKey": idem()},
+                    {"boosterId": "conteneur-scelle", "idempotencyKey": idem()},
                 ),
                 range(30),
             )
@@ -297,9 +297,10 @@ try:
         f"solde={st['balance']} journal={calc} ok={sum(1 for sc, _ in res if sc == 200)}",
     )
     check(
-        "M3 reliquaires : aucun cosmétique verrouillé obtenu après 30 tirages",
-        "skin:custodes-auramite" not in st["inventory"]
-        and "weapon:warp-amethyste" not in st["inventory"],
+        "M3 conteneurs : aucun article verrouillé obtenu après 30 tirages",
+        "skin:chrome-directoire" not in st["inventory"]
+        and "role:GRAVITY_LANCE" not in st["inventory"]
+        and "weapon:bobine-cem" not in st["inventory"],
         st["inventory"],
     )
 
@@ -351,7 +352,7 @@ try:
     s, r_late = call("POST", "/economy/missions/complete", B, {"token": tb, "outcome": {}})
     check("victoire en attente validée une fois la fenêtre libérée", s == 200 and r_late.get("reward"), r_late)
 
-    # 6 bis. Dotations d'armes consommables (A : proc:1 validé, licence CHAINFIST achetée)
+    # 6 bis. Dotations d'outils consommables (A : proc:1 validé, licence BREACH_SAW achetée)
     def kits_of(user_token):
         return call("GET", "/economy/state", user_token)[1].get("kits", {})
 
@@ -369,47 +370,47 @@ try:
 
     wallet_rec = call("GET", f"/collections/wallets/records?filter=user='{IA}'", SU)[1]["items"][0]
     call("PATCH", f"/collections/wallets/records/{wallet_rec['id']}", SU, {"balance": 1000})
-    check("licence de rôle = 1 dotation offerte", kits_of(A) == {"CHAINFIST": 1}, kits_of(A))
+    check("licence de rôle = 1 dotation offerte", kits_of(A) == {"BREACH_SAW": 1}, kits_of(A))
     s, r = call(
-        "POST", "/economy/kits/buy", A, {"loadoutId": "LIBRARIAN", "quantity": 1, "idempotencyKey": idem()}
+        "POST", "/economy/kits/buy", A, {"loadoutId": "CEM_OPERATOR", "quantity": 1, "idempotencyKey": idem()}
     )
     check("dotation d'un rôle verrouillé refusée", s == 400 and r.get("code") == "ROLE_LOCKED", r)
     bal = call("GET", "/economy/state", A)[1]["balance"]
     k = idem()
-    s, r = call("POST", "/economy/kits/buy", A, {"loadoutId": "HEAVY_FLAMER", "quantity": 3, "idempotencyKey": k})
+    s, r = call("POST", "/economy/kits/buy", A, {"loadoutId": "TORCH_PURGER", "quantity": 3, "idempotencyKey": k})
     check(
-        "achat 3 Lance-Flammes (3 × 20 ⚜)",
-        s == 200 and r["state"]["balance"] == bal - 45 and r["state"]["kits"].get("HEAVY_FLAMER") == 3,
+        "achat 3 Chalumeaux Purgeurs (3 × 15 Cr)",
+        s == 200 and r["state"]["balance"] == bal - 45 and r["state"]["kits"].get("TORCH_PURGER") == 3,
         r,
     )
-    s, r = call("POST", "/economy/kits/buy", A, {"loadoutId": "HEAVY_FLAMER", "quantity": 3, "idempotencyKey": k})
+    s, r = call("POST", "/economy/kits/buy", A, {"loadoutId": "TORCH_PURGER", "quantity": 3, "idempotencyKey": k})
     check(
         "rejeu idempotent d'un achat de dotations",
-        s == 200 and r["state"]["balance"] == bal - 45 and r["state"]["kits"].get("HEAVY_FLAMER") == 3,
+        s == 200 and r["state"]["balance"] == bal - 45 and r["state"]["kits"].get("TORCH_PURGER") == 3,
         r,
     )
-    s, r = call("POST", "/economy/kits/buy", A, {"loadoutId": "HEAVY_FLAMER", "quantity": 6, "idempotencyKey": idem()})
+    s, r = call("POST", "/economy/kits/buy", A, {"loadoutId": "TORCH_PURGER", "quantity": 6, "idempotencyKey": idem()})
     check("quantité hors bornes refusée", s == 400 and r.get("code") == "INVALID_QUANTITY", r)
-    s, r = call("POST", "/economy/kits/buy", A, {"loadoutId": "STORM_BOLTER", "quantity": 1, "idempotencyKey": idem()})
-    check("équipement réglementaire non vendu", s == 400 and r.get("code") == "UNKNOWN_KIT", r)
-    call("POST", "/economy/kits/buy", A, {"loadoutId": "HEAVY_FLAMER", "quantity": 5, "idempotencyKey": idem()})
-    s, r = call("POST", "/economy/kits/buy", A, {"loadoutId": "HEAVY_FLAMER", "quantity": 5, "idempotencyKey": idem()})
-    check("plafond d'arsenal (10)", s == 400 and r.get("code") == "STOCK_FULL", r)
-    check("stock après achats", kits_of(A) == {"CHAINFIST": 1, "HEAVY_FLAMER": 8}, kits_of(A))
+    s, r = call("POST", "/economy/kits/buy", A, {"loadoutId": "HEAVY_RIVETER", "quantity": 1, "idempotencyKey": idem()})
+    check("équipement standard non vendu", s == 400 and r.get("code") == "UNKNOWN_KIT", r)
+    call("POST", "/economy/kits/buy", A, {"loadoutId": "TORCH_PURGER", "quantity": 5, "idempotencyKey": idem()})
+    s, r = call("POST", "/economy/kits/buy", A, {"loadoutId": "TORCH_PURGER", "quantity": 5, "idempotencyKey": idem()})
+    check("plafond de soute (10)", s == 400 and r.get("code") == "STOCK_FULL", r)
+    check("stock après achats", kits_of(A) == {"BREACH_SAW": 1, "TORCH_PURGER": 8}, kits_of(A))
 
-    s, r = start(A, "proc:2", ["HEAVY_FLAMER", "CHAINFIST", "CHAINFIST"])
+    s, r = start(A, "proc:2", ["TORCH_PURGER", "BREACH_SAW", "BREACH_SAW"])
     check(
         "lancement refusé si dotations insuffisantes (stock intact)",
         s == 200 and r.get("token") is None and r.get("code") == "KITS_MISSING"
-        and kits_of(A) == {"CHAINFIST": 1, "HEAVY_FLAMER": 8},
+        and kits_of(A) == {"BREACH_SAW": 1, "TORCH_PURGER": 8},
         r,
     )
-    s, r = start(A, "proc:2", ["HEAVY_FLAMER", "CHAINFIST", "STORM_BOLTER"])
+    s, r = start(A, "proc:2", ["TORCH_PURGER", "BREACH_SAW", "HEAVY_RIVETER"])
     tk = r.get("token")
     check(
-        "lancement réserve les dotations (Fulgurant ignoré)",
-        s == 200 and tk and r.get("kits") == ["HEAVY_FLAMER", "CHAINFIST"]
-        and kits_of(A) == {"HEAVY_FLAMER": 7},
+        "lancement réserve les dotations (Rivetier Lourd ignoré)",
+        s == 200 and tk and r.get("kits") == ["TORCH_PURGER", "BREACH_SAW"]
+        and kits_of(A) == {"TORCH_PURGER": 7},
         r,
     )
     age(tk)
@@ -419,42 +420,42 @@ try:
         A,
         {
             "token": tk,
-            "outcome": {"kills": 4, "marinesAlive": 4, "squadTotal": 5, "turns": 8,
-                        "survivingKits": ["HEAVY_FLAMER", "HEAVY_FLAMER", "LIBRARIAN"]},
+            "outcome": {"kills": 4, "salvagersAlive": 4, "squadTotal": 5, "turns": 8,
+                        "survivingKits": ["TORCH_PURGER", "TORCH_PURGER", "CEM_OPERATOR"]},
         },
     )
     check(
         "victoire : survivant rendu, mort perdu, pas de dotation inventée",
-        s == 200 and r.get("kits") == {"returned": ["HEAVY_FLAMER"], "lost": ["CHAINFIST"]}
-        and r["state"]["kits"] == {"HEAVY_FLAMER": 8},
+        s == 200 and r.get("kits") == {"returned": ["TORCH_PURGER"], "lost": ["BREACH_SAW"]}
+        and r["state"]["kits"] == {"TORCH_PURGER": 8},
         r,
     )
-    s, r = start(A, "proc:2", ["HEAVY_FLAMER", "HEAVY_FLAMER"])
+    s, r = start(A, "proc:2", ["TORCH_PURGER", "TORCH_PURGER"])
     s, r = start(A, "proc:2", [])
-    check("abandon (relance) : dotations engagées perdues", kits_of(A) == {"HEAVY_FLAMER": 6}, kits_of(A))
+    check("abandon (relance) : dotations engagées perdues", kits_of(A) == {"TORCH_PURGER": 6}, kits_of(A))
     tf = r.get("token")
     s, r = call(
         "POST", "/economy/missions/fail", A,
-        {"token": tf, "outcome": {"marinesAlive": 0, "squadTotal": 5, "survivingKits": []}},
+        {"token": tf, "outcome": {"salvagersAlive": 0, "squadTotal": 5, "survivingKits": []}},
     )
     check("défaite sans dotation engagée", s == 200 and r.get("kits") == {"returned": [], "lost": []}, r)
-    s, r = start(A, "proc:2", ["HEAVY_FLAMER"])
+    s, r = start(A, "proc:2", ["TORCH_PURGER"])
     tf = r.get("token")
     s, r = call(
         "POST", "/economy/missions/fail", A,
-        {"token": tf, "outcome": {"marinesAlive": 2, "squadTotal": 5,
-                                  "survivingKits": ["HEAVY_FLAMER", "HEAVY_FLAMER"]}},
+        {"token": tf, "outcome": {"salvagersAlive": 2, "squadTotal": 5,
+                                  "survivingKits": ["TORCH_PURGER", "TORCH_PURGER"]}},
     )
     check(
         "défaite : survivant rendu (une seule fois)",
-        s == 200 and r.get("kits") == {"returned": ["HEAVY_FLAMER"], "lost": []}
-        and r["state"]["kits"] == {"HEAVY_FLAMER": 6},
+        s == 200 and r.get("kits") == {"returned": ["TORCH_PURGER"], "lost": []}
+        and r["state"]["kits"] == {"TORCH_PURGER": 6},
         r,
     )
     s, r = call("POST", "/economy/missions/fail", A, {"token": tf, "outcome": {}})
     check("défaite déjà clôturée (409)", s == 409, r)
-    s, r = start(A, "tuto:tuto1", ["HEAVY_FLAMER"])
-    check("tutoriel : aucune dotation engagée", r.get("kits") == [] and kits_of(A) == {"HEAVY_FLAMER": 6}, r)
+    s, r = start(A, "tuto:tuto1", ["TORCH_PURGER"])
+    check("tutoriel : aucune dotation engagée", r.get("kits") == [] and kits_of(A) == {"TORCH_PURGER": 6}, r)
 
     # 7. Collections de confort : CRUD propriétaire + isolation inter-comptes
     s, rec = call(
@@ -483,7 +484,7 @@ try:
         "POST",
         "/collections/inventory/records",
         A,
-        {"user": IA, "itemId": "skin:custodes-auramite", "source": "purchase"},
+        {"user": IA, "itemId": "skin:chrome-directoire", "source": "purchase"},
     )
     check("création directe inventaire interdite", s in (400, 403), s)
     s, _ = call(

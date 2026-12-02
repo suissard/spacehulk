@@ -7,7 +7,7 @@
 #   ./server/restore.sh <archive.zip> [--target <dir>] [--force]
 #
 # Exemples :
-#   ./server/restore.sh ~/backups/spacehulk/spacehulk_20261201_030000.zip
+#   ./server/restore.sh ~/backups/terra-nullius/terranullius_20261201_030000.zip
 #   ./server/restore.sh archive.zip --target /tmp/mon-essai --force
 set -euo pipefail
 

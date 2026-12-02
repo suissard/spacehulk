@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Déclenche une sauvegarde immédiate de PocketBase, la copie avec horodatage
-# dans ~/backups/spacehulk/ et purge au-delà de 14 archives.
+# dans ~/backups/terra-nullius/ et purge au-delà de 14 archives.
 #
 # Usage :
 #   ./server/backup.sh
 #
 # Variables optionnelles :
-#   BACKUP_DEST_DIR  Répertoire de destination (défaut : ~/backups/spacehulk)
+#   BACKUP_DEST_DIR  Répertoire de destination (défaut : ~/backups/terra-nullius)
 #   BACKUP_KEEP      Nombre max d'archives conservées (défaut : 14)
 #   PB_DATA_DIR      Répertoire pb_data source (défaut : server/pb_data ;
 #                    production : PB_DATA_DIR=server/pb_data_prod ./server/backup.sh)
@@ -15,7 +15,7 @@ set -euo pipefail
 SERVER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Exporté : pocketbase.sh sauvegarde la même base (ex. PB_DATA_DIR=server/pb_data_prod).
 export PB_DATA_DIR="${PB_DATA_DIR:-$SERVER_DIR/pb_data}"
-DEST_DIR="${BACKUP_DEST_DIR:-$HOME/backups/spacehulk}"
+DEST_DIR="${BACKUP_DEST_DIR:-$HOME/backups/terra-nullius}"
 KEEP="${BACKUP_KEEP:-14}"
 
 fail() {
@@ -36,7 +36,7 @@ if [[ ! -x "$SERVER_DIR/pocketbase.sh" ]]; then
 fi
 
 STAMP="$(date -u +%Y%m%d_%H%M%S)"
-BACKUP_NAME="spacehulk_${STAMP}.zip"
+BACKUP_NAME="terranullius_${STAMP}.zip"
 SRC_ARCHIVE="$PB_DATA_DIR/backups/$BACKUP_NAME"
 
 # Déclenche une sauvegarde cohérente via PocketBase (VACUUM INTO + zip).
@@ -74,7 +74,7 @@ mv -f "$TMP_COPY" "$DEST_ARCHIVE" || fail "Échec de renommage atomique vers '$D
 chmod 600 "$DEST_ARCHIVE"
 
 # Purge au-delà de KEEP archives dans DEST_DIR (tri lexicographique = chronologique).
-mapfile -t archives < <(find "$DEST_DIR" -maxdepth 1 -type f -name 'spacehulk_*.zip' | sort)
+mapfile -t archives < <(find "$DEST_DIR" -maxdepth 1 -type f -name 'terranullius_*.zip' | sort)
 total="${#archives[@]}"
 if (( total > KEEP )); then
   remove_count=$(( total - KEEP ))
