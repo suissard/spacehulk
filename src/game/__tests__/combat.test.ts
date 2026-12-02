@@ -334,7 +334,7 @@ describe('combat resolution (riveter, torch, close assault)', () => {
     const state: GameState = {
       ...base,
       salvagers: base.salvagers.map((m) =>
-        m.id === 'm3' ? { ...m, x: 5, y: 8, dir: 1, guard: false } : m,
+        m.id === 'm3' ? { ...m, x: 5, y: 8, dir: 1, guard: false, armor: 'MEDIUM' } : m,
       ),
       spored: [{ id: 's1', x: 6, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
     };

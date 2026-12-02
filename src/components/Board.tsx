@@ -121,6 +121,7 @@ export function Board() {
     preloadSquadSalvagerVariants(
       currentSalvagers.map((m) => ({
         loadout: getSalvagerLoadoutId(m),
+        armor: m.armor,
         palette: getSalvagerConfig(paintConfig, m.code).palette,
       })),
       tileSizeRef.current,
@@ -154,6 +155,7 @@ export function Board() {
       preloadSquadSalvagerVariants(
         current.salvagers.map((m) => ({
           loadout: getSalvagerLoadoutId(m),
+          armor: m.armor,
           palette: getSalvagerConfig(paintConfigRef.current, m.code).palette,
         })),
         tileSize,

@@ -1,0 +1,244 @@
+import { RULES } from './rules';
+import type { ArmorId, LoadoutId, Salvager } from './types';
+
+/**
+ * Catégories d'armures des Ferrailleurs (source unique des règles de châssis
+ * et de compatibilité servomoteurs ↔ armement).
+ *
+ * Les armes les plus lourdes exigent des châssis équipés de servomoteurs
+ * hydrauliques pour supporter leur masse, le recul et l'alimentation.
+ */
+
+export type ServoTier = 0 | 1 | 2 | 3;
+
+export interface ArmorDef {
+  id: ArmorId;
+  /** Identifiant du corps dans `BODY_CATALOG`. */
+  bodyId: 'armor_light' | 'armor_medium' | 'armor_heavy' | 'armor_super_heavy';
+  name: string;
+  shortName: string;
+  categoryLabel: string;
+  servoLabel: string;
+  icon: string;
+  accentClass: string;
+  /** Niveau de servomoteurs (0 = aucun, 1 = léger, 2 = lourd, 3 = industriel super-lourd). */
+  servoTier: ServoTier;
+  /** Points d'Action par tour. */
+  ap: number;
+  /** Bonus de mêlée de face octroyé par les vérins hydrauliques. */
+  meleeBonus: number;
+  /** Modificateur sur les dés d'attaque ennemis en défense de face (négatif = protection). */
+  defenseDiceMod: number;
+  /** Prix unitaire consommable (0 = dotation standard illimitée). */
+  price: number;
+  /** Nombre minimal de contrats remplis pour acheter ce châssis en boutique. */
+  requiredLevels: number;
+  description: string;
+  mechanics: readonly string[];
+}
+
+export const ARMOR_ORDER: readonly ArmorId[] = ['LIGHT', 'MEDIUM', 'HEAVY', 'SUPER_HEAVY'];
+
+export const STANDARD_ISSUE_ARMOR: ArmorId = 'MEDIUM';
+
+export const ARMOR_CATALOG: Readonly<Record<ArmorId, ArmorDef>> = {
+  LIGHT: {
+    id: 'LIGHT',
+    bodyId: 'armor_light',
+    name: 'Combinaison de Coque « Pétrel »',
+    shortName: 'Pétrel',
+    categoryLabel: 'Armure Légère',
+    servoLabel: 'Sans servomoteurs',
+    icon: '🪶',
+    accentClass: 'border-emerald-400/70 text-emerald-200',
+    servoTier: 0,
+    ap: 5,
+    meleeBonus: 0,
+    defenseDiceMod: 0,
+    price: 15,
+    requiredLevels: 0,
+    description:
+      'Harnais pressurisé ultra-léger pour reconnaissance et flanquement rapide. Aucun servomoteur : limité aux armes légères et maniables.',
+    mechanics: [
+      'Mobilité accrue : 5 PA par tour (+1 PA par rapport au scaphandre standard).',
+      'Sans servomoteurs : compatible uniquement avec les armes légères (Rivetier, Scie, Lyre, Cryo).',
+      'Blindage minimal : aucun bonus au corps-à-corps.',
+    ],
+  },
+  MEDIUM: {
+    id: 'MEDIUM',
+    bodyId: 'armor_medium',
+    name: 'Scaphandre de Chantier « Bastion »',
+    shortName: 'Bastion',
+    categoryLabel: 'Armure Standard',
+    servoLabel: 'Assistance légère (Niv. 1)',
+    icon: '🦺',
+    accentClass: 'border-stone-400/70 text-stone-200',
+    servoTier: 1,
+    ap: RULES.salvagerAp,
+    meleeBonus: 0,
+    defenseDiceMod: 0,
+    price: 0,
+    requiredLevels: 0,
+    description:
+      'Scaphandre pressurisé réglementaire du consortium, fourni gratuitement et en quantité illimitée. Assistance mécanique de base pour l’arsenal tactique.',
+    mechanics: [
+      'Dotation standard gratuite et illimitée (4 PA par tour).',
+      'Assistance légère : porte les armes légères et tactiques (Chef, Arc, Laser L-9, Doubles Cisailles).',
+      'Ne peut pas supporter les armes lourdes thermiques ou à forte cadence.',
+    ],
+  },
+  HEAVY: {
+    id: 'HEAVY',
+    bodyId: 'armor_heavy',
+    name: 'Exosquelette Servo « Cargo MK-IV »',
+    shortName: 'Cargo MK-IV',
+    categoryLabel: 'Armure Lourde',
+    servoLabel: 'Servomoteurs lourds (Niv. 2)',
+    icon: '🦾',
+    accentClass: 'border-amber-400/70 text-amber-200',
+    servoTier: 2,
+    ap: RULES.salvagerAp,
+    meleeBonus: 1,
+    defenseDiceMod: 0,
+    price: 25,
+    requiredLevels: 0,
+    description:
+      'Harnais renforcé à vérins hydrauliques dorsaux et brachiaux. Conçu pour stabiliser le recul des armes lourdes et thermiques.',
+    mechanics: [
+      'Servomoteurs lourds : débloque Chalumeau, Autocanon, Canon Sonique, Plasma, Thermique, Bélier & CEM.',
+      'Vérins de combat : +1 au score de corps-à-corps de face.',
+      '4 PA par tour — consommable (perdu si le Ferrailleur tombe en mission).',
+    ],
+  },
+  SUPER_HEAVY: {
+    id: 'SUPER_HEAVY',
+    bodyId: 'armor_super_heavy',
+    name: 'Châssis de Démantèlement « Colosse »',
+    shortName: 'Colosse',
+    categoryLabel: 'Armure Super-Lourde',
+    servoLabel: 'Servos industriels (Niv. 3)',
+    icon: '🛡️',
+    accentClass: 'border-cyan-400/70 text-cyan-200',
+    servoTier: 3,
+    ap: 3,
+    meleeBonus: 1,
+    defenseDiceMod: -1,
+    price: 40,
+    requiredLevels: 2,
+    description:
+      'Marcheur de démantèlement surblindé à double générateur dorsal. Seul châssis capable de manipuler l’arsenal expérimental super-lourd.',
+    mechanics: [
+      'Servos haute puissance : seul châssis compatible avec Frelon, Aiguillon Magnétique et Lance à Singularité.',
+      'Blindage massif : +1 en mêlée de face et -1 dé d’attaque ennemi en défense frontale (min. 1D6).',
+      'Masse importante : 3 PA par tour — consommable (perdu si le Ferrailleur tombe).',
+    ],
+  },
+};
+
+/**
+ * Niveau d'armure minimal requis par chaque dotation/arme (contraintes de masse,
+ * recul et servomoteurs).
+ */
+export const LOADOUT_REQUIRED_ARMOR: Readonly<Record<LoadoutId, ArmorId>> = {
+  // Palier 0 — Légère (sans servomoteurs)
+  HEAVY_RIVETER: 'LIGHT',
+  BREACH_SAW: 'LIGHT',
+  PULSE_CARBINE: 'LIGHT',
+  CRYO_FLECHETTE: 'LIGHT',
+
+  // Palier 1 — Standard (assistance légère)
+  FOREMAN_CUTTER: 'MEDIUM',
+  DUAL_SHEARS: 'MEDIUM',
+  ARC_PROJECTOR: 'MEDIUM',
+  COHERENT_BEAM: 'MEDIUM',
+
+  // Palier 2 — Lourde (servomoteurs lourds)
+  TORCH_PURGER: 'HEAVY',
+  ROTARY_AUTOCANNON: 'HEAVY',
+  RAM_SHIELD: 'HEAVY',
+  CEM_OPERATOR: 'HEAVY',
+  SONIC_CANNON: 'HEAVY',
+  HELIO_PLASMA: 'HEAVY',
+  THERMAL_LANCE: 'HEAVY',
+
+  // Palier 3 — Super-Lourde (servos industriels haute puissance)
+  SWARM_MISSILES: 'SUPER_HEAVY',
+  MAG_RAIL: 'SUPER_HEAVY',
+  GRAVITY_LANCE: 'SUPER_HEAVY',
+};
+
+export function isValidArmorId(value: unknown): value is ArmorId {
+  return value === 'LIGHT' || value === 'MEDIUM' || value === 'HEAVY' || value === 'SUPER_HEAVY';
+}
+
+export function getArmorDef(armorId?: ArmorId | null): ArmorDef {
+  if (armorId && armorId in ARMOR_CATALOG) {
+    return ARMOR_CATALOG[armorId];
+  }
+  return ARMOR_CATALOG[STANDARD_ISSUE_ARMOR];
+}
+
+export function getMinArmorForLoadout(loadoutId: LoadoutId): ArmorId {
+  return LOADOUT_REQUIRED_ARMOR[loadoutId] ?? STANDARD_ISSUE_ARMOR;
+}
+
+export function isLoadoutCompatibleWithArmor(loadoutId: LoadoutId, armorId: ArmorId): boolean {
+  const required = getMinArmorForLoadout(loadoutId);
+  return ARMOR_CATALOG[armorId].servoTier >= ARMOR_CATALOG[required].servoTier;
+}
+
+export function getCompatibleLoadoutsForArmor(
+  armorId: ArmorId,
+  loadouts: readonly LoadoutId[],
+): LoadoutId[] {
+  return loadouts.filter((id) => isLoadoutCompatibleWithArmor(id, armorId));
+}
+
+export function getArmorIncompatibilityReason(loadoutId: LoadoutId, armorId: ArmorId): string | null {
+  if (isLoadoutCompatibleWithArmor(loadoutId, armorId)) return null;
+  const req = ARMOR_CATALOG[getMinArmorForLoadout(loadoutId)];
+  return `Requiert ${req.categoryLabel} (${req.shortName} — ${req.servoLabel}) pour manipuler cette arme.`;
+}
+
+/**
+ * Résout l'armure effective d'un Ferrailleur : si aucune armure explicite n'est fournie
+ * (ancienne sauvegarde, mission scénarisée), sélectionne la plus légère entre Standard
+ * et le minimum requis par son arme.
+ */
+export function resolveDefaultArmorForLoadout(loadoutId: LoadoutId): ArmorId {
+  const minId = getMinArmorForLoadout(loadoutId);
+  return ARMOR_CATALOG[minId].servoTier > ARMOR_CATALOG[STANDARD_ISSUE_ARMOR].servoTier
+    ? minId
+    : STANDARD_ISSUE_ARMOR;
+}
+
+/** PA max d'un Ferrailleur en fonction de son armure. */
+export function getSalvagerMaxAp(salvager?: Pick<Salvager, 'armor'> | null): number {
+  if (!salvager?.armor) return RULES.salvagerAp;
+  return getArmorDef(salvager.armor).ap;
+}
+
+/** Bonus de mêlée de face octroyé par l'armure (vérins hydrauliques). */
+export function getArmorMeleeBonus(armorId?: ArmorId | null): number {
+  if (!armorId) return 0;
+  return getArmorDef(armorId).meleeBonus;
+}
+
+/** Modificateur de dés d'attaque ennemi en défense frontale (négatif = réduction). */
+export function getArmorDefenseDiceMod(armorId?: ArmorId | null): number {
+  if (!armorId) return 0;
+  return getArmorDef(armorId).defenseDiceMod;
+}
+
+export const SQUAD_ARMOR_STORAGE_KEY = 'terranullius_squad_armor_v1';
+export type SquadArmorMap = Partial<Record<string, ArmorId>>;
+
+export function parseSquadArmorMap(raw: unknown): SquadArmorMap | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const clean: SquadArmorMap = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (isValidArmorId(v)) clean[k] = v;
+  }
+  return Object.keys(clean).length > 0 ? clean : null;
+}

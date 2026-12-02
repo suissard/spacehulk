@@ -12,6 +12,7 @@ import {
 } from 'react';
 import type { ConsortiumPreset } from '../domain/paintPalette';
 import type { ProgressionData } from '../domain/progression';
+import type { SquadArmorMap } from '../game/armors';
 import { applyWeaponFinishToPalette, type WeaponFinishDef } from '../game/shop';
 import type { SquadLoadoutMap } from '../game/squad';
 import type { SoundId } from '../game/types';
@@ -23,7 +24,12 @@ import {
   saveSquadPaintConfig,
   type SquadPaintConfig,
 } from '../paint/storage';
-import { loadSquadLoadoutConfig, saveSquadLoadoutConfig } from '../storage/squadStorage';
+import {
+  loadSquadArmorMap,
+  loadSquadLoadoutConfig,
+  saveSquadArmorMap,
+  saveSquadLoadoutConfig,
+} from '../storage/squadStorage';
 import {
   loadAiSpeed,
   loadCleanMode,
@@ -65,6 +71,7 @@ export interface PreferencesContextValue {
   setProgression: (next: ProgressionData) => void;
   paintConfig: SquadPaintConfig;
   squadLoadouts: SquadLoadoutMap | null;
+  squadArmors: SquadArmorMap | null;
   cloud: CloudSyncApi;
   /** Enregistre les hooks de liaison avec la session de jeu (application des noms & état en cours). */
   registerSessionBridge: (bridge: {
@@ -75,6 +82,7 @@ export interface PreferencesContextValue {
   applySquadEditorConfig: (
     nextPaint: SquadPaintConfig,
     nextLoadouts: SquadLoadoutMap | null,
+    nextArmors?: SquadArmorMap | null,
   ) => void;
   equipConsortiumToSquad: (preset: ConsortiumPreset) => void;
   equipWeaponFinishToSquad: (finish: WeaponFinishDef) => void;
@@ -107,6 +115,9 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [paintConfig, setPaintConfig] = useState<SquadPaintConfig>(() => loadSquadPaintConfig());
   const [squadLoadouts, setSquadLoadouts] = useState<SquadLoadoutMap | null>(() =>
     loadSquadLoadoutConfig(),
+  );
+  const [squadArmors, setSquadArmors] = useState<SquadArmorMap | null>(() =>
+    loadSquadArmorMap(),
   );
 
   const sessionBridgeRef = useRef<{
@@ -180,17 +191,25 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   );
 
   const applySquadEditorConfig = useCallback(
-    (nextPaint: SquadPaintConfig, nextLoadouts: SquadLoadoutMap | null) => {
+    (
+      nextPaint: SquadPaintConfig,
+      nextLoadouts: SquadLoadoutMap | null,
+      nextArmors?: SquadArmorMap | null,
+    ) => {
       setPaintConfig(nextPaint);
       saveSquadPaintConfig(nextPaint);
       setSquadLoadouts(nextLoadouts);
       saveSquadLoadoutConfig(nextLoadouts);
+      if (nextArmors !== undefined) {
+        setSquadArmors(nextArmors);
+        saveSquadArmorMap(nextArmors);
+      }
       sessionBridgeRef.current.applyNames(getSalvagerNamesByCode(nextPaint));
       const inPlay = sessionBridgeRef.current.isInPlay();
       notify(
         inPlay
-          ? '⚔️ Équipe enregistrée (couleurs/noms appliqués, armes au prochain déploiement).'
-          : "⚔️ Composition et apparence de l'équipe appliquées.",
+          ? '⚔️ Équipe enregistrée (couleurs/noms appliqués, armures/armes au prochain déploiement).'
+          : "⚔️ Composition, armures et apparence de l'équipe appliquées.",
         'success',
       );
     },
@@ -249,6 +268,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       setProgression,
       paintConfig,
       squadLoadouts,
+      squadArmors,
       cloud,
       registerSessionBridge,
       applyPaintConfig,
@@ -276,6 +296,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       setProgression,
       paintConfig,
       squadLoadouts,
+      squadArmors,
       cloud,
       registerSessionBridge,
       applyPaintConfig,

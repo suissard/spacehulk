@@ -24,9 +24,10 @@ import {
 import { CLASSIC_MISSION_META, TUTORIAL_MISSION_META } from './missionMeta';
 import { PROGRESSION_SCHEMA_VERSION, type ProgressionData } from '../utils/progression';
 import { isLoadoutUnlocked } from '../game/unlocks';
-import type { LoadoutId } from '../game/types';
+import type { ArmorId, LoadoutId } from '../game/types';
 
 export * from './kits';
+export * from './armors';
 
 export const ECONOMY_LIMITS = {
   /** Durée de validité d'un jeton de contrat (tolère une coupure réseau en fin de partie). */
@@ -249,6 +250,8 @@ export interface MissionOutcome {
   turns: number;
   /** Dotations portées par les Ferrailleurs survivants (rendues au stock). */
   survivingKits?: LoadoutId[];
+  /** Armures consommables portées par les Ferrailleurs survivants (rendues au stock). */
+  survivingArmors?: ArmorId[];
 }
 
 function clampInt(v: unknown, min: number, max: number): number {

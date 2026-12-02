@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="weapon-coherent-beam">
+    <rect x="105" y="232" width="22" height="58" rx="4" fill="var(--couleur-arme-droite)" stroke="var(--couleur-contours)" stroke-width="2" />
+    <rect x="111" y="288" width="10" height="52" rx="2" fill="var(--couleur-arme-droite-metal)" stroke="var(--couleur-contours)" stroke-width="1.6" />
+    <line x1="116" y1="242" x2="116" y2="338" stroke="#f97316" stroke-width="3" filter="url(#lens-glow)" />
+    <circle cx="116" cy="340" r="4" fill="#fed7aa" filter="url(#lens-glow)" />
+  </g>
+</svg>

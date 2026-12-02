@@ -1,28 +1,28 @@
-import backpackAutocannonSvg from '../../paint/salvagerParts/backpack-autocannon.svg?raw';
-import backpackTorchSvg from '../../paint/salvagerParts/backpack-torch.svg?raw';
-import leftBreachSawSvg from '../../paint/salvagerParts/left-breach-saw.svg?raw';
-import leftCemPikeSvg from '../../paint/salvagerParts/left-cem-pike.svg?raw';
-import leftDualShearSvg from '../../paint/salvagerParts/left-dual-shear.svg?raw';
-import leftHullShieldSvg from '../../paint/salvagerParts/left-hull-shield.svg?raw';
-import leftHydraulicClawSvg from '../../paint/salvagerParts/left-hydraulic-claw.svg?raw';
-import leftPlasmaCutterSvg from '../../paint/salvagerParts/left-plasma-cutter.svg?raw';
-import rightArcProjectorSvg from '../../paint/salvagerParts/right-arc-projector.svg?raw';
-import rightCoherentBeamSvg from '../../paint/salvagerParts/right-coherent-beam.svg?raw';
-import rightCryoFlechetteSvg from '../../paint/salvagerParts/right-cryo-flechette.svg?raw';
-import rightDualShearSvg from '../../paint/salvagerParts/right-dual-shear.svg?raw';
-import rightGravityLanceSvg from '../../paint/salvagerParts/right-gravity-lance.svg?raw';
-import rightHeavyRiveterSvg from '../../paint/salvagerParts/right-heavy-riveter.svg?raw';
-import rightHelioPlasmaSvg from '../../paint/salvagerParts/right-helio-plasma.svg?raw';
-import rightMagRailSvg from '../../paint/salvagerParts/right-mag-rail.svg?raw';
-import rightPneumaticRamSvg from '../../paint/salvagerParts/right-pneumatic-ram.svg?raw';
-import rightPulseCarbineSvg from '../../paint/salvagerParts/right-pulse-carbine.svg?raw';
-import rightRotaryAutocannonSvg from '../../paint/salvagerParts/right-rotary-autocannon.svg?raw';
-import rightSonicCannonSvg from '../../paint/salvagerParts/right-sonic-cannon.svg?raw';
-import rightSwarmMissilesSvg from '../../paint/salvagerParts/right-swarm-missiles.svg?raw';
-import rightThermalLanceSvg from '../../paint/salvagerParts/right-thermal-lance.svg?raw';
-import rightTorchPurgerSvg from '../../paint/salvagerParts/right-torch-purger.svg?raw';
-import roleCemOperatorSvg from '../../paint/salvagerParts/role-cem-operator.svg?raw';
-import roleForemanSvg from '../../paint/salvagerParts/role-foreman.svg?raw';
+import backpackAutocannonSvg from '../../paint/units/backpack-autocannon.svg?raw';
+import backpackTorchSvg from '../../paint/units/backpack-torch.svg?raw';
+import leftBreachSawSvg from '../../paint/units/left-breach-saw.svg?raw';
+import leftCemPikeSvg from '../../paint/units/left-cem-pike.svg?raw';
+import leftDualShearSvg from '../../paint/units/left-shear.svg?raw';
+import leftHullShieldSvg from '../../paint/units/left-shield.svg?raw';
+import leftHydraulicClawSvg from '../../paint/units/left-claw.svg?raw';
+import leftPlasmaCutterSvg from '../../paint/units/left-plasma-cutter.svg?raw';
+import rightArcProjectorSvg from '../../paint/units/weapon-arc-projector.svg?raw';
+import rightCoherentBeamSvg from '../../paint/units/weapon-coherent-beam.svg?raw';
+import rightCryoFlechetteSvg from '../../paint/units/weapon-cryo-flechette.svg?raw';
+import rightDualShearSvg from '../../paint/units/weapon-shear-right.svg?raw';
+import rightGravityLanceSvg from '../../paint/units/weapon-gravity-lance.svg?raw';
+import rightHeavyRiveterSvg from '../../paint/units/weapon-riveter.svg?raw';
+import rightHelioPlasmaSvg from '../../paint/units/weapon-helio-plasma.svg?raw';
+import rightMagRailSvg from '../../paint/units/weapon-mag-rail.svg?raw';
+import rightPneumaticRamSvg from '../../paint/units/weapon-ram.svg?raw';
+import rightPulseCarbineSvg from '../../paint/units/weapon-pulse-carbine.svg?raw';
+import rightRotaryAutocannonSvg from '../../paint/units/weapon-autocannon.svg?raw';
+import rightSonicCannonSvg from '../../paint/units/weapon-sonic-cannon.svg?raw';
+import rightSwarmMissilesSvg from '../../paint/units/weapon-swarm-missiles.svg?raw';
+import rightThermalLanceSvg from '../../paint/units/weapon-thermal-lance.svg?raw';
+import rightTorchPurgerSvg from '../../paint/units/weapon-torch.svg?raw';
+import roleCemOperatorSvg from '../../paint/units/overlay-cem.svg?raw';
+import roleForemanSvg from '../../paint/units/overlay-foreman.svg?raw';
 import combatBladeSvg from './assets/weapon-combat-blade.svg?raw';
 import fungalScythesLeftSvg from './assets/weapon-fungal-scythes-left.svg?raw';
 import fungalScythesRightSvg from './assets/weapon-fungal-scythes-right.svg?raw';
@@ -56,7 +56,7 @@ export const EQUIPMENT_CATALOG: Readonly<Record<string, EquipmentDef>> = {
     faction: 'salvage',
     compatibleSlots: ['right'],
     requiredBodyTags: ['salvage'],
-    anchorPoint: { x: 0.29, y: 0.63 },
+    anchorPoint: { x: 0.29, y: 0.625 },
     svgAsset: rightHeavyRiveterSvg,
     fallbackShape: 'gun',
     fallbackColor: '#94a3b8',
@@ -135,7 +135,7 @@ export const EQUIPMENT_CATALOG: Readonly<Record<string, EquipmentDef>> = {
     shortName: 'Cisaille D',
     faction: 'salvage',
     compatibleSlots: ['right'],
-    requiredBodyTags: ['salvage', 'exo-heavy'],
+    requiredBodyTags: ['salvage', 'servo-1'],
     prerequisite: { loadoutId: 'DUAL_SHEARS', minLevels: 3 },
     anchorPoint: { x: 0.29, y: 0.63 },
     svgAsset: rightDualShearSvg,
@@ -175,7 +175,7 @@ export const EQUIPMENT_CATALOG: Readonly<Record<string, EquipmentDef>> = {
     shortName: RANGED_WEAPONS.PULSE_CARBINE.shortName,
     faction: 'salvage',
     compatibleSlots: ['right'],
-    requiredBodyTags: ['salvage', 'exo-heavy'],
+    requiredBodyTags: ['salvage'],
     prerequisite: { loadoutId: 'PULSE_CARBINE' },
     anchorPoint: { x: 0.29, y: 0.63 },
     svgAsset: rightPulseCarbineSvg,
@@ -189,7 +189,7 @@ export const EQUIPMENT_CATALOG: Readonly<Record<string, EquipmentDef>> = {
     shortName: RANGED_WEAPONS.ARC_PROJECTOR.shortName,
     faction: 'salvage',
     compatibleSlots: ['right'],
-    requiredBodyTags: ['salvage', 'exo-heavy'],
+    requiredBodyTags: ['salvage', 'servo-1'],
     prerequisite: { loadoutId: 'ARC_PROJECTOR' },
     anchorPoint: { x: 0.29, y: 0.63 },
     svgAsset: rightArcProjectorSvg,
@@ -203,7 +203,7 @@ export const EQUIPMENT_CATALOG: Readonly<Record<string, EquipmentDef>> = {
     shortName: RANGED_WEAPONS.CRYO_FLECHETTE.shortName,
     faction: 'salvage',
     compatibleSlots: ['right'],
-    requiredBodyTags: ['salvage', 'exo-heavy'],
+    requiredBodyTags: ['salvage'],
     prerequisite: { loadoutId: 'CRYO_FLECHETTE' },
     anchorPoint: { x: 0.29, y: 0.63 },
     svgAsset: rightCryoFlechetteSvg,
@@ -217,7 +217,7 @@ export const EQUIPMENT_CATALOG: Readonly<Record<string, EquipmentDef>> = {
     shortName: RANGED_WEAPONS.COHERENT_BEAM.shortName,
     faction: 'salvage',
     compatibleSlots: ['right'],
-    requiredBodyTags: ['salvage', 'exo-heavy'],
+    requiredBodyTags: ['salvage', 'servo-1'],
     prerequisite: { loadoutId: 'COHERENT_BEAM' },
     anchorPoint: { x: 0.29, y: 0.63 },
     svgAsset: rightCoherentBeamSvg,
@@ -273,7 +273,7 @@ export const EQUIPMENT_CATALOG: Readonly<Record<string, EquipmentDef>> = {
     shortName: RANGED_WEAPONS.SWARM_MISSILES.shortName,
     faction: 'salvage',
     compatibleSlots: ['right'],
-    requiredBodyTags: ['salvage', 'exo-heavy'],
+    requiredBodyTags: ['salvage', 'exo-heavy', 'super-heavy'],
     prerequisite: { loadoutId: 'SWARM_MISSILES' },
     anchorPoint: { x: 0.29, y: 0.63 },
     svgAsset: rightSwarmMissilesSvg,
@@ -287,7 +287,7 @@ export const EQUIPMENT_CATALOG: Readonly<Record<string, EquipmentDef>> = {
     shortName: RANGED_WEAPONS.MAG_RAIL.shortName,
     faction: 'salvage',
     compatibleSlots: ['right'],
-    requiredBodyTags: ['salvage', 'exo-heavy'],
+    requiredBodyTags: ['salvage', 'exo-heavy', 'super-heavy'],
     prerequisite: { loadoutId: 'MAG_RAIL' },
     anchorPoint: { x: 0.29, y: 0.63 },
     svgAsset: rightMagRailSvg,
@@ -301,7 +301,7 @@ export const EQUIPMENT_CATALOG: Readonly<Record<string, EquipmentDef>> = {
     shortName: RANGED_WEAPONS.GRAVITY_LANCE.shortName,
     faction: 'salvage',
     compatibleSlots: ['right'],
-    requiredBodyTags: ['salvage', 'exo-heavy'],
+    requiredBodyTags: ['salvage', 'exo-heavy', 'super-heavy'],
     prerequisite: { loadoutId: 'GRAVITY_LANCE' },
     anchorPoint: { x: 0.29, y: 0.63 },
     svgAsset: rightGravityLanceSvg,
@@ -317,7 +317,7 @@ export const EQUIPMENT_CATALOG: Readonly<Record<string, EquipmentDef>> = {
     shortName: 'Pince',
     faction: 'salvage',
     compatibleSlots: ['left'],
-    requiredBodyTags: ['salvage', 'exo-heavy'],
+    requiredBodyTags: ['salvage'],
     anchorPoint: { x: 0.71, y: 0.625 },
     svgAsset: leftHydraulicClawSvg,
     fallbackShape: 'fist',
@@ -349,7 +349,7 @@ export const EQUIPMENT_CATALOG: Readonly<Record<string, EquipmentDef>> = {
     shortName: 'Scie',
     faction: 'salvage',
     compatibleSlots: ['left'],
-    requiredBodyTags: ['salvage', 'exo-heavy'],
+    requiredBodyTags: ['salvage'],
     prerequisite: { loadoutId: 'BREACH_SAW' },
     anchorPoint: { x: 0.71, y: 0.625 },
     svgAsset: leftBreachSawSvg,
@@ -366,7 +366,7 @@ export const EQUIPMENT_CATALOG: Readonly<Record<string, EquipmentDef>> = {
     shortName: 'Cisaille G',
     faction: 'salvage',
     compatibleSlots: ['left'],
-    requiredBodyTags: ['salvage', 'exo-heavy'],
+    requiredBodyTags: ['salvage', 'servo-1'],
     prerequisite: { loadoutId: 'DUAL_SHEARS', minLevels: 3 },
     anchorPoint: { x: 0.71, y: 0.625 },
     svgAsset: leftDualShearSvg,
@@ -460,7 +460,7 @@ export const EQUIPMENT_CATALOG: Readonly<Record<string, EquipmentDef>> = {
     shortName: 'Balise Chef',
     faction: 'salvage',
     compatibleSlots: ['overlay'],
-    requiredBodyTags: ['salvage', 'exo-heavy'],
+    requiredBodyTags: ['salvage', 'servo-1'],
     anchorPoint: { x: 0.5, y: 0.45 },
     svgAsset: roleForemanSvg,
     fallbackShape: 'crest',

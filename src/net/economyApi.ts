@@ -1,8 +1,8 @@
 import type PocketBase from 'pocketbase';
 import { ClientResponseError } from 'pocketbase';
 import type { MissionRewardBreakdown } from '../game/shop';
-import type { KitSettlement, KitStock, MissionOutcome } from '../economy/rules';
-import type { LoadoutId } from '../game/types';
+import type { ArmorSettlement, ArmorStock, KitSettlement, KitStock, MissionOutcome } from '../economy/rules';
+import type { ArmorId, LoadoutId } from '../game/types';
 
 /** État économique autoritaire renvoyé par le serveur. */
 export interface ServerEconomyState {
@@ -13,6 +13,8 @@ export interface ServerEconomyState {
   validatedMissions: string[];
   /** Dotations d'armes en stock (absent sur un serveur antérieur aux dotations). */
   kits?: KitStock;
+  /** Armures consommables en stock. */
+  armors?: ArmorStock;
 }
 
 export interface MissionStartResult {
@@ -23,6 +25,8 @@ export interface MissionStartResult {
   expiresAt?: number;
   /** Dotations réservées par le serveur. */
   kits?: LoadoutId[];
+  /** Armures réservées par le serveur. */
+  armors?: ArmorId[];
 }
 
 export interface BoosterResult {
@@ -120,18 +124,30 @@ export const economyApi = {
       state: ServerEconomyState;
     }>(client, '/api/economy/kits/buy', { loadoutId, quantity, idempotencyKey }),
 
-  startMission: (client: PocketBase, missionKey: string, kits: readonly LoadoutId[] = []) =>
-    send<MissionStartResult>(client, '/api/economy/missions/start', { missionKey, kits }),
+  buyArmor: (client: PocketBase, armorId: ArmorId, quantity: number, idempotencyKey: string) =>
+    send<{
+      purchase: { armorId: ArmorId; quantity: number; message: string };
+      state: ServerEconomyState;
+    }>(client, '/api/economy/armors/buy', { armorId, quantity, idempotencyKey }),
+
+  startMission: (
+    client: PocketBase,
+    missionKey: string,
+    kits: readonly LoadoutId[] = [],
+    armors: readonly ArmorId[] = [],
+  ) =>
+    send<MissionStartResult>(client, '/api/economy/missions/start', { missionKey, kits, armors }),
 
   completeMission: (client: PocketBase, token: string, outcome: MissionOutcome) =>
-    send<{ reward: MissionRewardBreakdown; kits?: KitSettlement; state: ServerEconomyState }>(
-      client,
-      '/api/economy/missions/complete',
-      { token, outcome },
-    ),
+    send<{
+      reward: MissionRewardBreakdown;
+      kits?: KitSettlement;
+      armors?: ArmorSettlement;
+      state: ServerEconomyState;
+    }>(client, '/api/economy/missions/complete', { token, outcome }),
 
   failMission: (client: PocketBase, token: string, outcome: MissionOutcome) =>
-    send<{ kits: KitSettlement; state: ServerEconomyState }>(
+    send<{ kits: KitSettlement; armors?: ArmorSettlement; state: ServerEconomyState }>(
       client,
       '/api/economy/missions/fail',
       { token, outcome },

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="overlay-cem">
+    <path d="M 176 168 Q 200 148 224 168" fill="none" stroke="#38bdf8" stroke-width="4" stroke-linecap="round" filter="url(#power-glow)" />
+    <circle cx="176" cy="168" r="5" fill="#0f172a" stroke="#38bdf8" stroke-width="2" />
+    <circle cx="224" cy="168" r="5" fill="#0f172a" stroke="#38bdf8" stroke-width="2" />
+  </g>
+</svg>

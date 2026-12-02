@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="weapon-riveter">
+    <rect x="104" y="236" width="24" height="54" rx="5" fill="var(--couleur-arme-droite)" stroke="var(--couleur-contours)" stroke-width="2.2" />
+    <rect x="109" y="242" width="14" height="36" rx="2" fill="var(--couleur-arme-droite-metal)" opacity="0.65" />
+    <rect x="108" y="286" width="7" height="32" rx="2" fill="#334155" stroke="var(--couleur-contours)" stroke-width="1.6" />
+    <rect x="117" y="286" width="7" height="32" rx="2" fill="#334155" stroke="var(--couleur-contours)" stroke-width="1.6" />
+    <rect x="100" y="256" width="8" height="18" rx="2" fill="var(--couleur-ornements)" stroke="var(--couleur-contours)" stroke-width="1.4" />
+  </g>
+</svg>

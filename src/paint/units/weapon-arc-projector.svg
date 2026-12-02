@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="weapon-arc-projector">
+    <rect x="102" y="234" width="28" height="48" rx="6" fill="var(--couleur-arme-droite)" stroke="var(--couleur-contours)" stroke-width="2.2" />
+    <circle cx="116" cy="258" r="7" fill="#38bdf8" filter="url(#power-glow)" />
+    <path d="M 105 280 L 101 326 L 109 326 L 111 280 Z" fill="#94a3b8" stroke="var(--couleur-contours)" stroke-width="1.5" />
+    <path d="M 127 280 L 131 326 L 123 326 L 121 280 Z" fill="#94a3b8" stroke="var(--couleur-contours)" stroke-width="1.5" />
+    <line x1="106" y1="316" x2="126" y2="316" stroke="#7dd3fc" stroke-width="3" filter="url(#power-glow)" />
+  </g>
+</svg>

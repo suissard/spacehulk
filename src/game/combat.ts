@@ -10,6 +10,7 @@ import {
 } from './board';
 import { hasLineOfSight, isDirectlyInFront } from './pathfinding';
 import { createRng, mixSeed } from './rng';
+import { getArmorDefenseDiceMod, getArmorMeleeBonus } from './armors';
 import { RULES } from './rules';
 import { resolveShotFx, shotDurationMs, toShotFxSpec, type ShotFxProfile } from './shotFx';
 import {
@@ -146,7 +147,7 @@ export function getTorchBlastTiles(
 
 /** Données d'un Ferrailleur utiles au corps-à-corps. */
 export type MeleeSalvager = Pick<Salvager, 'meleeBonus' | 'guard'> &
-  Partial<Pick<Salvager, 'melee' | 'cem'>>;
+  Partial<Pick<Salvager, 'melee' | 'cem' | 'armor'>>;
 
 export interface MeleeContext {
   salvager: MeleeSalvager;
@@ -181,9 +182,10 @@ export function getSalvagerMeleeProfile(
   if (!front) return { dice: 1, bonus: 0 };
   const w = salvager.melee;
   const weaponBonus = w === 'DUAL_SHEARS' || w === 'PNEUMATIC_RAM' ? 1 : 0;
+  const armorBonus = getArmorMeleeBonus(salvager.armor);
   return {
     dice: w === 'DUAL_SHEARS' ? 2 : 1,
-    bonus: (salvager.meleeBonus || 0) + weaponBonus,
+    bonus: (salvager.meleeBonus || 0) + weaponBonus + armorBonus,
   };
 }
 
@@ -259,10 +261,12 @@ export function computeMelee(
   };
 }
 
-/** Nombre de dés lancés par le Sporulé (Bouclier de Coque : un dé de moins de face). */
+/** Nombre de dés lancés par le Sporulé (Bouclier de Coque / blindage Colosse : dés réduits de face). */
 export function getSporedMeleeDice(ctx: Pick<MeleeContext, 'salvager' | 'salvagerAttacks' | 'salvagerFront'>): number {
   const shield = ctx.salvager.melee === 'PNEUMATIC_RAM' && ctx.salvagerFront && !ctx.salvagerAttacks;
-  return RULES.dice.sporedMeleeDice - (shield ? 1 : 0);
+  const armorMod =
+    ctx.salvagerFront && !ctx.salvagerAttacks ? getArmorDefenseDiceMod(ctx.salvager.armor) : 0;
+  return Math.max(1, RULES.dice.sporedMeleeDice - (shield ? 1 : 0) + armorMod);
 }
 
 const meleeChanceMemo = new Map<string, { win: number; lose: number }>();
@@ -275,6 +279,7 @@ export function getMeleeOdds(ctx: MeleeContext): { win: number; lose: number } {
     ctx.salvager.meleeBonus,
     ctx.salvager.guard,
     ctx.salvager.melee ?? null,
+    ctx.salvager.armor ?? null,
     Math.min(ctx.salvager.cem ?? 0, RULES.cemPikeAutoMax),
     ctx.salvagerAttacks,
     ctx.salvagerFront,

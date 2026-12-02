@@ -332,8 +332,8 @@ describe('bundle serveur', () => {
     }).outputFiles[0].text;
     expect(committedBundle).toBe(fresh);
     // Garde-fou M10 : empêcher la ré-inclusion accidentelle des cartes ASCII / palettes RGB
-    // (≈ 35 Ko avec les dotations d'armes ; cartes / palettes ajouteraient bien davantage)
-    expect(committedBundle.length).toBeLessThan(40_000);
+    // (≈ 47 Ko avec les dotations d'armes et d'armures ; cartes / palettes ajouteraient bien davantage)
+    expect(committedBundle.length).toBeLessThan(55_000);
   });
 
   it('les métadonnées légères (missionMeta, catalogMeta) sont alignées sur MISSIONS, TUTORIAL_MISSIONS et SHOP_CATALOG (M10)', () => {

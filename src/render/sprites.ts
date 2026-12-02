@@ -4,7 +4,7 @@ import {
   type ResolvedUnitComposition,
   type UnitSpec,
 } from '../game/catalog';
-import type { Direction, LoadoutId } from '../game/types';
+import type { ArmorId, Direction, LoadoutId } from '../game/types';
 import { hashPalette, isDefaultPalette, type PaintPalette } from '../paint/palette';
 import { recolorSalvagerSvg } from '../paint/svgRecolor';
 import { composeSalvagerSvg } from '../paint/salvagerSvg';
@@ -168,12 +168,14 @@ export function makeSpriteVariantKey(kind: SpriteKind, paletteHash: string): str
   return `${kind}:${paletteHash}`;
 }
 
-/** Construit la clé de cache dédiée à un équipement et une palette de Consortium donnés. */
+/** Construit la clé de cache dédiée à un équipement, une armure et une palette de Consortium donnés. */
 export function makeSalvagerLoadoutVariantKey(
   loadoutId: LoadoutId,
   palette: PaintPalette,
+  armorId?: ArmorId | null,
 ): string {
-  return makeSpriteVariantKey('salvager', `${loadoutId}:${hashPalette(palette)}`);
+  const suffix = armorId ? `${armorId}:${loadoutId}:${hashPalette(palette)}` : `${loadoutId}:${hashPalette(palette)}`;
+  return makeSpriteVariantKey('salvager', suffix);
 }
 
 /**
@@ -737,8 +739,9 @@ export function preloadSalvagerLoadoutVariant(
   palette: PaintPalette,
   tileSize?: number,
   devicePixelRatio = 1,
+  armorId?: ArmorId | null,
 ): string {
-  const key = makeSalvagerLoadoutVariantKey(loadoutId, palette);
+  const key = makeSalvagerLoadoutVariantKey(loadoutId, palette, armorId);
 
   if (tileSize !== undefined) {
     desiredRasterSize = computeRasterSize(tileSize, devicePixelRatio);
@@ -778,7 +781,7 @@ export function preloadSalvagerLoadoutVariant(
 
   let objectUrl: string | null = null;
   try {
-    const composedSvg = composeSalvagerSvg(loadoutId, entry.palette);
+    const composedSvg = composeSalvagerSvg(loadoutId, entry.palette, armorId);
     const blob = new Blob([composedSvg], { type: 'image/svg+xml;charset=utf-8' });
     objectUrl = URL.createObjectURL(blob);
   } catch {
@@ -817,21 +820,21 @@ export function preloadSalvagerLoadoutVariant(
 }
 
 export function preloadSquadSalvagerVariants(
-  items: ReadonlyArray<{ loadout: LoadoutId; palette: PaintPalette }>,
+  items: ReadonlyArray<{ loadout: LoadoutId; palette: PaintPalette; armor?: ArmorId | null }>,
   tileSize?: number,
   devicePixelRatio = 1,
 ): void {
   if (tileSize !== undefined) {
     desiredRasterSize = computeRasterSize(tileSize, devicePixelRatio);
   }
-  // Pipeline unique (variantCache) dédupliqué par clé (loadout, palette) — supprime la
+  // Pipeline unique (variantCache) dédupliqué par clé (armor, loadout, palette) — supprime la
   // double rastérisation vers composedFrameCache jamais lue par drawSalvager (M4).
   const seen = new Set<string>();
   for (const item of items) {
-    const key = makeSalvagerLoadoutVariantKey(item.loadout, item.palette);
+    const key = makeSalvagerLoadoutVariantKey(item.loadout, item.palette, item.armor);
     if (seen.has(key)) continue;
     seen.add(key);
-    preloadSalvagerLoadoutVariant(item.loadout, item.palette);
+    preloadSalvagerLoadoutVariant(item.loadout, item.palette, undefined, 1, item.armor);
   }
 }
 

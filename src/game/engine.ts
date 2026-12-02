@@ -59,6 +59,7 @@ import {
   weaponStartingAmmo,
 } from './weapons';
 import { getMissionByIndex, SQUAD_TEMPLATES } from './missions';
+import { getSalvagerMaxAp, type SquadArmorMap } from './armors';
 import { resolveSquadTemplates } from './squad';
 import { sanitizeSalvagerName } from '../domain/naming';
 import {
@@ -220,6 +221,7 @@ export function startMission(
   timerSeconds?: number,
   customLoadouts?: Partial<Record<string, LoadoutId>>,
   unlockedLoadouts?: readonly LoadoutId[],
+  customArmors?: SquadArmorMap | null,
 ): ActionResult {
   const rng = deps.rng ?? Math.random;
   const turnTimeLimit = clampTimerSeconds(timerSeconds);
@@ -227,7 +229,12 @@ export function startMission(
   const board = buildBoardFromMission(mission);
   const maxBlipSize = mission.balance?.maxBlipSize ?? RULES.maxBlipSize;
 
-  const salvagers: Salvager[] = resolveSquadTemplates(mission, customLoadouts, unlockedLoadouts).map(
+  const salvagers: Salvager[] = resolveSquadTemplates(
+    mission,
+    customLoadouts,
+    unlockedLoadouts,
+    customArmors,
+  ).map(
     (tpl, i) => {
       const pos = mission.salvagers[i] ?? mission.salvagers[0];
       const weapon = tpl.ranged ?? null;
@@ -237,7 +244,7 @@ export function startMission(
         x: pos.x,
         y: pos.y,
         dir: pos.dir,
-        ap: RULES.salvagerAp,
+        ap: getSalvagerMaxAp(tpl),
         alive: true,
         overwatch: false,
         jammed: false,
@@ -1019,6 +1026,7 @@ export function dispatchGameAction(
         action.timerSeconds,
         action.customLoadouts,
         action.unlockedLoadouts,
+        action.customArmors,
       );
     case 'APPLY_SALVAGER_NAMES':
       return applySalvagerNames(state, action.namesByCode);

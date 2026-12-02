@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="weapon-mag-rail">
+    <rect x="98" y="224" width="36" height="60" rx="6" fill="var(--couleur-arme-droite)" stroke="var(--couleur-contours)" stroke-width="2.6" />
+    <!-- Double rail magnétique super-lourd -->
+    <rect x="102" y="282" width="9" height="72" rx="2" fill="var(--couleur-arme-droite-metal)" stroke="var(--couleur-contours)" stroke-width="1.6" />
+    <rect x="121" y="282" width="9" height="72" rx="2" fill="var(--couleur-arme-droite-metal)" stroke="var(--couleur-contours)" stroke-width="1.6" />
+    <rect x="112.5" y="270" width="7" height="80" rx="2" fill="#38bdf8" filter="url(#power-glow)" />
+    <rect x="100" y="302" width="32" height="6" rx="2" fill="#1e293b" />
+    <rect x="100" y="328" width="32" height="6" rx="2" fill="#1e293b" />
+  </g>
+</svg>

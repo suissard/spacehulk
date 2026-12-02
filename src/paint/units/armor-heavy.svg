@@ -1,0 +1,148 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 400 400" width="400" height="400">
+  <style><![CDATA[
+    svg {
+      --couleur-tronc: #9a4219;
+      --couleur-casque: #475569;
+      --couleur-epauliere-droite: #9a4219;
+      --couleur-bordure-epauliere-droite: #334155;
+      --couleur-epauliere-gauche: #7c3415;
+      --couleur-bordure-epauliere-gauche: #f59e0b;
+      --couleur-bras-droit: #9a4219;
+      --couleur-bras-gauche: #9a4219;
+      --couleur-jambe-droite: #7c3415;
+      --couleur-jambe-gauche: #9a4219;
+      --couleur-arme-droite: #52525b;
+      --couleur-arme-droite-metal: #94a3b8;
+      --couleur-arme-gauche: #7c3415;
+      --couleur-arme-gauche-doigts: #d97706;
+      --couleur-arme-gauche-energie: #22d3ee;
+      --couleur-yeux: #22d3ee;
+      --couleur-yeux-reflet: #a5f3fc;
+      --couleur-ornements: #f59e0b;
+      --couleur-contours: #141110;
+    }
+  ]]></style>
+
+  <defs>
+    <filter id="token-shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="9" stdDeviation="7.5" flood-color="#050608" flood-opacity="0.7" />
+    </filter>
+    <filter id="lens-glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="2.4" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+    <filter id="power-glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="4" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+    <linearGradient id="shade-v" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#000000" stop-opacity="0.36" />
+      <stop offset="35%" stop-color="#ffffff" stop-opacity="0.2" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.54" />
+    </linearGradient>
+    <radialGradient id="shade-dome" cx="42%" cy="32%" r="65%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.28" />
+      <stop offset="46%" stop-color="#ffffff" stop-opacity="0" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.56" />
+    </radialGradient>
+    <linearGradient id="metal-acier" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#334155" />
+      <stop offset="35%" stop-color="#e2e8f0" />
+      <stop offset="70%" stop-color="#64748b" />
+      <stop offset="100%" stop-color="#1e293b" />
+    </linearGradient>
+    <pattern id="rayures-danger" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+      <rect width="4" height="8" fill="#eab308" />
+      <rect x="4" width="4" height="8" fill="#18181b" />
+    </pattern>
+  </defs>
+
+  <g id="salvager-armor-heavy" filter="url(#token-shadow)">
+    <!-- Jambes d'exosquelette à vérins -->
+    <g id="jambe-droite">
+      <path d="M 140 214 L 176 214 L 179 262 C 179 272, 137 272, 137 262 Z" fill="var(--couleur-jambe-droite)" stroke="var(--couleur-contours)" stroke-width="2.5" />
+      <path d="M 140 214 L 176 214 L 179 262 C 179 272, 137 272, 137 262 Z" fill="url(#shade-v)" />
+      <rect x="142" y="250" width="32" height="7" rx="2" fill="#090d16" opacity="0.6" />
+    </g>
+    <g id="jambe-gauche">
+      <path d="M 224 218 L 260 218 L 263 268 C 263 278, 221 278, 221 268 Z" fill="var(--couleur-jambe-gauche)" stroke="var(--couleur-contours)" stroke-width="2.5" />
+      <path d="M 224 218 L 260 218 L 263 268 C 263 278, 221 278, 221 268 Z" fill="url(#shade-v)" />
+      <rect x="226" y="256" width="32" height="7" rx="2" fill="#090d16" opacity="0.6" />
+    </g>
+
+    <!-- Bloc dorsal servomoteurs hydrauliques -->
+    <g id="tronc-dorsal">
+      <path d="M 136 112 C 136 98, 264 98, 264 112 L 272 174 L 128 174 Z" fill="var(--couleur-tronc)" stroke="var(--couleur-contours)" stroke-width="2.8" />
+      <path d="M 136 112 C 136 98, 264 98, 264 112 L 272 174 L 128 174 Z" fill="url(#shade-v)" />
+      <!-- Générateur hydraulique central + évents -->
+      <rect x="168" y="102" width="64" height="38" rx="6" fill="#18181b" stroke="var(--couleur-contours)" stroke-width="2.2" />
+      <circle cx="200" cy="121" r="11" fill="url(#metal-acier)" stroke="#0f172a" stroke-width="2" />
+      <circle cx="200" cy="121" r="4.5" fill="var(--couleur-ornements)" />
+      <!-- Pistons dorsaux vers les épaules -->
+      <rect x="134" y="114" width="30" height="10" rx="3" transform="rotate(-14 149 119)" fill="url(#metal-acier)" stroke="#0f172a" stroke-width="1.5" />
+      <rect x="236" y="114" width="30" height="10" rx="3" transform="rotate(14 251 119)" fill="url(#metal-acier)" stroke="#0f172a" stroke-width="1.5" />
+    </g>
+    <!-- SLOT:BACKPACK -->
+
+    <!-- Bras lourds à vérins hydrauliques externes -->
+    <g id="bras-droit">
+      <rect x="90" y="196" width="36" height="60" rx="10" fill="var(--couleur-bras-droit)" stroke="var(--couleur-contours)" stroke-width="2.5" />
+      <rect x="90" y="196" width="36" height="60" rx="10" fill="url(#shade-v)" />
+      <!-- Vérin servo visible -->
+      <rect x="86" y="206" width="9" height="38" rx="3" fill="url(#metal-acier)" stroke="#0f172a" stroke-width="1.4" />
+      <line x1="90.5" y1="212" x2="90.5" y2="238" stroke="#f59e0b" stroke-width="2" />
+    </g>
+    <g id="bras-gauche">
+      <rect x="274" y="196" width="36" height="60" rx="10" fill="var(--couleur-bras-gauche)" stroke="var(--couleur-contours)" stroke-width="2.5" />
+      <rect x="274" y="196" width="36" height="60" rx="10" fill="url(#shade-v)" />
+      <rect x="305" y="206" width="9" height="38" rx="3" fill="url(#metal-acier)" stroke="#0f172a" stroke-width="1.4" />
+      <line x1="309.5" y1="212" x2="309.5" y2="238" stroke="#f59e0b" stroke-width="2" />
+    </g>
+
+    <!-- SLOT:ARME_DROITE -->
+    <!-- SLOT:ARME_GAUCHE -->
+
+    <!-- Carapace haute blindée (capot d'exosquelette) -->
+    <g id="carapace">
+      <path d="M 136 160 C 136 128, 264 128, 264 160 L 254 220 C 248 228, 152 228, 146 220 Z" fill="var(--couleur-tronc)" stroke="var(--couleur-contours)" stroke-width="2.8" />
+      <path d="M 136 160 C 136 128, 264 128, 264 160 L 254 220 C 248 228, 152 228, 146 220 Z" fill="url(#shade-dome)" />
+      <!-- Arceau servo dorsal -->
+      <path d="M 156 154 Q 200 132 244 154" fill="none" stroke="url(#metal-acier)" stroke-width="7" stroke-linecap="round" />
+      <rect x="172" y="160" width="56" height="10" rx="3" fill="url(#rayures-danger)" stroke="#0f172a" stroke-width="1.2" />
+    </g>
+
+    <!-- Épaulières blindées massives -->
+    <g id="epauliere-droite">
+      <path d="M 144 124 L 148 224 C 102 228, 76 206, 76 174 C 76 140, 102 120, 144 124 Z" fill="var(--couleur-epauliere-droite)" stroke="var(--couleur-bordure-epauliere-droite)" stroke-width="5.5" />
+      <path d="M 144 124 L 148 224 C 102 228, 76 206, 76 174 C 76 140, 102 120, 144 124 Z" fill="url(#shade-dome)" />
+      <rect x="88" y="166" width="38" height="14" rx="4" fill="#18181b" opacity="0.45" />
+      <circle cx="102" cy="146" r="3.5" fill="url(#metal-acier)" />
+      <circle cx="102" cy="202" r="3.5" fill="url(#metal-acier)" />
+    </g>
+    <g id="epauliere-gauche">
+      <path d="M 256 124 L 252 224 C 298 228, 324 206, 324 174 C 324 140, 298 120, 256 124 Z" fill="var(--couleur-epauliere-gauche)" stroke="var(--couleur-bordure-epauliere-gauche)" stroke-width="5.5" />
+      <path d="M 256 124 L 252 224 C 298 228, 324 206, 324 174 C 324 140, 298 120, 256 124 Z" fill="url(#shade-dome)" />
+      <rect x="274" y="166" width="38" height="14" rx="4" fill="var(--couleur-ornements)" opacity="0.85" />
+      <circle cx="298" cy="146" r="3.5" fill="url(#metal-acier)" />
+      <circle cx="298" cy="202" r="3.5" fill="url(#metal-acier)" />
+    </g>
+
+    <!-- Casque blindé encastré dans la carapace -->
+    <g id="casque">
+      <path d="M 172 194 L 228 194 L 224 232 C 218 244, 182 244, 176 232 Z" fill="var(--couleur-casque)" stroke="var(--couleur-contours)" stroke-width="2.8" />
+      <path d="M 172 194 L 228 194 L 224 232 C 218 244, 182 244, 176 232 Z" fill="url(#shade-dome)" />
+      <!-- Fente optique blindée -->
+      <rect x="180" y="218" width="40" height="8" rx="3" fill="#090d16" />
+      <rect x="183" y="220" width="14" height="4" rx="1.5" fill="var(--couleur-yeux)" filter="url(#lens-glow)" />
+      <rect x="203" y="220" width="14" height="4" rx="1.5" fill="var(--couleur-yeux)" filter="url(#lens-glow)" />
+    </g>
+
+    <!-- SLOT:ROLE_OVERLAY -->
+  </g>
+</svg>

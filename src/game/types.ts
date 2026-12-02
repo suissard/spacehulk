@@ -56,6 +56,9 @@ export type MeleeWeapon =
   | 'PNEUMATIC_RAM'
   | 'CEM_PIKE';
 
+/** Catégorie d'armure / châssis d'un Ferrailleur (détermine PA, blindage et servomoteurs). */
+export type ArmorId = 'LIGHT' | 'MEDIUM' | 'HEAVY' | 'SUPER_HEAVY';
+
 /** Équipement complet d'un emplacement d'équipe (voir `LOADOUTS` dans missions.ts). */
 export type LoadoutId =
   | 'FOREMAN_CUTTER'
@@ -89,6 +92,8 @@ export interface SalvagerTemplate {
   /** Bonus d'exosquelette au corps-à-corps de face (Chef d'équipe, vétéran). */
   meleeBonus: number;
   loadout?: LoadoutId;
+  /** Catégorie d'armure portée (défaut : `'MEDIUM'` ou palier minimal de la dotation). */
+  armor?: ArmorId;
   ranged?: RangedWeapon;
   melee?: MeleeWeapon;
   /** Réserve d'Énergie CEM de la mission (Opérateur CEM uniquement). */
@@ -226,6 +231,8 @@ export interface MissionDef {
   purgeRoomCenter?: Point | null;
   /** Équipement par emplacement d'équipe (code L/Z/G/D/N), sinon `DEFAULT_SQUAD_LOADOUT`. */
   squad?: Partial<Record<string, LoadoutId>>;
+  /** Catégorie d'armure par emplacement d'équipe (code L/Z/G/D/N). */
+  squadArmors?: Partial<Record<string, ArmorId>>;
   /** Échelles reliant deux niveaux : chaque paire de cases est adjacente et de face. */
   ladders?: [number, number, number, number][];
   /** Le premier Écho de valeur 3 révélé déploie le Mycète-Mère. */
@@ -500,6 +507,7 @@ export type GameAction =
       missionIndex: number;
       mission?: MissionDef;
       customLoadouts?: Partial<Record<string, LoadoutId>>;
+      customArmors?: Partial<Record<string, ArmorId>>;
       unlockedLoadouts?: readonly LoadoutId[];
     }
   | {
@@ -509,6 +517,7 @@ export type GameAction =
       mission?: MissionDef;
       customNames?: Record<string, string>;
       customLoadouts?: Partial<Record<string, LoadoutId>>;
+      customArmors?: Partial<Record<string, ArmorId>>;
       unlockedLoadouts?: readonly LoadoutId[];
       /** Graine de la partie (dés). Fournie hors reducer pour garder celui-ci pur. */
       seed?: number;

@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { ActionButton } from '../components/ActionButton';
 import { RoleWeaponIcon } from '../components/RoleWeaponIcon';
+import {
+  ARMOR_CATALOG,
+  ARMOR_ORDER,
+  getArmorIncompatibilityReason,
+  getMinArmorForLoadout,
+  isLoadoutCompatibleWithArmor,
+  resolveDefaultArmorForLoadout,
+} from '../game/armors';
 import { composeUnitSpec, resolveLoadoutToUnitSpec } from '../game/catalog';
 import { MISSIONS, SQUAD_SLOTS } from '../game/missions';
 import {
@@ -17,13 +25,14 @@ import {
   getMissionSquadConstraints,
   validateSquadLoadout,
 } from '../game/squad';
-import type { LoadoutId } from '../game/types';
+import type { ArmorId, LoadoutId } from '../game/types';
 import {
   describeLoadoutUnlockRequirement,
   getNextRoleUnlock,
   getRoleUnlockRule,
   isLoadoutUnlocked,
 } from '../game/unlocks';
+import { armorCount, isConsumableArmor } from '../economy/armors';
 import { getKitDef, isConsumableKit, kitCount, kitsValue } from '../economy/kits';
 import { planSquadDeployment } from '../economy/deployment';
 import { useEconomy, useGame, useUiOverlay } from '../hooks/useGame';
@@ -63,14 +72,19 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
     openShop,
     paintConfig,
     squadLoadouts,
+    squadArmors,
     squadEditorMission,
     applySquadEditorConfig,
   } = useGame();
 
-  const { kitStock, kitsEnforced } = useEconomy();
+  const { kitStock, kitsEnforced, armorStock, armorsEnforced } = useEconomy();
   const { setShopCategory } = useUiOverlay();
   const openArmory = () => {
     setShopCategory('dotations');
+    openShop();
+  };
+  const openArmorShop = () => {
+    setShopCategory('armures');
     openShop();
   };
 
@@ -82,6 +96,23 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
   const [loadoutDraft, setLoadoutDraft] = useState<Record<string, LoadoutId>>(() =>
     enforceMissionSquadRequirements(squadLoadouts, targetMission, unlockedLoadouts),
   );
+  const [armorDraft, setArmorDraft] = useState<Record<string, ArmorId>>(() => {
+    const initialLoadouts = enforceMissionSquadRequirements(
+      squadLoadouts,
+      targetMission,
+      unlockedLoadouts,
+    );
+    const out: Record<string, ArmorId> = {};
+    for (const slot of SQUAD_SLOTS) {
+      const lid = initialLoadouts[slot.code] ?? 'HEAVY_RIVETER';
+      const saved = squadArmors?.[slot.code];
+      out[slot.code] =
+        saved && isLoadoutCompatibleWithArmor(lid, saved)
+          ? saved
+          : resolveDefaultArmorForLoadout(lid);
+    }
+    return out;
+  });
   const [isCustomLoadout, setIsCustomLoadout] = useState<boolean>(() => squadLoadouts !== null);
   const [activeCode, setActiveCode] = useState<string>(SQUAD_SLOTS[0].code);
   const [inspectedLoadoutId, setInspectedLoadoutId] = useState<LoadoutId | null>(null);
@@ -103,16 +134,23 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
   };
 
   const activeLoadoutId: LoadoutId = loadoutDraft[activeCode] ?? 'HEAVY_RIVETER';
+  const activeArmorId: ArmorId =
+    armorDraft[activeCode] ?? resolveDefaultArmorForLoadout(activeLoadoutId);
   const displayedLoadoutId: LoadoutId = inspectedLoadoutId ?? activeLoadoutId;
+  const displayedArmorId: ArmorId = isLoadoutCompatibleWithArmor(displayedLoadoutId, activeArmorId)
+    ? activeArmorId
+    : getMinArmorForLoadout(displayedLoadoutId);
   const activeMeta = LOADOUT_CATALOG[activeLoadoutId];
+  const activeArmorDef = ARMOR_CATALOG[activeArmorId];
   const displayedMeta = LOADOUT_CATALOG[displayedLoadoutId];
   const displayedUnlocked = isLoadoutUnlocked(displayedLoadoutId, progression, purchasedLoadouts);
+  const displayedArmorIncompat = getArmorIncompatibilityReason(displayedLoadoutId, activeArmorId);
   const nextUnlock = getNextRoleUnlock(progression, purchasedLoadouts);
 
   // Résolution déclarative via le registre extensible (`src/game/catalog/`)
   const catalogComposition = useMemo(
-    () => composeUnitSpec(resolveLoadoutToUnitSpec(displayedLoadoutId)),
-    [displayedLoadoutId],
+    () => composeUnitSpec(resolveLoadoutToUnitSpec(displayedLoadoutId, displayedArmorId)),
+    [displayedLoadoutId, displayedArmorId],
   );
 
   const availableConsortiums = useMemo(
@@ -165,14 +203,14 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
       setPreviewUrl(null);
       return;
     }
-    const composed = composeSalvagerSvg(displayedLoadoutId, activeEntry.palette);
+    const composed = composeSalvagerSvg(displayedLoadoutId, activeEntry.palette, displayedArmorId);
     const blob = new Blob([composed], { type: 'image/svg+xml;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     setPreviewUrl(url);
     return () => {
       URL.revokeObjectURL(url);
     };
-  }, [displayedLoadoutId, activeEntry.palette]);
+  }, [displayedLoadoutId, displayedArmorId, activeEntry.palette]);
 
   const handleSelectSalvager = (code: string) => {
     const committedName = sanitizeSalvagerName(nameInput, activeSlot.name);
@@ -209,9 +247,18 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
     }));
   };
 
+  const handleSelectArmor = (armorId: ArmorId) => {
+    setInspectedLoadoutId(null);
+    setArmorDraft((prev) => ({ ...prev, [activeCode]: armorId }));
+    if (!isLoadoutCompatibleWithArmor(activeLoadoutId, armorId)) {
+      setLoadoutDraft((prev) => ({ ...prev, [activeCode]: 'HEAVY_RIVETER' }));
+      setIsCustomLoadout(true);
+    }
+  };
+
   const handleSelectLoadout = (id: LoadoutId) => {
     const unlocked = isLoadoutUnlocked(id, progression, purchasedLoadouts);
-    if (!unlocked) {
+    if (!unlocked || !isLoadoutCompatibleWithArmor(id, activeArmorId)) {
       setInspectedLoadoutId(id);
       return;
     }
@@ -314,7 +361,11 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
         },
       },
     });
-    applySquadEditorConfig(sanitizedPaint, isCustomLoadout ? { ...loadoutDraft } : null);
+    applySquadEditorConfig(
+      sanitizedPaint,
+      isCustomLoadout ? { ...loadoutDraft } : null,
+      { ...armorDraft },
+    );
     if (inModal) {
       closePaint();
     }
@@ -587,6 +638,90 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
           </div>
         </div>
 
+        {/* Sélecteur de Catégorie d'Armure (Châssis & Servomoteurs) */}
+        <section aria-label="Choix de l'armure du Ferrailleur" className="space-y-2">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <h3 className="text-xs font-orbitron font-bold text-[var(--text-secondary)] uppercase tracking-wider">
+              Armure &amp; Servomoteurs de {sanitizeSalvagerName(nameInput, activeSlot.name)}
+            </h3>
+            <ActionButton
+              variant="neutre"
+              size="sm"
+              onClick={openArmorShop}
+              className="font-orbitron text-[10px]"
+            >
+              🛡️ Boutique d&apos;Armures
+            </ActionButton>
+          </div>
+
+          <div
+            className="grid grid-cols-2 sm:grid-cols-4 gap-1.5"
+            role="radiogroup"
+            aria-label="Catégories d'armure"
+          >
+            {ARMOR_ORDER.map((aid) => {
+              const def = ARMOR_CATALOG[aid];
+              const selected = aid === activeArmorId;
+              const stockQty = armorCount(armorStock, aid);
+              const isFree = def.price === 0;
+              return (
+                <button
+                  key={aid}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  onClick={() => handleSelectArmor(aid)}
+                  className={`p-2 rounded-lg border text-left cursor-pointer flex flex-col justify-between gap-1 transition ${
+                    selected
+                      ? 'bg-cyan-950/80 border-cyan-400 shadow'
+                      : 'bg-slate-800/85 border-[var(--border-default)] hover:border-[var(--border-strong)]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-orbitron text-[11px] font-bold text-white truncate">
+                      {def.icon} {def.shortName}
+                    </span>
+                    <span
+                      className={`px-1 py-0.5 rounded border text-[9px] font-bold shrink-0 sh-tabular ${
+                        isFree
+                          ? 'bg-emerald-950 border-emerald-500/70 text-emerald-200'
+                          : !armorsEnforced || stockQty > 0
+                            ? 'bg-cyan-950 border-cyan-500/70 text-cyan-200'
+                            : 'bg-orange-950 border-orange-500/70 text-orange-200'
+                      }`}
+                    >
+                      {isFree ? '∞' : `×${stockQty}`}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-[var(--text-secondary)] truncate">
+                    ⚡ {def.ap} PA
+                    {def.meleeBonus > 0 ? ` · +${def.meleeBonus} Mêlée` : ''}
+                    {def.defenseDiceMod < 0 ? ` · ${def.defenseDiceMod} dé` : ''}
+                  </div>
+                  <div className="text-[9px] text-[var(--text-muted)] truncate">
+                    ⚙ {def.servoLabel}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+          {armorsEnforced && isConsumableArmor(activeArmorId) && armorCount(armorStock, activeArmorId) === 0 && (
+            <div className="px-2.5 py-1.5 rounded-lg bg-orange-950/70 border border-orange-500/60 text-[11px] text-orange-200 flex items-center justify-between gap-2">
+              <span>
+                ⚠️ Aucun châssis <strong>{activeArmorDef.shortName}</strong> en stock : ce
+                Ferrailleur sera déployé en Scaphandre Standard (sauf prêt de contrat).
+              </span>
+              <button
+                type="button"
+                onClick={openArmorShop}
+                className="underline font-bold text-amber-200 shrink-0 cursor-pointer"
+              >
+                Acheter
+              </button>
+            </div>
+          )}
+        </section>
+
         {/* Sélecteur d'Armement / Rôle */}
         <section aria-label="Choix du rôle et de l'armement" className="space-y-2">
           <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -607,6 +742,8 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
               const meta = LOADOUT_CATALOG[id];
               const rule = getRoleUnlockRule(id);
               const unlocked = isLoadoutUnlocked(id, progression, purchasedLoadouts);
+              const armorCompatible = isLoadoutCompatibleWithArmor(id, activeArmorId);
+              const reqArmor = ARMOR_CATALOG[getMinArmorForLoadout(id)];
               const equipped = id === activeLoadoutId;
               const inspected = id === displayedLoadoutId && !equipped;
               const isMandatory = mandatoryIds.has(id);
@@ -624,9 +761,9 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
                       ? 'bg-amber-950/85 border-[var(--amber-400)] shadow-[var(--shadow-glow-amber)]'
                       : inspected
                         ? 'bg-slate-800/95 border-amber-500/70'
-                        : unlocked
+                        : unlocked && armorCompatible
                           ? 'bg-slate-800/85 border-[var(--border-default)] hover:border-[var(--border-strong)]'
-                          : 'bg-slate-900/65 border-[var(--border-subtle)] opacity-75 hover:opacity-95'
+                          : 'bg-slate-900/65 border-[var(--border-subtle)] opacity-70 hover:opacity-95'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1">
@@ -635,11 +772,18 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
                         <RoleWeaponIcon loadout={id} className="w-4 h-4" />
                       </span>
                       <span className="truncate">
-                        {!unlocked ? '🔒 ' : ''}
+                        {!unlocked ? '🔒 ' : !armorCompatible ? '⚙ ' : ''}
                         {meta.roleLabel}
                       </span>
                     </span>
-                    {!unlocked && isMandatory ? (
+                    {!armorCompatible && unlocked ? (
+                      <span
+                        title={`Requiert ${reqArmor.categoryLabel} (${reqArmor.shortName})`}
+                        className="px-1 py-0.5 rounded bg-amber-950/90 border border-amber-500/70 text-[9px] font-bold text-amber-200 shrink-0"
+                      >
+                        {reqArmor.shortName}
+                      </span>
+                    ) : !unlocked && isMandatory ? (
                       <span className="px-1 py-0.5 rounded bg-orange-950 border border-orange-500/80 text-[9px] font-bold text-orange-200 uppercase shrink-0">
                         Prêt
                       </span>
@@ -677,6 +821,11 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
               <div className="font-orbitron text-xs sm:text-sm font-bold text-[var(--text-primary)]">
                 {displayedMeta.icon} {displayedMeta.roleLabel} — {displayedMeta.weaponLabel}
               </div>
+              {displayedArmorIncompat && (
+                <span className="px-2 py-0.5 rounded bg-amber-950/90 border border-amber-500/70 text-[11px] font-bold text-amber-200">
+                  ⚙ {displayedArmorIncompat}
+                </span>
+              )}
               {!displayedUnlocked ? (
                 <span className="text-[11px] px-2 py-0.5 rounded bg-amber-950 border border-amber-500/80 text-amber-200 font-semibold">
                   🔒 Rôle verrouillé

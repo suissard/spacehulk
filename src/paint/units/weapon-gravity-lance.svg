@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="weapon-gravity-lance">
+    <rect x="94" y="224" width="44" height="66" rx="8" fill="var(--couleur-arme-droite)" stroke="var(--couleur-contours)" stroke-width="2.8" />
+    <!-- Cœur de singularité -->
+    <circle cx="116" cy="264" r="13" fill="#0f172a" stroke="#c084fc" stroke-width="2.5" filter="url(#power-glow)" />
+    <circle cx="116" cy="264" r="6" fill="#e879f9" filter="url(#power-glow)" />
+    <path d="M 98 288 L 106 346 L 112 292 Z" fill="var(--couleur-arme-droite-metal)" stroke="var(--couleur-contours)" stroke-width="1.6" />
+    <path d="M 134 288 L 126 346 L 120 292 Z" fill="var(--couleur-arme-droite-metal)" stroke="var(--couleur-contours)" stroke-width="1.6" />
+    <circle cx="116" cy="336" r="6" fill="#a855f7" filter="url(#power-glow)" />
+  </g>
+</svg>

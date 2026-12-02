@@ -125,13 +125,13 @@ describe('layered unit composition & per-angle cache keys', () => {
   });
 
   it('computes rigid anchor alignment transforms without deforming the body', () => {
-    const heavyRig = BODY_CATALOG.exo_rig_heavy;
+    const mediumRig = BODY_CATALOG.armor_medium;
     const riveter = EQUIPMENT_CATALOG.heavy_riveter;
-    const identity = computeAnchoredLayerTransform(heavyRig.anchors.right, riveter.anchorPoint);
+    const identity = computeAnchoredLayerTransform(mediumRig.anchors.right, riveter.anchorPoint);
     expect(identity.isIdentity).toBe(true);
     expect(identity.svgTransformAttr).toBeNull();
 
-    // Monter heavy_riveter (ancré sur exo_rig_heavy) sur salvager_scout translate vers la main du scout
+    // Monter heavy_riveter (ancré sur armor_medium) sur salvager_scout translate vers la main du scout
     const scout = BODY_CATALOG.salvager_scout;
     const shifted = computeAnchoredLayerTransform(scout.anchors.right, riveter.anchorPoint);
     expect(shifted.isIdentity).toBe(false);
@@ -261,22 +261,22 @@ describe('layered unit composition & per-angle cache keys', () => {
     }> = [
       {
         presetId: 'salvager_foreman',
-        bodyMarker: 'id="salvager"',
-        equipmentMarkers: ['id="arme-droite"', 'id="arme-gauche"', 'id="role-foreman"'],
+        bodyMarker: 'id="salvager-armor-heavy"',
+        equipmentMarkers: ['id="weapon-riveter"', 'id="left-plasma-cutter"', 'id="overlay-foreman"'],
       },
       {
         presetId: 'scout_recon',
-        bodyMarker: 'id="scout-body"',
+        bodyMarker: 'id="salvager-armor-light"',
         equipmentMarkers: ['id="arme-droite"', 'id="arme-gauche"'],
       },
       {
         presetId: 'spored',
-        bodyMarker: 'id="spored"',
+        bodyMarker: 'id="spored-unit"',
         equipmentMarkers: [],
       },
       {
         presetId: 'mycelium_mother',
-        bodyMarker: 'id="mycelium-mother-body"',
+        bodyMarker: 'id="mycelium-mother-unit"',
         equipmentMarkers: ['id="arme-droite"', 'id="arme-gauche"'],
       },
     ];
@@ -326,21 +326,21 @@ describe('layered unit composition & per-angle cache keys', () => {
           right: {
             ...baseComp.equipment.right,
             svgAsset:
-              '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><defs><linearGradient id="ombrage-dome" /></defs><g id="geo-casque"><rect x="10" y="10" width="20" height="20" fill="url(#ombrage-dome)" /></g></svg>',
+              '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><defs><linearGradient id="shade-dome" /></defs><g id="casque"><rect x="10" y="10" width="20" height="20" fill="url(#shade-dome)" /></g></svg>',
           },
           left: {
             ...baseComp.equipment.left,
             svgAsset:
-              '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><g id="geo-casque"><circle cx="20" cy="20" r="10" /></g></svg>',
+              '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><g id="casque"><circle cx="20" cy="20" r="10" /></g></svg>',
           },
         },
       };
       const assembled = composeUnitSvg(collidingComp, DEFAULT_SALVAGE_PALETTE);
       const ids = Array.from(assembled.matchAll(/\bid="([^"]+)"/g), (m) => m[1]);
       expect(new Set(ids).size).toBe(ids.length);
-      expect(assembled).toContain('id="slot-right-geo-casque"');
-      expect(assembled).toContain('id="slot-left-geo-casque"');
-      expect(assembled).toContain('fill="url(#slot-right-ombrage-dome)"');
+      expect(assembled).toContain('id="slot-right-casque"');
+      expect(assembled).toContain('id="slot-left-casque"');
+      expect(assembled).toContain('fill="url(#slot-right-shade-dome)"');
     }
   });
 

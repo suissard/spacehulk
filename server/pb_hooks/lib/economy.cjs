@@ -36,36 +36,51 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 // src/economy/rules.ts
 var rules_exports = {};
 __export(rules_exports, {
+  ARMOR_KIT_CATALOG: () => ARMOR_KIT_CATALOG,
+  ARMOR_LIMITS: () => ARMOR_LIMITS,
   BOOSTERS: () => BOOSTERS,
   ECONOMY_LIMITS: () => ECONOMY_LIMITS,
   KIT_CATALOG: () => KIT_CATALOG,
   KIT_LIMITS: () => KIT_LIMITS,
   STANDARD_ISSUE_LOADOUTS: () => STANDARD_ISSUE_LOADOUTS,
+  applyArmorBudget: () => applyArmorBudget,
   applyKitBudget: () => applyKitBudget,
+  armorCount: () => armorCount,
+  armorStockToStorageEntries: () => armorStockToStorageEntries,
+  armorsValue: () => armorsValue,
   boosterWeights: () => boosterWeights,
   checkMissionEligibility: () => checkMissionEligibility,
   computeLegacyImport: () => computeLegacyImport,
   computeServerReward: () => computeServerReward,
+  depositArmors: () => depositArmors,
   depositKits: () => depositKits,
+  evaluateArmorPurchase: () => evaluateArmorPurchase,
   evaluateKitPurchase: () => evaluateKitPurchase,
   evaluateLegacyImportAvailability: () => evaluateLegacyImportAvailability,
   evaluatePurchase: () => evaluatePurchase,
+  getArmorKitDef: () => getArmorKitDef,
   getBoosterById: () => getBoosterById,
   getKitDef: () => getKitDef,
+  isConsumableArmor: () => isConsumableArmor,
   isConsumableKit: () => isConsumableKit,
   isRoleUnlockedForKits: () => isRoleUnlockedForKits,
   kitCount: () => kitCount,
   kitsValue: () => kitsValue,
   minRunDurationMs: () => minRunDurationMs,
+  missingArmors: () => missingArmors,
   missingKits: () => missingKits,
   missionOutcomeBounds: () => missionOutcomeBounds,
   parseMissionKey: () => parseMissionKey,
   progressionFromKeys: () => progressionFromKeys,
   rollBooster: () => rollBooster,
+  sanitizeArmorList: () => sanitizeArmorList,
+  sanitizeArmorStock: () => sanitizeArmorStock,
   sanitizeKitList: () => sanitizeKitList,
   sanitizeKitStock: () => sanitizeKitStock,
   sanitizeOutcome: () => sanitizeOutcome,
+  settleArmors: () => settleArmors,
   settleKits: () => settleKits,
+  withdrawArmors: () => withdrawArmors,
   withdrawKits: () => withdrawKits
 });
 module.exports = __toCommonJS(rules_exports);
@@ -772,6 +787,213 @@ function kitsValue(list) {
   return list.reduce((sum, id) => {
     var _a, _b;
     return sum + ((_b = (_a = getKitDef(id)) == null ? void 0 : _a.price) != null ? _b : 0);
+  }, 0);
+}
+
+// src/economy/armors.ts
+var ARMOR_LIMITS = {
+  /** Stock maximal par catégorie d'armure. */
+  maxStockPerArmor: 10,
+  /** Quantité maximale par achat. */
+  maxPerPurchase: 5,
+  /** Taille maximale d'équipe déployée. */
+  maxDeployed: 5
+};
+var ARMOR_KIT_CATALOG = [
+  {
+    armorId: "LIGHT",
+    storageKey: "armor:LIGHT",
+    name: "Combinaison \xAB P\xE9trel \xBB (L\xE9g\xE8re)",
+    price: 15,
+    requiredLevels: 0
+  },
+  {
+    armorId: "HEAVY",
+    storageKey: "armor:HEAVY",
+    name: "Exosquelette \xAB Cargo MK-IV \xBB (Lourde)",
+    price: 25,
+    requiredLevels: 0
+  },
+  {
+    armorId: "SUPER_HEAVY",
+    storageKey: "armor:SUPER_HEAVY",
+    name: "Ch\xE2ssis \xAB Colosse \xBB (Super-Lourde)",
+    price: 40,
+    requiredLevels: 2
+  }
+];
+var ARMOR_KIT_BY_ID = new Map(
+  ARMOR_KIT_CATALOG.map((a) => [a.armorId, a])
+);
+var ARMOR_KIT_BY_STORAGE_KEY = new Map(
+  ARMOR_KIT_CATALOG.map((a) => [a.storageKey, a])
+);
+function getArmorKitDef(id) {
+  var _a, _b;
+  if (typeof id !== "string") return null;
+  return (_b = (_a = ARMOR_KIT_BY_ID.get(id)) != null ? _a : ARMOR_KIT_BY_STORAGE_KEY.get(id)) != null ? _b : null;
+}
+function isConsumableArmor(id) {
+  return getArmorKitDef(id) !== null;
+}
+function armorCount(stock, id) {
+  const n = stock == null ? void 0 : stock[id];
+  return typeof n === "number" && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+function sanitizeArmorStock(raw) {
+  const out = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  const o = raw;
+  for (const def of ARMOR_KIT_CATALOG) {
+    const direct = o[def.armorId];
+    const prefixed = o[def.storageKey];
+    const n = typeof direct === "number" ? direct : prefixed;
+    if (typeof n === "number" && Number.isFinite(n) && n > 0) {
+      out[def.armorId] = Math.floor(n);
+    }
+  }
+  return out;
+}
+function armorStockToStorageEntries(stock) {
+  const out = {};
+  for (const def of ARMOR_KIT_CATALOG) {
+    const n = armorCount(stock, def.armorId);
+    if (n > 0) out[def.storageKey] = n;
+  }
+  return out;
+}
+function sanitizeArmorList(raw, max = ARMOR_LIMITS.maxDeployed) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const id of raw) {
+    if (out.length >= max) break;
+    const def = getArmorKitDef(id);
+    if (def) out.push(def.armorId);
+  }
+  return out;
+}
+function countArmorList(list) {
+  var _a;
+  const counts = /* @__PURE__ */ new Map();
+  for (const id of list) counts.set(id, ((_a = counts.get(id)) != null ? _a : 0) + 1);
+  return counts;
+}
+function missingArmors(stock, list) {
+  const missing = [];
+  for (const [id, need] of countArmorList(list)) {
+    const lack = need - armorCount(stock, id);
+    for (let i = 0; i < lack; i += 1) missing.push(id);
+  }
+  return missing;
+}
+function withdrawArmors(stock, list) {
+  const next = __spreadValues({}, sanitizeArmorStock(stock));
+  for (const [id, n] of countArmorList(list)) {
+    next[id] = Math.max(0, armorCount(next, id) - n);
+  }
+  return sanitizeArmorStock(next);
+}
+function depositArmors(stock, list) {
+  const next = __spreadValues({}, sanitizeArmorStock(stock));
+  for (const [id, n] of countArmorList(list)) {
+    next[id] = armorCount(next, id) + n;
+  }
+  return sanitizeArmorStock(next);
+}
+function settleArmors(deployedRaw, survivorsRaw, salvagersAlive) {
+  var _a;
+  const deployed = sanitizeArmorList(deployedRaw);
+  const survivors = sanitizeArmorList(survivorsRaw);
+  const available = countArmorList(deployed);
+  const cap = Math.max(0, Math.floor(Number.isFinite(salvagersAlive) ? salvagersAlive : 0));
+  const returned = [];
+  for (const id of survivors) {
+    if (returned.length >= cap) break;
+    const left = (_a = available.get(id)) != null ? _a : 0;
+    if (left <= 0) continue;
+    available.set(id, left - 1);
+    returned.push(id);
+  }
+  const lost = [];
+  for (const [id, n] of available) {
+    for (let i = 0; i < n; i += 1) lost.push(id);
+  }
+  return { returned, lost };
+}
+function evaluateArmorPurchase(armorId, quantityRaw, balance, stock, completedLevels) {
+  const armor = getArmorKitDef(armorId);
+  const fail = (errorCode, message, quantity2 = 0) => ({
+    ok: false,
+    armor,
+    quantity: quantity2,
+    price: 0,
+    errorCode,
+    message
+  });
+  if (!armor) return fail("UNKNOWN_ARMOR", "Armure inconnue.");
+  const quantity = typeof quantityRaw === "number" ? quantityRaw : Number.NaN;
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > ARMOR_LIMITS.maxPerPurchase) {
+    return fail("INVALID_QUANTITY", `Quantit\xE9 invalide (1 \xE0 ${ARMOR_LIMITS.maxPerPurchase}).`);
+  }
+  if (completedLevels < armor.requiredLevels) {
+    return fail(
+      "LEVEL_LOCKED",
+      `Pr\xE9requis : ${armor.requiredLevels} contrat${armor.requiredLevels > 1 ? "s" : ""} rempli${armor.requiredLevels > 1 ? "s" : ""} (${completedLevels}/${armor.requiredLevels}).`,
+      quantity
+    );
+  }
+  const owned = armorCount(stock, armor.armorId);
+  if (owned + quantity > ARMOR_LIMITS.maxStockPerArmor) {
+    return fail(
+      "STOCK_FULL",
+      `Stock plein : ${owned}/${ARMOR_LIMITS.maxStockPerArmor} ${armor.name}.`,
+      quantity
+    );
+  }
+  const price = armor.price * quantity;
+  if (balance < price) {
+    return fail(
+      "INSUFFICIENT_FUNDS",
+      `Solde insuffisant : il manque ${price - balance} \xA4 (${balance}/${price}).`,
+      quantity
+    );
+  }
+  return {
+    ok: true,
+    armor,
+    quantity,
+    price,
+    message: `${quantity} \xD7 ${armor.name} ajout\xE9${quantity > 1 ? "s" : ""} \xE0 l\u2019armurerie pour ${price} \xA4.`
+  };
+}
+function applyArmorBudget(desired, activeCodes, stock, lent = {}) {
+  var _a;
+  const remStock = __spreadValues({}, sanitizeArmorStock(stock));
+  const remLent = __spreadValues({}, sanitizeArmorStock(lent));
+  const map = __spreadValues({}, desired);
+  const deployed = [];
+  const lentCodes = [];
+  const downgradedCodes = [];
+  for (const code of activeCodes) {
+    const id = (_a = desired[code]) != null ? _a : "MEDIUM";
+    if (!isConsumableArmor(id)) continue;
+    if (armorCount(remLent, id) > 0) {
+      remLent[id] = armorCount(remLent, id) - 1;
+      lentCodes.push(code);
+    } else if (armorCount(remStock, id) > 0) {
+      remStock[id] = armorCount(remStock, id) - 1;
+      deployed.push(id);
+    } else {
+      map[code] = "MEDIUM";
+      downgradedCodes.push(code);
+    }
+  }
+  return { map, deployed, lentCodes, downgradedCodes };
+}
+function armorsValue(list) {
+  return list.reduce((sum, id) => {
+    var _a, _b;
+    return sum + ((_b = (_a = getArmorKitDef(id)) == null ? void 0 : _a.price) != null ? _b : 0);
   }, 0);
 }
 

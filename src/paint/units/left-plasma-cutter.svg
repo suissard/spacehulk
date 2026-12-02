@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="left-plasma-cutter">
+    <rect x="270" y="236" width="28" height="32" rx="6" fill="var(--couleur-arme-gauche)" stroke="var(--couleur-contours)" stroke-width="2.2" />
+    <path d="M 278 266 L 290 266 L 287 338 L 281 338 Z" fill="var(--couleur-arme-gauche-energie)" stroke="#0e7490" stroke-width="1.6" filter="url(#power-glow)" />
+    <line x1="284" y1="272" x2="284" y2="332" stroke="#ecfeff" stroke-width="2.2" />
+  </g>
+</svg>

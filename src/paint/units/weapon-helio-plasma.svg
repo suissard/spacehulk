@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="weapon-helio-plasma">
+    <rect x="99" y="230" width="34" height="66" rx="7" fill="var(--couleur-arme-droite)" stroke="var(--couleur-contours)" stroke-width="2.4" />
+    <rect x="105" y="242" width="22" height="38" rx="4" fill="#f59e0b" filter="url(#power-glow)" />
+    <line x1="105" y1="252" x2="127" y2="252" stroke="#18181b" stroke-width="2.4" />
+    <line x1="105" y1="262" x2="127" y2="262" stroke="#18181b" stroke-width="2.4" />
+    <line x1="105" y1="272" x2="127" y2="272" stroke="#18181b" stroke-width="2.4" />
+    <rect x="108" y="294" width="16" height="34" rx="3" fill="var(--couleur-arme-droite-metal)" stroke="var(--couleur-contours)" stroke-width="1.8" />
+  </g>
+</svg>

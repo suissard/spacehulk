@@ -1,4 +1,9 @@
 import {
+  isLoadoutCompatibleWithArmor,
+  resolveDefaultArmorForLoadout,
+  type SquadArmorMap,
+} from './armors';
+import {
   DEFAULT_SQUAD_LOADOUT,
   LOADOUTS,
   SQUAD_SLOTS,
@@ -527,9 +532,10 @@ export function enforceMissionSquadRequirements(
  * personnalisés, le filtre des rôles débloqués, et la taille d'équipe du contrat.
  */
 export function resolveSquadTemplates(
-  mission?: Pick<MissionDef, 'winType' | 'myceliumMother' | 'squad' | 'isTutorial' | 'salvagers'>,
+  mission?: Pick<MissionDef, 'winType' | 'myceliumMother' | 'squad' | 'squadArmors' | 'isTutorial' | 'salvagers'>,
   customLoadouts?: SquadLoadoutMap | null,
   unlockedLoadouts?: ReadonlySet<LoadoutId> | readonly LoadoutId[],
+  customArmors?: SquadArmorMap | null,
 ): SalvagerTemplate[] {
   const slotLimit =
     mission?.salvagers && mission.salvagers.length > 0 && mission.salvagers.length < SQUAD_SLOTS.length
@@ -537,18 +543,30 @@ export function resolveSquadTemplates(
       : SQUAD_SLOTS.length;
   const activeSlots = SQUAD_SLOTS.slice(0, slotLimit);
 
+  const pickArmor = (code: string, loadoutId: LoadoutId) => {
+    const chosen = customArmors?.[code] ?? mission?.squadArmors?.[code];
+    if (chosen && isLoadoutCompatibleWithArmor(loadoutId, chosen)) {
+      return chosen;
+    }
+    return resolveDefaultArmorForLoadout(loadoutId);
+  };
+
   if (mission?.isTutorial) {
     const tutoMap = getEffectiveLoadoutMap(mission, null);
-    return activeSlots.map((slot) => buildSalvagerTemplate(slot, tutoMap[slot.code]));
+    return activeSlots.map((slot) =>
+      buildSalvagerTemplate(slot, tutoMap[slot.code], pickArmor(slot.code, tutoMap[slot.code])),
+    );
   }
 
-  if (!customLoadouts && !unlockedLoadouts) {
+  if (!customLoadouts && !unlockedLoadouts && !customArmors) {
     return getSquadTemplates(mission).slice(0, slotLimit);
   }
   const resolved = mission
     ? enforceMissionSquadRequirements(customLoadouts, mission, unlockedLoadouts)
     : getEffectiveLoadoutMap(mission, customLoadouts, unlockedLoadouts);
-  return activeSlots.map((slot) => buildSalvagerTemplate(slot, resolved[slot.code]));
+  return activeSlots.map((slot) =>
+    buildSalvagerTemplate(slot, resolved[slot.code], pickArmor(slot.code, resolved[slot.code])),
+  );
 }
 
 function pickRandomIndex(length: number, rng: () => number): number {

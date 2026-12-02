@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="backpack-torch">
+    <rect x="150" y="90" width="32" height="48" rx="12" fill="#ea580c" stroke="var(--couleur-contours)" stroke-width="2.2" />
+    <rect x="218" y="90" width="32" height="48" rx="12" fill="#ea580c" stroke="var(--couleur-contours)" stroke-width="2.2" />
+    <rect x="156" y="102" width="20" height="8" rx="2" fill="url(#rayures-danger)" />
+    <rect x="224" y="102" width="20" height="8" rx="2" fill="url(#rayures-danger)" />
+  </g>
+</svg>

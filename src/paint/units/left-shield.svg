@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="left-shield">
+    <path d="M 256 244 L 318 244 L 324 316 C 324 326, 250 326, 250 316 Z" fill="var(--couleur-arme-gauche)" stroke="var(--couleur-contours)" stroke-width="2.8" />
+    <rect x="260" y="254" width="54" height="12" rx="2" fill="url(#rayures-danger)" stroke="#090d16" stroke-width="1.2" />
+    <rect x="274" y="276" width="26" height="32" rx="4" fill="url(#metal-acier)" stroke="#090d16" stroke-width="1.6" />
+    <circle cx="264" cy="306" r="3" fill="var(--couleur-ornements)" />
+    <circle cx="310" cy="306" r="3" fill="var(--couleur-ornements)" />
+  </g>
+</svg>

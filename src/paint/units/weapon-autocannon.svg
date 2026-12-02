@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="weapon-autocannon">
+    <rect x="98" y="226" width="36" height="58" rx="6" fill="var(--couleur-arme-droite)" stroke="var(--couleur-contours)" stroke-width="2.5" />
+    <circle cx="96" cy="256" r="14" fill="#334155" stroke="var(--couleur-contours)" stroke-width="2" />
+    <circle cx="96" cy="256" r="6" fill="var(--couleur-ornements)" />
+    <!-- 3 canons rotatifs -->
+    <rect x="103" y="280" width="7" height="62" rx="2" fill="var(--couleur-arme-droite-metal)" stroke="var(--couleur-contours)" stroke-width="1.5" />
+    <rect x="112.5" y="280" width="7" height="66" rx="2" fill="var(--couleur-arme-droite-metal)" stroke="var(--couleur-contours)" stroke-width="1.5" />
+    <rect x="122" y="280" width="7" height="62" rx="2" fill="var(--couleur-arme-droite-metal)" stroke="var(--couleur-contours)" stroke-width="1.5" />
+    <rect x="101" y="320" width="30" height="8" rx="2" fill="#1e293b" stroke="var(--couleur-contours)" stroke-width="1.4" />
+  </g>
+</svg>

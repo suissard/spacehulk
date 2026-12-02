@@ -1,319 +1,73 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 400 400" width="400" height="400">
-  <!-- =====================================================================
-       PALETTE DE COULEURS PERSONNALISABLE (Contamination fongique — Terra Nullius 2300)
-       Modifiez simplement les codes hexadécimaux ci-dessous pour changer
-       de souche mycélienne tout en conservant
-       les reliefs organiques, ombres et tissus sporulés.
-       ===================================================================== -->
-  <style><![CDATA[
-    svg {
-      /* --- CORPS & CARAPACE --- */
-      --couleur-peau: #3f6212;                     /* Tissus infectés (flancs, muscles) */
-      --couleur-carapace: #1a2e05;                 /* Croûtes mycéliennes dorsales */
-      --couleur-tete: #365314;                     /* Crâne allongé & crêtes cérébrales */
-
-      /* --- BRAS SUPÉRIEURS & GRIFFES TRANCHANTES (Paire principale) --- */
-      --couleur-bras-sup-droit: #4d7c0f;           /* Gauche à l'écran */
-      --couleur-bras-sup-gauche: #4d7c0f;          /* Droite à l'écran */
-      --couleur-griffes-sup-droite: #84cc16;       /* Serres perforantes droites */
-      --couleur-griffes-sup-gauche: #84cc16;       /* Serres perforantes gauches */
-
-      /* --- BRAS INFÉRIEURS & GRIFFES SECONDAIRES (Paire ventrale) --- */
-      --couleur-bras-inf-droit: #3f6212;           /* Gauche à l'écran */
-      --couleur-bras-inf-gauche: #3f6212;          /* Droite à l'écran */
-      --couleur-griffes-inf-droite: #65a30d;       /* Griffes secondaires droites */
-      --couleur-griffes-inf-gauche: #65a30d;       /* Griffes secondaires gauches */
-
-      /* --- JAMBES POSTÉRIEURES ACCROUPIES --- */
-      --couleur-jambe-droite: #365314;             /* Gauche à l'écran */
-      --couleur-jambe-gauche: #365314;             /* Droite à l'écran */
-
-      /* --- YEUX, GUEULE & DÉTAILS BIOMORPHIQUES --- */
-      --couleur-yeux: #bef264;                     /* 4 yeux prédateurs */
-      --couleur-yeux-reflet: #ecfccb;
-      --couleur-details-organiques: #a3e635;       /* Évents, langue & stries musculaires */
-      --couleur-contours: #071102;
-    }
-  ]]></style>
-
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
   <defs>
-    <!-- Ombre portée globale pour détacher le pion du plateau -->
-    <filter id="token-shadow" x="-20%" y="-20%" width="140%" height="140%">
-      <feDropShadow dx="0" dy="8" stdDeviation="7" flood-color="#040a02" flood-opacity="0.70" />
+    <filter id="spored-shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="8" stdDeviation="7" flood-color="#040a02" flood-opacity="0.72" />
     </filter>
-
-    <!-- Lueur hypnotique des 4 yeux -->
-    <filter id="eye-glow" x="-60%" y="-60%" width="220%" height="220%">
-      <feGaussianBlur stdDeviation="2" result="blur" />
+    <filter id="spore-glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="4" result="blur" />
       <feMerge>
         <feMergeNode in="blur" />
         <feMergeNode in="SourceGraphic" />
       </feMerge>
     </filter>
-
-    <!-- Calques d'éclairage et d'ombrage neutres adaptatifs -->
-    <radialGradient id="ombrage-dome" cx="44%" cy="34%" r="66%">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.28" />
-      <stop offset="45%" stop-color="#ffffff" stop-opacity="0" />
-      <stop offset="85%" stop-color="#000000" stop-opacity="0.36" />
-      <stop offset="100%" stop-color="#000000" stop-opacity="0.60" />
+    <radialGradient id="chitin-grad" cx="44%" cy="34%" r="65%">
+      <stop offset="0%" stop-color="#4d7c0f" />
+      <stop offset="55%" stop-color="#365314" />
+      <stop offset="100%" stop-color="#1a2e05" />
     </radialGradient>
-
-    <linearGradient id="ombrage-vertical" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#000000" stop-opacity="0.40" />
-      <stop offset="38%" stop-color="#ffffff" stop-opacity="0.20" />
-      <stop offset="78%" stop-color="#000000" stop-opacity="0.18" />
-      <stop offset="100%" stop-color="#000000" stop-opacity="0.52" />
+    <radialGradient id="pod-glow" cx="40%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#ecfccb" />
+      <stop offset="45%" stop-color="#a3e635" />
+      <stop offset="100%" stop-color="#4d7c0f" />
+    </radialGradient>
+    <linearGradient id="claw-bone" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#3f6212" />
+      <stop offset="50%" stop-color="#d9f99d" />
+      <stop offset="100%" stop-color="#fefce8" />
     </linearGradient>
-
-    <linearGradient id="ombrage-griffe" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#000000" stop-opacity="0.35" />
-      <stop offset="45%" stop-color="#ffffff" stop-opacity="0.28" />
-      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.45" />
-    </linearGradient>
-
-    <!-- Géométries réutilisables -->
-    <!-- Jambes accroupies -->
-    <path id="geo-jambe-droite" d="M 162 172 C 134 180, 118 196, 122 214 C 125 228, 134 242, 144 252 L 158 244 C 150 232, 146 220, 148 210 C 152 200, 166 195, 178 192 Z" />
-    <path id="geo-jambe-gauche" d="M 238 172 C 266 180, 282 196, 278 214 C 275 228, 266 242, 256 252 L 242 244 C 250 232, 254 220, 252 210 C 248 200, 234 195, 222 192 Z" />
-
-    <!-- Thorax / Peau sous la carapace -->
-    <path id="geo-tronc" d="M 200 106 C 224 114, 256 138, 262 172 C 266 194, 254 218, 234 226 L 166 226 C 146 218, 134 194, 138 172 C 144 138, 176 114, 200 106 Z" />
-
-    <!-- Bras inférieurs (paire ventrale) -->
-    <path id="geo-bras-inf-droit" d="M 156 206 C 138 220, 130 240, 136 258 C 140 270, 150 280, 160 286 L 170 276 C 162 268, 156 258, 156 248 C 156 238, 164 228, 174 220 Z" />
-    <path id="geo-bras-inf-gauche" d="M 244 206 C 262 220, 270 240, 264 258 C 260 270, 250 280, 240 286 L 230 276 C 238 268, 244 258, 244 248 C 244 238, 236 228, 226 220 Z" />
-
-    <!-- Bras supérieurs (paire principale) -->
-    <path id="geo-bras-sup-droit" d="M 148 160 C 114 164, 86 182, 82 206 C 78 228, 88 254, 102 276 L 122 266 C 112 248, 108 228, 112 212 C 116 198, 134 190, 154 188 Z" />
-    <path id="geo-bras-sup-gauche" d="M 252 160 C 286 164, 314 182, 318 206 C 322 228, 312 254, 298 276 L 278 266 C 288 248, 292 228, 288 212 C 284 198, 266 190, 246 188 Z" />
-
-    <!-- Plaques de la carapace dorsale segmentée (de l'arrière vers l'avant) -->
-    <path id="geo-carapace-1" d="M 200 102 C 214 108, 226 120, 228 134 C 212 129, 188 129, 172 134 C 174 120, 186 108, 200 102 Z" />
-    <path id="geo-carapace-2" d="M 200 120 C 224 124, 244 136, 248 152 C 224 145, 176 145, 152 152 C 156 136, 176 124, 200 120 Z" />
-    <path id="geo-carapace-3" d="M 200 138 C 232 142, 256 156, 260 174 C 230 165, 170 165, 140 174 C 144 156, 168 142, 200 138 Z" />
-    <path id="geo-carapace-4" d="M 200 158 C 234 162, 256 178, 256 196 C 226 186, 174 186, 144 196 C 144 178, 166 162, 200 158 Z" />
-    <path id="geo-carapace-5" d="M 200 178 C 228 182, 246 196, 244 214 C 220 205, 180 205, 156 214 C 154 196, 172 182, 200 178 Z" />
-
-    <!-- Crâne allongé du Sporulé -->
-    <path id="geo-tete" d="M 176 208 C 174 226, 180 248, 191 262 C 196 268, 204 268, 209 262 C 220 248, 226 226, 224 208 C 210 203, 190 203, 176 208 Z" />
   </defs>
 
-  <!-- =====================================================================
-       FIGURINE COMPLÈTE (Orientée vers le bas / Sud)
-       ===================================================================== -->
-  <g id="spored" filter="url(#token-shadow)">
+  <g id="spored-unit" filter="url(#spored-shadow)">
+    <!-- Membres postérieurs griffus -->
+    <path d="M 152 216 Q 124 252 138 290 L 154 274 Q 148 248 168 226 Z" fill="#1a2e05" stroke="#090f03" stroke-width="2.2" />
+    <path d="M 248 216 Q 276 252 262 290 L 246 274 Q 252 248 232 226 Z" fill="#1a2e05" stroke="#090f03" stroke-width="2.2" />
 
-    <!-- 1. JAMBE DROITE (Gauche à l'écran) -->
-    <g id="jambe-droite">
-      <use href="#geo-jambe-droite" xlink:href="#geo-jambe-droite" fill="var(--couleur-jambe-droite)" stroke="var(--couleur-contours)" stroke-width="2.2" stroke-linejoin="round" />
-      <use href="#geo-jambe-droite" xlink:href="#geo-jambe-droite" fill="url(#ombrage-dome)" />
-      <!-- Stries musculaires & plaque de genou -->
-      <path d="M 134 194 Q 144 202 138 214" fill="none" stroke="var(--couleur-contours)" stroke-width="1.5" opacity="0.6" />
-      <path d="M 132 224 L 146 220" stroke="var(--couleur-contours)" stroke-width="1.4" opacity="0.6" />
-      <!-- Griffes de pied -->
-      <path d="M 144 251 L 136 264 L 149 254 Z" fill="var(--couleur-griffes-inf-droite)" stroke="var(--couleur-contours)" stroke-width="1.3" />
-      <path d="M 150 250 L 147 266 L 155 251 Z" fill="var(--couleur-griffes-inf-droite)" stroke="var(--couleur-contours)" stroke-width="1.3" />
-      <path d="M 156 247 L 158 262 L 160 246 Z" fill="var(--couleur-griffes-inf-droite)" stroke="var(--couleur-contours)" stroke-width="1.3" />
+    <!-- Bras & griffes mycéliennes tendues vers l'avant (Sud) -->
+    <g id="bras-droit">
+      <path d="M 142 174 C 102 184, 86 226, 98 274 L 122 268 C 114 234, 126 206, 152 198 Z" fill="url(#chitin-grad)" stroke="#090f03" stroke-width="2.5" />
+      <!-- Trois griffes acérées -->
+      <path d="M 98 270 L 84 328 L 106 292 Z" fill="url(#claw-bone)" stroke="#090f03" stroke-width="1.8" />
+      <path d="M 110 274 L 108 340 L 122 288 Z" fill="url(#claw-bone)" stroke="#090f03" stroke-width="1.8" />
+      <path d="M 122 268 L 136 322 L 132 276 Z" fill="url(#claw-bone)" stroke="#090f03" stroke-width="1.8" />
+    </g>
+    <g id="bras-gauche">
+      <path d="M 258 174 C 298 184, 314 226, 302 274 L 278 268 C 286 234, 274 206, 248 198 Z" fill="url(#chitin-grad)" stroke="#090f03" stroke-width="2.5" />
+      <path d="M 302 270 L 316 328 L 294 292 Z" fill="url(#claw-bone)" stroke="#090f03" stroke-width="1.8" />
+      <path d="M 290 274 L 292 340 L 278 288 Z" fill="url(#claw-bone)" stroke="#090f03" stroke-width="1.8" />
+      <path d="M 278 268 L 264 322 L 268 276 Z" fill="url(#claw-bone)" stroke="#090f03" stroke-width="1.8" />
     </g>
 
-    <!-- 2. JAMBE GAUCHE (Droite à l'écran) -->
-    <g id="jambe-gauche">
-      <use href="#geo-jambe-gauche" xlink:href="#geo-jambe-gauche" fill="var(--couleur-jambe-gauche)" stroke="var(--couleur-contours)" stroke-width="2.2" stroke-linejoin="round" />
-      <use href="#geo-jambe-gauche" xlink:href="#geo-jambe-gauche" fill="url(#ombrage-dome)" />
-      <!-- Stries musculaires & plaque de genou -->
-      <path d="M 266 194 Q 256 202 262 214" fill="none" stroke="var(--couleur-contours)" stroke-width="1.5" opacity="0.6" />
-      <path d="M 268 224 L 254 220" stroke="var(--couleur-contours)" stroke-width="1.4" opacity="0.6" />
-      <!-- Griffes de pied -->
-      <path d="M 256 251 L 264 264 L 251 254 Z" fill="var(--couleur-griffes-inf-gauche)" stroke="var(--couleur-contours)" stroke-width="1.3" />
-      <path d="M 250 250 L 253 266 L 245 251 Z" fill="var(--couleur-griffes-inf-gauche)" stroke="var(--couleur-contours)" stroke-width="1.3" />
-      <path d="M 244 247 L 242 262 L 240 246 Z" fill="var(--couleur-griffes-inf-gauche)" stroke="var(--couleur-contours)" stroke-width="1.3" />
-    </g>
+    <!-- Vrilles dorsales et épines fongiques -->
+    <path d="M 156 142 Q 112 120 78 134 Q 118 148 148 164 Z" fill="#365314" stroke="#090f03" stroke-width="2" />
+    <path d="M 244 142 Q 288 120 322 134 Q 282 148 252 164 Z" fill="#365314" stroke="#090f03" stroke-width="2" />
 
-    <!-- 3. BRAS INFÉRIEUR DROIT & GRIFFES SECONDAIRES (Gauche à l'écran) -->
-    <g id="bras-inferieur-droit">
-      <use href="#geo-bras-inf-droit" xlink:href="#geo-bras-inf-droit" fill="var(--couleur-bras-inf-droit)" stroke="var(--couleur-contours)" stroke-width="2" stroke-linejoin="round" />
-      <use href="#geo-bras-inf-droit" xlink:href="#geo-bras-inf-droit" fill="url(#ombrage-vertical)" />
-      <!-- Stries fongiques -->
-      <path d="M 140 246 L 154 244 M 143 260 L 157 256" stroke="var(--couleur-contours)" stroke-width="1.4" opacity="0.65" />
+    <!-- Carapace dorsale voûtée (vestige de combinaison éclaté par le mycélium) -->
+    <path d="M 144 152 C 144 108, 256 108, 256 152 L 246 226 C 232 248, 168 248, 154 226 Z" fill="url(#chitin-grad)" stroke="#090f03" stroke-width="3" />
+    <!-- Crête vertébrale fongique -->
+    <path d="M 192 114 L 200 100 L 208 114 L 206 204 L 194 204 Z" fill="#1a2e05" stroke="#090f03" stroke-width="2" />
+    <!-- Sacs à spores bioluminescents asymétriques -->
+    <circle cx="170" cy="148" r="14" fill="url(#pod-glow)" stroke="#1a2e05" stroke-width="2" filter="url(#spore-glow)" />
+    <circle cx="228" cy="144" r="17" fill="url(#pod-glow)" stroke="#1a2e05" stroke-width="2" filter="url(#spore-glow)" />
+    <circle cx="182" cy="182" r="10" fill="url(#pod-glow)" stroke="#1a2e05" stroke-width="1.8" />
+    <circle cx="218" cy="186" r="12" fill="url(#pod-glow)" stroke="#1a2e05" stroke-width="1.8" />
 
-      <g id="griffes-inferieures-droite" stroke="var(--couleur-contours)" stroke-width="1.6" stroke-linejoin="round">
-        <!-- 3 serres secondaires -->
-        <path d="M 159 283 C 156 294, 160 304, 168 310 C 165 300, 164 292, 164 282 Z" fill="var(--couleur-griffes-inf-droite)" />
-        <path d="M 164 280 C 165 292, 171 302, 180 306 C 175 297, 171 289, 168 278 Z" fill="var(--couleur-griffes-inf-droite)" />
-        <path d="M 168 276 C 173 285, 180 292, 188 294 C 181 287, 175 281, 170 274 Z" fill="var(--couleur-griffes-inf-droite)" />
-      </g>
-    </g>
-
-    <!-- 4. BRAS INFÉRIEUR GAUCHE & GRIFFES SECONDAIRES (Droite à l'écran) -->
-    <g id="bras-inferieur-gauche">
-      <use href="#geo-bras-inf-gauche" xlink:href="#geo-bras-inf-gauche" fill="var(--couleur-bras-inf-gauche)" stroke="var(--couleur-contours)" stroke-width="2" stroke-linejoin="round" />
-      <use href="#geo-bras-inf-gauche" xlink:href="#geo-bras-inf-gauche" fill="url(#ombrage-vertical)" />
-      <!-- Stries fongiques -->
-      <path d="M 260 246 L 246 244 M 257 260 L 243 256" stroke="var(--couleur-contours)" stroke-width="1.4" opacity="0.65" />
-
-      <g id="griffes-inferieures-gauche" stroke="var(--couleur-contours)" stroke-width="1.6" stroke-linejoin="round">
-        <!-- 3 serres secondaires -->
-        <path d="M 241 283 C 244 294, 240 304, 232 310 C 235 300, 236 292, 236 282 Z" fill="var(--couleur-griffes-inf-gauche)" />
-        <path d="M 236 280 C 235 292, 229 302, 220 306 C 225 297, 229 289, 232 278 Z" fill="var(--couleur-griffes-inf-gauche)" />
-        <path d="M 232 276 C 227 285, 220 292, 212 294 C 219 287, 225 281, 230 274 Z" fill="var(--couleur-griffes-inf-gauche)" />
-      </g>
-    </g>
-
-    <!-- 5. BRAS SUPÉRIEUR DROIT & SERRES PERFORANTES (Gauche à l'écran) -->
-    <g id="bras-superieur-droit">
-      <!-- Excroissance fongique du coude -->
-      <path d="M 85 196 L 68 184 L 82 212 Z" fill="var(--couleur-carapace)" stroke="var(--couleur-contours)" stroke-width="1.8" stroke-linejoin="round" />
-      <!-- Bras musculaire -->
-      <use href="#geo-bras-sup-droit" xlink:href="#geo-bras-sup-droit" fill="var(--couleur-bras-sup-droit)" stroke="var(--couleur-contours)" stroke-width="2.4" stroke-linejoin="round" />
-      <use href="#geo-bras-sup-droit" xlink:href="#geo-bras-sup-droit" fill="url(#ombrage-dome)" />
-      <!-- Plaque d'avant-bras & stries bio-organiques -->
-      <path d="M 94 214 C 90 230, 94 248, 104 264" fill="none" stroke="var(--couleur-carapace)" stroke-width="5" stroke-linecap="round" opacity="0.75" />
-      <path d="M 96 226 L 110 222 M 99 240 L 113 236 M 103 254 L 117 250" stroke="var(--couleur-contours)" stroke-width="1.6" opacity="0.65" />
-
-      <!-- GRIFFES TRANCHANTES SUPÉRIEURES DROITES -->
-      <g id="griffes-superieures-droite" stroke="var(--couleur-contours)" stroke-width="2" stroke-linejoin="round">
-        <!-- Griffe externe -->
-        <path d="M 103 274 C 94 294, 98 316, 114 334 C 109 316, 108 296, 110 272 Z" fill="var(--couleur-griffes-sup-droite)" />
-        <!-- Griffe centrale (la plus longue) -->
-        <path d="M 109 271 C 106 296, 114 322, 134 342 C 125 320, 120 296, 116 269 Z" fill="var(--couleur-griffes-sup-droite)" />
-        <!-- Griffe interne -->
-        <path d="M 116 268 C 118 290, 128 310, 146 324 C 136 306, 128 288, 122 266 Z" fill="var(--couleur-griffes-sup-droite)" />
-        <!-- Reflets tranchants sur les lames -->
-        <path d="M 112 276 C 111 298, 118 318, 131 336" fill="none" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round" opacity="0.55" />
-        <path d="M 105 278 C 99 296, 102 314, 112 329" fill="none" stroke="#ffffff" stroke-width="1.1" stroke-linecap="round" opacity="0.45" />
-        <!-- Gaine mycélienne du poignet -->
-        <path d="M 99 272 Q 112 264 124 265 L 122 274 Q 111 273 101 279 Z" fill="var(--couleur-carapace)" />
-      </g>
-    </g>
-
-    <!-- 6. BRAS SUPÉRIEUR GAUCHE & SERRES PERFORANTES (Droite à l'écran) -->
-    <g id="bras-superieur-gauche">
-      <!-- Excroissance fongique du coude -->
-      <path d="M 315 196 L 332 184 L 318 212 Z" fill="var(--couleur-carapace)" stroke="var(--couleur-contours)" stroke-width="1.8" stroke-linejoin="round" />
-      <!-- Bras musculaire -->
-      <use href="#geo-bras-sup-gauche" xlink:href="#geo-bras-sup-gauche" fill="var(--couleur-bras-sup-gauche)" stroke="var(--couleur-contours)" stroke-width="2.4" stroke-linejoin="round" />
-      <use href="#geo-bras-sup-gauche" xlink:href="#geo-bras-sup-gauche" fill="url(#ombrage-dome)" />
-      <!-- Plaque d'avant-bras & stries bio-organiques -->
-      <path d="M 306 214 C 310 230, 306 248, 296 264" fill="none" stroke="var(--couleur-carapace)" stroke-width="5" stroke-linecap="round" opacity="0.75" />
-      <path d="M 304 226 L 290 222 M 301 240 L 287 236 M 297 254 L 283 250" stroke="var(--couleur-contours)" stroke-width="1.6" opacity="0.65" />
-
-      <!-- GRIFFES TRANCHANTES SUPÉRIEURES GAUCHES -->
-      <g id="griffes-superieures-gauche" stroke="var(--couleur-contours)" stroke-width="2" stroke-linejoin="round">
-        <!-- Griffe externe -->
-        <path d="M 297 274 C 306 294, 302 316, 286 334 C 291 316, 292 296, 290 272 Z" fill="var(--couleur-griffes-sup-gauche)" />
-        <!-- Griffe centrale (la plus longue) -->
-        <path d="M 291 271 C 294 296, 286 322, 266 342 C 275 320, 280 296, 284 269 Z" fill="var(--couleur-griffes-sup-gauche)" />
-        <!-- Griffe interne -->
-        <path d="M 284 268 C 282 290, 272 310, 254 324 C 264 306, 272 288, 278 266 Z" fill="var(--couleur-griffes-sup-gauche)" />
-        <!-- Reflets tranchants sur les lames -->
-        <path d="M 288 276 C 289 298, 282 318, 269 336" fill="none" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round" opacity="0.55" />
-        <path d="M 295 278 C 301 296, 298 314, 288 329" fill="none" stroke="#ffffff" stroke-width="1.1" stroke-linecap="round" opacity="0.45" />
-        <!-- Gaine mycélienne du poignet -->
-        <path d="M 301 272 Q 288 264 276 265 L 278 274 Q 289 273 299 279 Z" fill="var(--couleur-carapace)" />
-      </g>
-    </g>
-
-    <!-- 7. THORAX & PEAU CHITINEUSE (Flancs et musculature) -->
-    <g id="tronc">
-      <use href="#geo-tronc" xlink:href="#geo-tronc" fill="var(--couleur-peau)" stroke="var(--couleur-contours)" stroke-width="2.4" />
-      <use href="#geo-tronc" xlink:href="#geo-tronc" fill="url(#ombrage-dome)" />
-      <!-- Côtes & stries musculaires sur les flancs -->
-      <g stroke="var(--couleur-details-organiques)" stroke-width="2.2" stroke-linecap="round" opacity="0.65">
-        <path d="M 144 166 Q 154 172 158 182" fill="none" />
-        <path d="M 142 182 Q 152 188 156 198" fill="none" />
-        <path d="M 146 198 Q 154 204 158 212" fill="none" />
-        <path d="M 256 166 Q 246 172 242 182" fill="none" />
-        <path d="M 258 182 Q 248 188 244 198" fill="none" />
-        <path d="M 254 198 Q 246 204 242 212" fill="none" />
-      </g>
-    </g>
-
-    <!-- 8. TÊTE & 4 YEUX PRÉDATEURS -->
-    <g id="tete">
-      <!-- Crocs latéraux & langue/ovipositeur dépassant du museau -->
-      <g id="gueule">
-        <path d="M 193 262 L 190 272 L 197 266 Z" fill="#f8fafc" stroke="var(--couleur-contours)" stroke-width="1.2" />
-        <path d="M 207 262 L 210 272 L 203 266 Z" fill="#f8fafc" stroke="var(--couleur-contours)" stroke-width="1.2" />
-        <path d="M 198 265 L 200 278 L 202 265 Z" fill="var(--couleur-details-organiques)" stroke="var(--couleur-contours)" stroke-width="1.1" />
-      </g>
-
-      <!-- Boîte crânienne allongée -->
-      <use href="#geo-tete" xlink:href="#geo-tete" fill="var(--couleur-tete)" stroke="var(--couleur-contours)" stroke-width="2.2" />
-      <use href="#geo-tete" xlink:href="#geo-tete" fill="url(#ombrage-dome)" />
-
-      <!-- Filaments mycéliens crâniens du Sporulé -->
-      <g fill="none" stroke="var(--couleur-contours)" stroke-width="1.5" stroke-linecap="round" opacity="0.72">
-        <path d="M 200 208 L 200 256" />
-        <path d="M 191 210 C 187 220, 193 230, 190 242 C 188 248, 192 254, 195 258" />
-        <path d="M 209 210 C 213 220, 207 230, 210 242 C 212 248, 208 254, 205 258" />
-        <path d="M 183 214 C 179 224, 183 234, 183 242" />
-        <path d="M 217 214 C 221 224, 217 234, 217 242" />
-      </g>
-      <!-- Reflets sur les lobes crâniens -->
-      <path d="M 195 214 L 195 248 M 205 214 L 205 248" stroke="#ffffff" stroke-width="1.1" stroke-linecap="round" opacity="0.28" />
-
-      <!-- LES 4 YEUX PRÉDATEURS -->
-      <g id="yeux" filter="url(#eye-glow)">
-        <!-- Paire supérieure (externe) -->
-        <ellipse cx="182" cy="239" rx="4.2" ry="2.2" transform="rotate(28 182 239)" fill="var(--couleur-yeux)" />
-        <circle cx="181.5" cy="238.5" r="1.1" fill="var(--couleur-yeux-reflet)" />
-        <ellipse cx="218" cy="239" rx="4.2" ry="2.2" transform="rotate(-28 218 239)" fill="var(--couleur-yeux)" />
-        <circle cx="218.5" cy="238.5" r="1.1" fill="var(--couleur-yeux-reflet)" />
-
-        <!-- Paire inférieure (frontale) -->
-        <ellipse cx="187" cy="249" rx="3.8" ry="1.9" transform="rotate(34 187 249)" fill="var(--couleur-yeux)" />
-        <circle cx="186.5" cy="248.5" r="1" fill="var(--couleur-yeux-reflet)" />
-        <ellipse cx="213" cy="249" rx="3.8" ry="1.9" transform="rotate(-34 213 249)" fill="var(--couleur-yeux)" />
-        <circle cx="213.5" cy="248.5" r="1" fill="var(--couleur-yeux-reflet)" />
-      </g>
-    </g>
-
-    <!-- 9. CARAPACE DORSALE SEGMENTÉE (5 plaques imbriquées) -->
-    <g id="carapace">
-      <!-- Plaque 1 (Queue / Pelvis) -->
-      <use href="#geo-carapace-1" xlink:href="#geo-carapace-1" fill="var(--couleur-carapace)" stroke="var(--couleur-contours)" stroke-width="2" stroke-linejoin="round" />
-      <use href="#geo-carapace-1" xlink:href="#geo-carapace-1" fill="url(#ombrage-dome)" />
-
-      <!-- Plaque 2 -->
-      <use href="#geo-carapace-2" xlink:href="#geo-carapace-2" fill="var(--couleur-carapace)" stroke="var(--couleur-contours)" stroke-width="2.1" stroke-linejoin="round" />
-      <use href="#geo-carapace-2" xlink:href="#geo-carapace-2" fill="url(#ombrage-dome)" />
-
-      <!-- Plaque 3 (Épaules supérieures) -->
-      <use href="#geo-carapace-3" xlink:href="#geo-carapace-3" fill="var(--couleur-carapace)" stroke="var(--couleur-contours)" stroke-width="2.2" stroke-linejoin="round" />
-      <use href="#geo-carapace-3" xlink:href="#geo-carapace-3" fill="url(#ombrage-dome)" />
-
-      <!-- Plaque 4 (Épaules centrales) -->
-      <use href="#geo-carapace-4" xlink:href="#geo-carapace-4" fill="var(--couleur-carapace)" stroke="var(--couleur-contours)" stroke-width="2.3" stroke-linejoin="round" />
-      <use href="#geo-carapace-4" xlink:href="#geo-carapace-4" fill="url(#ombrage-dome)" />
-
-      <!-- Plaque 5 (Capuchon cervical surplombant le crâne) -->
-      <use href="#geo-carapace-5" xlink:href="#geo-carapace-5" fill="var(--couleur-carapace)" stroke="var(--couleur-contours)" stroke-width="2.4" stroke-linejoin="round" />
-      <use href="#geo-carapace-5" xlink:href="#geo-carapace-5" fill="url(#ombrage-dome)" />
-
-      <!-- Arête spinale centrale & reflets bioluminescents sur chaque segment -->
-      <line x1="200" y1="104" x2="200" y2="206" stroke="var(--couleur-contours)" stroke-width="2" opacity="0.65" />
-      <g fill="none" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round" opacity="0.30">
-        <path d="M 184 123 Q 200 119 216 123" />
-        <path d="M 170 140 Q 200 134 230 140" />
-        <path d="M 160 158 Q 200 150 240 158" />
-        <path d="M 162 178 Q 200 170 238 178" />
-        <path d="M 172 197 Q 200 190 228 197" />
-      </g>
-
-      <!-- Pustules sporulantes (3 paires sur la carapace) -->
-      <g fill="var(--couleur-details-organiques)" stroke="var(--couleur-contours)" stroke-width="1.3">
-        <!-- Paire supérieure -->
-        <ellipse cx="176" cy="144" rx="5.5" ry="2.4" transform="rotate(-24 176 144)" />
-        <ellipse cx="224" cy="144" rx="5.5" ry="2.4" transform="rotate(24 224 144)" />
-        <!-- Paire médiane -->
-        <ellipse cx="168" cy="164" rx="6.5" ry="2.6" transform="rotate(-20 168 164)" />
-        <ellipse cx="232" cy="164" rx="6.5" ry="2.6" transform="rotate(20 232 164)" />
-        <!-- Paire inférieure -->
-        <ellipse cx="172" cy="184" rx="5.5" ry="2.4" transform="rotate(-16 172 184)" />
-        <ellipse cx="228" cy="184" rx="5.5" ry="2.4" transform="rotate(16 228 184)" />
-      </g>
-    </g>
-
+    <!-- Tête fongique prédatrice -->
+    <path d="M 176 204 C 176 186, 224 186, 224 204 L 218 246 C 210 264, 190 264, 182 246 Z" fill="#2d4511" stroke="#090f03" stroke-width="2.6" />
+    <!-- Mandibules & yeux bioluminescents -->
+    <path d="M 184 244 L 176 270 L 192 254 Z" fill="url(#claw-bone)" stroke="#090f03" stroke-width="1.5" />
+    <path d="M 216 244 L 224 270 L 208 254 Z" fill="url(#claw-bone)" stroke="#090f03" stroke-width="1.5" />
+    <circle cx="188" cy="230" r="4.5" fill="#bef264" filter="url(#spore-glow)" />
+    <circle cx="212" cy="230" r="4.5" fill="#bef264" filter="url(#spore-glow)" />
+    <circle cx="200" cy="218" r="3" fill="#ecfccb" filter="url(#spore-glow)" />
   </g>
 </svg>

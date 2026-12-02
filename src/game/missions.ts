@@ -1,6 +1,8 @@
+import { resolveDefaultArmorForLoadout } from './armors';
 import { generateMission } from './generator';
 import { mapExperimental } from './weapons';
 import type {
+  ArmorId,
   LoadoutId,
   MeleeWeapon,
   MissionDef,
@@ -337,8 +339,10 @@ export const DEFAULT_SQUAD_LOADOUT: Record<string, LoadoutId> = {
 export function buildSalvagerTemplate(
   slot: { id: string; code: string; name: string },
   loadoutId: LoadoutId,
+  armorId?: ArmorId | null,
 ): SalvagerTemplate {
   const l = LOADOUTS[loadoutId];
+  const armor = armorId ?? resolveDefaultArmorForLoadout(loadoutId);
   return {
     id: slot.id,
     code: slot.code,
@@ -348,6 +352,7 @@ export function buildSalvagerTemplate(
     isTorch: l.ranged === 'TORCH_PURGER',
     meleeBonus: l.meleeBonus,
     loadout: loadoutId,
+    armor,
     ranged: l.ranged,
     melee: l.melee,
     ...(l.cemMax ? { cemMax: l.cemMax } : {}),
@@ -355,9 +360,13 @@ export function buildSalvagerTemplate(
 }
 
 /** Équipe d'un contrat : emplacements fixes, équipement défini par le contrat. */
-export function getSquadTemplates(mission?: Pick<MissionDef, 'squad'>): SalvagerTemplate[] {
+export function getSquadTemplates(mission?: Pick<MissionDef, 'squad' | 'squadArmors'>): SalvagerTemplate[] {
   return SQUAD_SLOTS.map((slot) =>
-    buildSalvagerTemplate(slot, mission?.squad?.[slot.code] ?? DEFAULT_SQUAD_LOADOUT[slot.code]),
+    buildSalvagerTemplate(
+      slot,
+      mission?.squad?.[slot.code] ?? DEFAULT_SQUAD_LOADOUT[slot.code],
+      mission?.squadArmors?.[slot.code],
+    ),
   );
 }
 

@@ -6,24 +6,24 @@ import {
   resolveLoadoutToUnitSpec,
 } from '../game/catalog';
 import { mapExperimental } from '../game/weapons';
-import type { LoadoutId, Salvager } from '../game/types';
+import type { ArmorId, LoadoutId, Salvager } from '../game/types';
 import { composeUnitSvg } from './unitComposer';
 import { DEFAULT_SALVAGE_PALETTE, type PaintPalette } from './palette';
-import backpackAutocannonSvg from './salvagerParts/backpack-autocannon.svg?raw';
-import backpackTorchSvg from './salvagerParts/backpack-torch.svg?raw';
-import leftBreachSawSvg from './salvagerParts/left-breach-saw.svg?raw';
-import leftCemPikeSvg from './salvagerParts/left-cem-pike.svg?raw';
-import leftDualShearSvg from './salvagerParts/left-dual-shear.svg?raw';
-import leftHullShieldSvg from './salvagerParts/left-hull-shield.svg?raw';
-import leftHydraulicClawSvg from './salvagerParts/left-hydraulic-claw.svg?raw';
-import leftPlasmaCutterSvg from './salvagerParts/left-plasma-cutter.svg?raw';
-import rightDualShearSvg from './salvagerParts/right-dual-shear.svg?raw';
-import rightHeavyRiveterSvg from './salvagerParts/right-heavy-riveter.svg?raw';
-import rightPneumaticRamSvg from './salvagerParts/right-pneumatic-ram.svg?raw';
-import rightRotaryAutocannonSvg from './salvagerParts/right-rotary-autocannon.svg?raw';
-import rightTorchPurgerSvg from './salvagerParts/right-torch-purger.svg?raw';
-import roleCemOperatorSvg from './salvagerParts/role-cem-operator.svg?raw';
-import roleForemanSvg from './salvagerParts/role-foreman.svg?raw';
+import backpackAutocannonSvg from './units/backpack-autocannon.svg?raw';
+import backpackTorchSvg from './units/backpack-torch.svg?raw';
+import leftBreachSawSvg from './units/left-breach-saw.svg?raw';
+import leftCemPikeSvg from './units/left-cem-pike.svg?raw';
+import leftDualShearSvg from './units/left-shear.svg?raw';
+import leftHullShieldSvg from './units/left-shield.svg?raw';
+import leftHydraulicClawSvg from './units/left-claw.svg?raw';
+import leftPlasmaCutterSvg from './units/left-plasma-cutter.svg?raw';
+import rightDualShearSvg from './units/weapon-shear-right.svg?raw';
+import rightHeavyRiveterSvg from './units/weapon-riveter.svg?raw';
+import rightPneumaticRamSvg from './units/weapon-ram.svg?raw';
+import rightRotaryAutocannonSvg from './units/weapon-autocannon.svg?raw';
+import rightTorchPurgerSvg from './units/weapon-torch.svg?raw';
+import roleCemOperatorSvg from './units/overlay-cem.svg?raw';
+import roleForemanSvg from './units/overlay-foreman.svg?raw';
 
 export interface SalvagerLoadoutParts {
   rightWeapon: string;
@@ -122,7 +122,8 @@ export function getSalvagerLoadoutId(
 export function composeSalvagerSvg(
   loadoutId: LoadoutId = 'HEAVY_RIVETER',
   palette: PaintPalette = DEFAULT_SALVAGE_PALETTE,
+  armorId?: ArmorId | null,
 ): string {
-  const composition = composeUnitSpec(resolveLoadoutToUnitSpec(loadoutId));
+  const composition = composeUnitSpec(resolveLoadoutToUnitSpec(loadoutId, armorId));
   return composeUnitSvg(composition, palette);
 }

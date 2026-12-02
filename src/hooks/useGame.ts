@@ -3,6 +3,7 @@ import type { ConsortiumPreset } from '../domain/paintPalette';
 import type { ProgressionData } from '../domain/progression';
 import type { ActionableDoor } from '../game/board';
 import type { EconomyData, MissionRewardBreakdown, WeaponFinishDef } from '../game/shop';
+import type { SquadArmorMap } from '../game/armors';
 import type { SquadLoadoutMap } from '../game/squad';
 import { TUTORIAL_MISSIONS } from '../game/tutorial';
 import type { GameAction, GameState, LoadoutId, MissionDef, ToastTone } from '../game/types';
@@ -59,6 +60,7 @@ export interface GameContextValue {
   newlyUnlockedLoadouts: readonly LoadoutId[];
   paintConfig: SquadPaintConfig;
   squadLoadouts: SquadLoadoutMap | null;
+  squadArmors: SquadArmorMap | null;
   squadEditorMission: MissionDef;
   salvagerVariantKeys: Readonly<Record<string, string | null>>;
   shopCategory: ShopCategoryTab;
@@ -135,6 +137,7 @@ export interface GameContextValue {
   applySquadEditorConfig: (
     nextPaint: SquadPaintConfig,
     nextLoadouts: SquadLoadoutMap | null,
+    nextArmors?: SquadArmorMap | null,
   ) => void;
   openRules: () => void;
   closeRules: () => void;
@@ -233,6 +236,7 @@ export function useGame(): GameContextValue {
       newlyUnlockedLoadouts: eco.newlyUnlockedLoadouts,
       paintConfig: prefs.paintConfig,
       squadLoadouts: prefs.squadLoadouts,
+      squadArmors: prefs.squadArmors,
       squadEditorMission: gameState.squadEditorMission,
       salvagerVariantKeys: gameState.salvagerVariantKeys,
       shopCategory: ui.shopCategory,

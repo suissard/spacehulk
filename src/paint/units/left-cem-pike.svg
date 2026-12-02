@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="left-cem-pike">
+    <rect x="276" y="232" width="16" height="72" rx="4" fill="var(--couleur-arme-gauche)" stroke="var(--couleur-contours)" stroke-width="2" />
+    <polygon points="284,344 274,304 294,304" fill="#22d3ee" stroke="#0891b2" stroke-width="1.6" filter="url(#power-glow)" />
+    <circle cx="284" cy="296" r="8" fill="#0f172a" stroke="#38bdf8" stroke-width="2" />
+    <circle cx="284" cy="296" r="3.5" fill="#a5f3fc" filter="url(#lens-glow)" />
+  </g>
+</svg>

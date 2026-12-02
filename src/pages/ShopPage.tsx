@@ -8,8 +8,10 @@ import {
   type ShopCategory,
   type ShopItemDef,
 } from '../game/shop';
+import { ArmorArmory } from '../components/ArmorArmory';
 import { BoosterPanel } from '../components/BoosterPanel';
 import { KitArmory } from '../components/KitArmory';
+import { ARMOR_KIT_CATALOG, armorCount } from '../economy/armors';
 import { KIT_CATALOG, kitCount } from '../economy/kits';
 import { useEconomy, usePreferences, useUiOverlay } from '../hooks/useGame';
 import type { ShopCategoryTab } from '../hooks/useUiOverlayContext';
@@ -17,6 +19,7 @@ import { formatCurrencyAmount, formatTabularCounter } from '../utils/layoutStabi
 import { celebratePurchase, flash, haptic, nope } from '../utils/juice';
 
 const CATEGORIES: readonly { id: ShopCategoryTab; label: string; icon: string }[] = [
+  { id: 'armures', label: 'Armures', icon: '🛡️' },
   { id: 'dotations', label: 'Armes', icon: '🔫' },
   { id: 'roles', label: 'Rôles', icon: '⚒️' },
   { id: 'armes', label: 'Finitions', icon: '✨' },
@@ -36,8 +39,10 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
     shopProgression: progression,
     buyShopItem,
     kitStock,
+    armorStock,
   } = useEconomy();
   const totalKits = KIT_CATALOG.reduce((sum, k) => sum + kitCount(kitStock, k.loadoutId), 0);
+  const totalArmors = ARMOR_KIT_CATALOG.reduce((sum, a) => sum + armorCount(armorStock, a.armorId), 0);
   const { equipConsortiumToSquad, equipWeaponFinishToSquad, playSounds } = usePreferences();
   const cardRefs = useRef(new Map<string, HTMLElement>());
   const [justBought, setJustBought] = useState<{ id: string; n: number } | null>(null);
@@ -65,7 +70,7 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
 
   const items = useMemo(
     () =>
-      shopCategory === 'dotations'
+      shopCategory === 'dotations' || shopCategory === 'armures'
         ? []
         : SHOP_CATALOG.filter((item) => item.category === shopCategory),
     [shopCategory],
@@ -137,17 +142,19 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
         <div
           role="tablist"
           aria-label="Catégories du comptoir"
-          className="grid grid-cols-2 sm:grid-cols-4 gap-1.5"
+          className="grid grid-cols-2 sm:grid-cols-5 gap-1.5"
         >
           {CATEGORIES.map((cat) => {
             const active = cat.id === shopCategory;
             const counter =
-              cat.id === 'dotations'
-                ? `×${totalKits}`
-                : formatTabularCounter(
-                    countsByCategory[cat.id as ShopCategory].owned,
-                    countsByCategory[cat.id as ShopCategory].total,
-                  );
+              cat.id === 'armures'
+                ? `×${totalArmors}`
+                : cat.id === 'dotations'
+                  ? `×${totalKits}`
+                  : formatTabularCounter(
+                      countsByCategory[cat.id as ShopCategory].owned,
+                      countsByCategory[cat.id as ShopCategory].total,
+                    );
             return (
               <button
                 key={cat.id}
@@ -187,9 +194,11 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
           <span className="leading-snug break-words" title={feedback?.text}>
             {feedback?.text ??
               transactBlockedReason ??
-              (shopCategory === 'dotations'
-                ? 'Les armes des spécialistes tombés en contrat sont perdues : gardez une réserve.'
-                : 'Tous les rôles restent aussi déblocables gratuitement via les contrats.')}
+              (shopCategory === 'armures'
+                ? 'Achetez des châssis blindés (Légère, Lourde, Colosse) pour équiper l’arsenal lourd.'
+                : shopCategory === 'dotations'
+                  ? 'Les armes des spécialistes tombés en contrat sont perdues : gardez une réserve.'
+                  : 'Tous les rôles restent aussi déblocables gratuitement via les contrats.')}
           </span>
           <ActionButton
             variant="neutre"
@@ -204,6 +213,9 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
 
       {/* Catalogue en cartes de hauteur fixe */}
       <div className={inModal ? 'p-3 sm:p-4 overflow-y-auto flex-1 min-h-0' : 'p-3 sm:p-4'}>
+        {shopCategory === 'armures' && (
+          <ArmorArmory onFeedback={(text, tone) => setFeedback({ text, tone })} />
+        )}
         {shopCategory === 'dotations' && (
           <KitArmory onFeedback={(text, tone) => setFeedback({ text, tone })} />
         )}

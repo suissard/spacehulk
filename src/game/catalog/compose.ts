@@ -1,4 +1,5 @@
-import type { LoadoutId } from '../types';
+import { ARMOR_CATALOG } from '../armors';
+import type { ArmorId, LoadoutId } from '../types';
 import { getBodyDef } from './bodies';
 import { EQUIPMENT_LIST, getEquipmentDef } from './equipment';
 import type {
@@ -119,11 +120,15 @@ export function composeUnitSpec(spec: UnitSpec): ResolvedUnitComposition {
   };
 }
 
-export function resolveLoadoutToUnitSpec(loadoutId: LoadoutId): UnitSpec {
+export function resolveLoadoutToUnitSpec(
+  loadoutId: LoadoutId,
+  armorId?: ArmorId | null,
+): UnitSpec {
   const presetId = LOADOUT_TO_UNIT_ID[loadoutId] ?? LOADOUT_TO_UNIT_ID.HEAVY_RIVETER;
   const preset = getUnitPreset(presetId)!;
+  const bodyId = armorId ? ARMOR_CATALOG[armorId].bodyId : preset.bodyId;
   return {
-    bodyId: preset.bodyId,
+    bodyId,
     equipment: { ...preset.equipment },
     roleId: preset.roleId,
   };

@@ -13,7 +13,14 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { ROUTES } from '../domain/routes';
 import { getActionableDoorsForSalvager, getSelectedSalvager, type ActionableDoor } from '../game/board';
-import { planSquadDeployment, survivingKitsOf } from '../economy/deployment';
+import {
+  planSquadArmorDeployment,
+  planSquadDeployment,
+  survivingArmorsOf,
+  survivingKitsOf,
+} from '../economy/deployment';
+import { isLoadoutCompatibleWithArmor } from '../game/armors';
+import { enforceMissionSquadRequirements } from '../game/squad';
 import { createInitialState } from '../game/engine';
 import { getMissionByIndex, getProceduralMission } from '../game/missions';
 import { RULES } from '../game/rules';
@@ -23,7 +30,7 @@ import {
   getNextTutorialMission,
   getTutorialMissionByStep,
 } from '../game/tutorial';
-import type { GameAction, GameState, LoadoutId, MissionDef } from '../game/types';
+import type { ArmorId, GameAction, GameState, LoadoutId, MissionDef } from '../game/types';
 import { getUnlockedLoadoutList } from '../game/unlocks';
 import { getSalvagerConfig, getSalvagerNamesByCode } from '../paint/storage';
 import { getSalvagerLoadoutId } from '../paint/salvagerSvg';
@@ -128,6 +135,7 @@ export function GameSessionProvider({
     timerSeconds,
     paintConfig,
     squadLoadouts,
+    squadArmors,
     registerSessionBridge,
   } = usePreferences();
   const {
@@ -138,9 +146,12 @@ export function GameSessionProvider({
     recordVictory,
     recordDefeat,
     kitStockRef,
+    armorStockRef,
+    reserveLocalArmors,
   } = useEconomy();
   /** Emplacements armés par un prêt de mission (exclus des dotations rendues). */
   const lentCodesRef = useRef<string[]>([]);
+  const lentArmorCodesRef = useRef<string[]>([]);
 
   const [store, rawDispatch] = useReducer(storeReducer, undefined, () =>
     createStore(initialSave ?? createInitialState(0)),
@@ -207,13 +218,42 @@ export function GameSessionProvider({
         kitStockRef.current,
       );
       lentCodesRef.current = plan.lentCodes;
+      const effectiveLoadouts =
+        plan.loadouts ??
+        enforceMissionSquadRequirements(squadLoadouts, targetMission, unlockedLoadouts);
+      const armorPlan = planSquadArmorDeployment(
+        targetMission,
+        effectiveLoadouts,
+        squadArmors,
+        armorStockRef.current,
+      );
+      lentArmorCodesRef.current = armorPlan.lentArmorCodes;
+      // Si une armure lourde manque en stock et est rétrogradée en Standard, adapter toute arme incompatible
+      const finalLoadouts: Partial<Record<string, LoadoutId>> = { ...effectiveLoadouts };
+      for (const code of armorPlan.downgradedArmorCodes) {
+        const lid = finalLoadouts[code] ?? 'HEAVY_RIVETER';
+        if (!isLoadoutCompatibleWithArmor(lid, armorPlan.armors[code])) {
+          finalLoadouts[code] = 'HEAVY_RIVETER';
+        }
+      }
       if (plan.downgradedCodes.length > 0) {
         notify(
           `⚠️ Dotations insuffisantes : ${plan.downgradedCodes.length} Ferrailleur${plan.downgradedCodes.length > 1 ? 's' : ''} déployé${plan.downgradedCodes.length > 1 ? 's' : ''} à la Riveteuse standard (rachat au Comptoir › Armes).`,
           'warning',
         );
       }
-      serverEconomyRef.current.startMission(getMissionProgressKey(targetMission), plan.deployedKits);
+      if (armorPlan.downgradedArmorCodes.length > 0) {
+        notify(
+          `⚠️ Armures insuffisantes : ${armorPlan.downgradedArmorCodes.length} Ferrailleur${armorPlan.downgradedArmorCodes.length > 1 ? 's' : ''} déployé${armorPlan.downgradedArmorCodes.length > 1 ? 's' : ''} en Scaphandre Standard (rachat au Comptoir › Armures).`,
+          'warning',
+        );
+      }
+      reserveLocalArmors(armorPlan.deployedArmors);
+      serverEconomyRef.current.startMission(
+        getMissionProgressKey(targetMission),
+        plan.deployedKits,
+        armorPlan.deployedArmors,
+      );
       setEndDismissed(false);
       setPaintTargetMission(null);
       setPaused(false);
@@ -228,7 +268,8 @@ export function GameSessionProvider({
           timerEnabled: effectiveTimerEnabled,
           mission,
           customNames: getSalvagerNamesByCode(paintConfig),
-          customLoadouts: plan.loadouts ?? undefined,
+          customLoadouts: finalLoadouts,
+          customArmors: armorPlan.armors,
           unlockedLoadouts,
           seed: newGameSeed(),
           timerSeconds: seconds ?? timerSeconds,
@@ -243,6 +284,8 @@ export function GameSessionProvider({
       economyRef,
       initAudio,
       kitStockRef,
+      armorStockRef,
+      reserveLocalArmors,
       navigate,
       notify,
       paintConfig,
@@ -254,6 +297,7 @@ export function GameSessionProvider({
       setPaintTargetMission,
       setPaused,
       squadLoadouts,
+      squadArmors,
       timerEnabled,
       timerSeconds,
     ],
@@ -294,21 +338,20 @@ export function GameSessionProvider({
     }
   }, [inGameRoute, initialSave, notify, serverEconomyRef]);
 
-  // Signature stable (code + équipement) : ne change jamais lors d'un déplacement ou d'une dépense de PA (M4)
+  // Signature stable (code + équipement + armure) : ne change jamais lors d'un déplacement ou d'une dépense de PA (M4)
   const squadLoadoutSignature = store.game.salvagers
-    .map((m) => `${m.code}:${getSalvagerLoadoutId(m)}`)
+    .map((m) => `${m.code}:${getSalvagerLoadoutId(m)}:${m.armor ?? ''}`)
     .join('|');
 
   const salvagerVariantKeys = useMemo<Readonly<Record<string, string | null>>>(() => {
     const keys: Record<string, string | null> = {};
     if (!squadLoadoutSignature) return keys;
-    for (const pair of squadLoadoutSignature.split('|')) {
-      const sep = pair.indexOf(':');
-      if (sep <= 0) continue;
-      const code = pair.slice(0, sep);
-      const loadout = pair.slice(sep + 1) as LoadoutId;
+    for (const triple of squadLoadoutSignature.split('|')) {
+      const [code, loadout, armorRaw] = triple.split(':');
+      if (!code || !loadout) continue;
       const palette = getSalvagerConfig(paintConfig, code).palette;
-      keys[code] = makeSalvagerLoadoutVariantKey(loadout, palette);
+      const armor = (armorRaw || undefined) as ArmorId | undefined;
+      keys[code] = makeSalvagerLoadoutVariantKey(loadout as LoadoutId, palette, armor);
     }
     return keys;
   }, [paintConfig, squadLoadoutSignature]);
@@ -396,6 +439,7 @@ export function GameSessionProvider({
       salvagersAlive: store.game.salvagers.filter((m) => m.alive).length,
       squadTotal: store.game.salvagers.length || 5,
       survivingKits: survivingKitsOf(store.game.salvagers, lentCodesRef.current),
+      survivingArmors: survivingArmorsOf(store.game.salvagers, lentArmorCodesRef.current),
     };
     if (store.game.gameOver.victory) recordVictory(params);
     else recordDefeat(params);

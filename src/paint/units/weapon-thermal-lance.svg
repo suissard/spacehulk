@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="weapon-thermal-lance">
+    <rect x="100" y="230" width="32" height="60" rx="6" fill="var(--couleur-arme-droite)" stroke="var(--couleur-contours)" stroke-width="2.4" />
+    <rect x="106" y="240" width="20" height="24" rx="4" fill="#38bdf8" filter="url(#power-glow)" />
+    <path d="M 105 288 L 127 288 L 122 338 L 110 338 Z" fill="var(--couleur-arme-droite-metal)" stroke="var(--couleur-contours)" stroke-width="1.8" />
+    <circle cx="116" cy="336" r="5" fill="#7dd3fc" filter="url(#power-glow)" />
+  </g>
+</svg>

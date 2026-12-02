@@ -1,0 +1,144 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 400 400" width="400" height="400">
+  <style><![CDATA[
+    svg {
+      --couleur-tronc: #9a4219;
+      --couleur-casque: #475569;
+      --couleur-epauliere-droite: #9a4219;
+      --couleur-bordure-epauliere-droite: #334155;
+      --couleur-epauliere-gauche: #7c3415;
+      --couleur-bordure-epauliere-gauche: #f59e0b;
+      --couleur-bras-droit: #9a4219;
+      --couleur-bras-gauche: #9a4219;
+      --couleur-jambe-droite: #7c3415;
+      --couleur-jambe-gauche: #9a4219;
+      --couleur-arme-droite: #52525b;
+      --couleur-arme-droite-metal: #94a3b8;
+      --couleur-arme-gauche: #7c3415;
+      --couleur-arme-gauche-doigts: #d97706;
+      --couleur-arme-gauche-energie: #22d3ee;
+      --couleur-yeux: #22d3ee;
+      --couleur-yeux-reflet: #a5f3fc;
+      --couleur-ornements: #f59e0b;
+      --couleur-contours: #141110;
+    }
+  ]]></style>
+
+  <defs>
+    <filter id="token-shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="8" stdDeviation="6.5" flood-color="#050608" flood-opacity="0.65" />
+    </filter>
+    <filter id="lens-glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="2.2" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+    <filter id="power-glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="3.8" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+    <linearGradient id="shade-v" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#000000" stop-opacity="0.34" />
+      <stop offset="36%" stop-color="#ffffff" stop-opacity="0.2" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.5" />
+    </linearGradient>
+    <radialGradient id="shade-dome" cx="42%" cy="34%" r="65%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.28" />
+      <stop offset="48%" stop-color="#ffffff" stop-opacity="0" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.52" />
+    </radialGradient>
+    <linearGradient id="metal-acier" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#334155" />
+      <stop offset="35%" stop-color="#cbd5e1" />
+      <stop offset="70%" stop-color="#64748b" />
+      <stop offset="100%" stop-color="#1e293b" />
+    </linearGradient>
+    <pattern id="rayures-danger" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+      <rect width="4" height="8" fill="#eab308" />
+      <rect x="4" width="4" height="8" fill="#18181b" />
+    </pattern>
+  </defs>
+
+  <g id="salvager-armor-medium" filter="url(#token-shadow)">
+    <!-- Bottes blindées de chantier -->
+    <g id="jambe-droite">
+      <path d="M 148 214 L 178 214 L 180 256 C 180 265, 146 265, 146 256 Z" fill="var(--couleur-jambe-droite)" stroke="var(--couleur-contours)" stroke-width="2.2" />
+      <path d="M 148 214 L 178 214 L 180 256 C 180 265, 146 265, 146 256 Z" fill="url(#shade-v)" />
+      <rect x="150" y="246" width="26" height="6" rx="2" fill="#0f172a" opacity="0.55" />
+    </g>
+    <g id="jambe-gauche">
+      <path d="M 222 218 L 252 218 L 254 264 C 254 273, 220 273, 220 264 Z" fill="var(--couleur-jambe-gauche)" stroke="var(--couleur-contours)" stroke-width="2.2" />
+      <path d="M 222 218 L 252 218 L 254 264 C 254 273, 220 273, 220 264 Z" fill="url(#shade-v)" />
+      <rect x="224" y="254" width="26" height="6" rx="2" fill="#0f172a" opacity="0.55" />
+    </g>
+
+    <!-- Unité dorsale de pressurisation -->
+    <g id="tronc-dorsal">
+      <path d="M 150 120 L 250 120 L 258 172 L 142 172 Z" fill="var(--couleur-tronc)" stroke="var(--couleur-contours)" stroke-width="2.5" />
+      <path d="M 150 120 L 250 120 L 258 172 L 142 172 Z" fill="url(#shade-v)" />
+      <rect x="174" y="112" width="52" height="32" rx="5" fill="#1e293b" stroke="var(--couleur-contours)" stroke-width="2" />
+      <circle cx="200" cy="128" r="9" fill="url(#metal-acier)" stroke="#0f172a" stroke-width="1.6" />
+      <rect x="152" y="122" width="16" height="22" rx="3" fill="#27272a" stroke="#09090b" stroke-width="1.5" />
+      <rect x="232" y="122" width="16" height="22" rx="3" fill="#27272a" stroke="#09090b" stroke-width="1.5" />
+    </g>
+    <!-- SLOT:BACKPACK -->
+
+    <!-- Avant-bras avec assistance mécanique légère -->
+    <g id="bras-droit">
+      <rect x="104" y="196" width="30" height="54" rx="9" fill="var(--couleur-bras-droit)" stroke="var(--couleur-contours)" stroke-width="2.2" />
+      <rect x="104" y="196" width="30" height="54" rx="9" fill="url(#shade-v)" />
+      <rect x="109" y="206" width="6" height="30" rx="2" fill="url(#metal-acier)" stroke="#0f172a" stroke-width="1" />
+    </g>
+    <g id="bras-gauche">
+      <rect x="266" y="196" width="30" height="54" rx="9" fill="var(--couleur-bras-gauche)" stroke="var(--couleur-contours)" stroke-width="2.2" />
+      <rect x="266" y="196" width="30" height="54" rx="9" fill="url(#shade-v)" />
+      <rect x="285" y="206" width="6" height="30" rx="2" fill="url(#metal-acier)" stroke="#0f172a" stroke-width="1" />
+    </g>
+
+    <!-- SLOT:ARME_DROITE -->
+    <!-- SLOT:ARME_GAUCHE -->
+
+    <!-- Carapace pectorale rivetée -->
+    <g id="carapace">
+      <path d="M 146 156 L 166 138 L 234 138 L 254 156 L 246 218 L 154 218 Z" fill="var(--couleur-tronc)" stroke="var(--couleur-contours)" stroke-width="2.6" />
+      <path d="M 146 156 L 166 138 L 234 138 L 254 156 L 246 218 L 154 218 Z" fill="url(#shade-dome)" />
+      <polygon points="168,150 232,150 226,184 174,184" fill="#0f172a" opacity="0.28" stroke="var(--couleur-contours)" stroke-width="1.5" />
+      <!-- Rivets industriels -->
+      <circle cx="164" cy="148" r="2.2" fill="url(#metal-acier)" />
+      <circle cx="236" cy="148" r="2.2" fill="url(#metal-acier)" />
+      <circle cx="160" cy="206" r="2.2" fill="url(#metal-acier)" />
+      <circle cx="240" cy="206" r="2.2" fill="url(#metal-acier)" />
+      <rect x="184" y="156" width="32" height="6" rx="2" fill="url(#rayures-danger)" />
+    </g>
+
+    <!-- Épaulières biseautées moyennes -->
+    <g id="epauliere-droite">
+      <path d="M 148 136 L 150 216 C 114 218, 94 200, 94 176 C 94 150, 114 134, 148 136 Z" fill="var(--couleur-epauliere-droite)" stroke="var(--couleur-bordure-epauliere-droite)" stroke-width="4" />
+      <path d="M 148 136 L 150 216 C 114 218, 94 200, 94 176 C 94 150, 114 134, 148 136 Z" fill="url(#shade-dome)" />
+      <circle cx="116" cy="176" r="3" fill="url(#metal-acier)" />
+    </g>
+    <g id="epauliere-gauche">
+      <path d="M 252 136 L 250 216 C 286 218, 306 200, 306 176 C 306 150, 286 134, 252 136 Z" fill="var(--couleur-epauliere-gauche)" stroke="var(--couleur-bordure-epauliere-gauche)" stroke-width="4" />
+      <path d="M 252 136 L 250 216 C 286 218, 306 200, 306 176 C 306 150, 286 134, 252 136 Z" fill="url(#shade-dome)" />
+      <rect x="266" y="170" width="24" height="10" rx="3" fill="var(--couleur-ornements)" opacity="0.85" />
+    </g>
+
+    <!-- Casque pressurisé industriel -->
+    <g id="casque">
+      <path d="M 174 188 C 174 172, 226 172, 226 188 L 228 220 C 228 238, 172 238, 172 220 Z" fill="var(--couleur-casque)" stroke="var(--couleur-contours)" stroke-width="2.6" />
+      <path d="M 174 188 C 174 172, 226 172, 226 188 L 228 220 C 228 238, 172 238, 172 220 Z" fill="url(#shade-dome)" />
+      <rect x="195" y="178" width="10" height="28" rx="3" fill="#1e293b" opacity="0.5" />
+      <!-- Double optique lidar -->
+      <path d="M 180 218 L 195 222 L 193 228 L 180 225 Z" fill="var(--couleur-yeux)" filter="url(#lens-glow)" />
+      <path d="M 220 218 L 205 222 L 207 228 L 220 225 Z" fill="var(--couleur-yeux)" filter="url(#lens-glow)" />
+      <line x1="183" y1="221" x2="192" y2="223" stroke="var(--couleur-yeux-reflet)" stroke-width="1.4" />
+      <line x1="217" y1="221" x2="208" y2="223" stroke="var(--couleur-yeux-reflet)" stroke-width="1.4" />
+    </g>
+
+    <!-- SLOT:ROLE_OVERLAY -->
+  </g>
+</svg>

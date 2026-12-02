@@ -20,6 +20,7 @@ import {
   planSpored,
 } from './aiPlanning';
 import { canPassBetween, hasLineOfSight, isDirectlyInFront } from './pathfinding';
+import { getSalvagerMaxAp } from './armors';
 import { RULES } from './rules';
 import { evaluateEndConditions } from './victory';
 import type {
@@ -348,7 +349,7 @@ export function beginSalvagerTurnCore(
       m.alive
         ? {
             ...m,
-            ap: RULES.salvagerAp,
+            ap: getSalvagerMaxAp(m),
             activation: 'FRESH' as const,
             overwatch: false,
             guard: false,

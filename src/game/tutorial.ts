@@ -296,7 +296,7 @@ export function getTutorialCoachTip(state: GameState): TutorialCoachTip | null {
         totalChapters,
         stepNumber: 1,
         totalSteps: 3,
-        title: 'Révéler un Écho Lidar (Blip)',
+        title: 'Révéler un Écho Lidar',
         instruction:
           "Les signaux verts sur la carte sont des Échos (1 à 3 Sporulés dissimulés). Ouvrez le sas devant Lask (1 PA) : tout Écho en ligne de vue est immédiatement identifié !",
         actionHint: 'Ouvrez le sas [E] ou clic direct',
@@ -349,7 +349,7 @@ export function getTutorialCoachTip(state: GameState): TutorialCoachTip | null {
         totalChapters,
         stepNumber: 1,
         totalSteps: 3,
-        title: "Verrouiller en État d'Alerte (Overwatch)",
+        title: "Verrouiller en État d'Alerte",
         instruction:
           "Vos 2 Ferrailleurs couvrent la baie en tirs croisés ! Activez « 👁 Alerte » (2 PA, touche O) sur Lask PUIS sélectionnez le 2e Ferrailleur [2] et activez aussi son Alerte avant de finir le tour.",
         actionHint: `Ferrailleurs en Alerte : ${overwatchCount}/2 [O]`,

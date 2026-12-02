@@ -35,8 +35,8 @@ export interface LocatorPing {
 }
 
 export type AppScreen = 'home' | 'game';
-/** Onglets du comptoir : `dotations` = armes consommables, `armes` = finitions cosmétiques. */
-export type ShopCategoryTab = 'dotations' | 'roles' | 'armes' | 'apparences';
+/** Onglets du comptoir : `armures` = châssis consommables, `dotations` = armes consommables, `armes` = finitions cosmétiques. */
+export type ShopCategoryTab = 'armures' | 'dotations' | 'roles' | 'armes' | 'apparences';
 export type MissionsTab = 'tutorial' | 'procedural' | 'classic';
 
 const ONBOARDING_STORAGE_KEY = 'terranullius_onboarding_seen_v1';

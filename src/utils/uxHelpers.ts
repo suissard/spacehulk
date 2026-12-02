@@ -383,7 +383,7 @@ export function explainCanvasClick(
   if (clickedBlip) {
     return {
       accepted: false,
-      reason: 'Écho spore (Blip) : avancez en ligne de vue pour le révéler avant de tirer.',
+      reason: 'Écho spore : avancez en ligne de vue pour le révéler avant de tirer.',
     };
   }
 

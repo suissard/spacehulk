@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="left-breach-saw">
+    <rect x="270" y="236" width="28" height="34" rx="6" fill="var(--couleur-arme-gauche)" stroke="var(--couleur-contours)" stroke-width="2.2" />
+    <rect x="276" y="268" width="16" height="62" rx="4" fill="#334155" stroke="var(--couleur-contours)" stroke-width="2" />
+    <rect x="279" y="274" width="10" height="48" rx="2" fill="url(#rayures-danger)" />
+    <!-- Dents de scie -->
+    <polygon points="292,276 298,281 292,286 298,291 292,296 298,301 292,306 298,311 292,316 298,321 292,326" fill="#cbd5e1" stroke="#0f172a" stroke-width="1" />
+  </g>
+</svg>

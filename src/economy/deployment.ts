@@ -3,17 +3,28 @@
  * consommables (voir `src/economy/kits.ts`).
  */
 import {
+  applyArmorBudget,
+  isConsumableArmor,
+  type ArmorStock,
+} from './armors';
+import {
   applyKitBudget,
   isConsumableKit,
   type KitStock,
 } from './kits';
+import {
+  getMinArmorForLoadout,
+  isLoadoutCompatibleWithArmor,
+  resolveDefaultArmorForLoadout,
+  type SquadArmorMap,
+} from '../game/armors';
 import { SQUAD_SLOTS } from '../game/missions';
 import {
   enforceMissionSquadRequirements,
   getMissionSquadConstraints,
   type SquadLoadoutMap,
 } from '../game/squad';
-import type { LoadoutId, MissionDef, Salvager } from '../game/types';
+import type { ArmorId, LoadoutId, MissionDef, Salvager } from '../game/types';
 
 type DeployableMission = Pick<
   MissionDef,
@@ -96,4 +107,71 @@ export function survivingKitsOf(
   return salvagers
     .filter((m) => m.alive && !lent.has(m.code) && isConsumableKit(m.loadout))
     .map((m) => m.loadout as LoadoutId);
+}
+
+/** Armures imposées par un contrat (prêtées gratuitement pour les outils obligatoires lourds). */
+export function getMissionLentArmors(
+  mission: Pick<MissionDef, 'winType' | 'myceliumMother' | 'squad'>,
+): ArmorStock {
+  const lent: ArmorStock = {};
+  for (const req of getMissionSquadConstraints(mission).requirements) {
+    if (req.mandatory) {
+      const minArmor = getMinArmorForLoadout(req.loadoutId);
+      if (isConsumableArmor(minArmor)) {
+        lent[minArmor] = Math.max(lent[minArmor] ?? 0, req.minCount);
+      }
+    }
+  }
+  return lent;
+}
+
+export interface ArmorDeploymentPlan {
+  armors: Record<string, ArmorId>;
+  deployedArmors: ArmorId[];
+  lentArmorCodes: string[];
+  downgradedArmorCodes: string[];
+}
+
+export function planSquadArmorDeployment(
+  mission: DeployableMission,
+  resolvedLoadouts: Partial<Record<string, LoadoutId>>,
+  customArmors: SquadArmorMap | null | undefined,
+  stock: ArmorStock | null,
+): ArmorDeploymentPlan {
+  const activeCodes = getActiveSlotCodes(mission);
+  const desired: Record<string, ArmorId> = {};
+  for (const code of activeCodes) {
+    const loadoutId = resolvedLoadouts[code] ?? 'HEAVY_RIVETER';
+    const chosen = customArmors?.[code];
+    desired[code] =
+      chosen && isLoadoutCompatibleWithArmor(loadoutId, chosen)
+        ? chosen
+        : resolveDefaultArmorForLoadout(loadoutId);
+  }
+  if (mission.isTutorial || stock === null) {
+    return {
+      armors: desired,
+      deployedArmors: [],
+      lentArmorCodes: [],
+      downgradedArmorCodes: [],
+    };
+  }
+  const budget = applyArmorBudget(desired, activeCodes, stock, getMissionLentArmors(mission));
+  return {
+    armors: budget.map,
+    deployedArmors: budget.deployed,
+    lentArmorCodes: budget.lentCodes,
+    downgradedArmorCodes: budget.downgradedCodes,
+  };
+}
+
+/** Armures consommables portées par les Ferrailleurs survivants (hors prêts de contrat). */
+export function survivingArmorsOf(
+  salvagers: readonly Pick<Salvager, 'alive' | 'armor' | 'code'>[],
+  lentArmorCodes: readonly string[] = [],
+): ArmorId[] {
+  const lent = new Set(lentArmorCodes);
+  return salvagers
+    .filter((m) => m.alive && !lent.has(m.code) && isConsumableArmor(m.armor))
+    .map((m) => m.armor as ArmorId);
 }

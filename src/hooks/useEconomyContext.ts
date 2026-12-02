@@ -12,10 +12,16 @@ import {
 } from 'react';
 import type { ProgressionData } from '../domain/progression';
 import {
+  depositArmors,
+  evaluateArmorPurchase,
   getKitDef,
   kitsValue,
   progressionFromKeys,
+  sanitizeArmorStock,
   sanitizeKitStock,
+  settleArmors,
+  withdrawArmors,
+  type ArmorStock,
   type KitSettlement,
   type KitStock,
 } from '../economy/rules';
@@ -29,11 +35,12 @@ import {
   type MissionRewardBreakdown,
   type PurchaseResult,
 } from '../game/shop';
-import type { LoadoutId, MissionDef } from '../game/types';
+import type { ArmorId, LoadoutId, MissionDef } from '../game/types';
 import { getNewlyUnlockedLoadouts, getUnlockedLoadoutList } from '../game/unlocks';
 import type { BoosterResult } from '../net/economyApi';
 import { loadEconomy, saveEconomy } from '../storage/economyStorage';
 import {
+  getCompletedLevelsCount,
   getMissionProgressKey,
   recordMissionVictory,
   saveProgression,
@@ -71,6 +78,12 @@ export interface EconomyContextValue {
   /** Bilan des dotations de la dernière mission clôturée (rendues / perdues). */
   lastKitSettlement: KitSettlement | null;
   buyKit: (loadoutId: LoadoutId, quantity: number) => Promise<{ ok: boolean; message: string }>;
+  /** Stock d'armures consommables (serveur en ligne ou stockage local). */
+  armorStock: ArmorStock;
+  armorsEnforced: boolean;
+  armorStockRef: MutableRefObject<ArmorStock | null>;
+  buyArmor: (armorId: ArmorId, quantity: number) => Promise<{ ok: boolean; message: string }>;
+  reserveLocalArmors: (deployed: readonly ArmorId[]) => void;
   resetVictoryState: () => void;
   recordVictory: (params: MissionEndParams) => void;
   recordDefeat: (params: MissionEndParams) => void;
@@ -84,6 +97,27 @@ export interface MissionEndParams {
   squadTotal: number;
   /** Dotations portées par les survivants (hors prêts de contrat). */
   survivingKits?: LoadoutId[];
+  /** Armures consommables portées par les survivants (hors prêts de contrat). */
+  survivingArmors?: ArmorId[];
+}
+
+const LOCAL_ARMOR_STOCK_KEY = 'terranullius_armor_stock_v1';
+
+function loadLocalArmorStock(): ArmorStock {
+  try {
+    const raw = localStorage.getItem(LOCAL_ARMOR_STOCK_KEY);
+    return raw ? sanitizeArmorStock(JSON.parse(raw)) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveLocalArmorStock(stock: ArmorStock): void {
+  try {
+    localStorage.setItem(LOCAL_ARMOR_STOCK_KEY, JSON.stringify(sanitizeArmorStock(stock)));
+  } catch {
+    // Ignore storage quota errors
+  }
 }
 
 /** Résumé lisible d'un bilan de dotations, sinon null s'il n'y avait rien d'engagé. */
@@ -113,6 +147,8 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
   notifyRef.current = notify;
 
   const [localEconomy, setLocalEconomy] = useState<EconomyData>(() => loadEconomy());
+  const [localArmorStock, setLocalArmorStock] = useState<ArmorStock>(() => loadLocalArmorStock());
+  const localDeployedArmorsRef = useRef<ArmorId[]>([]);
   const [victoryRewardNote, setVictoryRewardNote] = useState<string | null>(null);
   const [lastVictoryReward, setLastVictoryReward] = useState<MissionRewardBreakdown | null>(null);
   const [newlyUnlockedLoadouts, setNewlyUnlockedLoadouts] = useState<readonly LoadoutId[]>([]);
@@ -175,6 +211,33 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
     kitStockRef.current = kitsEnforced ? kitStock : null;
   }, [kitsEnforced, kitStock]);
 
+  const armorsEnforced = economyMode === 'local' || (economyMode === 'online' && serverState !== null);
+  const armorStock = useMemo<ArmorStock>(
+    () =>
+      economyMode === 'local'
+        ? localArmorStock
+        : sanitizeArmorStock(serverState?.armors ?? serverState?.kits ?? null),
+    [economyMode, localArmorStock, serverState],
+  );
+  const armorStockRef = useRef<ArmorStock | null>(armorsEnforced ? armorStock : null);
+  useEffect(() => {
+    armorStockRef.current = armorsEnforced ? armorStock : null;
+  }, [armorsEnforced, armorStock]);
+
+  const reserveLocalArmors = useCallback(
+    (deployed: readonly ArmorId[]) => {
+      if (serverEconomyRef.current.mode !== 'local') return;
+      localDeployedArmorsRef.current = [...deployed];
+      if (deployed.length === 0) return;
+      setLocalArmorStock((prev) => {
+        const next = withdrawArmors(prev, deployed);
+        saveLocalArmorStock(next);
+        return next;
+      });
+    },
+    [],
+  );
+
   const roleProgression =
     economyMode === 'online' || economyMode === 'offline' ? shopProgression : progression;
   const roleProgressionRef = useRef(roleProgression);
@@ -198,7 +261,15 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const recordVictory = useCallback(
-    ({ mission, turns, kills, salvagersAlive, squadTotal, survivingKits }: MissionEndParams) => {
+    ({
+      mission,
+      turns,
+      kills,
+      salvagersAlive,
+      squadTotal,
+      survivingKits,
+      survivingArmors,
+    }: MissionEndParams) => {
       const missionKey = getMissionProgressKey(mission);
       const prevProg = progressionRef.current;
       const isFirstClear = !prevProg.completed[missionKey];
@@ -219,7 +290,14 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
         setLastVictoryReward(null);
         setVictoryRewardNote('Validation de la récompense auprès du serveur…');
         void serverEconomyRef.current
-          .completeMission(missionKey, { kills, salvagersAlive, squadTotal, turns, survivingKits })
+          .completeMission(missionKey, {
+            kills,
+            salvagersAlive,
+            squadTotal,
+            turns,
+            survivingKits,
+            survivingArmors,
+          })
           .then((res) => {
             setLastVictoryReward(res.reward);
             setLastKitSettlement(res.kits ?? null);
@@ -229,6 +307,22 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
             );
           });
         return;
+      }
+
+      if (localDeployedArmorsRef.current.length > 0) {
+        const settlement = settleArmors(
+          localDeployedArmorsRef.current,
+          survivingArmors ?? [],
+          salvagersAlive,
+        );
+        localDeployedArmorsRef.current = [];
+        if (settlement.returned.length > 0) {
+          setLocalArmorStock((prev) => {
+            const next = depositArmors(prev, settlement.returned);
+            saveLocalArmorStock(next);
+            return next;
+          });
+        }
       }
 
       const tier =
@@ -254,9 +348,34 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
   );
 
   const recordDefeat = useCallback(
-    ({ mission, turns, kills, salvagersAlive, squadTotal, survivingKits }: MissionEndParams) => {
+    ({
+      mission,
+      turns,
+      kills,
+      salvagersAlive,
+      squadTotal,
+      survivingKits,
+      survivingArmors,
+    }: MissionEndParams) => {
       const eco = serverEconomyRef.current;
-      if (eco.mode === 'local') return;
+      if (eco.mode === 'local') {
+        if (localDeployedArmorsRef.current.length > 0) {
+          const settlement = settleArmors(
+            localDeployedArmorsRef.current,
+            survivingArmors ?? [],
+            salvagersAlive,
+          );
+          localDeployedArmorsRef.current = [];
+          if (settlement.returned.length > 0) {
+            setLocalArmorStock((prev) => {
+              const next = depositArmors(prev, settlement.returned);
+              saveLocalArmorStock(next);
+              return next;
+            });
+          }
+        }
+        return;
+      }
       void eco
         .failMission(getMissionProgressKey(mission), {
           kills,
@@ -264,6 +383,7 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
           squadTotal,
           turns,
           survivingKits,
+          survivingArmors,
         })
         .then((settlement) => {
           setLastKitSettlement(settlement);
@@ -288,6 +408,48 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
       return res;
     },
     [notify],
+  );
+
+  const buyArmor = useCallback(
+    async (armorId: ArmorId, quantity: number): Promise<{ ok: boolean; message: string }> => {
+      const eco = serverEconomyRef.current;
+      if (eco.mode === 'guest') {
+        const message = 'Connectez-vous (Paramètres) pour acheter des armures.';
+        notify(message, 'warning');
+        return { ok: false, message };
+      }
+      if (eco.mode === 'online' || eco.mode === 'offline') {
+        const res = await eco.buyArmor(armorId, quantity);
+        notify(res.ok ? `🛒 ${res.message}` : res.message, res.ok ? 'success' : 'warning');
+        return res;
+      }
+      const completedLevels = getCompletedLevelsCount(progressionRef.current);
+      const decision = evaluateArmorPurchase(
+        armorId,
+        quantity,
+        economyRef.current.balance,
+        localArmorStock,
+        completedLevels,
+      );
+      if (!decision.ok || !decision.armor) {
+        notify(decision.message, 'warning');
+        return { ok: false, message: decision.message };
+      }
+      const nextEcon: EconomyData = {
+        ...economyRef.current,
+        balance: economyRef.current.balance - decision.price,
+      };
+      economyRef.current = nextEcon;
+      saveEconomy(nextEcon);
+      setLocalEconomy(nextEcon);
+      const added: ArmorId[] = Array.from({ length: decision.quantity }, () => decision.armor!.armorId);
+      const nextStock = depositArmors(localArmorStock, added);
+      saveLocalArmorStock(nextStock);
+      setLocalArmorStock(nextStock);
+      notify(`🛒 ${decision.message}`, 'success');
+      return { ok: true, message: decision.message };
+    },
+    [localArmorStock, notify, progressionRef],
   );
 
   const buyShopItem = useCallback(
@@ -357,6 +519,11 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
       kitStockRef,
       lastKitSettlement,
       buyKit,
+      armorStock,
+      armorsEnforced,
+      armorStockRef,
+      buyArmor,
+      reserveLocalArmors,
       resetVictoryState,
       recordVictory,
       recordDefeat,
@@ -377,6 +544,10 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
       kitsEnforced,
       lastKitSettlement,
       buyKit,
+      armorStock,
+      armorsEnforced,
+      buyArmor,
+      reserveLocalArmors,
       resetVictoryState,
       recordVictory,
       recordDefeat,

@@ -30,8 +30,9 @@ routerAdd(
     const b = s.body(e);
     const mission = s.rules.parseMissionKey(b.missionKey);
     if (!mission) throw new BadRequestError('Mission inconnue.');
-    // Dotations engagées (rôles spécialistes hors prêt de mission) ; jamais en tutoriel.
+    // Dotations & armures engagées (hors prêts de mission) ; jamais en tutoriel.
     const kits = mission.kind === 'tutorial' ? [] : s.rules.sanitizeKitList(b.kits);
+    const armors = mission.kind === 'tutorial' ? [] : s.rules.sanitizeArmorList(b.armors);
 
     let out = null;
     e.app.runInTransaction((txApp) => {
@@ -47,14 +48,20 @@ routerAdd(
       }
       const wallet = s.ensureWallet(txApp, userId);
       const stock = s.kitStockOf(wallet);
+      const armorStock = s.armorStockOf(wallet);
       const missing = s.rules.missingKits(stock, kits);
-      if (missing.length > 0) {
+      const missingArmors = s.rules.missingArmors(armorStock, armors);
+      if (missing.length > 0 || missingArmors.length > 0) {
         out = {
           token: null,
           rewardable: false,
-          code: 'KITS_MISSING',
+          code: missing.length > 0 ? 'KITS_MISSING' : 'ARMORS_MISSING',
           missing,
-          reason: `Dotations insuffisantes (${missing.length} manquante${missing.length > 1 ? 's' : ''}) : mission non récompensée.`,
+          missingArmors,
+          reason:
+            missing.length > 0
+              ? `Dotations insuffisantes (${missing.length} manquante${missing.length > 1 ? 's' : ''}) : mission non récompensée.`
+              : `Armures insuffisantes (${missingArmors.length} manquante${missingArmors.length > 1 ? 's' : ''}) : mission non récompensée.`,
         };
         return;
       }
@@ -73,6 +80,7 @@ routerAdd(
         txApp.save(run);
       }
       if (kits.length > 0) s.saveKitStock(txApp, wallet, s.rules.withdrawKits(stock, kits));
+      if (armors.length > 0) s.saveArmorStock(txApp, wallet, s.rules.withdrawArmors(armorStock, armors));
 
       const now = Date.now();
       const token = $security.randomString(40);
@@ -82,7 +90,7 @@ routerAdd(
       run.set('token', token);
       run.set('status', 'active');
       run.set('startedAt', now);
-      run.set('kits', kits);
+      run.set('kits', kits.concat(armors.map((a) => `armor:${a}`)));
       txApp.save(run);
       out = {
         token,
@@ -90,6 +98,7 @@ routerAdd(
         expiresAt: now + s.rules.ECONOMY_LIMITS.runTtlMs,
         minDurationMs: s.rules.minRunDurationMs(mission),
         kits,
+        armors,
       };
     });
     return e.json(200, out);
@@ -207,16 +216,25 @@ routerAdd(
       run.set('outcome', storedOutcome);
       txApp.save(run);
       const kits = s.settleRunKits(txApp, userId, run, survivingKits, outcome.salvagersAlive);
+      const survivingArmors = s.rules.sanitizeArmorList(
+        b.outcome && typeof b.outcome === 'object' ? b.outcome.survivingArmors : null,
+      );
+      const armors = s.settleRunArmors(txApp, userId, run, survivingArmors, outcome.salvagersAlive);
 
       const wallet = s.ensureWallet(txApp, userId);
       s.applyDelta(txApp, wallet, reward.total, {
         reason: 'mission',
         refId: run.id,
       });
-      out = { reward, kits };
+      out = { reward, kits, armors };
     });
     if (status !== 200) return e.json(status, out);
-    return e.json(200, { reward: out.reward, kits: out.kits, state: s.snapshot(e.app, userId) });
+    return e.json(200, {
+      reward: out.reward,
+      kits: out.kits,
+      armors: out.armors,
+      state: s.snapshot(e.app, userId),
+    });
   },
   $apis.requireAuth('users'),
 );
@@ -260,14 +278,20 @@ routerAdd(
       run.set('completedAt', now);
       run.set('outcome', Object.assign({ defeat: true }, outcome, { survivingKits }));
       txApp.save(run);
+      const survivingArmors = s.rules.sanitizeArmorList(
+        b.outcome && typeof b.outcome === 'object' ? b.outcome.survivingArmors : null,
+      );
       out = {
         kits: expired
           ? { returned: [], lost: s.rules.sanitizeKitList(s.jsonField(run, 'kits')) }
           : s.settleRunKits(txApp, userId, run, survivingKits, outcome.salvagersAlive),
+        armors: expired
+          ? { returned: [], lost: s.rules.sanitizeArmorList(s.jsonField(run, 'kits')) }
+          : s.settleRunArmors(txApp, userId, run, survivingArmors, outcome.salvagersAlive),
       };
     });
     if (status !== 200) return e.json(status, out);
-    return e.json(200, { kits: out.kits, state: s.snapshot(e.app, userId) });
+    return e.json(200, { kits: out.kits, armors: out.armors, state: s.snapshot(e.app, userId) });
   },
   $apis.requireAuth('users'),
 );
@@ -323,6 +347,60 @@ routerAdd(
       s.applyDelta(txApp, wallet, -decision.price, {
         reason: 'kit_purchase',
         refId: decision.kit.loadoutId,
+        idempotencyKey: idem,
+        result: out,
+      });
+    });
+    if (status !== 200) return e.json(status, out);
+    return e.json(200, { purchase: out, state: s.snapshot(e.app, userId) });
+  },
+  $apis.requireAuth('users'),
+);
+
+// Achat d'armures consommables (perdues à la mort du porteur).
+routerAdd(
+  'POST',
+  '/api/economy/armors/buy',
+  (e) => {
+    const s = require(`${__hooks}/lib/server.cjs`);
+    const userId = s.userIdOf(e);
+    const b = s.body(e);
+    const idem = s.idempotencyKeyOf(b);
+
+    let status = 200;
+    let out = null;
+    e.app.runInTransaction((txApp) => {
+      const prev = s.previousResult(txApp, userId, idem);
+      if (prev) {
+        out = prev;
+        return;
+      }
+      const wallet = s.ensureWallet(txApp, userId);
+      const stock = s.armorStockOf(wallet);
+      const completedLevels = s.validatedMissionKeys(txApp, userId).length;
+      const decision = s.rules.evaluateArmorPurchase(
+        b.armorId,
+        b.quantity,
+        wallet.getInt('balance'),
+        stock,
+        completedLevels,
+      );
+      if (!decision.ok) {
+        status = 400;
+        out = { message: decision.message, code: decision.errorCode };
+        return;
+      }
+      const added = [];
+      for (let i = 0; i < decision.quantity; i += 1) added.push(decision.armor.armorId);
+      out = {
+        armorId: decision.armor.armorId,
+        quantity: decision.quantity,
+        message: decision.message,
+      };
+      s.saveArmorStock(txApp, wallet, s.rules.depositArmors(stock, added));
+      s.applyDelta(txApp, wallet, -decision.price, {
+        reason: 'armor_purchase',
+        refId: decision.armor.armorId,
         idempotencyKey: idem,
         result: out,
       });

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="weapon-swarm-missiles">
+    <rect x="92" y="226" width="48" height="72" rx="8" fill="var(--couleur-arme-droite)" stroke="var(--couleur-contours)" stroke-width="2.8" />
+    <rect x="96" y="234" width="40" height="10" rx="2" fill="url(#rayures-danger)" />
+    <!-- Pod 6 micro-missiles -->
+    <circle cx="104" cy="288" r="5" fill="#ef4444" stroke="#090d16" stroke-width="1.4" />
+    <circle cx="116" cy="288" r="5" fill="#ef4444" stroke="#090d16" stroke-width="1.4" />
+    <circle cx="128" cy="288" r="5" fill="#ef4444" stroke="#090d16" stroke-width="1.4" />
+    <circle cx="104" cy="272" r="5" fill="#fb923c" stroke="#090d16" stroke-width="1.4" />
+    <circle cx="116" cy="272" r="5" fill="#fb923c" stroke="#090d16" stroke-width="1.4" />
+    <circle cx="128" cy="272" r="5" fill="#fb923c" stroke="#090d16" stroke-width="1.4" />
+    <rect x="96" y="296" width="40" height="14" rx="3" fill="#1e293b" stroke="var(--couleur-contours)" stroke-width="1.8" />
+  </g>
+</svg>

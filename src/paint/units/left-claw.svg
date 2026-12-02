@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="left-claw">
+    <rect x="268" y="236" width="32" height="36" rx="7" fill="var(--couleur-arme-gauche)" stroke="var(--couleur-contours)" stroke-width="2.2" />
+    <path d="M 270 270 L 266 302 L 278 298 L 280 272 Z" fill="var(--couleur-arme-gauche-doigts)" stroke="var(--couleur-contours)" stroke-width="1.8" />
+    <path d="M 298 270 L 302 302 L 290 298 L 288 272 Z" fill="var(--couleur-arme-gauche-doigts)" stroke="var(--couleur-contours)" stroke-width="1.8" />
+    <rect x="276" y="246" width="16" height="8" rx="2" fill="url(#metal-acier)" />
+  </g>
+</svg>

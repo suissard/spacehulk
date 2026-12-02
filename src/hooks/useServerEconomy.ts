@@ -16,7 +16,7 @@ import {
   type KitSettlement,
   type MissionOutcome,
 } from '../economy/rules';
-import type { LoadoutId } from '../game/types';
+import type { ArmorId, LoadoutId } from '../game/types';
 import {
   ECONOMY_IDEMPOTENCY_STORAGE_KEY,
   MISSION_RUN_STORAGE_KEY,
@@ -90,8 +90,13 @@ export interface ServerEconomyApi {
   busy: boolean;
   buy: (itemId: string) => Promise<ActionResult>;
   buyKit: (loadoutId: LoadoutId, quantity: number) => Promise<ActionResult>;
+  buyArmor: (armorId: ArmorId, quantity: number) => Promise<ActionResult>;
   openBooster: (boosterId: string) => Promise<ActionResult<BoosterResult>>;
-  startMission: (missionKey: string, kits?: readonly LoadoutId[]) => void;
+  startMission: (
+    missionKey: string,
+    kits?: readonly LoadoutId[],
+    armors?: readonly ArmorId[],
+  ) => void;
   completeMission: (missionKey: string, outcome: MissionOutcome) => Promise<CompletionResult>;
   failMission: (missionKey: string, outcome: MissionOutcome) => Promise<KitSettlement | null>;
   inspectResumedRun: (missionKey: string) => ResumedRunInspection;
@@ -131,10 +136,17 @@ export interface EconomyApiClient {
     quantity: number,
     idempotencyKey: string,
   ) => Promise<{ purchase: { message: string }; state: ServerEconomyState }>;
+  buyArmor?: (
+    client: PocketBase,
+    armorId: ArmorId,
+    quantity: number,
+    idempotencyKey: string,
+  ) => Promise<{ purchase: { message: string }; state: ServerEconomyState }>;
   startMission: (
     client: PocketBase,
     missionKey: string,
     kits?: readonly LoadoutId[],
+    armors?: readonly ArmorId[],
   ) => Promise<{ token: string | null; rewardable: boolean; reason?: string; expiresAt?: number }>;
   completeMission: (
     client: PocketBase,
@@ -290,8 +302,13 @@ export interface EconomyController {
   getActiveTabToken: () => string | null;
   buy: (itemId: string) => Promise<ActionResult>;
   buyKit: (loadoutId: LoadoutId, quantity: number) => Promise<ActionResult>;
+  buyArmor: (armorId: ArmorId, quantity: number) => Promise<ActionResult>;
   openBooster: (boosterId: string) => Promise<ActionResult<BoosterResult>>;
-  startMission: (missionKey: string, kits?: readonly LoadoutId[]) => Promise<void>;
+  startMission: (
+    missionKey: string,
+    kits?: readonly LoadoutId[],
+    armors?: readonly ArmorId[],
+  ) => Promise<void>;
   completeMission: (missionKey: string, outcome: MissionOutcome) => Promise<CompletionResult>;
   failMission: (missionKey: string, outcome: MissionOutcome) => Promise<KitSettlement | null>;
   inspectResumedRun: (missionKey: string) => ResumedRunInspection;
@@ -567,6 +584,31 @@ export function createServerEconomyController(
     }
   };
 
+  const buyArmor = async (armorId: ArmorId, quantity: number): Promise<ActionResult> => {
+    const client = deps.client;
+    if (!client || !userId || !api.buyArmor) {
+      return { ok: false, message: 'Connectez-vous (Paramètres) pour acheter des armures.' };
+    }
+    if (busy) {
+      return { ok: false, message: 'Opération déjà en cours, patientez un instant.' };
+    }
+    setBusy(true);
+    const intent = `armor:${userId}:${armorId}:${quantity}`;
+    const idemKey = getOrCreateIntentKey(intent);
+    try {
+      const res = await api.buyArmor(client, armorId, quantity, idemKey);
+      clearIntentKey(intent);
+      accept(res.state);
+      return { ok: true, message: res.purchase.message };
+    } catch (err) {
+      const keepKey = err instanceof EconomyError && err.isNetwork;
+      if (!keepKey) clearIntentKey(intent);
+      return { ok: false, message: handleError(err) };
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const openBooster = async (boosterId: string): Promise<ActionResult<BoosterResult>> => {
     const client = deps.client;
     if (!client || !userId) {
@@ -592,7 +634,11 @@ export function createServerEconomyController(
     }
   };
 
-  const startMission = (missionKey: string, kits: readonly LoadoutId[] = []): Promise<void> => {
+  const startMission = (
+    missionKey: string,
+    kits: readonly LoadoutId[] = [],
+    armors: readonly ArmorId[] = [],
+  ): Promise<void> => {
     const client = deps.client;
     const uid = userId;
     if (!client) return Promise.resolve();
@@ -622,7 +668,7 @@ export function createServerEconomyController(
     } satisfies MissionRunEntry);
 
     const p = api
-      .startMission(client, missionKey, kits)
+      .startMission(client, missionKey, kits, armors)
       .then((res) => {
         // Ignorer les réponses obsolètes si un démarrage plus récent a été lancé (course réseau)
         if (seq !== startSeq || userId !== uid) return;
@@ -804,6 +850,7 @@ export function createServerEconomyController(
     getActiveTabToken: () => activeTabToken,
     buy,
     buyKit,
+    buyArmor,
     openBooster,
     startMission,
     completeMission,
@@ -926,9 +973,19 @@ export function useServerEconomy(
         : controllerRef.current!.buyKit(loadoutId, quantity),
     [],
   );
-  const startMission = useCallback((missionKey: string, kits?: readonly LoadoutId[]) => {
-    void controllerRef.current!.startMission(missionKey, kits);
-  }, []);
+  const buyArmor = useCallback(
+    (armorId: ArmorId, quantity: number): Promise<ActionResult> =>
+      serverStatus.getSnapshot().status === 'offline'
+        ? Promise.resolve({ ok: false, message: NOTE_SERVER_DOWN })
+        : controllerRef.current!.buyArmor(armorId, quantity),
+    [],
+  );
+  const startMission = useCallback(
+    (missionKey: string, kits?: readonly LoadoutId[], armors?: readonly ArmorId[]) => {
+      void controllerRef.current!.startMission(missionKey, kits, armors);
+    },
+    [],
+  );
   const failMission = useCallback(
     (missionKey: string, outcome: MissionOutcome) =>
       controllerRef.current!.failMission(missionKey, outcome),
@@ -954,6 +1011,7 @@ export function useServerEconomy(
       busy,
       buy,
       buyKit,
+      buyArmor,
       openBooster,
       startMission,
       completeMission,
@@ -967,6 +1025,7 @@ export function useServerEconomy(
       busy,
       buy,
       buyKit,
+      buyArmor,
       openBooster,
       startMission,
       completeMission,

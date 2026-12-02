@@ -134,8 +134,28 @@ function kitStockOf(wallet) {
   return rules.sanitizeKitStock(wallet ? jsonField(wallet, 'kits') : null);
 }
 
+/** Stock d'armures consommables du portefeuille (stocké sous `armor:*` dans `wallet.kits`). */
+function armorStockOf(wallet) {
+  return rules.sanitizeArmorStock(wallet ? jsonField(wallet, 'kits') : null);
+}
+
 function saveKitStock(txApp, wallet, stock) {
-  wallet.set('kits', rules.sanitizeKitStock(stock));
+  const merged = Object.assign(
+    {},
+    rules.sanitizeKitStock(stock),
+    rules.armorStockToStorageEntries(armorStockOf(wallet)),
+  );
+  wallet.set('kits', merged);
+  txApp.save(wallet);
+}
+
+function saveArmorStock(txApp, wallet, armors) {
+  const merged = Object.assign(
+    {},
+    kitStockOf(wallet),
+    rules.armorStockToStorageEntries(rules.sanitizeArmorStock(armors)),
+  );
+  wallet.set('kits', merged);
   txApp.save(wallet);
 }
 
@@ -152,10 +172,24 @@ function settleRunKits(txApp, userId, run, survivors, salvagersAlive) {
   return settlement;
 }
 
+/**
+ * Clôture les armures consommables d'un contrat : rend celles des survivants au stock,
+ * les autres sont perdues.
+ */
+function settleRunArmors(txApp, userId, run, survivingArmors, salvagersAlive) {
+  const settlement = rules.settleArmors(jsonField(run, 'kits'), survivingArmors, salvagersAlive);
+  if (settlement.returned.length > 0) {
+    const wallet = ensureWallet(txApp, userId);
+    saveArmorStock(txApp, wallet, rules.depositArmors(armorStockOf(wallet), settlement.returned));
+  }
+  return settlement;
+}
+
 function snapshot(app, userId) {
   const wallet = findOne(app, 'wallets', 'user = {:u}', { u: userId });
   return {
     kits: kitStockOf(wallet),
+    armors: armorStockOf(wallet),
     balance: wallet ? wallet.getInt('balance') : 0,
     totalEarned: wallet ? wallet.getInt('totalEarned') : 0,
     legacyImported: wallet ? wallet.getBool('legacyImported') : false,
@@ -184,8 +218,11 @@ module.exports = {
   previousResult,
   jsonField,
   kitStockOf,
+  armorStockOf,
   saveKitStock,
+  saveArmorStock,
   settleRunKits,
+  settleRunArmors,
   snapshot,
   secureRandom,
 };

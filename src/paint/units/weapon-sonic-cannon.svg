@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="weapon-sonic-cannon">
+    <rect x="102" y="234" width="28" height="48" rx="6" fill="var(--couleur-arme-droite)" stroke="var(--couleur-contours)" stroke-width="2.2" />
+    <path d="M 102 280 L 130 280 L 140 322 L 92 322 Z" fill="var(--couleur-arme-droite-metal)" stroke="var(--couleur-contours)" stroke-width="2" />
+    <ellipse cx="116" cy="316" rx="18" ry="6" fill="#a78bfa" filter="url(#power-glow)" />
+  </g>
+</svg>

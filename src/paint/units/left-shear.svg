@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="left-shear">
+    <rect x="270" y="238" width="28" height="32" rx="6" fill="var(--couleur-arme-gauche)" stroke="var(--couleur-contours)" stroke-width="2.2" />
+    <path d="M 272 268 L 264 322 L 282 294 Z" fill="var(--couleur-arme-gauche-energie)" stroke="var(--couleur-contours)" stroke-width="1.8" filter="url(#power-glow)" />
+    <path d="M 296 268 L 304 322 L 286 294 Z" fill="var(--couleur-arme-gauche-energie)" stroke="var(--couleur-contours)" stroke-width="1.8" filter="url(#power-glow)" />
+  </g>
+</svg>

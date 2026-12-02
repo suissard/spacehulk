@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="weapon-pulse-carbine">
+    <rect x="106" y="236" width="20" height="58" rx="5" fill="var(--couleur-arme-droite)" stroke="var(--couleur-contours)" stroke-width="2" />
+    <rect x="111" y="246" width="10" height="36" rx="2" fill="#22d3ee" filter="url(#lens-glow)" />
+    <rect x="110" y="292" width="12" height="28" rx="3" fill="var(--couleur-arme-droite-metal)" stroke="var(--couleur-contours)" stroke-width="1.6" />
+  </g>
+</svg>

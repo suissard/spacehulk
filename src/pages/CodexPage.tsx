@@ -67,7 +67,7 @@ export function CodexPage({ inModal = false }: CodexPageProps) {
           <strong>Garde ({c.guard} PA)</strong> permet de relancer un dé.
         </p>
         <p>
-          <strong className="text-[var(--text-primary)]">Échos Spores (Blips) :</strong> Chaque Écho
+          <strong className="text-[var(--text-primary)]">Échos Spores :</strong> Chaque Écho
           cache <strong>1 à {RULES.maxBlipSize} Sporulés</strong>. Aucun Écho ne peut apparaître
           sur une brèche fongique tant qu&apos;un Ferrailleur a une ligne de vue dessus.
         </p>
