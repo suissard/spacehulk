@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent, type WheelEvent } from 'react';
 import { canMarineAct } from '../game/actions';
 import {
+  actionableDoorTouchesTile,
   findHitActionableDoors,
   getActionableDoorsForMarine,
   getSelectedMarine,
@@ -462,10 +463,7 @@ export function Board() {
         selectDoorFromPicker(hitInPicker[0].key);
         return;
       }
-      const tileMatches = doorPickerChoices.filter(
-        ({ door }) =>
-          (door.x1 === pt.x && door.y1 === pt.y) || (door.x2 === pt.x && door.y2 === pt.y),
-      );
+      const tileMatches = doorPickerChoices.filter((d) => actionableDoorTouchesTile(d, pt.x, pt.y));
       if (tileMatches.length === 1) {
         clickFeedbackRef.current = {
           x: pt.x,

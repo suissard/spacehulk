@@ -22,7 +22,7 @@ import {
   getEdgeKey,
   getLadderPartner,
   inBounds,
-  isDoorAdjacentToFire,
+  isDoorGroupAdjacentToFire,
   isDoorClosedBetween,
   isOccupied,
   isWalkableTile,
@@ -385,8 +385,8 @@ function attackFromNode(
     if (!marine) continue;
     const door = isDoorClosedBetween(state, node.x, node.y, t.x, t.y);
     if (door) {
-      const doorObj = state.doors[getEdgeKey(node.x, node.y, t.x, t.y)];
-      if (doorObj && isDoorAdjacentToFire(state, doorObj)) continue;
+      const doorKey = getEdgeKey(node.x, node.y, t.x, t.y);
+      if (state.doors[doorKey] && isDoorGroupAdjacentToFire(state, doorKey)) continue;
     }
     return { marine, cost: RULES.stealerCosts.attack + (door ? RULES.stealerCosts.door : 0) };
   }

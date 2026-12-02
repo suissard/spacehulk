@@ -67,6 +67,95 @@ export function isDoorAdjacentToFire(
   );
 }
 
+/**
+ * Arête jumelle d'un sas de 2 cases (voir `MissionDef.wideDoors`) : le second battant est
+ * décalé d'une case le long de l'arête. Cases côte à côte (arête verticale) → une case plus
+ * bas ; cases l'une au-dessus de l'autre (arête horizontale) → une case à droite.
+ */
+export function getWideDoorTwinEdge(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+): [number, number, number, number] {
+  const ax = Math.min(x1, x2);
+  const ay = Math.min(y1, y2);
+  const bx = Math.max(x1, x2);
+  const by = Math.max(y1, y2);
+  if (ay === by) return [ax, ay + 1, bx, by + 1];
+  return [ax + 1, ay, bx + 1, by];
+}
+
+/**
+ * Clés des battants formant la même porte : `[key]` pour une porte simple, les deux arêtes
+ * pour un sas de 2 cases, le battant principal (en haut / à gauche) en premier.
+ * Tableau vide si la clé ne désigne aucune porte.
+ */
+export function getDoorGroupKeys(doors: Record<string, Door>, key: string): string[] {
+  const door = doors[key];
+  if (!door) return [];
+  const twinKey = door.pair;
+  const twin = twinKey ? doors[twinKey] : undefined;
+  if (!twinKey || !twin || twinKey === key) return [key];
+  const rank = (d: Door) => Math.min(d.x1, d.x2) + Math.min(d.y1, d.y2);
+  return rank(door) <= rank(twin) ? [key, twinKey] : [twinKey, key];
+}
+
+/** Clé du battant principal de la porte `key` (elle-même pour une porte simple). */
+export function getDoorGroupPrimaryKey(doors: Record<string, Door>, key: string): string {
+  return getDoorGroupKeys(doors, key)[0] ?? key;
+}
+
+/**
+ * Seule écriture autorisée de l'état d'une porte : applique `patch` à la porte `key` et à son
+ * battant jumeau éventuel. Renvoie une nouvelle table (immuable) ; inchangée si la clé est inconnue.
+ */
+export function setDoorState(
+  doors: Record<string, Door>,
+  key: string,
+  patch: Partial<Pick<Door, 'open' | 'destroyed'>>,
+): Record<string, Door> {
+  const keys = getDoorGroupKeys(doors, key);
+  if (keys.length === 0) return doors;
+  const next = { ...doors };
+  for (const k of keys) next[k] = { ...doors[k], ...patch };
+  return next;
+}
+
+/** Un des battants de la porte `key` borde une case en feu (ouverture interdite). */
+export function isDoorGroupAdjacentToFire(
+  state: Pick<GameState, 'fireTiles' | 'doors'>,
+  key: string,
+): boolean {
+  return getDoorGroupKeys(state.doors, key).some((k) => isDoorAdjacentToFire(state, state.doors[k]));
+}
+
+/** Porte (simple ou sas de 2 cases) telle qu'elle est dessinée : un seul vantail par groupe. */
+export interface DoorRenderGroup {
+  /** Clé du battant principal (animation, surbrillance). */
+  key: string;
+  /** Toutes les clés du groupe, principal en premier. */
+  keys: string[];
+  /** Battant principal (en haut / à gauche). */
+  door: Door;
+  /** Largeur du vantail en cases. */
+  span: 1 | 2;
+}
+
+/** Regroupe les portes pour le rendu : un sas de 2 cases ne donne qu'une entrée. */
+export function groupDoorsForRender(doors: Record<string, Door>): DoorRenderGroup[] {
+  const out: DoorRenderGroup[] = [];
+  const seen = new Set<string>();
+  for (const key of Object.keys(doors)) {
+    const keys = getDoorGroupKeys(doors, key);
+    const primary = keys[0];
+    if (seen.has(primary)) continue;
+    seen.add(primary);
+    out.push({ key: primary, keys, door: doors[primary], span: keys.length === 2 ? 2 : 1 });
+  }
+  return out;
+}
+
 export function isWalkableTile(
   state: Pick<GameState, 'cols' | 'rows' | 'grid'> &
     Partial<Pick<GameState, 'barrierTiles'>>,
@@ -272,14 +361,28 @@ export function isDoorClosedBetween(
 }
 
 export interface ActionableDoor {
+  /** Clé du battant principal (un sas de 2 cases n'est proposé qu'une fois). */
   key: string;
   door: Door;
+  /** Tous les battants de la porte (absent ou un seul pour une porte simple). */
+  members?: Door[];
   /** Libellé directionnel lisible (ex. « Porte au nord », « Porte à l'est »). */
   label: string;
   /** Action qui sera appliquée à cette porte. */
   actionLabel: 'Ouvrir' | 'Fermer';
-  /** Centre géométrique de l'arête de la porte en unités de case. */
+  /** Centre géométrique de l'arête de la porte (milieu du sas) en unités de case. */
   edgeCenter: { x: number; y: number };
+  /** Centres des arêtes de chaque battant (hit-test le long d'un sas large). */
+  edgeCenters?: { x: number; y: number }[];
+}
+
+/** La porte proposée borde la case `(x, y)` (par l'un quelconque de ses battants). */
+export function actionableDoorTouchesTile(
+  choice: Pick<ActionableDoor, 'door' | 'members'>,
+  x: number,
+  y: number,
+): boolean {
+  return (choice.members ?? [choice.door]).some((d) => (d.x1 === x && d.y1 === y) || (d.x2 === x && d.y2 === y));
 }
 
 /** Calcule le centre géométrique d'une porte (en unités de case, là où elle est dessinée). */
@@ -298,7 +401,13 @@ export function formatDoorDirectionLabel(
   marine: Pick<Marine, 'x' | 'y'>,
   door: Pick<Door, 'x1' | 'y1' | 'x2' | 'y2'>,
 ): string {
-  const center = getDoorEdgeCenter(door);
+  return formatDirectionLabelFromCenter(marine, getDoorEdgeCenter(door));
+}
+
+function formatDirectionLabelFromCenter(
+  marine: Pick<Marine, 'x' | 'y'>,
+  center: { x: number; y: number },
+): string {
   const dx = center.x - (marine.x + 0.5);
   const dy = center.y - (marine.y + 0.5);
   const angle = Math.atan2(dy, dx); // 0 = Est, -PI/2 = Nord, PI/2 = Sud, ±PI = Ouest
@@ -379,20 +488,31 @@ export function getActionableDoorsForMarine(
   const result: ActionableDoor[] = [];
 
   for (const [x1, y1, x2, y2] of getFrontDoorEdgesForMarine(marine)) {
-    const key = getEdgeKey(x1, y1, x2, y2);
+    const edgeKey = getEdgeKey(x1, y1, x2, y2);
+    if (!state.doors[edgeKey]) continue;
+    const keys = getDoorGroupKeys(state.doors, edgeKey);
+    const key = keys[0];
     if (seen.has(key)) continue;
     seen.add(key);
 
     const door = state.doors[key];
-    if (!door || door.destroyed) continue;
-    if (!door.open && isDoorAdjacentToFire(state, door)) continue;
+    if (door.destroyed) continue;
+    if (!door.open && isDoorGroupAdjacentToFire(state, key)) continue;
 
+    const members = keys.map((k) => state.doors[k]);
+    const edgeCenters = members.map(getDoorEdgeCenter);
+    const edgeCenter = {
+      x: edgeCenters.reduce((a, c) => a + c.x, 0) / edgeCenters.length,
+      y: edgeCenters.reduce((a, c) => a + c.y, 0) / edgeCenters.length,
+    };
     result.push({
       key,
       door,
-      label: formatDoorDirectionLabel(marine, door),
+      members,
+      label: formatDirectionLabelFromCenter(marine, edgeCenter),
       actionLabel: door.open ? 'Fermer' : 'Ouvrir',
-      edgeCenter: getDoorEdgeCenter(door),
+      edgeCenter,
+      edgeCenters,
     });
   }
 
@@ -408,9 +528,7 @@ export function getActionableDoorsTouchingTile(
   x: number,
   y: number,
 ): ActionableDoor[] {
-  return getActionableDoorsForMarine(state, marine).filter(
-    ({ door }) => (door.x1 === x && door.y1 === y) || (door.x2 === x && door.y2 === y),
-  );
+  return getActionableDoorsForMarine(state, marine).filter((d) => actionableDoorTouchesTile(d, x, y));
 }
 
 /**
@@ -425,13 +543,28 @@ export function findHitActionableDoors(
 ): ActionableDoor[] {
   const hits: { door: ActionableDoor; dist: number }[] = [];
   for (const d of doors) {
-    const dist = Math.hypot(tileFloatX - d.edgeCenter.x, tileFloatY - d.edgeCenter.y);
+    const centers = d.edgeCenters?.length ? d.edgeCenters : [d.edgeCenter];
+    const dist = distanceToSegment(tileFloatX, tileFloatY, centers[0], centers[centers.length - 1]);
     if (dist <= hitRadiusTiles) {
       hits.push({ door: d, dist });
     }
   }
   hits.sort((a, b) => a.dist - b.dist);
   return hits.map((h) => h.door);
+}
+
+/** Distance d'un point au segment [a, b] (point unique si a = b). */
+function distanceToSegment(
+  px: number,
+  py: number,
+  a: { x: number; y: number },
+  b: { x: number; y: number },
+): number {
+  const vx = b.x - a.x;
+  const vy = b.y - a.y;
+  const len2 = vx * vx + vy * vy;
+  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - a.x) * vx + (py - a.y) * vy) / len2));
+  return Math.hypot(px - (a.x + t * vx), py - (a.y + t * vy));
 }
 
 /**
@@ -504,6 +637,13 @@ export function buildBoardFromMission(mission: MissionDef): {
 
   for (const [x1, y1, x2, y2] of mission.doors) {
     doors[getEdgeKey(x1, y1, x2, y2)] = { x1, y1, x2, y2, open: false };
+  }
+  for (const [x1, y1, x2, y2] of mission.wideDoors ?? []) {
+    const [tx1, ty1, tx2, ty2] = getWideDoorTwinEdge(x1, y1, x2, y2);
+    const key = getEdgeKey(x1, y1, x2, y2);
+    const twinKey = getEdgeKey(tx1, ty1, tx2, ty2);
+    doors[key] = { x1, y1, x2, y2, open: false, pair: twinKey };
+    doors[twinKey] = { x1: tx1, y1: ty1, x2: tx2, y2: ty2, open: false, pair: key };
   }
   for (let y = 0; y < rows; y++) {
     for (let x = 0; x < cols; x++) {

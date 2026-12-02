@@ -1,4 +1,14 @@
-import { getDirBetween, getEdgeKey, getSectionTiles, inBounds, isDoorClosedBetween, sameSection } from './board';
+import {
+  getDirBetween,
+  getDoorGroupKeys,
+  getDoorGroupPrimaryKey,
+  getEdgeKey,
+  getSectionTiles,
+  inBounds,
+  isDoorClosedBetween,
+  sameSection,
+  setDoorState,
+} from './board';
 import { hasLineOfSight, isDirectlyInFront } from './pathfinding';
 import { createRng, mixSeed } from './rng';
 import { RULES } from './rules';
@@ -702,10 +712,14 @@ export function explodeAssaultCannon(
   const victims = state.marines.filter((u) => u.alive && u.id !== marineId && inSection(u.x, u.y));
   const stealers = state.stealers.filter((s) => s.alive && inSection(s.x, s.y));
   const blips = state.blips.filter((b) => b.alive && inSection(b.x, b.y));
-  const doorKeys = Object.keys(state.doors)
+  // Un sas de 2 cases ne fait l'objet que d'un seul jet (sur sa clé principale).
+  const doorKeys = [...new Set(Object.keys(state.doors).map((k) => getDoorGroupPrimaryKey(state.doors, k)))]
     .filter((k) => {
-      const d = state.doors[k];
-      return !d.destroyed && (inSection(d.x1, d.y1) || inSection(d.x2, d.y2));
+      if (state.doors[k].destroyed) return false;
+      return getDoorGroupKeys(state.doors, k).some((gk) => {
+        const d = state.doors[gk];
+        return inSection(d.x1, d.y1) || inSection(d.x2, d.y2);
+      });
     })
     .sort();
 
@@ -726,9 +740,9 @@ export function explodeAssaultCannon(
   for (const b of blips) {
     if (rollD6(rng) >= threshold) next = removeBlip(next, b.id);
   }
-  const doors = { ...next.doors };
+  let doors = next.doors;
   for (const k of doorKeys) {
-    if (rollD6(rng) >= threshold) doors[k] = { ...doors[k], open: true, destroyed: true };
+    if (rollD6(rng) >= threshold) doors = setDoorState(doors, k, { open: true, destroyed: true });
   }
   next = { ...next, doors };
   next = evaluateEndConditions(next, { type: 'KILL' });
@@ -951,7 +965,7 @@ export function attackDoor(
   const roll = chainfist ? RULES.dice.doorAttack : rollD6(rng);
   const destroyed = roll >= RULES.dice.doorAttack;
   let next: GameState = destroyed
-    ? { ...state, doors: { ...state.doors, [doorKey]: { ...door, open: true, destroyed: true } } }
+    ? { ...state, doors: setDoorState(state.doors, doorKey, { open: true, destroyed: true }) }
     : state;
   next = appendLog(
     next,

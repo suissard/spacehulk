@@ -8,7 +8,7 @@ import {
   getSpendableAp,
   getUnitAt,
   inBounds,
-  isDoorAdjacentToFire,
+  isDoorGroupAdjacentToFire,
   isDoorClosedBetween,
   isOccupied,
   isWalkableTile,
@@ -339,8 +339,8 @@ export function getStepNeighbors(
     const closed = isDoorClosedBetween(state, x, y, nx, ny);
     if (closed) {
       if (!withDoors) continue;
-      const door = state.doors[getEdgeKey(x, y, nx, ny)];
-      if (door && isDoorAdjacentToFire(state, door)) continue;
+      const key = getEdgeKey(x, y, nx, ny);
+      if (state.doors[key] && isDoorGroupAdjacentToFire(state, key)) continue;
     }
     out.push({ x: nx, y: ny, door: closed });
   }

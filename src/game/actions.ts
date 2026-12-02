@@ -4,7 +4,7 @@ import {
   getEdgeKey,
   getFrontDoorForMarine,
   getSpendableAp,
-  isDoorAdjacentToFire,
+  isDoorGroupAdjacentToFire,
 } from './board';
 import { getRangedWeapon } from './combat';
 import {
@@ -168,12 +168,12 @@ export function checkMarineAction(
     case 'DOOR': {
       const found = ctx.doorKey
         ? state.doors[ctx.doorKey]
-          ? { door: state.doors[ctx.doorKey] }
+          ? { key: ctx.doorKey, door: state.doors[ctx.doorKey] }
           : null
         : getFrontDoorForMarine(state, marine);
       if (!found) return refuse(cost, 'Aucune porte blindée devant ce Terminator.');
       if (found.door.destroyed) return refuse(cost, 'Cette porte a été détruite.');
-      if (!found.door.open && isDoorAdjacentToFire(state, found.door)) {
+      if (!found.door.open && isDoorGroupAdjacentToFire(state, found.key)) {
         return refuse(cost, "Impossible d'ouvrir une porte donnant sur une section en feu.");
       }
       return needAp(state, marine, cost, 'actionner une porte');
