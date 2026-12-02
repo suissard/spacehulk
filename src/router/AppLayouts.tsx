@@ -16,10 +16,11 @@ import {
   useGameState,
   useUiOverlay,
 } from '../hooks/useGame';
+import { useAdminAccess } from '../hooks/useAdminAccess';
 import { useKeyboard } from '../hooks/useKeyboard';
 import { GameLayout, ModalLayout, PageLayout, RootLayout, type RootNavItem } from '../layouts';
 import { usePwa } from '../pwa/usePwa';
-import { ROUTES, resolveRouteMeta } from './routes';
+import { ROUTES, resolveRouteMeta, withAdminNavItems } from './routes';
 
 export function AppRootLayout() {
   const { economy, economyMode, shopProgression } = useEconomy();
@@ -39,16 +40,22 @@ export function AppRootLayout() {
     [economy, shopProgression, economyMode],
   );
 
+  const isAdmin = useAdminAccess() === 'granted';
   const navItems: readonly RootNavItem[] = useMemo(
-    () => [
-      { to: ROUTES.home, label: 'Accueil', icon: '🏠', end: true },
-      { to: ROUTES.camp, label: 'Briefing', icon: '🎓' },
-      { to: ROUTES.missions, label: 'Contrats', icon: '🗺️' },
-      { to: ROUTES.shop, label: 'Comptoir', icon: '🛒', badgeCount: buyableCount },
-      { to: ROUTES.squad, label: 'Équipe', icon: '⚒️' },
-      { to: ROUTES.codex, label: 'Manuel', icon: '📖', mobileNav: false },
-    ],
-    [buyableCount],
+    () =>
+      withAdminNavItems<RootNavItem>(
+        [
+          { to: ROUTES.home, label: 'Accueil', icon: '🏠', end: true },
+          { to: ROUTES.camp, label: 'Briefing', icon: '🎓' },
+          { to: ROUTES.missions, label: 'Contrats', icon: '🗺️' },
+          { to: ROUTES.shop, label: 'Comptoir', icon: '🛒', badgeCount: buyableCount },
+          { to: ROUTES.squad, label: 'Équipe', icon: '⚒️' },
+          { to: ROUTES.codex, label: 'Manuel', icon: '📖', mobileNav: false },
+        ],
+        isAdmin,
+        (item) => ({ ...item, mobileNav: false }),
+      ),
+    [buyableCount, isAdmin],
   );
 
   const handleInstall = async () => {
@@ -144,7 +151,8 @@ export function AppPageLayout() {
   const location = useLocation();
   const { state } = useGameState();
   const { resumeGame } = useUiOverlay();
-  const meta = resolveRouteMeta(location.pathname);
+  const isAdmin = useAdminAccess() === 'granted';
+  const meta = resolveRouteMeta(location.pathname, { isAdmin });
   const hasActiveGame = state.started && state.phase !== 'GAMEOVER';
 
   const actions = (
@@ -172,6 +180,7 @@ export function AppPageLayout() {
       subtitle={meta.subtitle}
       breadcrumbs={meta.breadcrumbs}
       actions={actions}
+      maxWidthClass={meta.pageMaxWidth}
     />
   );
 }

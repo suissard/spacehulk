@@ -39,7 +39,7 @@ export default tseslint.config(
   // Hooks PocketBase (runtime goja) — hors bundle généré economy.cjs
   {
     extends: [js.configs.recommended],
-    files: ['server/pb_hooks/**/*.js', 'server/pb_hooks/lib/server.cjs'],
+    files: ['server/pb_hooks/**/*.js', 'server/pb_hooks/lib/server.cjs', 'server/pb_hooks/lib/admin.cjs'],
     languageOptions: {
       ecmaVersion: 2020,
       sourceType: 'script',
@@ -52,6 +52,11 @@ export default tseslint.config(
         routerAdd: 'readonly',
         cronAdd: 'readonly',
         onBootstrap: 'readonly',
+        onRecordsListRequest: 'readonly',
+        onRecordViewRequest: 'readonly',
+        onRecordCreateRequest: 'readonly',
+        onRecordUpdateRequest: 'readonly',
+        onRecordDeleteRequest: 'readonly',
         $apis: 'readonly',
         $app: 'readonly',
         $os: 'readonly',

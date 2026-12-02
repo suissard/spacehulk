@@ -1,0 +1,145 @@
+"""Tests d'intégration du contrôle d'accès des outils d'administration contre PocketBase.
+
+Vérifie que le rôle `admin` ne peut être attribué que par un superuser, que les
+collections `dev_*` sont réservées aux admins (règles ET hooks `admin.pb.js`) et
+qu'une révocation de rôle prend effet immédiatement.
+
+Configuration (comme economy_api_test.py) :
+  PB_API_URL         (défaut : http://127.0.0.1:8091/api)
+  SUPERUSER_EMAIL / SUPERUSER_PASSWORD (sinon lus dans server/pb_data/dev-superuser.env)
+
+Lancement : python3 -I server/tests/admin_api_test.py   (depuis la racine du dépôt)
+Crée puis supprime deux comptes de test et leurs enregistrements ; code de sortie 1 en cas d'échec.
+"""
+import json
+import os
+import random
+import string
+import sys
+import urllib.error
+import urllib.request
+
+API = os.environ.get("PB_API_URL", "http://127.0.0.1:8091/api").rstrip("/")
+DEV_COLLECTIONS = ["dev_maps", "dev_segments", "dev_sim_reports"]
+
+
+def load_superuser_creds():
+    email = os.environ.get("SUPERUSER_EMAIL", "").strip()
+    password = os.environ.get("SUPERUSER_PASSWORD", "").strip()
+    path = "server/pb_data/dev-superuser.env"
+    if (not email or not password) and os.path.isfile(path):
+        with open(path, encoding="utf-8") as fh:
+            for raw in fh:
+                line = raw.strip()
+                if "=" not in line or line.startswith("#"):
+                    continue
+                k, v = line.split("=", 1)
+                k, v = k.strip().upper(), v.strip().strip('"').strip("'")
+                if k in ("SUPERUSER_EMAIL", "EMAIL") and not email:
+                    email = v
+                elif k in ("SUPERUSER_PASSWORD", "PASSWORD") and not password:
+                    password = v
+    if not email or not password:
+        raise SystemExit("Identifiants superuser introuvables (SUPERUSER_EMAIL / SUPERUSER_PASSWORD).")
+    return email, password
+
+
+def call(method, path, token=None, body=None):
+    data = json.dumps(body).encode() if body is not None else None
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = token
+    req = urllib.request.Request(API + path, data=data, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.status, json.loads(r.read() or b"null")
+    except urllib.error.HTTPError as e:
+        raw = e.read()
+        try:
+            return e.code, json.loads(raw)
+        except Exception:
+            return e.code, raw.decode(errors="replace")
+
+
+FAILURES = []
+
+
+def check(label, cond):
+    print(("OK   " if cond else "ÉCHEC"), label)
+    if not cond:
+        FAILURES.append(label)
+
+
+def rand_email(prefix):
+    suffix = "".join(random.choice(string.ascii_lowercase + string.digits) for _ in range(8))
+    return f"{prefix}-{suffix}@test.local"
+
+
+def main():
+    su_email, su_password = load_superuser_creds()
+    _, su = call("POST", "/collections/_superusers/auth-with-password", body={"identity": su_email, "password": su_password})
+    SU = su["token"]
+    password = "pass-" + "".join(random.choice(string.ascii_letters) for _ in range(12))
+    created = []
+    try:
+        pe, ae = rand_email("joueur"), rand_email("admin")
+        st, _ = call("POST", "/collections/users/records", body={"email": pe, "password": password, "passwordConfirm": password, "role": "admin"})
+        check("inscription avec role=admin refusée", st >= 400)
+        st, p = call("POST", "/collections/users/records", body={"email": pe, "password": password, "passwordConfirm": password})
+        check("inscription normale", st == 200)
+        created.append(p["id"])
+        st, a = call("POST", "/collections/users/records", body={"email": ae, "password": password, "passwordConfirm": password})
+        created.append(a["id"])
+        _, pa = call("POST", "/collections/users/auth-with-password", body={"identity": pe, "password": password})
+        PT = pa["token"]
+
+        st, _ = call("PATCH", f"/collections/users/records/{p['id']}", PT, {"role": "admin"})
+        check("auto-promotion refusée", st >= 400)
+        st, _ = call("PATCH", f"/collections/users/records/{p['id']}", PT, {"name": "Testeur"})
+        check("mise à jour du nom autorisée", st == 200)
+        st, _ = call("PATCH", f"/collections/users/records/{a['id']}", SU, {"role": "admin"})
+        check("le superuser attribue le rôle admin", st == 200)
+        _, aa = call("POST", "/collections/users/auth-with-password", body={"identity": ae, "password": password})
+        AT = aa["token"]
+        check("rôle lisible par son titulaire", aa["record"].get("role") == "admin")
+
+        st, w = call("GET", "/admin/whoami", PT)
+        check("whoami joueur = false", st == 200 and w.get("admin") is False)
+        st, w = call("GET", "/admin/whoami", AT)
+        check("whoami admin = true", st == 200 and w.get("admin") is True)
+        st, _ = call("GET", "/admin/whoami")
+        check("whoami anonyme refusé", st == 401)
+
+        for col in DEV_COLLECTIONS:
+            st, _ = call("POST", f"/collections/{col}/records", PT, {"name": "x", "data": {"a": 1}, "author": p["id"]})
+            check(f"{col} : un joueur ne crée pas", st >= 400)
+            st, rec = call("POST", f"/collections/{col}/records", AT, {"name": "x", "data": {"a": 1}, "author": a["id"]})
+            check(f"{col} : un admin crée", st == 200)
+            st, _ = call("GET", f"/collections/{col}/records/{rec.get('id')}", PT)
+            check(f"{col} : un joueur ne lit pas", st >= 400)
+            st, lst = call("GET", f"/collections/{col}/records", PT)
+            check(f"{col} : un joueur ne liste rien", st >= 400 or lst.get("totalItems") == 0)
+            st, _ = call("PATCH", f"/collections/{col}/records/{rec.get('id')}", PT, {"name": "y"})
+            check(f"{col} : un joueur ne modifie pas", st >= 400)
+            st, _ = call("DELETE", f"/collections/{col}/records/{rec.get('id')}", PT)
+            check(f"{col} : un joueur ne supprime pas", st >= 400)
+            st, _ = call("POST", f"/collections/{col}/records", AT, {"name": "x", "data": {"a": 1}, "author": p["id"]})
+            check(f"{col} : un admin n'écrit pas au nom d'un autre", st >= 400)
+            st, _ = call("DELETE", f"/collections/{col}/records/{rec.get('id')}", AT)
+            check(f"{col} : un admin supprime", st == 204)
+
+        call("PATCH", f"/collections/users/records/{a['id']}", SU, {"role": "player"})
+        st, _ = call("POST", "/collections/dev_maps/records", AT, {"name": "x", "data": {"a": 1}, "author": a["id"]})
+        check("révocation immédiate (jeton encore valide)", st >= 400)
+    finally:
+        for uid in created:
+            call("DELETE", f"/collections/users/records/{uid}", SU)
+
+    if FAILURES:
+        print(f"\n{len(FAILURES)} échec(s).")
+        sys.exit(1)
+    print("\nContrôle d'accès admin : tout est conforme.")
+
+
+if __name__ == "__main__":
+    main()

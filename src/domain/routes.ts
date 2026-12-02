@@ -23,6 +23,9 @@ export const ROUTES = {
   gameCodex: '/jeu/codex',
   gameSettings: '/jeu/parametres',
   gameLog: '/jeu/journal',
+  /** Outils d'administration (rôle `admin` vérifié côté serveur). */
+  adminSimulation: '/admin/simulation',
+  adminEditor: '/admin/editeur',
 } as const;
 
 export type LayoutName = 'RootLayout' | 'PageLayout' | 'GameLayout' | 'ModalLayout';
@@ -37,6 +40,10 @@ export interface RouteMeta {
   breadcrumbs: readonly RouteBreadcrumbItem[];
   modalMaxWidth?: string;
   modalBorderClass?: string;
+  /** Largeur maximale du contenu en PageLayout (défaut `max-w-4xl`). */
+  pageMaxWidth?: string;
+  /** Page réservée aux administrateurs : invisible (404) pour tout autre visiteur. */
+  adminOnly?: boolean;
 }
 
 export function normalizeRouterBasename(baseUrl?: string): string {
@@ -185,7 +192,50 @@ export const PAGE_LAYOUT_MATRIX: readonly RouteMeta[] = [
     modalMaxWidth: 'max-w-md',
     modalBorderClass: 'border-cyan-700/80',
   },
+  {
+    path: ROUTES.adminSimulation,
+    pageId: 'SimulationPage',
+    title: 'BANC DE SIMULATION',
+    eyebrow: 'Outils admin · Équilibrage',
+    subtitle: 'Parties IA contre IA en série, statistiques par contrat, carte et arme',
+    layouts: ['RootLayout', 'PageLayout'],
+    breadcrumbs: [{ label: 'Accueil', to: ROUTES.home }, { label: 'Admin' }, { label: 'Simulation' }],
+    pageMaxWidth: 'max-w-6xl',
+    adminOnly: true,
+  },
+  {
+    path: ROUTES.adminEditor,
+    pageId: 'MapEditorPage',
+    title: 'ÉDITEUR D’ÉPAVES',
+    eyebrow: 'Outils admin · Cartes',
+    subtitle: 'Création de cartes et de tronçons, sas larges, validation en direct',
+    layouts: ['RootLayout', 'PageLayout'],
+    breadcrumbs: [{ label: 'Accueil', to: ROUTES.home }, { label: 'Admin' }, { label: 'Éditeur' }],
+    pageMaxWidth: 'max-w-6xl',
+    adminOnly: true,
+  },
 ] as const;
+
+/** Entrées de navigation des outils d'administration (affichées aux seuls admins). */
+export const ADMIN_NAV_ITEMS: readonly { to: string; label: string; icon: string }[] = [
+  { to: ROUTES.adminSimulation, label: 'Simulation', icon: '🧪' },
+  { to: ROUTES.adminEditor, label: 'Éditeur', icon: '🧱' },
+];
+
+/** Vrai si le chemin désigne une page réservée aux administrateurs. */
+export function isAdminRoutePath(pathname: string): boolean {
+  const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+  return clean === '/admin' || clean.startsWith('/admin/');
+}
+
+/** Ajoute les entrées admin à une navigation, uniquement si l'accès est accordé. */
+export function withAdminNavItems<T extends { to: string }>(
+  items: readonly T[],
+  isAdmin: boolean,
+  toItem: (admin: (typeof ADMIN_NAV_ITEMS)[number]) => T,
+): readonly T[] {
+  return isAdmin ? [...items, ...ADMIN_NAV_ITEMS.map(toItem)] : items;
+}
 
 const NOT_FOUND_META: RouteMeta = {
   path: '*',
@@ -197,9 +247,15 @@ const NOT_FOUND_META: RouteMeta = {
   breadcrumbs: [{ label: 'Accueil', to: ROUTES.home }, { label: '404' }],
 };
 
-export function resolveRouteMeta(pathname: string): RouteMeta {
+/**
+ * Métadonnées de la route. Une page `adminOnly` n'est révélée (titre, fil d'Ariane)
+ * que si `options.isAdmin` est vrai : sinon elle se présente comme une 404.
+ */
+export function resolveRouteMeta(pathname: string, options: { isAdmin?: boolean } = {}): RouteMeta {
   const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname || '/';
-  return PAGE_LAYOUT_MATRIX.find((r) => r.path === clean) ?? NOT_FOUND_META;
+  const meta = PAGE_LAYOUT_MATRIX.find((r) => r.path === clean);
+  if (!meta || (meta.adminOnly && !options.isAdmin)) return NOT_FOUND_META;
+  return meta;
 }
 
 export function isGameRoutePath(pathname: string): boolean {
