@@ -1,0 +1,1350 @@
+/**
+ * IA des Ferrailleurs (camp du joueur) : politique gloutonne par heuristiques.
+ *
+ * Pure et déterministe : aucune horloge, aucun hasard propre. À état égal, même décision.
+ * L'appelant boucle sur `chooseSalvagerAction` pendant la phase `SALVAGERS` (une action par
+ * appel, appliquée via `applyGameAction`) jusqu'à `END_SALVAGER_TURN`, et sur `chooseReaction`
+ * pendant les fenêtres de réaction et de placement de la phase Sporulée.
+ *
+ * Chaque action émise est validée au préalable par `checkSalvagerAction` (la même source que
+ * le moteur) : l'IA ne propose que des actions que le moteur accepte.
+ */
+import { checkSalvagerAction, getActionCost } from './actions';
+import {
+  DIR_DX,
+  DIR_DY,
+  chebyshev,
+  getEdgeKey,
+  getLadderPartner,
+  getSectionTiles,
+  isDoorAdjacentToFire,
+  isDoorClosedBetween,
+  isFireTile,
+  isOccupied,
+  isWalkableTile,
+  sameSection,
+} from './board';
+import { getMeleeOdds, getRangedHitChance, getTorchKillChance } from './combat';
+import { applyAiStep, applyGameAction } from './engine';
+import {
+  bfsPath,
+  canPassBetween,
+  computeAllEnemyThreats,
+  computeEnemyReach,
+  getMeleeTargetForSalvager,
+  getStepNeighbors,
+  getVisibleSporedForSalvager,
+  hasLineOfSight,
+  isDirectlyInFront,
+  isInFrontArc,
+} from './pathfinding';
+import { RULES } from './rules';
+import type {
+  AllEnemyThreats,
+  Direction,
+  GameAction,
+  GameState,
+  MoveType,
+  Point,
+  Salvager,
+  Spored,
+} from './types';
+import {
+  getRangedWeapon,
+  getWeaponDef,
+  isAreaWeapon,
+  isDirectWeapon,
+  weaponRange,
+} from './weapons';
+
+// ---------------------------------------------------------------------------
+// Profils
+// ---------------------------------------------------------------------------
+
+export type SalvagerAiProfileId = 'prudent' | 'offensif';
+
+/** Poids et seuils d'une politique d'IA (exposés pour l'équilibrage). */
+export interface SalvagerAiPolicy {
+  id: SalvagerAiProfileId;
+  label: string;
+  weights: {
+    /** Valeur d'un Sporulé abattu. */
+    kill: number;
+    /** Coût d'un Ferrailleur perdu. */
+    death: number;
+    /** Valeur d'un pas utile vers l'objectif du contrat. */
+    objective: number;
+    /** Surcoût de chemin pour chaque case couverte par un Sporulé. */
+    danger: number;
+    /** Surcoût de chemin pour la case d'un équipier pas encore activé (il bougera peut-être). */
+    allyBlock: number;
+  };
+  /** Score minimal d'une attaque (tir, mêlée, chalumeau) pour être tentée. */
+  minAttackScore: number;
+  /** PA gardés pour l'Alerte quand le pas suivant mène dans une case couverte. */
+  stanceApReserve: number;
+  /** PC conservés pour la phase Sporulée (hors action décisive). */
+  cpReserve: number;
+  /** Relance des PC par le Chef d'équipe si le tirage est inférieur ou égal. */
+  rerollCpAtOrBelow: number;
+  /** Cibles minimales dans une section pour un tir de Chalumeau (hors purge). */
+  torchMinTargets: number;
+  /** En réaction, distance (cases) en deçà de laquelle un Sporulé justifie un PC. */
+  reactionRange: number;
+  /** En réaction, chance minimale (%) d'abattre la cible pour dépenser un PC. */
+  reactionMinHit: number;
+  /** Rayon d'escorte autour du porteur de la Boîte Noire ou de l'objectif. */
+  escortRadius: number;
+}
+
+export const SALVAGER_AI_PROFILES: Readonly<Record<SalvagerAiProfileId, SalvagerAiPolicy>> = {
+  prudent: {
+    id: 'prudent',
+    label: 'Prudent',
+    weights: { kill: 10, death: 30, objective: 4, danger: 1.5, allyBlock: 4 },
+    minAttackScore: 2,
+    stanceApReserve: 2,
+    cpReserve: 2,
+    rerollCpAtOrBelow: 2,
+    torchMinTargets: 2,
+    reactionRange: 3,
+    reactionMinHit: 30,
+    escortRadius: 2,
+  },
+  offensif: {
+    id: 'offensif',
+    label: 'Offensif',
+    weights: { kill: 14, death: 18, objective: 6, danger: 0.4, allyBlock: 3 },
+    minAttackScore: 1.5,
+    stanceApReserve: 2,
+    cpReserve: 0,
+    rerollCpAtOrBelow: 2,
+    torchMinTargets: 1,
+    reactionRange: 6,
+    reactionMinHit: 25,
+    escortRadius: 3,
+  },
+};
+
+const DEFAULT_POLICY = SALVAGER_AI_PROFILES.prudent;
+
+// ---------------------------------------------------------------------------
+// Contexte d'un appel
+// ---------------------------------------------------------------------------
+
+const REACTOR_TILE = 3;
+const EXTRACTION_TILE = 4;
+const ENTRY_TILE = 5;
+/** Bonus d'une action qui remporte immédiatement le contrat. */
+const WIN_SCORE = 1000;
+
+interface Ctx {
+  state: GameState;
+  policy: SalvagerAiPolicy;
+  threats: AllEnemyThreats;
+  alive: Salvager[];
+  /** Ferrailleur chargé de l'objectif (Chalumeau, coureur ou porteur de la Boîte Noire). */
+  primaryId: string | null;
+}
+
+type Category = 'WIN' | 'ATTACK' | 'MOVE' | 'STANCE';
+
+interface Candidate {
+  action: GameAction;
+  /** Coût en PA (0 pour une action gratuite). */
+  cost: number;
+  score: number;
+  category: Category;
+  /** Coût restant jusqu'à l'objectif (tri des déplacements). */
+  goalCost?: number;
+  /** Peut être financée par des PC au-delà de la réserve (action décisive). */
+  decisive?: boolean;
+}
+
+const key = (x: number, y: number) => `${x},${y}`;
+
+function buildCtx(state: GameState, policy: SalvagerAiPolicy): Ctx {
+  const alive = state.salvagers.filter((m) => m.alive);
+  return {
+    state,
+    policy,
+    threats: computeThreats(state),
+    alive,
+    primaryId: pickPrimary(state, alive),
+  };
+}
+
+/**
+ * Zones couvertes par la Verdure lors de sa prochaine phase : portée des Sporulés
+ * (`computeAllEnemyThreats`), étendue d'une case pour les Échos (leurs hôtes révélés se placent
+ * autour d'eux avant de charger) et des brèches où des renforts attendent.
+ */
+function computeThreats(state: GameState): AllEnemyThreats {
+  const base = computeAllEnemyThreats(state);
+  const blipTiles = new Set(base.blipTiles);
+  const sources: Point[] = state.blips.filter((b) => b.alive);
+  for (const r of state.blipReserve) {
+    const entry = state.entryPoints[r.entryIndex];
+    if (entry && r.availableTurn <= state.turn + 1) sources.push(entry);
+  }
+  for (const src of sources) {
+    const reach = computeEnemyReach(state, src.x, src.y, RULES.sporedAp + 1, false);
+    reach.reachableTiles.forEach((k) => blipTiles.add(k));
+    blipTiles.add(key(src.x, src.y));
+  }
+  return { ...base, blipTiles };
+}
+
+function aliveSpored(state: GameState): Spored[] {
+  return state.spored.filter((s) => s.alive);
+}
+
+/** Distance (cases, Tchebychev) du Ferrailleur vivant le plus proche. */
+function nearestSalvagerDist(ctx: Ctx, x: number, y: number): number {
+  let best = Infinity;
+  for (const m of ctx.alive) best = Math.min(best, chebyshev(m.x, m.y, x, y));
+  return best;
+}
+
+/** Case couverte : atteignable par un Sporulé ou un Écho lors de la prochaine phase Sporulée. */
+function isCovered(ctx: Ctx, x: number, y: number): boolean {
+  const k = key(x, y);
+  return ctx.threats.sporedTiles.has(k) || ctx.threats.blipTiles.has(k);
+}
+
+function enemiesExist(state: GameState): boolean {
+  return (
+    state.spored.some((s) => s.alive) ||
+    state.blips.some((b) => b.alive) ||
+    state.blipReserve.length > 0 ||
+    state.entryPoints.length > 0
+  );
+}
+
+function tilesOfType(state: GameState, type: number): Point[] {
+  const out: Point[] = [];
+  for (let y = 0; y < state.rows; y++) {
+    for (let x = 0; x < state.cols; x++) if (state.grid[y][x] === type) out.push({ x, y });
+  }
+  return out;
+}
+
+/** Longueur du plus court chemin (sas franchissables), Infinity si inaccessible. */
+function pathLength(state: GameState, from: Point, to: Point): number {
+  const p = bfsPath(state, from.x, from.y, to.x, to.y, true);
+  return p ? p.length - 1 : Infinity;
+}
+
+function pickPrimary(state: GameState, alive: Salvager[]): string | null {
+  const mission = state.mission;
+  if (mission.winType === 'PURGE_ROOM') {
+    const torch = alive.find((m) => m.isTorch && m.ammo > 0) ?? alive.find((m) => m.isTorch);
+    return torch?.id ?? null;
+  }
+  if (mission.winType === 'BOX_RETRIEVAL') {
+    const carrier = alive.find((m) => m.hasBlackBox);
+    if (carrier) return carrier.id;
+    const box = state.blackBoxPos;
+    if (!box) return null;
+    let best: Salvager | null = null;
+    let bestLen = Infinity;
+    for (const m of alive) {
+      const len = pathLength(state, m, box);
+      if (len < bestLen) {
+        bestLen = len;
+        best = m;
+      }
+    }
+    return best?.id ?? null;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Objectifs
+// ---------------------------------------------------------------------------
+
+interface Goal {
+  tiles: Set<string>;
+  /** Atteindre ces cases remporte le contrat. */
+  wins: boolean;
+}
+
+/** Cases libres dans un rayon `r` autour de `c`. */
+function tilesAround(state: GameState, c: Point, r: number): Set<string> {
+  const out = new Set<string>();
+  for (let y = c.y - r; y <= c.y + r; y++) {
+    for (let x = c.x - r; x <= c.x + r; x++) {
+      if (isWalkableTile(state, x, y) && !(x === c.x && y === c.y)) out.add(key(x, y));
+    }
+  }
+  return out;
+}
+
+/** Destination du Ferrailleur selon le type de contrat, ou null s'il doit tenir sa position. */
+function goalFor(ctx: Ctx, m: Salvager): Goal | null {
+  const { state, policy } = ctx;
+  const mission = state.mission;
+  switch (mission.winType) {
+    case 'PURGE_ROOM': {
+      const reactor = tilesOfType(state, REACTOR_TILE);
+      return reactor.length
+        ? { tiles: new Set(reactor.map((p) => key(p.x, p.y))), wins: false }
+        : null;
+    }
+    case 'REACH_EXIT': {
+      const room = tilesOfType(state, REACTOR_TILE);
+      const reached = ctx.alive.filter((u) => state.grid[u.y][u.x] === REACTOR_TILE).length;
+      if (state.grid[m.y][m.x] === REACTOR_TILE) return null;
+      return {
+        tiles: new Set(room.map((p) => key(p.x, p.y))),
+        wins: reached + 1 >= Math.max(1, mission.winTarget),
+      };
+    }
+    case 'BOX_RETRIEVAL': {
+      if (m.hasBlackBox) {
+        const ext = tilesOfType(state, EXTRACTION_TILE);
+        return { tiles: new Set(ext.map((p) => key(p.x, p.y))), wins: true };
+      }
+      const box = state.blackBoxPos;
+      if (box && m.id === ctx.primaryId)
+        return { tiles: new Set([key(box.x, box.y)]), wins: false };
+      const carrier = ctx.alive.find((u) => u.hasBlackBox);
+      if (carrier) {
+        // Boîte récupérée : l'escorte ouvre la route de l'extraction devant le porteur.
+        const ext = tilesOfType(state, EXTRACTION_TILE);
+        return { tiles: new Set(ext.map((p) => key(p.x, p.y))), wins: false };
+      }
+      if (!box) return null;
+      if (chebyshev(m.x, m.y, box.x, box.y) <= policy.escortRadius) return null;
+      return { tiles: tilesAround(state, box, policy.escortRadius), wins: false };
+    }
+    case 'KILL_COUNT': {
+      // Les Sporulés chargent d'eux-mêmes : à portée de menace, on les attend en Alerte.
+      if (isCovered(ctx, m.x, m.y)) return null;
+      const targets: Point[] = [...aliveSpored(state), ...state.blips.filter((b) => b.alive)];
+      const pool = targets.length ? targets : state.entryPoints;
+      const tiles = new Set<string>();
+      for (const t of pool) for (const k of tilesAround(state, t, 1)) tiles.add(k);
+      return tiles.size ? { tiles, wins: false } : null;
+    }
+    case 'SURVIVE_TURNS':
+      return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Planification de déplacement (Dijkstra sur position + orientation)
+// ---------------------------------------------------------------------------
+
+type PlanFirst =
+  | { kind: 'MOVE'; moveType: MoveType; x: number; y: number; cost: number }
+  | { kind: 'TURN'; delta: -1 | 1; cost: number }
+  | { kind: 'DOOR'; doorKey: string; cost: number }
+  /** Le chemin optimal commence par une case occupée par un équipier : attendre. */
+  | { kind: 'WAIT'; cost: number };
+
+interface Plan {
+  first: PlanFirst | null;
+  cost: number;
+  /** Case finale du plan. */
+  end: Point;
+  /** Premier changement de case du plan (pivots préalables compris) : destination et coût en PA. */
+  lead: { x: number; y: number; ap: number } | null;
+}
+
+/** Surcoût de plan d'une case occupée par un ennemi (ou en feu) : elle se libérera. */
+const OCCUPIED_ENEMY_COST = 8;
+/** Surcoût de plan d'une case occupée par un équipier qui a déjà agi ce tour. */
+const OCCUPIED_SETTLED_COST = 10;
+
+const MOVE_TYPES: readonly MoveType[] = ['FWD', 'DIAG_L', 'DIAG_R', 'BACK', 'BACK_L', 'BACK_R'];
+
+function moveOffset(dir: Direction, type: MoveType): [number, number] {
+  const f: [number, number] = [DIR_DX[dir], DIR_DY[dir]];
+  const l: [number, number] = [DIR_DX[(dir + 3) % 4], DIR_DY[(dir + 3) % 4]];
+  const r: [number, number] = [DIR_DX[(dir + 1) % 4], DIR_DY[(dir + 1) % 4]];
+  switch (type) {
+    case 'FWD':
+      return f;
+    case 'DIAG_L':
+      return [f[0] + l[0], f[1] + l[1]];
+    case 'DIAG_R':
+      return [f[0] + r[0], f[1] + r[1]];
+    case 'BACK':
+      return [-f[0], -f[1]];
+    case 'BACK_L':
+      return [-f[0] + l[0], -f[1] + l[1]];
+    case 'BACK_R':
+      return [-f[0] + r[0], -f[1] + r[1]];
+    case 'LADDER':
+      return [0, 0];
+  }
+}
+
+function moveCost(type: MoveType): number {
+  return getActionCost(type);
+}
+
+/** Tas binaire minimal (coût, index). */
+class MinHeap {
+  private costs: number[] = [];
+  private items: number[] = [];
+  get size(): number {
+    return this.items.length;
+  }
+  push(cost: number, item: number): void {
+    this.costs.push(cost);
+    this.items.push(item);
+    let i = this.items.length - 1;
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (
+        this.costs[p] < this.costs[i] ||
+        (this.costs[p] === this.costs[i] && this.items[p] <= this.items[i])
+      )
+        break;
+      this.swap(i, p);
+      i = p;
+    }
+  }
+  pop(): [number, number] {
+    const top: [number, number] = [this.costs[0], this.items[0]];
+    const lastC = this.costs.pop()!;
+    const lastI = this.items.pop()!;
+    if (this.items.length > 0) {
+      this.costs[0] = lastC;
+      this.items[0] = lastI;
+      let i = 0;
+      const n = this.items.length;
+      for (;;) {
+        const l = 2 * i + 1;
+        const r = l + 1;
+        let s = i;
+        if (l < n && this.less(l, s)) s = l;
+        if (r < n && this.less(r, s)) s = r;
+        if (s === i) break;
+        this.swap(i, s);
+        i = s;
+      }
+    }
+    return top;
+  }
+  private less(a: number, b: number): boolean {
+    return (
+      this.costs[a] < this.costs[b] ||
+      (this.costs[a] === this.costs[b] && this.items[a] < this.items[b])
+    );
+  }
+  private swap(a: number, b: number): void {
+    [this.costs[a], this.costs[b]] = [this.costs[b], this.costs[a]];
+    [this.items[a], this.items[b]] = [this.items[b], this.items[a]];
+  }
+}
+
+/**
+ * Plus court plan (en PA, pénalités de danger comprises) amenant `m` sur une case de `goals`.
+ * Le premier pas respecte les règles réelles (occupation, sas, feu) ; au-delà, un équipier
+ * gênant n'est qu'un surcoût (il se sera peut-être déplacé).
+ */
+function planPath(ctx: Ctx, m: Salvager, goals: Set<string>): Plan | null {
+  const { state, policy, threats } = ctx;
+  if (goals.has(key(m.x, m.y)))
+    return { first: null, cost: 0, end: { x: m.x, y: m.y }, lead: null };
+  const W = state.cols;
+  const H = state.rows;
+  const N = W * H * 4;
+  const idx = (x: number, y: number, d: number) => (y * W + x) * 4 + d;
+  const dist = new Float64Array(N).fill(Infinity);
+  const firstOf: (PlanFirst | null)[] = new Array(N).fill(null);
+  const leadOf: ({ x: number; y: number; ap: number } | null)[] = new Array(N).fill(null);
+  const heap = new MinHeap();
+  const start = idx(m.x, m.y, m.dir);
+  dist[start] = 0;
+  heap.push(0, start);
+  // Plan sur plusieurs tours : une case occupée (équipier, Sporulé, Écho) ou en feu n'est qu'un
+  // surcoût, car elle se libérera. Si le meilleur plan commence par une telle case, on attend.
+  // Ces ensembles ne changent pas pendant l'activation de `m` : pas d'allers-retours.
+  const occupied = new Map<string, number>();
+  for (const s of aliveSpored(state)) occupied.set(key(s.x, s.y), OCCUPIED_ENEMY_COST);
+  for (const b of state.blips) if (b.alive) occupied.set(key(b.x, b.y), OCCUPIED_ENEMY_COST);
+  for (const u of ctx.alive) {
+    if (u.id === m.id) continue;
+    const settled = u.activation === 'ACTIVE' || u.activation === 'DONE';
+    occupied.set(key(u.x, u.y), settled ? OCCUPIED_SETTLED_COST : policy.weights.allyBlock);
+  }
+  const dangerWeight = policy.weights.danger * (m.id === ctx.primaryId ? 3 : 1);
+
+  const stepPenalty = (nx: number, ny: number): number => {
+    const k = key(nx, ny);
+    let p = occupied.get(k) ?? 0;
+    if (threats.sporedTiles.has(k)) p += dangerWeight;
+    else if (threats.blipTiles.has(k)) p += dangerWeight * 0.6;
+    if (isFireTile(state, nx, ny)) p += OCCUPIED_ENEMY_COST;
+    return p;
+  };
+  /** Le premier pas vers (nx, ny) est impossible maintenant (case occupée ou en feu). */
+  const blockedNow = (x: number, y: number, nx: number, ny: number): boolean =>
+    x === m.x && y === m.y && (isOccupied(state, nx, ny) || isFireTile(state, nx, ny));
+
+  while (heap.size > 0) {
+    const [c, i] = heap.pop();
+    if (c > dist[i]) continue;
+    const d = (i % 4) as Direction;
+    const cell = (i - d) / 4;
+    const x = cell % W;
+    const y = (cell - x) / W;
+    if (goals.has(key(x, y))) return { first: firstOf[i], cost: c, end: { x, y }, lead: leadOf[i] };
+    const onStartTile = x === m.x && y === m.y;
+
+    /** `apCost` : PA réels de l'action (hors pénalités) ; `to` : case d'arrivée si elle change. */
+    const relax = (ni: number, nc: number, first: PlanFirst, apCost: number, to: Point | null) => {
+      if (nc < dist[ni]) {
+        dist[ni] = nc;
+        // Un pas impossible juste après des pivots sur place rend tout le début du plan « attendre ».
+        firstOf[ni] = first.kind === 'WAIT' ? first : i === start ? first : firstOf[i];
+        // Sur la case de départ, seuls des pivots (sans pénalité) ont été payés : c = PA dépensés.
+        leadOf[ni] = onStartTile && to ? { x: to.x, y: to.y, ap: c + apCost } : leadOf[i];
+        heap.push(nc, ni);
+      }
+    };
+
+    // Pivots
+    for (const delta of [-1, 1] as const) {
+      const nd = ((d + delta + 4) % 4) as Direction;
+      relax(
+        idx(x, y, nd),
+        c + getActionCost('TURN'),
+        { kind: 'TURN', delta, cost: getActionCost('TURN') },
+        0,
+        null,
+      );
+    }
+
+    // Déplacements
+    for (const type of MOVE_TYPES) {
+      const [dx, dy] = moveOffset(d, type);
+      const nx = x + dx;
+      const ny = y + dy;
+      if (!isWalkableTile(state, nx, ny)) continue;
+      if (!canPassBetween(state, x, y, nx, ny)) continue;
+      const cost = moveCost(type);
+      const blocked = blockedNow(x, y, nx, ny);
+      relax(
+        idx(nx, ny, d),
+        c + cost + stepPenalty(nx, ny),
+        blocked ? { kind: 'WAIT', cost: 0 } : { kind: 'MOVE', moveType: type, x: nx, y: ny, cost },
+        cost,
+        { x: nx, y: ny },
+      );
+    }
+
+    // Échelle
+    const ladder = getLadderPartner(state, x, y);
+    if (ladder && isWalkableTile(state, ladder.x, ladder.y)) {
+      const cost = getActionCost('LADDER');
+      const blocked = blockedNow(x, y, ladder.x, ladder.y);
+      relax(
+        idx(ladder.x, ladder.y, d),
+        c + cost + stepPenalty(ladder.x, ladder.y),
+        blocked
+          ? { kind: 'WAIT', cost: 0 }
+          : { kind: 'MOVE', moveType: 'LADDER', x: ladder.x, y: ladder.y, cost },
+        cost,
+        ladder,
+      );
+    }
+
+    // Sas fermé droit devant : ouverture puis pas en avant
+    const fx = x + DIR_DX[d];
+    const fy = y + DIR_DY[d];
+    if (isWalkableTile(state, fx, fy) && isDoorClosedBetween(state, x, y, fx, fy)) {
+      const doorKey = getEdgeKey(x, y, fx, fy);
+      const door = state.doors[doorKey];
+      if (door && !door.destroyed && !isDoorAdjacentToFire(state, door)) {
+        const doorCost = getActionCost('DOOR');
+        const blocked = blockedNow(x, y, fx, fy);
+        relax(
+          idx(fx, fy, d),
+          c + doorCost + getActionCost('FWD') + stepPenalty(fx, fy),
+          // Sur la case de départ, ouvrir reste utile même si la case derrière est occupée.
+          { kind: 'DOOR', doorKey, cost: doorCost },
+          doorCost + (blocked ? 0 : getActionCost('FWD')),
+          blocked ? null : { x: fx, y: fy },
+        );
+      }
+    }
+  }
+  return null;
+}
+
+function planFirstToAction(first: PlanFirst): GameAction {
+  switch (first.kind) {
+    case 'MOVE':
+      return { type: 'MOVE_SALVAGER', moveType: first.moveType };
+    case 'TURN':
+      return { type: 'TURN_SALVAGER', deltaDir: first.delta };
+    case 'DOOR':
+      return { type: 'TOGGLE_DOOR', doorKey: first.doorKey };
+    case 'WAIT':
+      return { type: 'END_SALVAGER_TURN' };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Évaluation des attaques
+// ---------------------------------------------------------------------------
+
+/** Valeur d'un Sporulé : base + urgence selon sa proximité de l'équipe. */
+function sporedValue(ctx: Ctx, st: Spored): number {
+  const d = nearestSalvagerDist(ctx, st.x, st.y);
+  const urgency = d <= 1 ? 10 : d <= 3 ? 6 : d <= 6 ? 3 : 0;
+  return (ctx.policy.weights.kill + urgency) * (st.myceliumMother ? 1.5 : 1);
+}
+
+interface Shot {
+  target: Spored;
+  score: number;
+  /** Utiliser le bouton Tirer (cible la plus proche) plutôt qu'un clic sur la cible. */
+  viaButton: boolean;
+}
+
+/** Meilleur tir direct possible pour `m` dans son orientation actuelle (ou simulée). */
+function bestShot(ctx: Ctx, m: Salvager): Shot | null {
+  const weapon = getRangedWeapon(m);
+  if (!isDirectWeapon(weapon) || m.jammed) return null;
+  const def = getWeaponDef(weapon);
+  if (!def) return null;
+  if (def.ammo !== null && m.ammo <= 0) return null;
+  const visible = getVisibleSporedForSalvager(ctx.state, m);
+  let best: Shot | null = null;
+  visible.forEach((st, i) => {
+    const sustained = m.sustainedTarget === st.id;
+    const p = getRangedHitChance(weapon, sustained, st.myceliumMother ? 2 : 1) / 100;
+    let score = p * sporedValue(ctx, st);
+    if (def.special === 'BLAST') {
+      const allies = ctx.alive.filter(
+        (u) => u.id !== m.id && chebyshev(u.x, u.y, st.x, st.y) <= 1,
+      ).length;
+      score -= allies * ctx.policy.weights.death * 0.4;
+    }
+    // Munitions comptées : on les garde pour les menaces proches.
+    if (def.ammo !== null && m.ammo <= 3 && nearestSalvagerDist(ctx, st.x, st.y) > 3) score *= 0.5;
+    const front = isDirectlyInFront(ctx.state, m.x, m.y, m.dir, st.x, st.y);
+    if (i > 0 && front) return; // un clic sur une cible au contact déclencherait la mêlée
+    if (!best || score > best.score) best = { target: st, score, viaButton: i === 0 };
+  });
+  return best;
+}
+
+function meleeScore(ctx: Ctx, m: Salvager): { score: number; target: Spored } | null {
+  const st = getMeleeTargetForSalvager(ctx.state, m);
+  if (!st) return null;
+  const odds = getMeleeOdds({
+    salvager: m,
+    salvagerAttacks: true,
+    salvagerFront: true,
+    sporedFront: isDirectlyInFront(ctx.state, st.x, st.y, st.dir, m.x, m.y),
+    myceliumMother: Boolean(st.myceliumMother),
+  });
+  return {
+    target: st,
+    score: (odds.win / 100) * sporedValue(ctx, st) - (odds.lose / 100) * ctx.policy.weights.death,
+  };
+}
+
+interface TorchShot {
+  x: number;
+  y: number;
+  score: number;
+  wins: boolean;
+}
+
+/** Meilleure section à embraser pour un porteur d'arme de zone (orientation actuelle). */
+function bestTorch(ctx: Ctx, m: Salvager): TorchShot | null {
+  const { state, policy } = ctx;
+  const weapon = getRangedWeapon(m);
+  if (!isAreaWeapon(weapon) || m.ammo <= 0) return null;
+  const range = weaponRange(weapon);
+  const p = getTorchKillChance(weapon) / 100;
+  const purge = state.mission.winType === 'PURGE_ROOM';
+  const seen = new Set<number>();
+  let best: TorchShot | null = null;
+
+  const consider = (sx: number, sy: number) => {
+    const sec = state.sections[sy]?.[sx] ?? -1;
+    if (sec < 0 || seen.has(sec)) return;
+    seen.add(sec);
+    if (sameSection(state, m.x, m.y, sx, sy)) return;
+    const tiles = getSectionTiles(state, sx, sy);
+    const target = tiles.find((t) => hasLineOfSight(state, m.x, m.y, m.dir, t.x, t.y, range));
+    if (!target) return;
+    const inSec = (x: number, y: number) => (state.sections[y]?.[x] ?? -1) === sec;
+    const wins = purge && tiles.some((t) => state.grid[t.y][t.x] === REACTOR_TILE);
+    let enemies = 0;
+    let score = 0;
+    let close = false;
+    for (const st of aliveSpored(state)) {
+      if (!inSec(st.x, st.y) || st.myceliumMother) continue;
+      enemies++;
+      score += p * sporedValue(ctx, st);
+      if (nearestSalvagerDist(ctx, st.x, st.y) <= 2) close = true;
+    }
+    for (const b of state.blips) {
+      if (!b.alive || !inSec(b.x, b.y)) continue;
+      enemies += b.count;
+      score += p * policy.weights.kill * b.count * 0.8;
+    }
+    const allies = ctx.alive.filter((u) => u.id !== m.id && inSec(u.x, u.y)).length;
+    score -= allies * p * policy.weights.death;
+    if (wins) score += WIN_SCORE;
+    else {
+      // Une menace au contact de l'équipe justifie une charge même pour une seule cible.
+      if (enemies < (close ? 1 : policy.torchMinTargets)) return;
+      // En contrat de purge, la dernière charge est réservée à la Baie des Réacteurs.
+      if (purge && m.ammo <= 1) return;
+    }
+    if (!best || score > best.score) best = { x: target.x, y: target.y, score, wins };
+  };
+
+  for (const st of aliveSpored(state)) consider(st.x, st.y);
+  for (const b of state.blips) if (b.alive) consider(b.x, b.y);
+  if (purge) for (const t of tilesOfType(state, REACTOR_TILE)) consider(t.x, t.y);
+  return best;
+}
+
+// ---------------------------------------------------------------------------
+// Orientation défensive
+// ---------------------------------------------------------------------------
+
+/** Direction à surveiller : vers la menace la plus proche (Sporulé, Écho, puis brèche). */
+function threatDirection(ctx: Ctx, m: Salvager): Direction | null {
+  const { state } = ctx;
+  const sources: Point[][] = [
+    aliveSpored(state),
+    state.blips.filter((b) => b.alive),
+    state.entryPoints.length ? state.entryPoints : tilesOfType(state, ENTRY_TILE),
+  ];
+  for (const pool of sources) {
+    if (!pool.length) continue;
+    // BFS depuis le Ferrailleur, sas franchissables, à travers les unités.
+    const targets = new Set(pool.map((p) => key(p.x, p.y)));
+    const prev = new Map<string, string | null>([[key(m.x, m.y), null]]);
+    const queue: Point[] = [{ x: m.x, y: m.y }];
+    let found: Point | null = null;
+    for (let h = 0; h < queue.length && !found; h++) {
+      const cur = queue[h];
+      for (const n of getStepNeighbors(state, cur.x, cur.y, true)) {
+        const k = key(n.x, n.y);
+        if (prev.has(k)) continue;
+        prev.set(k, key(cur.x, cur.y));
+        if (targets.has(k)) {
+          found = { x: n.x, y: n.y };
+          break;
+        }
+        queue.push({ x: n.x, y: n.y });
+      }
+    }
+    if (!found) continue;
+    // Remonte jusqu'à la première case du chemin et vise la portion visible (3 cases).
+    const path: Point[] = [];
+    let k: string | null = key(found.x, found.y);
+    while (k) {
+      const [px, py] = k.split(',').map(Number);
+      path.push({ x: px, y: py });
+      k = prev.get(k) ?? null;
+    }
+    path.reverse(); // path[0] = Ferrailleur
+    const aim = path[Math.min(3, path.length - 1)];
+    const first = path[1] ?? aim;
+    const vx = aim.x - m.x;
+    const vy = aim.y - m.y;
+    if (vx === 0 && vy === 0) return null;
+    const horizontal: Direction = vx > 0 ? 1 : 3;
+    const vertical: Direction = vy > 0 ? 2 : 0;
+    if (Math.abs(vx) > Math.abs(vy)) return horizontal;
+    if (Math.abs(vy) > Math.abs(vx)) return vertical;
+    // Diagonale parfaite : privilégie l'axe du premier pas.
+    return first.x !== m.x ? horizontal : vertical;
+  }
+  return null;
+}
+
+const WATCH_RANGE = 10;
+
+/** Intérêt de surveiller l'arc frontal `dir` depuis la position de `m` (cases menacées visibles). */
+function watchValue(ctx: Ctx, m: Salvager, dir: Direction): number {
+  const { state, threats } = ctx;
+  const enemyAt = new Set([
+    ...aliveSpored(state).map((s) => key(s.x, s.y)),
+    ...state.blips.filter((b) => b.alive).map((b) => key(b.x, b.y)),
+  ]);
+  let value = 0;
+  for (
+    let y = Math.max(0, m.y - WATCH_RANGE);
+    y <= Math.min(state.rows - 1, m.y + WATCH_RANGE);
+    y++
+  ) {
+    for (
+      let x = Math.max(0, m.x - WATCH_RANGE);
+      x <= Math.min(state.cols - 1, m.x + WATCH_RANGE);
+      x++
+    ) {
+      if (state.grid[y][x] === 0 || !isInFrontArc(m.x, m.y, dir, x, y)) continue;
+      const k = key(x, y);
+      const w = enemyAt.has(k)
+        ? 6
+        : threats.sporedTiles.has(k)
+          ? 3
+          : threats.blipTiles.has(k)
+            ? 2
+            : 0.1;
+      if (hasLineOfSight(state, m.x, m.y, dir, x, y, WATCH_RANGE)) value += w;
+    }
+  }
+  return value;
+}
+
+/** Orientation de veille : l'arc qui couvre le plus de cases menacées, sinon vers la menace. */
+function bestWatchDirection(ctx: Ctx, m: Salvager): Direction | null {
+  const { state } = ctx;
+  const toward = threatDirection(ctx, m);
+  let best: Direction | null = null;
+  let bestValue = 0.5;
+  for (const d of [0, 1, 2, 3] as Direction[]) {
+    const v = watchValue(ctx, m, d) + (d === toward ? 0.6 : 0) + (d === m.dir ? 0.3 : 0);
+    if (v > bestValue) {
+      bestValue = v;
+      best = d;
+    }
+  }
+  if (best !== null || toward === null) return best;
+  // Rien de visible : on ne se tourne vers la menace que si l'arc n'est pas bouché devant.
+  const fx = m.x + DIR_DX[toward];
+  const fy = m.y + DIR_DY[toward];
+  const clear =
+    isWalkableTile(state, fx, fy) &&
+    !isDoorClosedBetween(state, m.x, m.y, fx, fy) &&
+    !isOccupied(state, fx, fy);
+  return clear ? toward : null;
+}
+
+function turnDelta(from: Direction, to: Direction): -1 | 1 {
+  return (to - from + 4) % 4 === 3 ? -1 : 1;
+}
+
+// ---------------------------------------------------------------------------
+// Choix d'action d'un Ferrailleur
+// ---------------------------------------------------------------------------
+
+function ok(
+  state: GameState,
+  m: Salvager,
+  kind: Parameters<typeof checkSalvagerAction>[2],
+  budget: number,
+  doorKey?: string,
+): boolean {
+  const probe: Salvager = { ...m, ap: budget };
+  return checkSalvagerAction(state, probe, kind, { doorKey }).ok;
+}
+
+/**
+ * Meilleure action de `m` avec `budget` PA (PA propres + PC mobilisables).
+ * Les actions dont le coût dépasse les PA propres ne sont retenues que si elles sont décisives.
+ */
+function bestCandidate(ctx: Ctx, m: Salvager, budget: number): Candidate | null {
+  const { state, policy } = ctx;
+  const cands: Candidate[] = [];
+  const weapon = getRangedWeapon(m);
+  const def = getWeaponDef(weapon);
+  const sel = { ...m, ap: budget };
+  const threatened = isCovered(ctx, m.x, m.y) || ctx.threats.threatenedSalvagerIds.has(m.id);
+
+  // 1. Désenrayer
+  if (m.jammed && weapon !== null && ok(state, m, 'UNJAM', budget)) {
+    const shot = bestShot(ctx, { ...m, jammed: false });
+    cands.push({
+      action: { type: 'UNJAM' },
+      cost: getActionCost('UNJAM'),
+      score: shot ? shot.score * 0.9 : threatened ? 2 : 1,
+      category: shot ? 'ATTACK' : 'STANCE',
+    });
+  }
+
+  // 2. Tir direct
+  const shot = bestShot(ctx, sel);
+  if (shot && ok(state, m, 'SHOOT', budget)) {
+    cands.push({
+      action: shot.viaButton
+        ? { type: 'SHOOT_BUTTON' }
+        : { type: 'CANVAS_CLICK', x: shot.target.x, y: shot.target.y },
+      cost: getActionCost('SHOOT'),
+      score: shot.score,
+      category: 'ATTACK',
+      decisive:
+        nearestSalvagerDist(ctx, shot.target.x, shot.target.y) <= 1 &&
+        shot.score >= policy.weights.kill * 0.5,
+    });
+  }
+
+  // 3. Corps-à-corps
+  const melee = meleeScore(ctx, m);
+  if (melee && ok(state, m, 'MELEE', budget)) {
+    cands.push({
+      action: { type: 'MELEE_BUTTON' },
+      cost: getActionCost('MELEE'),
+      score: melee.score,
+      category: 'ATTACK',
+    });
+  }
+
+  // 4. Arme de zone
+  const torch = bestTorch(ctx, m);
+  if (torch && ok(state, m, 'TORCH', budget)) {
+    cands.push({
+      action: { type: 'SHOOT_BUTTON' },
+      cost: getActionCost('TORCH'),
+      score: torch.score,
+      category: torch.wins ? 'WIN' : 'ATTACK',
+      decisive: torch.wins,
+    });
+  }
+
+  // 5. Pivoter pour engager une cible hors de l'arc frontal (flanc, dos)
+  for (const turns of [1, 2] as const) {
+    for (const delta of [-1, 1] as const) {
+      if (turns === 2 && delta === -1) continue;
+      const nd = ((m.dir + delta * turns + 8) % 4) as Direction;
+      const turned: Salvager = { ...m, dir: nd, sustainedTarget: null };
+      const tCost = turns * getActionCost('TURN');
+      const shotT = bestShot(ctx, turned);
+      const meleeT = meleeScore(ctx, turned);
+      const torchT = bestTorch(ctx, turned);
+      const value = Math.max(
+        shotT?.score ?? -Infinity,
+        meleeT?.score ?? -Infinity,
+        torchT ? (torchT.wins ? WIN_SCORE : torchT.score) : -Infinity,
+      );
+      const attackCost =
+        torchT && value === (torchT.wins ? WIN_SCORE : torchT.score) ? getActionCost('TORCH') : 1;
+      if (value === -Infinity || budget < tCost + attackCost) continue;
+      if (!ok(state, m, 'TURN', budget)) continue;
+      const wins = Boolean(torchT?.wins) && value === WIN_SCORE;
+      cands.push({
+        action: { type: 'TURN_SALVAGER', deltaDir: delta },
+        cost: getActionCost('TURN'),
+        score: wins ? WIN_SCORE - turns : value * 0.85 - turns,
+        category: wins ? 'WIN' : 'ATTACK',
+        decisive: wins,
+      });
+    }
+  }
+
+  // 6. Recharger (arme à sec, hors menace immédiate)
+  if (
+    def &&
+    def.reloadAmmo !== null &&
+    def.ammo !== null &&
+    m.ammo <= 0 &&
+    !threatened &&
+    ok(state, m, 'RELOAD', budget)
+  ) {
+    cands.push({
+      action: { type: 'RELOAD' },
+      cost: getActionCost('RELOAD'),
+      score: 2.5,
+      category: 'STANCE',
+    });
+  }
+
+  // 7. Déplacement vers l'objectif
+  const goal = goalFor(ctx, m);
+  if (goal) {
+    const plan = planPath(ctx, m, goal.tiles);
+    if (plan?.first && plan.first.kind !== 'WAIT') {
+      const first = plan.first;
+      const kind = first.kind === 'MOVE' ? first.moveType : first.kind === 'TURN' ? 'TURN' : 'DOOR';
+      const doorKey = first.kind === 'DOOR' ? first.doorKey : undefined;
+      if (ok(state, m, kind, budget, doorKey)) {
+        const winsNow = goal.wins && plan.cost <= budget + 1e-9;
+        // La réserve s'apprécie sur le premier vrai pas (pivots préalables compris).
+        const lead = plan.lead ?? { x: m.x, y: m.y, ap: first.cost };
+        const destCovered = isCovered(ctx, lead.x, lead.y);
+        const turnsLeft = state.mission.maxTurns
+          ? Math.max(1, state.mission.maxTurns - state.turn + 1)
+          : Infinity;
+        // Pression du délai : rapport entre le chemin restant et ce qu'on parcourt en avançant couvert.
+        const pressure = Number.isFinite(turnsLeft)
+          ? Math.max(1, plan.cost / (turnsLeft * RULES.salvagerAp * 0.6))
+          : 1;
+        // Le Chalumeau d'un contrat de purge est irremplaçable : il garde toujours de quoi se
+        // couvrir. Les autres renoncent à la réserve quand le délai presse.
+        const reserve =
+          m.id === ctx.primaryId && state.mission.winType === 'PURGE_ROOM'
+            ? Math.max(2, policy.stanceApReserve)
+            : pressure > 1.25
+              ? 0
+              : policy.stanceApReserve;
+        const reserveOk = !destCovered || m.ap - lead.ap >= reserve;
+        if (winsNow || reserveOk) {
+          cands.push({
+            action: planFirstToAction(first),
+            cost: first.cost,
+            score: winsNow ? WIN_SCORE : policy.weights.objective * pressure,
+            category: winsNow ? 'WIN' : 'MOVE',
+            goalCost: plan.cost,
+            decisive: winsNow,
+          });
+        }
+      }
+    }
+  }
+
+  const pick = (list: Candidate[]): Candidate | null => {
+    const valid = list.filter((c) => {
+      if (c.category === 'ATTACK' && c.score < policy.minAttackScore) return false;
+      if (c.score <= 0) return false;
+      if (c.cost > m.ap && !c.decisive) return false;
+      return true;
+    });
+    if (!valid.length) return null;
+    const rank = (c: Candidate) => (c.category === 'WIN' ? 3 : c.category === 'STANCE' ? 0 : 1);
+    valid.sort((a, b) => rank(b) - rank(a) || b.score - a.score);
+    return valid[0];
+  };
+  const main = pick(cands);
+  if (main) return main;
+
+  // 8. Posture défensive (seulement s'il n'y a rien de mieux) : face à la menace, Alerte ou Garde.
+  const stance: Candidate[] = cands.filter((c) => c.category === 'STANCE');
+  const aim = bestWatchDirection(ctx, m);
+  if (aim !== null && aim !== m.dir && ok(state, m, 'TURN', budget)) {
+    const delta = turnDelta(m.dir, aim);
+    const turnsNeeded = (aim - m.dir + 4) % 4 === 2 ? 2 : 1;
+    const afterTurns = m.ap - turnsNeeded * getActionCost('TURN');
+    if (afterTurns >= getActionCost('OVERWATCH') || threatened || m.ap <= turnsNeeded) {
+      stance.push({
+        action: { type: 'TURN_SALVAGER', deltaDir: delta },
+        cost: getActionCost('TURN'),
+        score: threatened ? 1.2 : 0.6,
+        category: 'STANCE',
+      });
+    }
+  }
+  const watching = aim === null || aim === m.dir;
+  if (enemiesExist(state) && watching && ok(state, m, 'OVERWATCH', budget)) {
+    stance.push({
+      action: { type: 'OVERWATCH' },
+      cost: getActionCost('OVERWATCH'),
+      score: 0.5,
+      category: 'STANCE',
+    });
+  } else if (threatened && watching && !m.overwatch && ok(state, m, 'GUARD', budget)) {
+    stance.push({
+      action: { type: 'GUARD' },
+      cost: getActionCost('GUARD'),
+      score: 0.4,
+      category: 'STANCE',
+    });
+  }
+  // Sas ouvert devant un Ferrailleur sans tir à distance : on le referme face à la menace.
+  if (threatened && !isDirectWeapon(weapon) && !isAreaWeapon(weapon)) {
+    const fx = m.x + DIR_DX[m.dir];
+    const fy = m.y + DIR_DY[m.dir];
+    const doorKey = getEdgeKey(m.x, m.y, fx, fy);
+    const door = state.doors[doorKey];
+    if (
+      door &&
+      door.open &&
+      !door.destroyed &&
+      !isOccupied(state, fx, fy) &&
+      ok(state, m, 'DOOR', budget, doorKey)
+    ) {
+      stance.push({
+        action: { type: 'TOGGLE_DOOR', doorKey },
+        cost: getActionCost('DOOR'),
+        score: 0.8,
+        category: 'STANCE',
+      });
+    }
+  }
+  return pick(stance);
+}
+
+/** PC mobilisables pour une action décisive (au-delà de la réserve pour les autres). */
+function cpFor(ctx: Ctx, decisiveWin: boolean): number {
+  const cp = ctx.state.cp;
+  return decisiveWin ? cp : Math.max(0, cp - ctx.policy.cpReserve);
+}
+
+function withSelection(state: GameState, m: Salvager, action: GameAction): GameAction {
+  return state.selectedSalvagerId === m.id ? action : { type: 'SELECT_SALVAGER', salvagerId: m.id };
+}
+
+/** Action à émettre pour exécuter `c` : achat de PA si nécessaire, puis l'action. */
+function emit(state: GameState, m: Salvager, c: Candidate): GameAction {
+  if (c.cost > m.ap) return withSelection(state, m, { type: 'SPEND_CP' });
+  return withSelection(state, m, c.action);
+}
+
+/**
+ * Prochaine action des Ferrailleurs pendant leur tour, ou null si rien n'est possible
+ * (hors phase). Renvoie `END_SALVAGER_TURN` quand plus aucune action n'est utile.
+ * En phase Sporulée, délègue à `chooseReaction`.
+ */
+export function chooseSalvagerAction(
+  state: GameState,
+  policy: SalvagerAiPolicy = DEFAULT_POLICY,
+): GameAction | null {
+  if (state.gameOver || state.phase === 'GAMEOVER') return null;
+  if (state.phase === 'SPORED') return chooseReaction(state, policy);
+  if (state.phase !== 'SALVAGERS') return null;
+  if (state.placement) return { type: 'AUTO_PLACE_SPORED' };
+  if (state.isAnimating) return null;
+
+  // Mode de ciblage en cours (chalumeau) : on vise, ou on annule.
+  if (state.targetMode) {
+    if (state.targetMode !== 'TORCH') return { type: 'CEM_TARGET', mode: state.targetMode };
+    const m = state.salvagers.find((u) => u.id === state.selectedSalvagerId && u.alive);
+    const torch = m ? bestTorch(buildCtx(state, policy), m) : null;
+    return torch ? { type: 'CANVAS_CLICK', x: torch.x, y: torch.y } : { type: 'SHOOT_BUTTON' };
+  }
+
+  if (state.commandPhase) return { type: 'CONFIRM_CP' };
+  if (
+    state.cpRerollAvailable &&
+    state.cp <= policy.rerollCpAtOrBelow &&
+    state.salvagers.some((m) => m.alive && m.role === 'FOREMAN')
+  ) {
+    return { type: 'REROLL_CP' };
+  }
+
+  const ctx = buildCtx(state, policy);
+  const winCp = cpFor(ctx, true);
+  const spareCp = cpFor(ctx, false);
+
+  // 1. Victoire immédiate à portée (PA + PC), quel que soit le Ferrailleur.
+  for (const m of ctx.alive) {
+    const c = bestCandidate(ctx, m, m.ap + winCp);
+    if (c?.category === 'WIN' && c.cost <= m.ap + winCp) return emit(state, m, c);
+  }
+
+  // 2. Le Ferrailleur en cours d'activation continue tant qu'il a quelque chose d'utile.
+  const active = ctx.alive.find((m) => m.activation === 'ACTIVE');
+  if (active) {
+    const c = bestCandidate(ctx, active, active.ap + spareCp);
+    if (c) return emit(state, active, c);
+  }
+
+  // 3. Prochain Ferrailleur à activer : attaques d'abord, puis le plus proche de l'objectif.
+  const fresh = ctx.alive
+    .filter((m) => m.activation !== 'ACTIVE' && m.activation !== 'DONE')
+    .map((m) => ({ m, c: bestCandidate(ctx, m, m.ap + spareCp) }))
+    .filter((e): e is { m: Salvager; c: Candidate } => e.c !== null);
+  if (fresh.length) {
+    const tier = (c: Candidate) =>
+      c.category === 'WIN' ? 3 : c.category === 'ATTACK' ? 2 : c.category === 'MOVE' ? 1 : 0;
+    fresh.sort((a, b) => {
+      const t = tier(b.c) - tier(a.c);
+      if (t !== 0) return t;
+      if (a.c.category === 'MOVE' && b.c.category === 'MOVE') {
+        // Le Ferrailleur principal passe derrière les éclaireurs sur un même trajet.
+        const purge = state.mission.winType === 'PURGE_ROOM';
+        const pa = purge && a.m.id === ctx.primaryId ? 100 : 0;
+        const pb = purge && b.m.id === ctx.primaryId ? 100 : 0;
+        return (a.c.goalCost ?? 0) + pa - ((b.c.goalCost ?? 0) + pb);
+      }
+      return b.c.score - a.c.score;
+    });
+    return emit(state, fresh[0].m, fresh[0].c);
+  }
+
+  // 4. PC restants : action décisive d'un Ferrailleur déjà activé (menace au contact).
+  if (spareCp > 0) {
+    for (const m of ctx.alive) {
+      if (m.activation !== 'DONE') continue;
+      const c = bestCandidate(ctx, m, m.ap + spareCp);
+      if (c && c.decisive) return emit(state, m, c);
+    }
+  }
+
+  return { type: 'END_SALVAGER_TURN' };
+}
+
+// ---------------------------------------------------------------------------
+// Réactions pendant la phase Sporulée
+// ---------------------------------------------------------------------------
+
+/**
+ * Réponse aux fenêtres de la phase Sporulée : placement des hôtes révélés, action à PC
+ * (tir ou assaut sur le Sporulé qui vient d'agir) et choix des tireurs en Alerte.
+ * Renvoie null s'il n'y a rien à décider.
+ */
+export function chooseReaction(
+  state: GameState,
+  policy: SalvagerAiPolicy = DEFAULT_POLICY,
+): GameAction | null {
+  if (state.placement) return { type: 'AUTO_PLACE_SPORED' };
+  const r = state.reaction;
+  if (!r) return null;
+
+  if (r.stage === 'OVERWATCH') {
+    // Un Autocanon déjà rechargé risque d'exploser sur un triple : on l'écarte s'il n'est pas seul.
+    if (r.selectedIds.length > 1) {
+      for (const id of r.selectedIds) {
+        const m = state.salvagers.find((u) => u.id === id);
+        const def = getWeaponDef(m ? getRangedWeapon(m) : null);
+        if (m && def?.explodesOnReloadedTriple && m.reloaded) {
+          return { type: 'REACTION_TOGGLE_SHOOTER', salvagerId: id };
+        }
+      }
+    }
+    return { type: 'REACTION_CONFIRM_SHOOTERS' };
+  }
+
+  // Étape PC : un tir (ou un assaut) sur le Sporulé qui vient d'agir, s'il menace l'équipe.
+  const target = state.spored.find((s) => s.id === r.sporedId && s.alive);
+  if (!target || state.cp <= 0) return { type: 'REACTION_PASS' };
+  const ctx = buildCtx(state, policy);
+  const dist = nearestSalvagerDist(ctx, target.x, target.y);
+  const pendingVictimId = state.ai?.pendingMeleeSalvagerId ?? null;
+  if (dist > policy.reactionRange && !pendingVictimId) return { type: 'REACTION_PASS' };
+
+  let best: { m: Salvager; action: GameAction; score: number } | null = null;
+  for (const m of ctx.alive) {
+    // Un tireur en Alerte tirera gratuitement : payer son tir lui ferait perdre l'Alerte.
+    if (m.overwatch && !m.jammed) continue;
+    const weapon = getRangedWeapon(m);
+    if (isDirectWeapon(weapon) && checkSalvagerAction(state, m, 'SHOOT').ok) {
+      const visible = getVisibleSporedForSalvager(state, m);
+      const i = visible.findIndex((s) => s.id === target.id);
+      const front = isDirectlyInFront(state, m.x, m.y, m.dir, target.x, target.y);
+      if (i >= 0 && (i === 0 || !front)) {
+        const sustained = m.sustainedTarget === target.id;
+        const hit = getRangedHitChance(weapon, sustained, target.myceliumMother ? 2 : 1);
+        if (hit >= policy.reactionMinHit && (!best || hit > best.score)) {
+          best = {
+            m,
+            action:
+              i === 0
+                ? { type: 'SHOOT_BUTTON' }
+                : { type: 'CANVAS_CLICK', x: target.x, y: target.y },
+            score: hit,
+          };
+        }
+      }
+    }
+    // Assaut préventif si le Sporulé s'apprête à frapper ce Ferrailleur et que l'attaque vaut mieux.
+    if (pendingVictimId === m.id && getMeleeTargetForSalvager(state, m)?.id === target.id) {
+      if (checkSalvagerAction(state, m, 'MELEE').ok) {
+        const sporedFront = isDirectlyInFront(state, target.x, target.y, target.dir, m.x, m.y);
+        const attack = getMeleeOdds({
+          salvager: m,
+          salvagerAttacks: true,
+          salvagerFront: true,
+          sporedFront,
+          myceliumMother: Boolean(target.myceliumMother),
+        });
+        const defend = getMeleeOdds({
+          salvager: m,
+          salvagerAttacks: false,
+          salvagerFront: true,
+          sporedFront,
+          myceliumMother: Boolean(target.myceliumMother),
+        });
+        if (
+          attack.win - attack.lose > defend.win - defend.lose + 5 &&
+          (!best || attack.win > best.score)
+        ) {
+          best = { m, action: { type: 'MELEE_BUTTON' }, score: attack.win };
+        }
+      }
+    }
+  }
+  if (!best) return { type: 'REACTION_PASS' };
+  return withSelection(state, best.m, best.action);
+}
+
+// ---------------------------------------------------------------------------
+// Boucles utilitaires
+// ---------------------------------------------------------------------------
+
+export interface SalvagerTurnResult {
+  state: GameState;
+  /** Actions appliquées, dans l'ordre. */
+  actions: GameAction[];
+  /** Messages de refus du moteur (doit rester vide). */
+  refusals: string[];
+  /** Le garde-fou a dû forcer la fin du tour. */
+  forcedEnd: boolean;
+}
+
+/** Une action refusée par le moteur : état inchangé et message d'erreur. */
+function isRefusal(before: GameState, res: { state: GameState; toast: string | null }): boolean {
+  return res.toast !== null && res.state === before;
+}
+
+/**
+ * Joue le tour des Ferrailleurs jusqu'à sa fin (ou la fin du contrat) en appliquant les
+ * décisions de `chooseSalvagerAction`. `maxActions` borne le nombre d'actions (garde-fou).
+ */
+export function playSalvagerTurn(
+  state: GameState,
+  policy: SalvagerAiPolicy = DEFAULT_POLICY,
+  maxActions = 300,
+): SalvagerTurnResult {
+  let current = state;
+  const actions: GameAction[] = [];
+  const refusals: string[] = [];
+  let idle = 0;
+  while (current.phase === 'SALVAGERS' && actions.length < maxActions) {
+    const action = chooseSalvagerAction(current, policy);
+    if (!action) break;
+    const res = applyGameAction(current, action);
+    actions.push(action);
+    if (isRefusal(current, res)) refusals.push(res.toast!);
+    idle = res.state === current ? idle + 1 : 0;
+    current = res.state;
+    if (idle >= 3) break;
+  }
+  let forcedEnd = false;
+  if (current.phase === 'SALVAGERS') {
+    forcedEnd = true;
+    if (current.placement) current = applyGameAction(current, { type: 'AUTO_PLACE_SPORED' }).state;
+    if (current.targetMode) current = { ...current, targetMode: null };
+    const res = applyGameAction(current, { type: 'END_SALVAGER_TURN' });
+    actions.push({ type: 'END_SALVAGER_TURN' });
+    current = res.state;
+  }
+  return { state: current, actions, refusals, forcedEnd };
+}
+
+/**
+ * Joue la phase Sporulée jusqu'au retour des Ferrailleurs (ou la fin du contrat), en
+ * répondant aux fenêtres de réaction avec `chooseReaction` (dés tirés de `state.rngState`).
+ */
+export function playSporedPhase(
+  state: GameState,
+  policy: SalvagerAiPolicy = DEFAULT_POLICY,
+  maxSteps = 1500,
+): { state: GameState; refusals: string[]; steps: number } {
+  let current = state;
+  const refusals: string[] = [];
+  let steps = 0;
+  while (current.phase === 'SPORED' && steps < maxSteps) {
+    steps++;
+    if (current.placement || current.reaction) {
+      const action = chooseReaction(current, policy) ?? { type: 'REACTION_PASS' };
+      const res = applyGameAction(current, action);
+      if (isRefusal(current, res)) refusals.push(res.toast!);
+      // Sécurité : une réaction sans effet est passée pour ne jamais bloquer la phase.
+      current =
+        res.state === current
+          ? applyGameAction(current, { type: 'REACTION_PASS' }).state
+          : res.state;
+      continue;
+    }
+    current = applyAiStep(current).state;
+  }
+  return { state: current, refusals, steps };
+}
