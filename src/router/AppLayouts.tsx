@@ -7,7 +7,7 @@ import { Hud } from '../components/Hud';
 import { MobileControls } from '../components/MobileControls';
 import { ServerStatusBadge } from '../components/ServerStatusBadge';
 import { SquadBar } from '../components/SquadBar';
-import { TerminatorLocatorOverlay } from '../components/TerminatorLocatorOverlay';
+import { SalvagerLocatorOverlay } from '../components/SalvagerLocatorOverlay';
 import { selectBuyableCount } from '../game/shop';
 import { CurrencyCounter } from '../components/CurrencyCounter';
 import {
@@ -16,10 +16,11 @@ import {
   useGameState,
   useUiOverlay,
 } from '../hooks/useGame';
+import { useAdminAccess } from '../hooks/useAdminAccess';
 import { useKeyboard } from '../hooks/useKeyboard';
 import { GameLayout, ModalLayout, PageLayout, RootLayout, type RootNavItem } from '../layouts';
 import { usePwa } from '../pwa/usePwa';
-import { ROUTES, resolveRouteMeta } from './routes';
+import { ROUTES, resolveRouteMeta, withAdminNavItems } from './routes';
 
 export function AppRootLayout() {
   const { economy, economyMode, shopProgression } = useEconomy();
@@ -39,16 +40,22 @@ export function AppRootLayout() {
     [economy, shopProgression, economyMode],
   );
 
+  const isAdmin = useAdminAccess() === 'granted';
   const navItems: readonly RootNavItem[] = useMemo(
-    () => [
-      { to: ROUTES.home, label: 'Accueil', icon: '🏠', end: true },
-      { to: ROUTES.camp, label: 'Camp', icon: '🎓' },
-      { to: ROUTES.missions, label: 'Missions', icon: '🗺️' },
-      { to: ROUTES.shop, label: 'Boutique', icon: '🛒', badgeCount: buyableCount },
-      { to: ROUTES.squad, label: 'Escouade', icon: '⚔️' },
-      { to: ROUTES.codex, label: 'Codex', icon: '📖', mobileNav: false },
-    ],
-    [buyableCount],
+    () =>
+      withAdminNavItems<RootNavItem>(
+        [
+          { to: ROUTES.home, label: 'Accueil', icon: '🏠', end: true },
+          { to: ROUTES.camp, label: 'Briefing', icon: '🎓' },
+          { to: ROUTES.missions, label: 'Contrats', icon: '🗺️' },
+          { to: ROUTES.shop, label: 'Comptoir', icon: '🛒', badgeCount: buyableCount },
+          { to: ROUTES.squad, label: 'Équipe', icon: '⚒️' },
+          { to: ROUTES.codex, label: 'Manuel', icon: '📖', mobileNav: false },
+        ],
+        isAdmin,
+        (item) => ({ ...item, mobileNav: false }),
+      ),
+    [buyableCount, isAdmin],
   );
 
   const handleInstall = async () => {
@@ -65,8 +72,8 @@ export function AppRootLayout() {
       <ServerStatusBadge />
       <Link
         to={ROUTES.codex}
-        aria-label="Ouvrir le Codex des règles"
-        data-tooltip="Consulter le Codex des règles et raccourcis"
+        aria-label="Ouvrir le manuel tactique"
+        data-tooltip="Consulter le manuel des règles et raccourcis"
         className="sh-btn sh-btn--neutre sh-btn--icon md:hidden"
       >
         <span aria-hidden="true">📖</span>
@@ -95,9 +102,9 @@ export function AppRootLayout() {
     >
       <span className="leading-snug break-words">
         {needRefresh
-          ? 'Mise à jour disponible pour Space Hulk.'
+          ? 'Mise à jour disponible pour Terra Nullius.'
           : installAvailability === 'prompt-ready'
-            ? 'Installer Space Hulk pour jouer en plein écran hors ligne.'
+            ? 'Installer Terra Nullius pour jouer en plein écran hors ligne.'
             : installAvailability === 'ios-manual'
               ? 'iOS : Partager → « Sur l’écran d’accueil » pour installer.'
               : `Mode navigateur · ${isOnline ? 'En ligne' : 'Hors ligne prêt'}`}
@@ -129,9 +136,9 @@ export function AppRootLayout() {
   return (
     <RootLayout
       brandTo={ROUTES.home}
-      brandCode="SH"
-      brandTitle="SPACE HULK"
-      brandSubtitle="Édition Tactique Stricte"
+      brandCode="TN"
+      brandTitle="TERRA NULLIUS"
+      brandSubtitle="Salvage Tactique · 2300"
       currencySlot={currencySlot}
       navItems={navItems}
       quickActions={quickActions}
@@ -144,7 +151,8 @@ export function AppPageLayout() {
   const location = useLocation();
   const { state } = useGameState();
   const { resumeGame } = useUiOverlay();
-  const meta = resolveRouteMeta(location.pathname);
+  const isAdmin = useAdminAccess() === 'granted';
+  const meta = resolveRouteMeta(location.pathname, { isAdmin });
   const hasActiveGame = state.started && state.phase !== 'GAMEOVER';
 
   const actions = (
@@ -172,6 +180,7 @@ export function AppPageLayout() {
       subtitle={meta.subtitle}
       breadcrumbs={meta.breadcrumbs}
       actions={actions}
+      maxWidthClass={meta.pageMaxWidth}
     />
   );
 }
@@ -204,8 +213,8 @@ export function AppGameLayout() {
         : null,
     disabled: cleanPath !== ROUTES.game || showEndModal,
     targetMode: state.targetMode,
-    marines: state.marines,
-    selectedMarineId: state.selectedMarineId,
+    salvagers: state.salvagers,
+    selectedSalvagerId: state.selectedSalvagerId,
     doorPickerChoices,
     dispatch,
     onUndo: undo,
@@ -228,7 +237,7 @@ export function AppGameLayout() {
       }
       overlays={
         <>
-          <TerminatorLocatorOverlay />
+          <SalvagerLocatorOverlay />
           <EndDialog />
         </>
       }

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="backpack-rotary-autocannon">
+    <!-- Trémie d'alimentation blindée et bande de munitions vers le bras droit -->
+    <rect x="128" y="102" width="28" height="32" rx="5" fill="#1e293b" stroke="var(--couleur-contours)" stroke-width="2" />
+    <rect x="132" y="106" width="20" height="12" rx="2" fill="var(--couleur-ornements)" opacity="0.85" />
+    <path d="M 132 132 Q 96 184 96 244" fill="none" stroke="#090d16" stroke-width="9" stroke-linecap="round" />
+    <path d="M 132 132 Q 96 184 96 244" fill="none" stroke="var(--couleur-ornements)" stroke-width="5" stroke-dasharray="3,4" stroke-linecap="round" />
+  </g>
+</svg>

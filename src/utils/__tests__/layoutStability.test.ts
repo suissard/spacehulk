@@ -34,11 +34,11 @@ describe('layout stability formatting & width reservation helpers', () => {
   });
 
   it('truncates long names with ellipsis while preserving full label for tooltips/aria', () => {
-    const short = truncateLabel('Sgt. Lorenzo', 20);
+    const short = truncateLabel('Chef Lask', 20);
     expect(short).toEqual({
-      display: 'Sgt. Lorenzo',
+      display: 'Chef Lask',
       truncated: false,
-      full: 'Sgt. Lorenzo',
+      full: 'Chef Lask',
     });
 
     const longName = 'Frère Maximus Aurelius Victorius';

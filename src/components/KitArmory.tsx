@@ -62,18 +62,18 @@ export function KitArmory({ onFeedback }: KitArmoryProps) {
         </p>
         <ul className="list-disc pl-4 space-y-0.5">
           <li>
-            Terminator <strong className="text-[var(--text-primary)]">survivant</strong> : la
-            dotation revient à l’arsenal.
+            Ferrailleur <strong className="text-[var(--text-primary)]">survivant</strong> : la
+            dotation revient à la soute.
           </li>
           <li>
-            Terminator <strong className="text-red-300">tombé</strong>, mission abandonnée ou
-            relancée : la dotation est perdue, il faut la racheter.
+            Ferrailleur <strong className="text-orange-300">tombé</strong>, contrat abandonné ou
+            relancé : la dotation est perdue, il faut la racheter.
           </li>
           <li>
-            Fulgurant et Sergent : équipement réglementaire illimité. Arme imposée par une mission
-            (Lance-Flammes en Purge) : prêtée gratuitement.
+            Riveteuse lourde et Chef d'équipe : équipement standard illimité. Arme imposée par un
+            contrat (Chalumeau Purgeur en Purge) : prêtée gratuitement.
           </li>
-          <li>Sans dotation, le Terminator part au Fulgurant. Le jeu hors ligne reste libre.</li>
+          <li>Sans dotation, le Ferrailleur part à la Riveteuse. Le jeu hors ligne reste libre.</li>
         </ul>
       </section>
 
@@ -163,7 +163,7 @@ export function KitArmory({ onFeedback }: KitArmoryProps) {
                     >
                       {economyBusy
                         ? 'Validation…'
-                        : `✓ Confirmer ${pending.quantity} × · ${pending.quantity * kit.price} ⚜`}
+                        : `✓ Confirmer ${pending.quantity} × · ${pending.quantity * kit.price} ¤`}
                     </ActionButton>
                   </div>
                 ) : (
@@ -189,12 +189,12 @@ export function KitArmory({ onFeedback }: KitArmoryProps) {
                             onFeedback(
                               !canTransact || !unlocked || q > room
                                 ? reason
-                                : `Solde insuffisant : il manque ${total - economy.balance} ⚜.`,
+                                : `Solde insuffisant : il manque ${total - economy.balance} ¤.`,
                               'warn',
                             );
                           }}
                         >
-                          +{q} · {total} ⚜
+                          +{q} · {total} ¤
                         </ActionButton>
                       );
                     })}

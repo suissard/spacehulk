@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="arme-gauche">
+    <ellipse cx="288" cy="282" rx="28" ry="34" fill="var(--couleur-arme-gauche-energie)" opacity="0.18" filter="url(#power-glow)" />
+
+    <!-- Guide blindé et scie circulaire de brèche sous la pince -->
+    <g>
+      <!-- Dents acérées de la scie de brèche (côté externe et pointe) -->
+      <polygon points="299,296 306,300 299,305 306,310 299,315 306,320 299,325 305,331 296,338 289,343 282,337 278,328 278,296" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.5" stroke-linejoin="round" />
+      <!-- Carter blindé de scie aux rayures de danger -->
+      <path d="M 277 288 L 299 288 L 299 332 C 294 338, 282 338, 277 330 Z" fill="var(--couleur-arme-gauche)" stroke="var(--couleur-contours)" stroke-width="1.8" />
+      <rect x="281" y="294" width="14" height="32" rx="2" fill="url(#rayures-danger)" stroke="#09090b" stroke-width="1.2" />
+      <circle cx="288" cy="331" r="3" fill="var(--couleur-ornements)" stroke="#0f172a" stroke-width="1" />
+    </g>
+
+    <!-- Coque principale de la Pince Hydraulique -->
+    <path d="M 262 242 L 308 242 C 316 242, 320 250, 318 264 L 312 294 C 310 302, 266 302, 264 292 L 260 256 Z" fill="var(--couleur-arme-gauche)" stroke="var(--couleur-contours)" stroke-width="2.2" />
+    <path d="M 262 242 L 308 242 C 316 242, 320 250, 318 264 L 312 294 C 310 302, 266 302, 264 292 L 260 256 Z" fill="url(#ombrage-dome)" />
+    <g stroke="var(--couleur-contours)" stroke-width="1.6" fill="var(--couleur-arme-gauche-doigts)">
+      <rect x="266" y="282" width="10" height="16" rx="4" />
+      <rect x="277" y="284" width="10" height="16" rx="4" />
+      <rect x="288" y="283" width="10" height="15" rx="4" />
+      <rect x="299" y="280" width="9" height="14" rx="4" />
+      <rect x="255" y="266" width="14" height="22" rx="6" transform="rotate(-18 262 277)" />
+    </g>
+  </g>
+</svg>

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { ActionableDoor } from '../game/board';
-import type { GameAction, GamePhase, Marine, TargetMode } from '../game/types';
+import type { GameAction, GamePhase, Salvager, TargetMode } from '../game/types';
 
 /** Bandeau tactique en attente d'une réponse (Espace y répond). */
 export type KeyboardPrompt = 'COMMAND' | 'REACTION_CP' | 'REACTION_OVERWATCH' | 'PLACEMENT' | null;
@@ -11,8 +11,8 @@ export interface UseKeyboardOptions {
   prompt: KeyboardPrompt;
   disabled: boolean;
   targetMode: TargetMode;
-  marines: Marine[];
-  selectedMarineId: string;
+  salvagers: Salvager[];
+  selectedSalvagerId: string;
   doorPickerChoices?: ActionableDoor[] | null;
   dispatch: (action: GameAction) => void;
   onUndo: () => void;
@@ -70,18 +70,18 @@ function isTextField(target: KeyEventLike['target']): boolean {
 
 /** Actions de jeu directes associées à une touche (hors cas spéciaux). */
 const KEY_ACTIONS: Record<string, GameAction> = {
-  z: { type: 'MOVE_MARINE', moveType: 'FWD' },
-  arrowup: { type: 'MOVE_MARINE', moveType: 'FWD' },
-  s: { type: 'MOVE_MARINE', moveType: 'BACK' },
-  arrowdown: { type: 'MOVE_MARINE', moveType: 'BACK' },
-  w: { type: 'MOVE_MARINE', moveType: 'BACK_L' },
-  x: { type: 'MOVE_MARINE', moveType: 'BACK_R' },
-  a: { type: 'MOVE_MARINE', moveType: 'DIAG_L' },
-  r: { type: 'MOVE_MARINE', moveType: 'DIAG_R' },
-  q: { type: 'TURN_MARINE', deltaDir: -1 },
-  arrowleft: { type: 'TURN_MARINE', deltaDir: -1 },
-  d: { type: 'TURN_MARINE', deltaDir: 1 },
-  arrowright: { type: 'TURN_MARINE', deltaDir: 1 },
+  z: { type: 'MOVE_SALVAGER', moveType: 'FWD' },
+  arrowup: { type: 'MOVE_SALVAGER', moveType: 'FWD' },
+  s: { type: 'MOVE_SALVAGER', moveType: 'BACK' },
+  arrowdown: { type: 'MOVE_SALVAGER', moveType: 'BACK' },
+  w: { type: 'MOVE_SALVAGER', moveType: 'BACK_L' },
+  x: { type: 'MOVE_SALVAGER', moveType: 'BACK_R' },
+  a: { type: 'MOVE_SALVAGER', moveType: 'DIAG_L' },
+  r: { type: 'MOVE_SALVAGER', moveType: 'DIAG_R' },
+  q: { type: 'TURN_SALVAGER', deltaDir: -1 },
+  arrowleft: { type: 'TURN_SALVAGER', deltaDir: -1 },
+  d: { type: 'TURN_SALVAGER', deltaDir: 1 },
+  arrowright: { type: 'TURN_SALVAGER', deltaDir: 1 },
   f: { type: 'FIRE_BUTTON' },
   t: { type: 'SHOOT_BUTTON' },
   o: { type: 'OVERWATCH' },
@@ -101,7 +101,7 @@ const PREVENT_DEFAULT_KEYS = new Set(['arrowup', 'arrowdown', 'arrowleft', 'arro
 export function handleGameKeyDown(e: KeyEventLike, o: UseKeyboardOptions): boolean {
   if (o.disabled || e.altKey || isTextField(e.target)) return false;
   const k = e.key.toLowerCase();
-  const playing = o.phase === 'MARINES' || o.phase === 'STEALERS';
+  const playing = o.phase === 'SALVAGERS' || o.phase === 'SPORED';
 
   // Pause disponible pendant les deux phases
   if (k === 'p' && !e.ctrlKey && !e.metaKey && playing) {
@@ -117,14 +117,14 @@ export function handleGameKeyDown(e: KeyEventLike, o: UseKeyboardOptions): boole
       COMMAND: { type: 'CONFIRM_CP' },
       REACTION_CP: { type: 'REACTION_PASS' },
       REACTION_OVERWATCH: { type: 'REACTION_CONFIRM_SHOOTERS' },
-      PLACEMENT: { type: 'AUTO_PLACE_STEALERS' },
+      PLACEMENT: { type: 'AUTO_PLACE_SPORED' },
     };
     o.dispatch(answer[o.prompt]);
     return true;
   }
 
   const reacting = o.prompt === 'REACTION_CP';
-  if (!reacting && (o.phase !== 'MARINES' || o.isAnimating)) return false;
+  if (!reacting && (o.phase !== 'SALVAGERS' || o.isAnimating)) return false;
 
   // Annuler : U ou Ctrl/Cmd+Z
   if ((k === 'z' && (e.ctrlKey || e.metaKey)) || (k === 'u' && !e.ctrlKey && !e.metaKey)) {
@@ -149,14 +149,14 @@ export function handleGameKeyDown(e: KeyEventLike, o: UseKeyboardOptions): boole
     }
   }
 
-  if (e.key === 'Escape' && o.targetMode === 'FLAMER') {
+  if (e.key === 'Escape' && o.targetMode === 'TORCH') {
     e.preventDefault();
     o.dispatch({ type: 'FIRE_BUTTON' });
     return true;
   }
-  if (e.key === 'Escape' && o.targetMode && o.targetMode !== 'FLAMER') {
+  if (e.key === 'Escape' && o.targetMode && o.targetMode !== 'TORCH') {
     e.preventDefault();
-    o.dispatch({ type: 'PSI_TARGET', mode: o.targetMode });
+    o.dispatch({ type: 'CEM_TARGET', mode: o.targetMode });
     return true;
   }
 
@@ -169,22 +169,22 @@ export function handleGameKeyDown(e: KeyEventLike, o: UseKeyboardOptions): boole
     return true;
   }
 
-  // N : Terminator vivant suivant (Maj+N : précédent). Tab/Maj+Tab restent libres pour le focus natif.
+  // N : Ferrailleur vivant suivant (Maj+N : précédent). Tab/Maj+Tab restent libres pour le focus natif.
   if (k === 'n') {
-    const alive = o.marines.filter((m) => m.alive);
+    const alive = o.salvagers.filter((m) => m.alive);
     if (alive.length === 0) return false;
     e.preventDefault();
-    const idx = alive.findIndex((m) => m.id === o.selectedMarineId);
+    const idx = alive.findIndex((m) => m.id === o.selectedSalvagerId);
     const step = e.shiftKey ? -1 : 1;
     const next = alive[(idx + step + alive.length) % alive.length];
-    o.dispatch({ type: 'SELECT_MARINE', marineId: next.id });
+    o.dispatch({ type: 'SELECT_SALVAGER', salvagerId: next.id });
     return true;
   }
 
   if (k >= '1' && k <= '5') {
-    const marine = o.marines[Number(k) - 1];
-    if (marine && marine.alive) {
-      o.dispatch({ type: 'SELECT_MARINE', marineId: marine.id });
+    const salvager = o.salvagers[Number(k) - 1];
+    if (salvager && salvager.alive) {
+      o.dispatch({ type: 'SELECT_SALVAGER', salvagerId: salvager.id });
       return true;
     }
     return false;

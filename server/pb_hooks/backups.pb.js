@@ -5,7 +5,7 @@
  * depuis `server/backup.sh` sans avoir besoin d'identifiants superuser.
  *
  * Exemple :
- *   ./server/pocketbase.sh backups create spacehulk_20261201_030000.zip
+ *   ./server/pocketbase.sh backups create terranullius_20261201_030000.zip
  */
 const backupsCmd = new Command({
   use: 'backups',

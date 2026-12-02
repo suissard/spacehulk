@@ -1,0 +1,345 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 400 400" width="400" height="400">
+  <!-- =====================================================================
+       PALETTE DE COULEURS PERSONNALISABLE
+       Modifiez simplement les codes hexadécimaux ci-dessous pour changer
+       les couleurs du pion tout en conservant les ombres et reflets 3D.
+       ===================================================================== -->
+  <style><![CDATA[
+    svg {
+      /* --- ARMURE PRINCIPALE --- */
+      --couleur-tronc: #9a4219;
+      --couleur-casque: #475569;
+
+      /* --- ÉPAULIÈRES --- */
+      --couleur-epauliere-droite: #9a4219;         /* Gauche à l'écran */
+      --couleur-bordure-epauliere-droite: #334155;
+      --couleur-epauliere-gauche: #7c3415;         /* Droite à l'écran */
+      --couleur-bordure-epauliere-gauche: #f59e0b;
+
+      /* --- BRAS ET JAMBES (côtés anatomiques du Ferrailleur) --- */
+      --couleur-bras-droit: #9a4219;               /* Gauche à l'écran */
+      --couleur-bras-gauche: #9a4219;              /* Droite à l'écran */
+      --couleur-jambe-droite: #7c3415;             /* Gauche à l'écran */
+      --couleur-jambe-gauche: #9a4219;             /* Droite à l'écran */
+
+      /* --- ARMES --- */
+      --couleur-arme-droite: #52525b;              /* Capot du Rivetier Lourd */
+      --couleur-arme-droite-metal: #475569;        /* Corps et canons du Rivetier */
+      --couleur-arme-gauche: #7c3415;              /* Coque de la Pince Hydraulique */
+      --couleur-arme-gauche-doigts: #d97706;       /* Doigts articulés de la Pince */
+      --couleur-arme-gauche-energie: #22d3ee;      /* Halo et arcs électriques */
+
+      /* --- YEUX ET FINITIONS --- */
+      --couleur-yeux: #22d3ee;
+      --couleur-yeux-reflet: #a5f3fc;
+      --couleur-ornements: #f59e0b;
+      --couleur-contours: #1c1410;
+    }
+  ]]></style>
+
+  <defs>
+    <!-- Ombre portée globale pour détacher le pion du plateau -->
+    <filter id="token-shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="8" stdDeviation="7" flood-color="#090505" flood-opacity="0.65" />
+    </filter>
+
+    <!-- Lueur énergétique pour les optiques et le gantelet -->
+    <filter id="lens-glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="2.2" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+
+    <filter id="power-glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="4" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+
+    <!-- Calques d'éclairage et d'ombrage neutres (s'adaptent à toutes les couleurs) -->
+    <radialGradient id="ombrage-dome" cx="42%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.28" />
+      <stop offset="45%" stop-color="#ffffff" stop-opacity="0" />
+      <stop offset="85%" stop-color="#000000" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.56" />
+    </radialGradient>
+
+    <linearGradient id="ombrage-vertical" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#000000" stop-opacity="0.32" />
+      <stop offset="35%" stop-color="#ffffff" stop-opacity="0.18" />
+      <stop offset="75%" stop-color="#000000" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.50" />
+    </linearGradient>
+
+    <linearGradient id="ombrage-horizontal" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#000000" stop-opacity="0.35" />
+      <stop offset="32%" stop-color="#ffffff" stop-opacity="0.22" />
+      <stop offset="68%" stop-color="#000000" stop-opacity="0.15" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.45" />
+    </linearGradient>
+
+    <!-- Dégradés métalliques neutres -->
+    <linearGradient id="metal-acier" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#334155" />
+      <stop offset="30%" stop-color="#94a3b8" />
+      <stop offset="65%" stop-color="#475569" />
+      <stop offset="100%" stop-color="#1e293b" />
+    </linearGradient>
+
+    <!-- Rayures de danger pour les câbles de la pince -->
+    <pattern id="rayures-danger" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+      <rect width="4" height="8" fill="#eab308" />
+      <rect x="4" width="4" height="8" fill="#18181b" />
+    </pattern>
+
+    <!-- Géométries réutilisables pour superposer couleur + ombrage proprement -->
+    <path id="geo-jambe-droite" d="M 146 215 L 178 215 L 180 250 C 180 260, 144 260, 144 250 Z" />
+    <path id="geo-jambe-gauche" d="M 222 220 L 254 220 L 257 264 C 257 275, 219 275, 219 264 Z" />
+    <path id="geo-genouillere-gauche" d="M 222 235 Q 238 228 254 235 L 252 248 Q 238 243 224 248 Z" />
+    <path id="geo-dos-armure" d="M 142 122 C 142 104, 258 104, 258 122 L 266 175 L 134 175 Z" />
+    <rect id="geo-bras-droit" x="104" y="198" width="34" height="52" rx="10" />
+    <rect id="geo-riveter-corps" x="97" y="244" width="38" height="78" rx="4" />
+    <rect id="geo-riveter-capot" x="100" y="252" width="32" height="56" rx="2" />
+    <rect id="geo-bras-gauche" x="262" y="196" width="38" height="50" rx="12" />
+    <path id="geo-gantelet-corps" d="M 262 242 L 308 242 C 316 242, 320 250, 318 264 L 312 294 C 310 302, 266 302, 264 292 L 260 256 Z" />
+    <path id="geo-epauliere-droite" d="M 144 126 L 150 222 C 108 225, 82 204, 82 174 C 82 144, 108 123, 144 126 Z" />
+    <path id="geo-epauliere-gauche" d="M 256 126 L 250 222 C 292 225, 318 204, 318 174 C 318 144, 292 123, 256 126 Z" />
+    <path id="geo-casque" d="M 176 212 L 224 212 L 220 236 C 216 245, 184 245, 180 236 Z" />
+    <path id="geo-carapace" d="M 142 162 C 142 132, 258 132, 258 162 L 248 214 C 244 222, 226 224, 218 220 L 182 220 C 174 224, 156 222, 152 214 Z" />
+  </defs>
+
+  <!-- =====================================================================
+       FIGURINE COMPLÈTE (Orientée vers le bas / Sud)
+       ===================================================================== -->
+  <g id="salvager" filter="url(#token-shadow)">
+
+    <!-- 1. JAMBE DROITE (Gauche à l'écran) -->
+    <g id="jambe-droite">
+      <use href="#geo-jambe-droite" xlink:href="#geo-jambe-droite" fill="var(--couleur-jambe-droite)" stroke="var(--couleur-contours)" stroke-width="2" />
+      <use href="#geo-jambe-droite" xlink:href="#geo-jambe-droite" fill="url(#ombrage-vertical)" />
+      <rect x="148" y="242" width="28" height="6" rx="2" fill="#000000" opacity="0.38" />
+    </g>
+
+    <!-- 2. JAMBE GAUCHE (Droite à l'écran) -->
+    <g id="jambe-gauche">
+      <use href="#geo-jambe-gauche" xlink:href="#geo-jambe-gauche" fill="var(--couleur-jambe-gauche)" stroke="var(--couleur-contours)" stroke-width="2" />
+      <use href="#geo-jambe-gauche" xlink:href="#geo-jambe-gauche" fill="url(#ombrage-vertical)" />
+      <rect x="223" y="255" width="30" height="7" rx="2" fill="#000000" opacity="0.38" />
+      <!-- Genouillère gauche -->
+      <use href="#geo-genouillere-gauche" xlink:href="#geo-genouillere-gauche" fill="var(--couleur-jambe-gauche)" stroke="var(--couleur-contours)" stroke-width="1.5" />
+      <use href="#geo-genouillere-gauche" xlink:href="#geo-genouillere-gauche" fill="url(#ombrage-dome)" />
+      <circle cx="238" cy="240" r="3.5" fill="var(--couleur-ornements)" />
+    </g>
+
+    <!-- 3. TRONC (Partie dorsale et carapace supérieure) -->
+    <g id="tronc">
+      <!-- Bloc dorsal et réacteur -->
+      <g id="tronc-dorsal">
+        <use href="#geo-dos-armure" xlink:href="#geo-dos-armure" fill="var(--couleur-tronc)" stroke="var(--couleur-contours)" stroke-width="2.5" />
+        <use href="#geo-dos-armure" xlink:href="#geo-dos-armure" fill="url(#ombrage-vertical)" />
+        <!-- Plaque centrale du réacteur -->
+        <rect x="176" y="108" width="48" height="32" rx="6" fill="#000000" opacity="0.35" stroke="var(--couleur-contours)" stroke-width="2" />
+        <circle cx="200" cy="122" r="8" fill="url(#metal-acier)" stroke="#1e293b" stroke-width="1.5" />
+        <!-- Évent dorsal droit -->
+        <g transform="translate(148, 112) rotate(-10)">
+          <rect x="0" y="0" width="26" height="18" rx="3" fill="#27272a" stroke="#09090b" stroke-width="1.5" />
+          <line x1="4" y1="5" x2="22" y2="5" stroke="#71717a" stroke-width="2" />
+          <line x1="4" y1="9" x2="22" y2="9" stroke="#71717a" stroke-width="2" />
+          <line x1="4" y1="13" x2="22" y2="13" stroke="#71717a" stroke-width="2" />
+        </g>
+        <!-- Évent dorsal gauche -->
+        <g transform="translate(226, 108) rotate(10)">
+          <rect x="0" y="0" width="26" height="18" rx="3" fill="#27272a" stroke="#09090b" stroke-width="1.5" />
+          <line x1="4" y1="5" x2="22" y2="5" stroke="#71717a" stroke-width="2" />
+          <line x1="4" y1="9" x2="22" y2="9" stroke="#71717a" stroke-width="2" />
+          <line x1="4" y1="13" x2="22" y2="13" stroke="#71717a" stroke-width="2" />
+        </g>
+      </g>
+    </g>
+
+    <!-- 4. BRAS DROIT (Gauche à l'écran) -->
+    <g id="bras-droit">
+      <use href="#geo-bras-droit" xlink:href="#geo-bras-droit" fill="var(--couleur-bras-droit)" stroke="var(--couleur-contours)" stroke-width="2" />
+      <use href="#geo-bras-droit" xlink:href="#geo-bras-droit" fill="url(#ombrage-vertical)" />
+      <!-- Câble d'alimentation -->
+      <path d="M 106 218 Q 92 232 102 252" fill="none" stroke="#18181b" stroke-width="5" stroke-linecap="round" />
+      <path d="M 106 218 Q 92 232 102 252" fill="none" stroke="#52525b" stroke-width="2" stroke-dasharray="3,3" />
+    </g>
+
+    <!-- 5. ARME DROITE - RIVETIER LOURD (Gauche à l'écran) -->
+    <g id="arme-droite">
+      <!-- Chargeur tambour latéral -->
+      <rect x="78" y="268" width="22" height="32" rx="4" fill="#1e293b" stroke="#0f172a" stroke-width="2" />
+      <line x1="83" y1="273" x2="83" y2="295" stroke="#475569" stroke-width="2" />
+      <line x1="90" y1="273" x2="90" y2="295" stroke="#475569" stroke-width="2" />
+
+      <!-- Corps métallique du Rivetier -->
+      <use href="#geo-riveter-corps" xlink:href="#geo-riveter-corps" fill="var(--couleur-arme-droite-metal)" stroke="#0f172a" stroke-width="2" />
+      <use href="#geo-riveter-corps" xlink:href="#geo-riveter-corps" fill="url(#ombrage-horizontal)" />
+
+      <!-- Capot supérieur coloré -->
+      <use href="#geo-riveter-capot" xlink:href="#geo-riveter-capot" fill="var(--couleur-arme-droite)" stroke="var(--couleur-contours)" stroke-width="1.5" />
+      <use href="#geo-riveter-capot" xlink:href="#geo-riveter-capot" fill="url(#ombrage-vertical)" />
+
+      <!-- Rainure centrale séparant les deux corps -->
+      <line x1="116" y1="245" x2="116" y2="322" stroke="#0f172a" stroke-width="2.5" />
+      <!-- Plaque tactique centrale -->
+      <polygon points="116,272 121,282 116,288 111,282" fill="var(--couleur-ornements)" />
+
+      <!-- Canons jumelés -->
+      <rect x="103" y="322" width="9" height="15" rx="1.5" fill="var(--couleur-arme-droite-metal)" stroke="#090d16" stroke-width="1.5" />
+      <rect x="120" y="322" width="9" height="15" rx="1.5" fill="var(--couleur-arme-droite-metal)" stroke="#090d16" stroke-width="1.5" />
+      <!-- Freins de bouche -->
+      <line x1="104" y1="329" x2="111" y2="329" stroke="#090d16" stroke-width="2" />
+      <line x1="121" y1="329" x2="128" y2="329" stroke="#090d16" stroke-width="2" />
+    </g>
+
+    <!-- 6. BRAS GAUCHE (Droite à l'écran) -->
+    <g id="bras-gauche">
+      <use href="#geo-bras-gauche" xlink:href="#geo-bras-gauche" fill="var(--couleur-bras-gauche)" stroke="var(--couleur-contours)" stroke-width="2" />
+      <use href="#geo-bras-gauche" xlink:href="#geo-bras-gauche" fill="url(#ombrage-vertical)" />
+      <!-- Câbles énergétiques rayés jaune/noir -->
+      <path d="M 296 212 C 314 222, 314 246, 298 256" fill="none" stroke="#09090b" stroke-width="7" stroke-linecap="round" />
+      <path d="M 296 212 C 314 222, 314 246, 298 256" fill="none" stroke="url(#rayures-danger)" stroke-width="4.5" stroke-linecap="round" />
+    </g>
+
+    <!-- 7. ARME GAUCHE - PINCE HYDRAULIQUE (Droite à l'écran) -->
+    <g id="arme-gauche">
+      <!-- Aura du champ énergétique -->
+      <ellipse cx="288" cy="276" rx="28" ry="30" fill="var(--couleur-arme-gauche-energie)" opacity="0.20" filter="url(#power-glow)" />
+
+      <!-- Coque principale de la Pince -->
+      <use href="#geo-gantelet-corps" xlink:href="#geo-gantelet-corps" fill="var(--couleur-arme-gauche)" stroke="var(--couleur-contours)" stroke-width="2.2" />
+      <use href="#geo-gantelet-corps" xlink:href="#geo-gantelet-corps" fill="url(#ombrage-dome)" />
+
+      <!-- Plaque de blindage renforcée sur le dos de la pince -->
+      <path d="M 274 250 L 302 250 L 299 272 L 277 272 Z" fill="none" stroke="var(--couleur-contours)" stroke-width="1.3" opacity="0.65" />
+      <circle cx="280" cy="255" r="1.4" fill="#cbd5e1" />
+      <circle cx="296" cy="255" r="1.4" fill="#cbd5e1" />
+
+      <!-- Doigts articulés blindés -->
+      <g stroke="var(--couleur-contours)" stroke-width="1.6" fill="var(--couleur-arme-gauche-doigts)">
+        <rect x="266" y="284" width="10" height="17" rx="4" />
+        <rect x="277" y="286" width="10" height="18" rx="4" />
+        <rect x="288" y="285" width="10" height="17" rx="4" />
+        <rect x="299" y="282" width="9" height="15" rx="4" />
+        <!-- Pouce blindé replié -->
+        <rect x="255" y="266" width="14" height="22" rx="6" transform="rotate(-18 262 277)" />
+      </g>
+
+      <!-- Éclats d'arc énergétique sur les jointures -->
+      <path d="M 268 296 L 276 299 L 284 297 L 294 300 L 304 295" fill="none" stroke="var(--couleur-arme-gauche-energie)" stroke-width="1.6" stroke-linecap="round" filter="url(#power-glow)" />
+    </g>
+
+    <!-- 8. ÉPAULIÈRE DROITE (Gauche à l'écran - Bord interne droit, extérieur arrondi) -->
+    <g id="epauliere-droite">
+      <use href="#geo-epauliere-droite" xlink:href="#geo-epauliere-droite" fill="var(--couleur-epauliere-droite)" stroke="var(--couleur-contours)" stroke-width="2.5" stroke-linejoin="round" />
+      <use href="#geo-epauliere-droite" xlink:href="#geo-epauliere-droite" fill="url(#ombrage-dome)" />
+      <!-- Bordure en relief de l'épaulière -->
+      <path d="M 140 132 L 145 216 C 111 218, 89 200, 89 174 C 89 148, 111 130, 140 132 Z"
+            fill="none" stroke="var(--couleur-bordure-epauliere-droite)" stroke-width="2.6" stroke-linejoin="round" />
+      <!-- Reflet spéculaire -->
+      <path d="M 122 138 C 102 145, 95 160, 95 174 C 95 188, 102 202, 120 209"
+            fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" opacity="0.32" />
+      <!-- Rivets métalliques -->
+      <g fill="#cbd5e1" stroke="#1e293b" stroke-width="0.8">
+        <circle cx="133" cy="130" r="1.8" />
+        <circle cx="105" cy="139" r="1.8" />
+        <circle cx="87" cy="174" r="1.8" />
+        <circle cx="106" cy="209" r="1.8" />
+        <circle cx="136" cy="218" r="1.8" />
+      </g>
+      <!-- Plaque matricule rivetée -->
+      <g transform="translate(122, 212) rotate(10)">
+        <rect x="-7" y="-4" width="14" height="9" rx="1.5" fill="#475569" stroke="#0f172a" stroke-width="1" />
+        <line x1="-4" y1="0" x2="4" y2="0" stroke="#f59e0b" stroke-width="1.3" />
+        <circle cx="-5" cy="-2" r="0.9" fill="#cbd5e1" />
+        <circle cx="5" cy="2" r="0.9" fill="#cbd5e1" />
+      </g>
+    </g>
+
+    <!-- 9. ÉPAULIÈRE GAUCHE (Droite à l'écran - Bord interne droit, extérieur arrondi) -->
+    <g id="epauliere-gauche">
+      <use href="#geo-epauliere-gauche" xlink:href="#geo-epauliere-gauche" fill="var(--couleur-epauliere-gauche)" stroke="var(--couleur-contours)" stroke-width="2.5" stroke-linejoin="round" />
+      <use href="#geo-epauliere-gauche" xlink:href="#geo-epauliere-gauche" fill="url(#ombrage-dome)" />
+      <!-- Bordure en relief de l'épaulière -->
+      <path d="M 260 132 L 255 216 C 289 218, 311 200, 311 174 C 311 148, 289 130, 260 132 Z"
+            fill="none" stroke="var(--couleur-bordure-epauliere-gauche)" stroke-width="3.2" stroke-linejoin="round" />
+      <path d="M 262 134.5 L 257.5 213.5 C 287 215.5, 308 198, 308 174 C 308 150, 287 132.5, 262 134.5 Z"
+            fill="none" stroke="#000000" stroke-opacity="0.45" stroke-width="0.9" stroke-linejoin="round" />
+      <!-- Reflet spéculaire -->
+      <path d="M 278 138 C 298 145, 305 160, 305 174 C 305 188, 298 202, 280 209"
+            fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" opacity="0.32" />
+      <!-- Rivets métalliques -->
+      <g fill="#cbd5e1" stroke="#1e293b" stroke-width="0.8">
+        <circle cx="267" cy="130" r="1.8" />
+        <circle cx="295" cy="139" r="1.8" />
+        <circle cx="313" cy="174" r="1.8" />
+        <circle cx="294" cy="209" r="1.8" />
+        <circle cx="264" cy="218" r="1.8" />
+      </g>
+    </g>
+
+    <!-- 10. CASQUE ET YEUX -->
+    <g id="casque">
+      <use href="#geo-casque" xlink:href="#geo-casque" fill="var(--couleur-casque)" stroke="var(--couleur-contours)" stroke-width="2" />
+      <use href="#geo-casque" xlink:href="#geo-casque" fill="url(#ombrage-dome)" />
+      <!-- Arête frontale et stud métallique -->
+      <path d="M 192 216 L 208 216 L 203 228 L 197 228 Z" fill="#000000" opacity="0.32" />
+      <circle cx="200" cy="221" r="2.8" fill="var(--couleur-ornements)" />
+
+      <!-- OPTIQUES / YEUX -->
+      <g id="yeux" filter="url(#lens-glow)">
+        <!-- Œil droit -->
+        <polygon points="183,227 195,230 193,234 183,231" fill="var(--couleur-yeux)" />
+        <polygon points="185,228.5 192,230.5 191,232 185,230" fill="var(--couleur-yeux-reflet)" />
+        <!-- Œil gauche -->
+        <polygon points="217,227 205,230 207,234 217,231" fill="var(--couleur-yeux)" />
+        <polygon points="215,228.5 208,230.5 209,232 215,230" fill="var(--couleur-yeux-reflet)" />
+      </g>
+
+      <!-- Grille respiratoire métallique -->
+      <path d="M 191 234 L 209 234 L 206 243 L 194 243 Z" fill="url(#metal-acier)" stroke="#0f172a" stroke-width="1.2" />
+      <line x1="196" y1="235" x2="196" y2="242" stroke="#0f172a" stroke-width="1.3" />
+      <line x1="200" y1="235" x2="200" y2="242" stroke="#0f172a" stroke-width="1.3" />
+      <line x1="204" y1="235" x2="204" y2="242" stroke="#0f172a" stroke-width="1.3" />
+    </g>
+
+    <!-- 11. CARAPACE SUPÉRIEURE DU TRONC (Caisson blindé de chantier) -->
+    <g id="tronc-carapace">
+      <use href="#geo-carapace" xlink:href="#geo-carapace" fill="var(--couleur-tronc)" stroke="var(--couleur-contours)" stroke-width="2.6" />
+      <use href="#geo-carapace" xlink:href="#geo-carapace" fill="url(#ombrage-dome)" />
+
+      <!-- Lignes de panneaux de blindage -->
+      <path d="M 155 156 Q 200 144 245 156" fill="none" stroke="var(--couleur-contours)" stroke-width="2" opacity="0.7" />
+      <path d="M 164 158 L 172 216" fill="none" stroke="var(--couleur-contours)" stroke-width="1.8" opacity="0.7" />
+      <path d="M 236 158 L 228 216" fill="none" stroke="var(--couleur-contours)" stroke-width="1.8" opacity="0.7" />
+
+      <!-- Grille d'aération sommitale -->
+      <rect x="178" y="154" width="44" height="14" rx="3" fill="#18181b" stroke="#3f3f46" stroke-width="1.5" />
+      <line x1="183" y1="158" x2="217" y2="158" stroke="#71717a" stroke-width="1.8" />
+      <line x1="183" y1="163" x2="217" y2="163" stroke="#71717a" stroke-width="1.8" />
+
+      <!-- Crête centrale blindée (sans goutte dorée) -->
+      <path d="M 192 174 L 208 174 L 205 215 L 195 215 Z" fill="#000000" opacity="0.22" stroke="var(--couleur-contours)" stroke-width="1.5" />
+      <line x1="200" y1="178" x2="200" y2="211" stroke="var(--couleur-contours)" stroke-width="1.2" opacity="0.6" />
+      <circle cx="200" cy="184" r="1.8" fill="#cbd5e1" stroke="#1e293b" stroke-width="0.7" />
+      <circle cx="200" cy="204" r="1.8" fill="#cbd5e1" stroke="#1e293b" stroke-width="0.7" />
+
+      <!-- Rivets métalliques sur le blindage -->
+      <g fill="#cbd5e1" stroke="#1e293b" stroke-width="0.8">
+        <circle cx="152" cy="172" r="2" />
+        <circle cx="156" cy="198" r="2" />
+        <circle cx="248" cy="172" r="2" />
+        <circle cx="244" cy="198" r="2" />
+        <circle cx="176" cy="212" r="1.8" />
+        <circle cx="224" cy="212" r="1.8" />
+      </g>
+    </g>
+
+  </g>
+</svg>

@@ -8,9 +8,9 @@ const PANEL =
   'absolute top-2 left-1/2 -translate-x-1/2 w-[min(95%,34rem)] flex flex-col gap-2 px-3 py-2 rounded-xl border shadow-2xl z-20';
 
 /**
- * Bandeaux d'interaction du cahier des charges, par ordre de priorité :
- * placement des Genestealers révélés, fenêtre de réaction (PC puis Alertes croisées),
- * Phase de Commandement, ciblage psychique.
+ * Bandeaux d'interaction, par ordre de priorité :
+ * placement des Sporulés révélés, fenêtre de réaction (PC puis Alertes croisées),
+ * Phase de Coordination, ciblage CEM.
  */
 export function TacticalPrompts() {
   const {
@@ -29,12 +29,12 @@ export function TacticalPrompts() {
     return (
       <div
         role="region"
-        aria-label="Sélection de porte blindée"
+        aria-label="Sélection de sas pressurisé"
         className={`${PANEL} bg-cyan-950/95 border-cyan-400 text-cyan-50`}
       >
         <span className="text-xs sm:text-sm font-bold leading-tight">
-          🚪 Plusieurs portes sont à portée ({RULES.marineCosts.door} {costUnit}) : choisissez
-          laquelle actionner ou touchez-la sur le plateau.
+          🚪 Plusieurs sas sont à portée ({RULES.salvagerCosts.door} {costUnit}) : choisissez
+          lequel actionner ou touchez-le sur le plateau.
         </span>
         <div className="flex flex-wrap gap-1.5 justify-end">
           {doorPickerChoices.map((opt, idx) => (
@@ -53,7 +53,7 @@ export function TacticalPrompts() {
             variant="neutre"
             size="md"
             onClick={closeDoorPicker}
-            data-tooltip="Fermer la sélection de porte [Échap]"
+            data-tooltip="Fermer la sélection de sas [Échap]"
             className="font-orbitron shrink-0"
           >
             Annuler
@@ -66,18 +66,18 @@ export function TacticalPrompts() {
   const placement = state.placement;
   if (placement) {
     return (
-      <div role="status" aria-live="polite" className={`${PANEL} bg-fuchsia-950/95 border-fuchsia-400 text-fuchsia-50`}>
+      <div role="status" aria-live="polite" className={`${PANEL} bg-lime-950/95 border-lime-400 text-lime-50`}>
         <span className="text-xs sm:text-sm font-bold leading-tight">
-          📡 Écho révélé : placez {placement.remaining} Genestealer
-          {placement.remaining > 1 ? 's' : ''} sur les cases violettes adjacentes (vous choisissez,
-          le Xenos choisit son orientation).
+          📡 Écho révélé : placez {placement.remaining} Sporulé
+          {placement.remaining > 1 ? 's' : ''} sur les cases vertes adjacentes (vous choisissez,
+          le contaminé choisit son orientation).
         </span>
         <div className="flex gap-2 justify-end">
           <ActionButton
             variant="neutre"
             size="md"
-            onClick={() => dispatch({ type: 'AUTO_PLACE_STEALERS' })}
-            data-tooltip="Placer automatiquement les Genestealers révélés hors de vue des Terminators"
+            onClick={() => dispatch({ type: 'AUTO_PLACE_SPORED' })}
+            data-tooltip="Placer automatiquement les Sporulés révélés hors de vue des Ferrailleurs"
             className="font-orbitron shrink-0"
           >
             Placement auto
@@ -92,15 +92,15 @@ export function TacticalPrompts() {
     return (
       <div role="status" aria-live="polite" className={`${PANEL} bg-amber-950/95 border-amber-400 text-amber-50`}>
         <span className="text-xs sm:text-sm font-bold leading-tight">
-          ⚡ Réaction : un Genestealer agit en vue. Dépensez des PC ({state.cp} dispo) pour UNE
-          action de n&apos;importe quel Terminator : sélectionnez-le puis agissez (1 PC = 1 PA).
+          ⚡ Réaction : un Sporulé agit en vue. Dépensez des PC ({state.cp} dispo) pour UNE
+          action de n&apos;importe quel Ferrailleur : sélectionnez-le puis agissez (1 PC = 1 PA).
         </span>
         <div className="flex gap-2 justify-end">
           <ActionButton
             variant="neutre"
             size="md"
             onClick={() => dispatch({ type: 'REACTION_PASS' })}
-            data-tooltip="Ne pas dépenser de PC en réaction et poursuivre le tour Genestealer [Espace]"
+            data-tooltip="Ne pas dépenser de PC en réaction et poursuivre la phase Sporulée [Espace]"
             className="font-orbitron shrink-0"
           >
             Passer [Espace]
@@ -113,12 +113,12 @@ export function TacticalPrompts() {
     return (
       <div role="status" aria-live="polite" className={`${PANEL} bg-sky-950/95 border-sky-400 text-sky-50`}>
         <span className="text-xs sm:text-sm font-bold leading-tight">
-          👁 Alertes croisées : déclarez les Terminators qui tirent avant les dés (un double enraye le
-          Fulgurant).
+          👁 Alertes croisées : déclarez les Ferrailleurs qui tirent avant les dés (un double enraye
+          la Riveteuse).
         </span>
         <div className="flex flex-wrap gap-1.5 justify-end">
           {reaction.overwatchIds.map((id) => {
-            const m = state.marines.find((u) => u.id === id);
+            const m = state.salvagers.find((u) => u.id === id);
             if (!m) return null;
             const on = reaction.selectedIds.includes(id);
             return (
@@ -129,7 +129,7 @@ export function TacticalPrompts() {
                 active={on}
                 aria-pressed={on}
                 data-tooltip={`Activer ou désactiver le tir d'Alerte de ${m.name} sur cette cible`}
-                onClick={() => dispatch({ type: 'REACTION_TOGGLE_SHOOTER', marineId: id })}
+                onClick={() => dispatch({ type: 'REACTION_TOGGLE_SHOOTER', salvagerId: id })}
                 className="font-orbitron shrink-0"
               >
                 {on ? '✓' : '○'} {m.name}
@@ -151,22 +151,22 @@ export function TacticalPrompts() {
   }
 
   const mode = state.targetMode;
-  if (state.phase === 'MARINES' && (mode === 'PSI_BARRIER' || mode === 'PSI_STORM' || mode === 'PSI_STORM_SECTION')) {
+  if (state.phase === 'SALVAGERS' && (mode === 'CEM_BARRIER' || mode === 'CEM_SURGE' || mode === 'CEM_SURGE_SECTION')) {
     const label =
-      mode === 'PSI_BARRIER'
-        ? `🛡 Barrière de Force : touchez une case vide à ${RULES.psi.barrierRange} cases au plus (sans ligne de vue).`
-        : mode === 'PSI_STORM'
-          ? `🌀 Tempête Psychique : touchez un Genestealer ou un Blip à ${RULES.psi.stormRange} cases au plus (détruit sur 2+).`
-          : `🌀 Tempête sur une section : touchez une case à ${RULES.psi.stormRange} cases au plus (chaque Xenos détruit sur 4+).`;
+      mode === 'CEM_BARRIER'
+        ? `🛡 Barrière CEM : touchez une case vide à ${RULES.cem.barrierRange} cases au plus (sans ligne de vue).`
+        : mode === 'CEM_SURGE'
+          ? `⚡ Arc CEM : touchez un Sporulé ou un Écho à ${RULES.cem.surgeRange} cases au plus (neutralisé sur 2+).`
+          : `⚡ Décharge de section : touchez une case à ${RULES.cem.surgeRange} cases au plus (chaque cible détruite sur 4+).`;
     return (
-      <div role="status" aria-live="polite" className={`${PANEL} bg-violet-950/95 border-violet-400 text-violet-50`}>
+      <div role="status" aria-live="polite" className={`${PANEL} bg-cyan-950/95 border-cyan-400 text-cyan-50`}>
         <span className="text-xs sm:text-sm font-bold leading-tight">{label}</span>
         <div className="flex gap-2 justify-end">
           <ActionButton
             variant="neutre"
             size="md"
-            data-tooltip="Annuler le ciblage du pouvoir psychique [Échap]"
-            onClick={() => dispatch({ type: 'PSI_TARGET', mode })}
+            data-tooltip="Annuler le ciblage du module CEM [Échap]"
+            onClick={() => dispatch({ type: 'CEM_TARGET', mode })}
             className="font-orbitron shrink-0"
           >
             Annuler
@@ -178,14 +178,14 @@ export function TacticalPrompts() {
 
   const coachTip = getTutorialCoachTip(state);
   if (coachTip) {
-    const topCenterBusy = Boolean(turnBanner) || state.phase === 'STEALERS';
+    const topCenterBusy = Boolean(turnBanner) || state.phase === 'SPORED';
     if (coachCollapsed || topCenterBusy) {
       return (
         <button
           type="button"
           onClick={() => setCoachCollapsed(false)}
-          data-tooltip="Réafficher la consigne de l'instructeur pour ce chapitre du tutoriel"
-          className="absolute top-2 left-2 px-3 py-1.5 min-h-[44px] rounded-xl bg-emerald-950/95 hover:bg-emerald-900/95 border border-emerald-400/80 font-orbitron text-xs font-bold text-emerald-100 shadow-lg z-20 cursor-pointer flex items-center gap-1.5"
+          data-tooltip="Réafficher la consigne de l'instructeur pour ce module de formation"
+          className="absolute top-2 left-2 px-3 py-1.5 min-h-[44px] rounded-xl bg-cyan-950/95 hover:bg-cyan-900/95 border border-cyan-400/80 font-orbitron text-xs font-bold text-cyan-100 shadow-lg z-20 cursor-pointer flex items-center gap-1.5"
         >
           <span aria-hidden="true">🎓</span>
           <span>
@@ -199,11 +199,11 @@ export function TacticalPrompts() {
       <div
         role="status"
         aria-live="polite"
-        className={`${PANEL} bg-slate-950/95 border-emerald-400/85 text-slate-100`}
+        className={`${PANEL} bg-slate-950/95 border-cyan-400/85 text-slate-100`}
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="px-2 py-0.5 rounded-md bg-emerald-900/90 border border-emerald-400/70 font-orbitron text-[11px] font-bold text-emerald-200 shrink-0">
+            <span className="px-2 py-0.5 rounded-md bg-cyan-900/90 border border-cyan-400/70 font-orbitron text-[11px] font-bold text-cyan-200 shrink-0">
               🎓 {state.mission.code} · ÉTAPE {coachTip.stepNumber}/{coachTip.totalSteps}
             </span>
             <span className="font-orbitron text-xs sm:text-sm font-bold text-[var(--amber-300)] truncate">
@@ -232,7 +232,7 @@ export function TacticalPrompts() {
                 key={idx}
                 className={`h-1.5 w-5 rounded-full ${
                   idx + 1 < coachTip.stepNumber
-                    ? 'bg-emerald-400'
+                    ? 'bg-cyan-400'
                     : idx + 1 === coachTip.stepNumber
                       ? 'bg-amber-400'
                       : 'bg-slate-700'
@@ -240,7 +240,7 @@ export function TacticalPrompts() {
               />
             ))}
           </div>
-          <span className="px-2.5 py-1 rounded-lg bg-emerald-950/90 border border-emerald-500/70 font-orbitron text-[11px] font-bold text-emerald-200">
+          <span className="px-2.5 py-1 rounded-lg bg-cyan-950/90 border border-cyan-500/70 font-orbitron text-[11px] font-bold text-cyan-200">
             👉 {coachTip.actionHint}
           </span>
         </div>

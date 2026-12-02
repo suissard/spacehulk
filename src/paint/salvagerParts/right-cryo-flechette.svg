@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="arme-droite">
+    <!-- Fusil à Fléchettes Cryo : réservoir givré et canon court multi-tubes -->
+    <rect x="97" y="244" width="38" height="56" rx="4" fill="var(--couleur-arme-droite-metal)" stroke="#0f172a" stroke-width="2" />
+    <rect x="97" y="244" width="38" height="56" rx="4" fill="url(#ombrage-horizontal)" />
+    <rect x="100" y="250" width="32" height="40" rx="2" fill="var(--couleur-arme-droite)" stroke="var(--couleur-contours)" stroke-width="1.5" />
+    <rect x="100" y="250" width="32" height="40" rx="2" fill="url(#ombrage-vertical)" />
+    <rect x="78" y="254" width="20" height="34" rx="8" fill="#a5f3fc" stroke="#0e7490" stroke-width="2" />
+    <line x1="82" y1="262" x2="94" y2="262" stroke="#ecfeff" stroke-width="1.5" />
+    <line x1="82" y1="272" x2="94" y2="272" stroke="#ecfeff" stroke-width="1.5" />
+    <rect x="102" y="298" width="28" height="24" rx="4" fill="var(--couleur-arme-droite-metal)" stroke="#0f172a" stroke-width="1.8" />
+    <circle cx="109" cy="318" r="2.4" fill="#67e8f9" /><circle cx="116" cy="320" r="2.4" fill="#67e8f9" /><circle cx="123" cy="318" r="2.4" fill="#67e8f9" />
+    <circle cx="112" cy="311" r="2.4" fill="#67e8f9" /><circle cx="120" cy="311" r="2.4" fill="#67e8f9" />
+  </g>
+</svg>

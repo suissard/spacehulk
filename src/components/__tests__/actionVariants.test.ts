@@ -54,13 +54,13 @@ describe('semantic action variant mapping and WCAG contrast', () => {
     expect(getActionVariant('fire-unjam')).toBe('defense');
     expect(getActionVariant('reload')).toBe('defense');
 
-    // Spécial -> violet
-    expect(getActionVariant('fire-flamer')).toBe('special');
-    expect(getActionVariant('shoot-flamer')).toBe('special');
-    expect(getActionVariant('psi-prescience')).toBe('special');
-    expect(getActionVariant('psi-barrier')).toBe('special');
-    expect(getActionVariant('psi-storm')).toBe('special');
-    expect(getActionVariant('psi-storm-section')).toBe('special');
+    // Spécial -> cyan / ambre
+    expect(getActionVariant('fire-torch')).toBe('special');
+    expect(getActionVariant('shoot-torch')).toBe('special');
+    expect(getActionVariant('cem-analyze')).toBe('special');
+    expect(getActionVariant('cem-barrier')).toBe('special');
+    expect(getActionVariant('cem-surge')).toBe('special');
+    expect(getActionVariant('cem-surge-section')).toBe('special');
     expect(getActionVariant('skip-ai')).toBe('special');
 
     // Valider -> vert
@@ -81,8 +81,8 @@ describe('semantic action variant mapping and WCAG contrast', () => {
     expect(getFireActionKey('SHOOT')).toBe('fire-shoot');
     expect(getFireActionKey('MELEE')).toBe('fire-melee');
     expect(getFireActionKey('ATTACK_DOOR')).toBe('fire-attack-door');
-    expect(getFireActionKey('FLAMER')).toBe('fire-flamer');
-    expect(getFireActionKey('FLAMER', true)).toBe('cancel');
+    expect(getFireActionKey('TORCH')).toBe('fire-torch');
+    expect(getFireActionKey('TORCH', true)).toBe('cancel');
     expect(getFireActionKey('UNJAM')).toBe('fire-unjam');
   });
 

@@ -1,5 +1,5 @@
 import { createElement, useMemo, useState, type ReactNode } from 'react';
-import type { ChapterPreset } from '../domain/paintPalette';
+import type { ConsortiumPreset } from '../domain/paintPalette';
 import type { ProgressionData } from '../domain/progression';
 import type { ActionableDoor } from '../game/board';
 import type { EconomyData, MissionRewardBreakdown, WeaponFinishDef } from '../game/shop';
@@ -60,7 +60,7 @@ export interface GameContextValue {
   paintConfig: SquadPaintConfig;
   squadLoadouts: SquadLoadoutMap | null;
   squadEditorMission: MissionDef;
-  terminatorVariantKeys: Readonly<Record<string, string | null>>;
+  salvagerVariantKeys: Readonly<Record<string, string | null>>;
   shopCategory: ShopCategoryTab;
   setShopCategory: (cat: ShopCategoryTab) => void;
   missionsTab: MissionsTab;
@@ -96,7 +96,7 @@ export interface GameContextValue {
   cleanModePref: CleanModePref;
   doorPickerChoices: ActionableDoor[] | null;
   dispatch: (action: GameAction) => void;
-  pingMarineLocator: (marineId: string) => void;
+  pingSalvagerLocator: (salvagerId: string) => void;
   notify: (text: string, tone?: ToastTone) => void;
   undo: () => void;
   togglePause: () => void;
@@ -124,7 +124,7 @@ export interface GameContextValue {
   openBooster: (
     boosterId: string,
   ) => Promise<{ ok: boolean; message: string; data?: BoosterResult }>;
-  equipChapterToSquad: (preset: ChapterPreset) => void;
+  equipConsortiumToSquad: (preset: ConsortiumPreset) => void;
   equipWeaponFinishToSquad: (finish: WeaponFinishDef) => void;
   openPaint: (
     returnTo?: 'missions' | 'onboarding' | 'shop' | null,
@@ -234,7 +234,7 @@ export function useGame(): GameContextValue {
       paintConfig: prefs.paintConfig,
       squadLoadouts: prefs.squadLoadouts,
       squadEditorMission: gameState.squadEditorMission,
-      terminatorVariantKeys: gameState.terminatorVariantKeys,
+      salvagerVariantKeys: gameState.salvagerVariantKeys,
       shopCategory: ui.shopCategory,
       setShopCategory: ui.setShopCategory,
       missionsTab: ui.missionsTab,
@@ -268,7 +268,7 @@ export function useGame(): GameContextValue {
       cleanModePref: prefs.cleanModePref,
       doorPickerChoices: gameState.doorPickerChoices,
       dispatch: gameDispatch.dispatch,
-      pingMarineLocator: ui.pingMarineLocator,
+      pingSalvagerLocator: ui.pingSalvagerLocator,
       notify: ui.notify,
       undo: gameDispatch.undo,
       togglePause: ui.togglePause,
@@ -294,7 +294,7 @@ export function useGame(): GameContextValue {
       closeShop: ui.closeShop,
       buyShopItem: eco.buyShopItem,
       openBooster: eco.openBooster,
-      equipChapterToSquad: prefs.equipChapterToSquad,
+      equipConsortiumToSquad: prefs.equipConsortiumToSquad,
       equipWeaponFinishToSquad: prefs.equipWeaponFinishToSquad,
       openPaint: ui.openPaint,
       closePaint: ui.closePaint,

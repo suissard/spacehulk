@@ -30,12 +30,12 @@ function startedStore(seed = 3): StoreState {
 describe('store : annulation', () => {
   it('annule un pivot puis restaure PA, orientation et temps courant', () => {
     const s0 = startedStore();
-    const before = s0.game.marines[0];
-    const s1 = play(s0, { type: 'TURN_MARINE', deltaDir: 1 });
+    const before = s0.game.salvagers[0];
+    const s1 = play(s0, { type: 'TURN_SALVAGER', deltaDir: 1 });
     expect(canUndo(s1)).toBe(true);
     const ticked = play(s1, { type: 'TICK_TIMER' });
     const undone = storeReducer(ticked, { kind: 'UNDO' });
-    const after = undone.game.marines[0];
+    const after = undone.game.salvagers[0];
     expect(after.ap).toBe(before.ap);
     expect(after.dir).toBe(before.dir);
     // Le temps écoulé n'est pas rendu par l'annulation
@@ -53,11 +53,11 @@ describe('store : annulation', () => {
       game: {
         ...s0.game,
         doors: { ...s0.game.doors, [d1]: { ...s0.game.doors[d1], open: true } },
-        stealers: [{ id: 's_far', x: 7, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
+        spored: [{ id: 's_far', x: 7, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
       },
     };
-    const turned = play(play(withTarget, { type: 'TURN_MARINE', deltaDir: 1 }), {
-      type: 'TURN_MARINE',
+    const turned = play(play(withTarget, { type: 'TURN_SALVAGER', deltaDir: 1 }), {
+      type: 'TURN_SALVAGER',
       deltaDir: -1,
     });
     expect(turned.history).toHaveLength(2);
@@ -72,17 +72,17 @@ describe('store : annulation', () => {
 
   it("la sélection et les préférences d'affichage ne créent pas de point d'annulation", () => {
     const s0 = startedStore();
-    const s1 = play(s0, { type: 'SELECT_MARINE', marineId: 'm2' });
+    const s1 = play(s0, { type: 'SELECT_SALVAGER', salvagerId: 'm2' });
     const s2 = play(s1, { type: 'TOGGLE_ENEMY_RANGE' });
     expect(s2.history).toHaveLength(0);
   });
 
   it("l'historique est borné et vidé en fin de tour", () => {
     let s = startedStore();
-    s = { ...s, game: { ...s.game, marines: s.game.marines.map((m) => ({ ...m, ap: 99 })) } };
-    for (let i = 0; i < UNDO_LIMIT + 5; i++) s = play(s, { type: 'TURN_MARINE', deltaDir: 1 });
+    s = { ...s, game: { ...s.game, salvagers: s.game.salvagers.map((m) => ({ ...m, ap: 99 })) } };
+    for (let i = 0; i < UNDO_LIMIT + 5; i++) s = play(s, { type: 'TURN_SALVAGER', deltaDir: 1 });
     expect(s.history).toHaveLength(UNDO_LIMIT);
-    const ended = play(s, { type: 'END_MARINE_TURN' });
+    const ended = play(s, { type: 'END_SALVAGER_TURN' });
     expect(ended.history).toHaveLength(0);
   });
 
@@ -96,7 +96,7 @@ describe('store : annulation', () => {
       game: {
         ...s0.game,
         doors: { ...s0.game.doors, [d1]: { ...s0.game.doors[d1], open: true } },
-        stealers: [{ id: 's_far', x: 7, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
+        spored: [{ id: 's_far', x: 7, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
       },
     };
     const fired = play(ready, { type: 'FIRE_BUTTON' }, 1234);
@@ -128,7 +128,7 @@ describe('sauvegarde', () => {
   });
 
   it('RESTORE remplace la partie et repart d’un historique vide', () => {
-    const a = play(startedStore(), { type: 'TURN_MARINE', deltaDir: 1 });
+    const a = play(startedStore(), { type: 'TURN_SALVAGER', deltaDir: 1 });
     const b = startedStore(9).game;
     const restored = storeReducer(a, { kind: 'RESTORE', game: b });
     expect(restored.game).toEqual(b);
@@ -136,9 +136,9 @@ describe('sauvegarde', () => {
   });
 });
 
-describe('abandon de mission', () => {
+describe('abandon de contrat', () => {
   it('termine la partie en défaite et vide l’historique', () => {
-    const s = play(play(startedStore(), { type: 'TURN_MARINE', deltaDir: 1 }), {
+    const s = play(play(startedStore(), { type: 'TURN_SALVAGER', deltaDir: 1 }), {
       type: 'ABANDON_MISSION',
     });
     expect(s.game.phase).toBe('GAMEOVER');
@@ -160,13 +160,13 @@ describe('store : sélecteur de portes (N1)', () => {
 
   it('une action sur le plateau referme le sélecteur', () => {
     const s0 = startedStore();
-    const turned = play(s0, { type: 'TURN_MARINE', deltaDir: 1 });
+    const turned = play(s0, { type: 'TURN_SALVAGER', deltaDir: 1 });
     expect(isDoorPickerInvalidated(s0.game, turned.game)).toBe(true);
   });
 
-  it('changer de Terminator ou de phase referme le sélecteur', () => {
+  it('changer de Ferrailleur ou de phase referme le sélecteur', () => {
     const g = startedStore().game;
-    expect(isDoorPickerInvalidated(g, { ...g, selectedMarineId: 'autre' })).toBe(true);
-    expect(isDoorPickerInvalidated(g, { ...g, phase: 'STEALERS' })).toBe(true);
+    expect(isDoorPickerInvalidated(g, { ...g, selectedSalvagerId: 'autre' })).toBe(true);
+    expect(isDoorPickerInvalidated(g, { ...g, phase: 'SPORED' })).toBe(true);
   });
 });

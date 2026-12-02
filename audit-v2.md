@@ -1,4 +1,4 @@
-# Audit technique v2 — Space Hulk (2026-12-01, après remédiation B1–B6 / M1–M11)
+# Audit technique v2 — Terra Nullius (2026-12-01, après remédiation B1–B6 / M1–M11)
 
 > Contre-audit réalisé sur `main` @ `e2f5e84`. Il ne répète pas `audit.md` : il vérifie ce qui a réellement changé, signale les **régressions et angles morts introduits ou laissés par la remédiation**, et repriorise le backlog.
 
@@ -29,10 +29,10 @@
 
 #### [x] N1. Le sélecteur de portes se referme toutes les secondes quand le sablier est actif [Jeu / UX]
 - **Constat** : `src/hooks/useGameSession.ts:419-421` exécute `setDoorPickerChoices(null)` à chaque changement de `store.game`. Or `TICK_TIMER` (`src/game/engine.ts:968-979`) renvoie un nouvel objet `{ ...state, timeLeft }` toutes les secondes (`useGameSession.ts:389-396`), et le sélecteur de portes ne met pas le jeu en pause (`halted`, `useGameSession.ts:167-171`).
-- **Impact concret** : en mission chronométrée, un Terminator adjacent à plusieurs portes ouvre le sélecteur, qui disparaît en moins d'une seconde. Le joueur ne peut quasiment pas choisir sa porte, et la touche « porte » paraît cassée.
-- **Correctif proposé** : ne fermer le sélecteur que sur un changement pertinent (`store.game.marines`, `store.game.doors`, `store.game.selectedId`, `store.game.phase`), pas sur la référence de l'état complet. Ajouter un test sur `TICK_TIMER` avec le sélecteur ouvert.
+- **Impact concret** : en mission chronométrée, un Ferrailleur adjacent à plusieurs sas ouvre le sélecteur, qui disparaît en moins d'une seconde. Le joueur ne peut quasiment pas choisir son sas, et la touche dédiée paraît cassée.
+- **Correctif proposé** : ne fermer le sélecteur que sur un changement pertinent (`store.game.salvagers`, `store.game.doors`, `store.game.selectedId`, `store.game.phase`), pas sur la référence de l'état complet. Ajouter un test sur `TICK_TIMER` avec le sélecteur ouvert.
 - **Effort** : XS (15 min) · **Risque** : nul.
-- **Statut** : traité — `isDoorPickerInvalidated` (`src/hooks/gameStore.ts`) ne ferme le sélecteur que si Terminators, portes, sélection, phase, placement, réaction, fin de partie ou mission changent ; 3 tests dans `gameStore.test.ts`.
+- **Statut** : traité — `isDoorPickerInvalidated` (`src/hooks/gameStore.ts`) ne ferme le sélecteur que si Ferrailleurs, sas, sélection, phase, placement, réaction, fin de partie ou mission changent ; 3 tests dans `gameStore.test.ts`.
 
 #### [x] N2. Victoire « trop rapide » (`RUN_TOO_FAST`) mise en file sans aucune relance programmée [Économie / UX]
 - **Constat** : sur `422 RUN_TOO_FAST`, `completeMission` met la victoire dans `pendingCompletions` (`useServerEconomy.ts:594-604`) et affiche « patientez encore N s ». Mais `flushPendingCompletions` n'est appelé que depuis `refresh()` (`useServerEconomy.ts:429`), lui-même déclenché seulement par `online`, `visibilitychange` ou un changement de compte (`useServerEconomy.ts:718-744`). Le `remainingMs` renvoyé par le serveur n'est jamais utilisé côté client.
@@ -42,9 +42,9 @@
 - **Statut** : traité. **Défaut aggravant découvert pendant la correction** : le run restait `active`, donc démarrer la mission suivante l'abandonnait et la victoire en file tombait en `409`. Correctif serveur : nouveau statut `pending` (migration `1764806400_mission_runs_pending.js`) avec résultat figé, ignoré par `/missions/start`. Client : `retryAfterMs` dans `EconomyError`, relance programmée dans le contrôleur (annulée au changement de compte et au démontage). Couvert par 4 tests Vitest et 5 assertions dans `economy_api_test.py` (PocketBase réel).
 
 #### [ ] N3. Le découpage en 4 contextes (M6) est neutralisé par la façade `useGame()` [Performance / Architecture]
-- **Constat** : `src/hooks/useGame.ts:209-319` agrège les 4 contextes dans un `useMemo` dépendant de `[ui, prefs, eco, gameState, gameDispatch]`. 14 composants l'utilisent encore, dont **tous les composants de la partie** (`Board`, `Hud`, `MobileControls`, `SquadBar`, `TacticalPrompts`, `TerminatorLocatorOverlay`, `EndDialog`). Chaque `TICK_TIMER` (1 Hz) et chaque événement visuel recrée `gameState`, donc la façade, donc re-rend tout l'arbre de jeu, comme avant le découpage.
+- **Constat** : `src/hooks/useGame.ts:209-319` agrège les 4 contextes dans un `useMemo` dépendant de `[ui, prefs, eco, gameState, gameDispatch]`. 14 composants l'utilisent encore, dont **tous les composants de la partie** (`Board`, `Hud`, `MobileControls`, `SquadBar`, `TacticalPrompts`, `SalvagerLocatorOverlay`, `EndDialog`). Chaque `TICK_TIMER` (1 Hz) et chaque événement visuel recrée `gameState`, donc la façade, donc re-rend tout l'arbre de jeu, comme avant le découpage.
 - **Effet de bord** : l'autosave (`useGameSession.ts:375-379`, debounce 400 ms) sérialise **tout le `GameState`, journal compris**, dans `localStorage` à chaque seconde du sablier.
-- **Impact concret** : le gain annoncé par M6 n'existe pas en jeu. Sur mobile d'entrée de gamme : travail React et écritures synchrones sur le thread principal en continu pendant le tour Marine.
+- **Impact concret** : le gain annoncé par M6 n'existe pas en jeu. Sur mobile d'entrée de gamme : travail React et écritures synchrones sur le thread principal en continu pendant le tour Ferrailleurs.
 - **Correctif proposé** : (1) migrer les 14 consommateurs vers les hooks granulaires (`useGameDispatch` ne change jamais, `usePreferences`, etc.) puis marquer `useGame()` `@deprecated` et l'interdire par règle ESLint (`no-restricted-imports`) ; (2) sortir `timeLeft` dans un petit store dédié (`useSyncExternalStore`) lu uniquement par le composant sablier du HUD ; (3) ne pas déclencher l'autosave pour `TICK_TIMER` (ou espacer à 5 s).
 - **Effort** : M · **Risque** : faible (refactor mécanique, tests de contexte existants).
 

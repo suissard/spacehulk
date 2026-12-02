@@ -2,27 +2,34 @@ import {
   DIR_DX,
   DIR_DY,
   getEdgeKey,
-  getFrontDoorForMarine,
+  getFrontDoorForSalvager,
   getSpendableAp,
   isDoorGroupAdjacentToFire,
 } from './board';
 import { getRangedWeapon } from './combat';
 import {
-  getMarineMoveOptions,
-  getMeleeTargetForMarine,
-  getVisibleStealersForMarine,
+  getWeaponDef,
+  isAreaWeapon,
+  isDirectWeapon,
+  weaponHasLimitedAmmo,
+  weaponStartingAmmo,
+} from './weapons';
+import {
+  getMeleeTargetForSalvager,
+  getSalvagerMoveOptions,
+  getVisibleSporedForSalvager,
 } from './pathfinding';
 import { RULES } from './rules';
-import type { Door, GameState, Marine, MoveType } from './types';
+import type { Door, GameState, MoveType, Salvager } from './types';
 
 /**
- * Source unique des conditions des actions d'un Terminator.
+ * Source unique des conditions des actions d'un Ferrailleur.
  *
  * Le moteur s'en sert pour refuser une action (et son message de toast), l'interface
  * pour griser un bouton et expliquer pourquoi. Ajouter une condition ici la rend
  * immédiatement effective partout.
  */
-export type MarineActionKind =
+export type SalvagerActionKind =
   | MoveType
   | 'TURN'
   | 'DOOR'
@@ -31,7 +38,7 @@ export type MarineActionKind =
   | 'UNJAM'
   | 'MELEE'
   | 'SHOOT'
-  | 'FLAMER'
+  | 'TORCH'
   | 'RELOAD'
   | 'GIVE'
   | 'ATTACK_DOOR'
@@ -40,8 +47,8 @@ export type MarineActionKind =
 export type ActionCheck = { ok: true; cost: number } | { ok: false; cost: number; reason: string };
 
 /** Coût en PA de chaque action (0 pour la dépense d'un PC). */
-export function getActionCost(kind: MarineActionKind): number {
-  const c = RULES.marineCosts;
+export function getActionCost(kind: SalvagerActionKind): number {
+  const c = RULES.salvagerCosts;
   switch (kind) {
     case 'FWD':
       return c.forward;
@@ -69,8 +76,8 @@ export function getActionCost(kind: MarineActionKind): number {
       return c.melee;
     case 'SHOOT':
       return c.shoot;
-    case 'FLAMER':
-      return c.flamer;
+    case 'TORCH':
+      return c.torch;
     case 'RELOAD':
       return c.reload;
     case 'GIVE':
@@ -80,33 +87,38 @@ export function getActionCost(kind: MarineActionKind): number {
   }
 }
 
-/** Ce que fait le bouton « Tirer » du Terminator dans la situation actuelle. */
-export type FireMode = 'UNJAM' | 'MELEE' | 'FLAMER' | 'SHOOT' | 'ATTACK_DOOR' | 'NONE';
+/** Ce que fait le bouton « Tirer » du Ferrailleur dans la situation actuelle. */
+export type FireMode = 'UNJAM' | 'MELEE' | 'TORCH' | 'SHOOT' | 'ATTACK_DOOR' | 'NONE';
 
-/** Porte fermée (et intacte) sur l'arête directement devant le Terminator. */
+/** Sas fermé (et intact) sur l'arête directement devant le Ferrailleur. */
 export function getFrontClosedDoor(
   state: Pick<GameState, 'doors'>,
-  marine: Pick<Marine, 'x' | 'y' | 'dir'>,
+  salvager: Pick<Salvager, 'x' | 'y' | 'dir'>,
 ): { key: string; door: Door } | null {
-  const key = getEdgeKey(marine.x, marine.y, marine.x + DIR_DX[marine.dir], marine.y + DIR_DY[marine.dir]);
+  const key = getEdgeKey(
+    salvager.x,
+    salvager.y,
+    salvager.x + DIR_DX[salvager.dir],
+    salvager.y + DIR_DY[salvager.dir],
+  );
   const door = state.doors[key];
   return door && !door.open && !door.destroyed ? { key, door } : null;
 }
 
-/** Terminator allié vivant sur la case directement devant. */
-export function getFrontAlly(state: Pick<GameState, 'marines'>, marine: Marine): Marine | null {
-  const fx = marine.x + DIR_DX[marine.dir];
-  const fy = marine.y + DIR_DY[marine.dir];
-  return state.marines.find((u) => u.alive && u.id !== marine.id && u.x === fx && u.y === fy) ?? null;
+/** Ferrailleur allié vivant sur la case directement devant. */
+export function getFrontAlly(state: Pick<GameState, 'salvagers'>, salvager: Salvager): Salvager | null {
+  const fx = salvager.x + DIR_DX[salvager.dir];
+  const fy = salvager.y + DIR_DY[salvager.dir];
+  return state.salvagers.find((u) => u.alive && u.id !== salvager.id && u.x === fx && u.y === fy) ?? null;
 }
 
-export function getFireMode(state: GameState, marine: Marine): FireMode {
-  const weapon = getRangedWeapon(marine);
-  if (marine.jammed && weapon === 'STORM_BOLTER') return 'UNJAM';
-  if (getMeleeTargetForMarine(state, marine)) return 'MELEE';
-  if (weapon === 'HEAVY_FLAMER') return 'FLAMER';
-  if (weapon === 'STORM_BOLTER' || weapon === 'ASSAULT_CANNON') return 'SHOOT';
-  if (getFrontClosedDoor(state, marine)) return 'ATTACK_DOOR';
+export function getFireMode(state: GameState, salvager: Salvager): FireMode {
+  const weapon = getRangedWeapon(salvager);
+  if (salvager.jammed && weapon !== null) return 'UNJAM';
+  if (getMeleeTargetForSalvager(state, salvager)) return 'MELEE';
+  if (isAreaWeapon(weapon)) return 'TORCH';
+  if (isDirectWeapon(weapon)) return 'SHOOT';
+  if (getFrontClosedDoor(state, salvager)) return 'ATTACK_DOOR';
   return 'NONE';
 }
 
@@ -114,30 +126,32 @@ function refuse(cost: number, reason: string): ActionCheck {
   return { ok: false, cost, reason };
 }
 
-function needAp(state: GameState, marine: Marine, cost: number, what: string): ActionCheck {
-  const budget = getSpendableAp(state, marine);
+function needAp(state: GameState, salvager: Salvager, cost: number, what: string): ActionCheck {
+  const budget = getSpendableAp(state, salvager);
   if (budget >= cost) return { ok: true, cost };
   if (state.reaction) return refuse(cost, `${cost} PC requis pour ${what} (${state.cp} PC restants).`);
-  return refuse(cost, `${cost} PA requis pour ${what} (${marine.name} : ${marine.ap} PA).`);
+  return refuse(cost, `${cost} PA requis pour ${what} (${salvager.name} : ${salvager.ap} PA).`);
 }
 
 export interface ActionContext {
-  /** Porte visée explicitement (clic sur le plateau) ; sinon la porte devant le Terminator. */
+  /** Sas visé explicitement (clic sur le plateau) ; sinon le sas devant le Ferrailleur. */
   doorKey?: string | null;
 }
 
 /**
- * Indique si `marine` peut effectuer `kind` maintenant, avec le coût et, sinon, la raison.
+ * Indique si `salvager` peut effectuer `kind` maintenant, avec le coût et, sinon, la raison.
  * Ne vérifie pas la phase de jeu (voir `checkPhase`).
  */
-export function checkMarineAction(
+export function checkSalvagerAction(
   state: GameState,
-  marine: Marine,
-  kind: MarineActionKind,
+  salvager: Salvager,
+  kind: SalvagerActionKind,
   ctx: ActionContext = {},
 ): ActionCheck {
   const cost = getActionCost(kind);
-  const weapon = getRangedWeapon(marine);
+  const weapon = getRangedWeapon(salvager);
+  const def = getWeaponDef(weapon);
+  const dry = weaponHasLimitedAmmo(weapon) && salvager.ammo <= 0;
   switch (kind) {
     case 'FWD':
     case 'DIAG_L':
@@ -146,111 +160,118 @@ export function checkMarineAction(
     case 'BACK_L':
     case 'BACK_R':
     case 'LADDER': {
-      const ap = needAp(state, marine, cost, 'ce déplacement');
+      const ap = needAp(state, salvager, cost, 'ce déplacement');
       if (!ap.ok) return ap;
-      if (getMarineMoveOptions(state, marine).some((o) => o.type === kind)) {
+      if (getSalvagerMoveOptions(state, salvager).some((o) => o.type === kind)) {
         return { ok: true, cost };
       }
-      if (kind === 'LADDER') return refuse(cost, 'Aucune échelle libre sous ce Terminator.');
-      const frontDoor = kind === 'FWD' ? getFrontDoorForMarine(state, marine) : null;
+      if (kind === 'LADDER') return refuse(cost, 'Aucune échelle libre sous ce Ferrailleur.');
+      const frontDoor = kind === 'FWD' ? getFrontDoorForSalvager(state, salvager) : null;
       if (frontDoor && !frontDoor.door.open) {
         return refuse(
           cost,
-          `Porte fermée devant le Terminator — ouvrez-la d’abord (${getActionCost('DOOR')} PA).`,
+          `Sas fermé devant le Ferrailleur — ouvrez-le d’abord (${getActionCost('DOOR')} PA).`,
         );
       }
-      return refuse(cost, 'Passage bloqué (mur, porte fermée, flammes, barrière ou unité).');
+      return refuse(cost, 'Passage bloqué (cloison, sas fermé, flammes, barrière ou unité).');
     }
 
     case 'TURN':
-      return needAp(state, marine, cost, 'pivoter');
+      return needAp(state, salvager, cost, 'pivoter');
 
     case 'DOOR': {
       const found = ctx.doorKey
         ? state.doors[ctx.doorKey]
           ? { key: ctx.doorKey, door: state.doors[ctx.doorKey] }
           : null
-        : getFrontDoorForMarine(state, marine);
-      if (!found) return refuse(cost, 'Aucune porte blindée devant ce Terminator.');
-      if (found.door.destroyed) return refuse(cost, 'Cette porte a été détruite.');
+        : getFrontDoorForSalvager(state, salvager);
+      if (!found) return refuse(cost, 'Aucun sas blindé devant ce Ferrailleur.');
+      if (found.door.destroyed) return refuse(cost, 'Ce sas a été cisaillé.');
       if (!found.door.open && isDoorGroupAdjacentToFire(state, found.key)) {
-        return refuse(cost, "Impossible d'ouvrir une porte donnant sur une section en feu.");
+        return refuse(cost, "Impossible d'ouvrir un sas donnant sur une section en feu.");
       }
-      return needAp(state, marine, cost, 'actionner une porte');
+      return needAp(state, salvager, cost, 'actionner un sas');
     }
 
     case 'ATTACK_DOOR':
-      if (!getFrontClosedDoor(state, marine)) {
-        return refuse(cost, 'Aucune porte fermée directement devant ce Terminator.');
+      if (!getFrontClosedDoor(state, salvager)) {
+        return refuse(cost, 'Aucun sas fermé directement devant ce Ferrailleur.');
       }
-      return needAp(state, marine, cost, 'enfoncer la porte');
+      return needAp(state, salvager, cost, 'cisailler le sas');
 
     case 'OVERWATCH':
-      if (weapon === 'HEAVY_FLAMER') {
-        return refuse(cost, 'Le Lance-Flammes ne peut pas se mettre en Alerte.');
+      if (weapon === null || !def) return refuse(cost, "Aucune arme de tir : l'Alerte est impossible.");
+      if (!def.overwatch) {
+        return refuse(cost, `Le ${def.name} ne peut pas se mettre en Alerte.`);
       }
-      if (weapon === null) return refuse(cost, "Aucune arme de tir : l'Alerte est impossible.");
-      if (weapon === 'ASSAULT_CANNON' && marine.ammo <= 0) {
-        return refuse(cost, "Canon d'Assaut à sec — rechargez-le d’abord.");
-      }
-      if (marine.jammed) {
-        return refuse(cost, `Arme enrayée ! Désenrayez-la d’abord (${getActionCost('UNJAM')} PA).`);
-      }
-      if (marine.overwatch) return refuse(cost, `${marine.name} est déjà en État d’Alerte.`);
-      return needAp(state, marine, cost, 'l’État d’Alerte');
-
-    case 'GUARD':
-      if (marine.guard) return refuse(cost, `${marine.name} est déjà en Position de Garde.`);
-      return needAp(state, marine, cost, 'la Position de Garde');
-
-    case 'UNJAM':
-      if (!marine.jammed) return refuse(cost, "Cette arme n'est pas enrayée.");
-      return needAp(state, marine, cost, 'désenrayer le Fulgurant');
-
-    case 'MELEE':
-      if (!getMeleeTargetForMarine(state, marine)) {
-        return refuse(cost, 'Aucun Genestealer directement devant ce Terminator.');
-      }
-      return needAp(state, marine, cost, "l'assaut au corps-à-corps");
-
-    case 'FLAMER':
-      if (weapon !== 'HEAVY_FLAMER') return refuse(cost, "Ce Terminator n'a pas de Lance-Flammes.");
-      if (marine.ammo <= 0) {
-        return refuse(cost, `Plus de prométhium dans le Lance-Flammes (0/${RULES.flamerAmmo}).`);
-      }
-      return needAp(state, marine, cost, 'le Lance-Flammes Lourd');
-
-    case 'SHOOT': {
-      if (weapon === null) return refuse(cost, "Ce Terminator n'a pas d'arme de tir.");
-      if (weapon === 'HEAVY_FLAMER') return refuse(cost, 'Le Lance-Flammes vise une section.');
-      if (weapon === 'ASSAULT_CANNON' && marine.ammo <= 0) {
+      if (dry) {
         return refuse(
           cost,
-          marine.reloaded
-            ? "Canon d'Assaut à sec (rechargement déjà utilisé)."
-            : `Canon d'Assaut à sec — rechargez-le (${getActionCost('RELOAD')} PA).`,
+          def.reloadAmmo !== null && !salvager.reloaded
+            ? `${def.name} à sec — rechargez-le d’abord.`
+            : `${def.name} à sec.`,
         );
       }
-      if (marine.jammed) return refuse(cost, 'Arme enrayée !');
-      const ap = needAp(state, marine, cost, 'tirer');
+      if (salvager.jammed) {
+        return refuse(cost, `Outil enrayé ! Débloquez-le d’abord (${getActionCost('UNJAM')} PA).`);
+      }
+      if (salvager.overwatch) return refuse(cost, `${salvager.name} est déjà en État d’Alerte.`);
+      return needAp(state, salvager, cost, 'l’État d’Alerte');
+
+    case 'GUARD':
+      if (salvager.guard) return refuse(cost, `${salvager.name} est déjà en Position de Garde.`);
+      return needAp(state, salvager, cost, 'la Position de Garde');
+
+    case 'UNJAM':
+      if (!salvager.jammed) return refuse(cost, "Cet outil n'est pas enrayé.");
+      return needAp(state, salvager, cost, `désenrayer le ${def?.name ?? 'Rivetier'}`);
+
+    case 'MELEE':
+      if (!getMeleeTargetForSalvager(state, salvager)) {
+        return refuse(cost, 'Aucun Sporulé directement devant ce Ferrailleur.');
+      }
+      return needAp(state, salvager, cost, "l'assaut au corps-à-corps");
+
+    case 'TORCH':
+      if (!isAreaWeapon(weapon) || !def) return refuse(cost, "Ce Ferrailleur n'a pas d'arme de zone.");
+      if (salvager.ammo <= 0) {
+        return refuse(cost, `Plus de charges dans le ${def.name} (0/${weaponStartingAmmo(weapon)}).`);
+      }
+      return needAp(state, salvager, cost, `le ${def.name}`);
+
+    case 'SHOOT': {
+      if (weapon === null || !def) return refuse(cost, "Ce Ferrailleur n'a pas d'arme de tir.");
+      if (isAreaWeapon(weapon)) return refuse(cost, `Le ${def.name} vise une section.`);
+      if (dry) {
+        return refuse(
+          cost,
+          def.reloadAmmo === null
+            ? `${def.name} à sec : plus aucune munition.`
+            : salvager.reloaded
+              ? `${def.name} à sec (rechargement déjà utilisé).`
+              : `${def.name} à sec — rechargez-le (${getActionCost('RELOAD')} PA).`,
+        );
+      }
+      if (salvager.jammed) return refuse(cost, 'Outil enrayé !');
+      const ap = needAp(state, salvager, cost, 'tirer');
       if (!ap.ok) return ap;
-      if (getVisibleStealersForMarine(state, marine).length === 0) {
-        return refuse(cost, 'Aucun Genestealer en ligne de vue frontale.');
+      if (getVisibleSporedForSalvager(state, salvager).length === 0) {
+        return refuse(cost, 'Aucun Sporulé en ligne de vue frontale.');
       }
       return ap;
     }
 
     case 'RELOAD':
-      if (weapon !== 'ASSAULT_CANNON') return refuse(cost, "Seul le Canon d'Assaut se recharge.");
-      if (marine.reloaded) return refuse(cost, "Le Canon d'Assaut a déjà été rechargé (une fois par partie).");
-      return needAp(state, marine, cost, "recharger le Canon d'Assaut");
+      if (!def || def.reloadAmmo === null) return refuse(cost, "Cet outil ne se recharge pas.");
+      if (salvager.reloaded) return refuse(cost, `Le ${def.name} a déjà été rechargé (une fois par contrat).`);
+      return needAp(state, salvager, cost, `recharger le ${def.name}`);
 
     case 'GIVE':
-      if (!marine.hasCat) return refuse(cost, "Ce Terminator ne porte aucun objet.");
-      if (!getFrontAlly(state, marine)) {
-        return refuse(cost, 'Aucun allié sur la case directement devant.');
+      if (!salvager.hasBlackBox) return refuse(cost, "Ce Ferrailleur ne porte aucune balise.");
+      if (!getFrontAlly(state, salvager)) {
+        return refuse(cost, 'Aucun équipier sur la case directement devant.');
       }
-      return needAp(state, marine, cost, "donner l'objet");
+      return needAp(state, salvager, cost, 'transmettre la Boîte Noire');
 
     case 'SPEND_CP':
       if (state.reaction) return refuse(cost, 'En réaction, les PC paient directement l’action.');
@@ -260,29 +281,29 @@ export function checkMarineAction(
   }
 }
 
-/** Vérifie l'action déclenchée par le bouton « Tirer » (désenrayer, assaut, flamme ou tir). */
-export function checkFireButton(state: GameState, marine: Marine): ActionCheck {
-  const mode = getFireMode(state, marine);
+/** Vérifie l'action déclenchée par le bouton « Tirer » (désenrayer, mêlée, chalumeau ou tir). */
+export function checkFireButton(state: GameState, salvager: Salvager): ActionCheck {
+  const mode = getFireMode(state, salvager);
   if (mode === 'NONE') return refuse(0, "Aucune arme de tir — attaquez au corps-à-corps.");
-  return checkMarineAction(state, marine, mode);
+  return checkSalvagerAction(state, salvager, mode);
 }
 
-/** Le joueur Marine peut agir : son tour, ou une fenêtre de réaction à PC du tour Genestealer. */
-export function canMarineAct(state: GameState): boolean {
+/** Le joueur peut agir : tour de l'équipe, ou fenêtre de réaction à PC de la phase Sporulée. */
+export function canSalvagerAct(state: GameState): boolean {
   if (state.placement) return false;
-  if (state.phase === 'MARINES') return !state.isAnimating;
-  return state.phase === 'STEALERS' && state.reaction?.stage === 'CP';
+  if (state.phase === 'SALVAGERS') return !state.isAnimating;
+  return state.phase === 'SPORED' && state.reaction?.stage === 'CP';
 }
 
-/** Raison pour laquelle aucune action Marine n'est possible dans la phase actuelle, sinon null. */
+/** Raison pour laquelle aucune action de Ferrailleur n'est possible dans la phase actuelle, sinon null. */
 export function checkPhase(state: GameState): string | null {
-  if (state.placement) return 'Placez d’abord les Genestealers révélés.';
-  if (state.phase === 'STEALERS') {
+  if (state.placement) return 'Placez d’abord les Sporulés révélés.';
+  if (state.phase === 'SPORED') {
     if (state.reaction?.stage === 'CP') return null;
-    return 'Tour Genestealer en cours — patientez.';
+    return 'Phase Sporulée en cours — patientez.';
   }
-  if (state.isAnimating) return 'Tour Genestealer en cours — patientez.';
-  if (state.phase === 'GAMEOVER') return 'La partie est terminée.';
-  if (state.phase !== 'MARINES') return 'Aucune mission en cours.';
+  if (state.isAnimating) return 'Phase Sporulée en cours — patientez.';
+  if (state.phase === 'GAMEOVER') return 'Le contrat est terminé.';
+  if (state.phase !== 'SALVAGERS') return 'Aucun contrat en cours.';
   return null;
 }

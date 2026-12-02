@@ -26,7 +26,7 @@ function dropRate(
   return total > 0 ? `${Math.round((w / total) * 100)} %` : '';
 }
 
-/** Reliquaires : tirage aléatoire réalisé exclusivement par le serveur. */
+/** Conteneurs scellés : tirage aléatoire réalisé exclusivement par le serveur. */
 export function BoosterPanel({ canTransact, blockedReason }: BoosterPanelProps) {
   const { economy, economyBusy, shopProgression, openBooster } = useEconomy();
   const { playSounds } = usePreferences();
@@ -40,7 +40,7 @@ export function BoosterPanel({ canTransact, blockedReason }: BoosterPanelProps) 
     setOpening(boosterId);
     playSounds(['PING']);
     haptic([8, 30, 8, 30, 8]);
-    // Le reliquaire tremble au moins 700 ms : le suspense fait partie du plaisir.
+    // Le conteneur tremble au moins 700 ms : le suspense fait partie du plaisir.
     const [res] = await Promise.all([
       openBooster(boosterId),
       new Promise((r) => window.setTimeout(r, 700)),
@@ -54,7 +54,7 @@ export function BoosterPanel({ canTransact, blockedReason }: BoosterPanelProps) 
       acquire(card);
       sparkBurst(card, {
         count: res.data.duplicate ? 10 : 24,
-        glyphs: res.data.duplicate ? ['♻', '⚜'] : ['✦', '✧', '⚜', '★'],
+        glyphs: res.data.duplicate ? ['♻', '¤'] : ['✦', '✧', '¤', '★'],
         spread: res.data.duplicate ? 90 : 150,
       });
     } else {

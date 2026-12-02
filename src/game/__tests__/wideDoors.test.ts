@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { checkMarineAction } from '../actions';
-import { autoPlaceStealers, initAiTurn, passReaction, runAiTurnToCompletion, stepAiTurn } from '../ai';
-import { computeMarineDistanceField, fieldAt } from '../aiPlanning';
+import { checkSalvagerAction } from '../actions';
+import { autoPlaceSpored, initAiTurn, passReaction, runAiTurnToCompletion, stepAiTurn } from '../ai';
+import { computeSalvagerDistanceField, fieldAt } from '../aiPlanning';
 import {
   buildBoardFromMission,
   computeSections,
   findHitActionableDoors,
-  getActionableDoorsForMarine,
+  getActionableDoorsForSalvager,
   getActionableDoorsTouchingTile,
   getDoorGroupKeys,
   getEdgeKey,
@@ -15,8 +15,8 @@ import {
   sameSection,
   setDoorState,
 } from '../board';
-import { attackDoor, explodeAssaultCannon } from '../combat';
-import { createInitialState, dispatchGameAction, marineToggleDoor, startMission } from '../engine';
+import { attackDoor, explodeAutocannon } from '../combat';
+import { createInitialState, dispatchGameAction, salvagerToggleDoor, startMission } from '../engine';
 import { generateMission } from '../generator';
 import { validateGeneratedMission } from '../generator/validation';
 import { MISSIONS } from '../missions';
@@ -45,7 +45,7 @@ const WIDE_MISSION: MissionDef = {
   map: [WALL, WALL, ROW, ROW, WALL, WALL].map((r) => [...r]),
   doors: [],
   wideDoors: [[5, 2, 6, 2]],
-  marines: [
+  salvagers: [
     { x: 0, y: 2, dir: 1 },
     { x: 1, y: 2, dir: 1 },
     { x: 2, y: 2, dir: 1 },
@@ -53,7 +53,7 @@ const WIDE_MISSION: MissionDef = {
     { x: 1, y: 3, dir: 1 },
   ],
   initialBlips: [{ x: 12, y: 2 }],
-  catPos: null,
+  blackBoxPos: null,
 };
 
 const KEY_A = getEdgeKey(5, 2, 6, 2);
@@ -61,15 +61,15 @@ const KEY_B = getEdgeKey(5, 3, 6, 3);
 
 function started(): GameState {
   const s = startMission(createInitialState(1), 1, true, { rng: () => 0.5 }, WIDE_MISSION).state;
-  return { ...s, entryPoints: [], blips: [], stealers: [] };
+  return { ...s, entryPoints: [], blips: [], spored: [] };
 }
 
 /** m1 placé en (x, y) face à `dir`, sélectionné. */
 function withLead(s: GameState, x: number, y: number, dir: 0 | 1 | 2 | 3): GameState {
   return {
     ...s,
-    selectedMarineId: 'm1',
-    marines: s.marines.map((m) => (m.id === 'm1' ? { ...m, x, y, dir } : m)),
+    selectedSalvagerId: 'm1',
+    salvagers: s.salvagers.map((m) => (m.id === 'm1' ? { ...m, x, y, dir } : m)),
   };
 }
 
@@ -110,21 +110,21 @@ describe('Sas de 2 cases : construction et helpers', () => {
   });
 });
 
-describe('Sas de 2 cases : actions du Terminator', () => {
+describe('Sas de 2 cases : actions du Ferrailleur', () => {
   it('ouvre et ferme les deux battants simultanément (clé principale ou jumelle)', () => {
     const s = withLead(started(), 5, 2, 1);
     const opened = dispatchGameAction(s, { type: 'TOGGLE_DOOR', doorKey: null }).state;
     expect(bothOpen(opened)).toEqual([true, true]);
-    const closed = marineToggleDoor(opened, KEY_B).state;
+    const closed = salvagerToggleDoor(opened, KEY_B).state;
     expect(bothOpen(closed)).toEqual([false, false]);
     // Une seule action payée pour la paire.
-    expect(closed.marines.find((m) => m.id === 'm1')!.ap).toBe(RULES.marineAp - 2 * RULES.marineCosts.door);
+    expect(closed.salvagers.find((m) => m.id === 'm1')!.ap).toBe(RULES.salvagerAp - 2 * RULES.salvagerCosts.door);
   });
 
   it('propose la paire une seule fois, avec ses deux battants', () => {
     const s = withLead(started(), 5, 2, 1);
-    const m = s.marines.find((u) => u.id === 'm1')!;
-    const choices = getActionableDoorsForMarine(s, m);
+    const m = s.salvagers.find((u) => u.id === 'm1')!;
+    const choices = getActionableDoorsForSalvager(s, m);
     expect(choices).toHaveLength(1);
     expect(choices[0].key).toBe(KEY_A);
     expect(choices[0].members).toHaveLength(2);
@@ -140,12 +140,12 @@ describe('Sas de 2 cases : actions du Terminator', () => {
   it('refuse d’ouvrir la paire si l’un des battants touche une case en feu', () => {
     const base = withLead(started(), 5, 2, 1);
     const s: GameState = { ...base, fireTiles: { '6,3': true } };
-    const m = s.marines.find((u) => u.id === 'm1')!;
-    expect(getActionableDoorsForMarine(s, m)).toHaveLength(0);
-    expect(checkMarineAction(s, m, 'DOOR', { doorKey: KEY_A }).ok).toBe(false);
+    const m = s.salvagers.find((u) => u.id === 'm1')!;
+    expect(getActionableDoorsForSalvager(s, m)).toHaveLength(0);
+    expect(checkSalvagerAction(s, m, 'DOOR', { doorKey: KEY_A }).ok).toBe(false);
     // Fermer reste possible.
     const open: GameState = { ...s, doors: setDoorState(s.doors, KEY_A, { open: true }) };
-    expect(getActionableDoorsForMarine(open, m)).toHaveLength(1);
+    expect(getActionableDoorsForSalvager(open, m)).toHaveLength(1);
   });
 
   it('détruit les deux battants au corps-à-corps', () => {
@@ -157,17 +157,17 @@ describe('Sas de 2 cases : actions du Terminator', () => {
     expect(bothOpen(miss.state)).toEqual([false, false]);
   });
 
-  it('l’explosion du Canon d’Assaut ne lance qu’un dé pour la paire et la détruit entière', () => {
+  it('l’explosion de l’Autocanon ne lance qu’un dé pour la paire et la détruit entière', () => {
     const base = withLead(started(), 4, 2, 1);
     const s: GameState = {
       ...base,
-      marines: base.marines.map((m) => (m.id === 'm1' ? m : { ...m, alive: false })),
+      salvagers: base.salvagers.map((m) => (m.id === 'm1' ? m : { ...m, alive: false })),
     };
-    const boom = explodeAssaultCannon(s, 'm1', { rng: makeRng([6]) });
+    const boom = explodeAutocannon(s, 'm1', { rng: makeRng([6]) });
     expect(boom.state.doors[KEY_A]).toMatchObject({ open: true, destroyed: true });
     expect(boom.state.doors[KEY_B]).toMatchObject({ open: true, destroyed: true });
     // Premier dé raté : le second (6) ne doit pas toucher l'autre battant.
-    const dud = explodeAssaultCannon(s, 'm1', { rng: makeRng([1, 6, 6, 6]) });
+    const dud = explodeAutocannon(s, 'm1', { rng: makeRng([1, 6, 6, 6]) });
     expect(bothOpen(dud.state)).toEqual([false, false]);
     expect(dud.state.doors[KEY_B].destroyed).toBeFalsy();
   });
@@ -206,11 +206,11 @@ describe('Sas de 2 cases : ligne de vue, déplacements, sections', () => {
     const s = withLead(started(), 4, 2, 1);
     const onlyLead: GameState = {
       ...s,
-      marines: s.marines.map((m) => (m.id === 'm1' ? m : { ...m, alive: false })),
+      salvagers: s.salvagers.map((m) => (m.id === 'm1' ? m : { ...m, alive: false })),
     };
-    const field = computeMarineDistanceField(onlyLead);
-    const step = RULES.stealerCosts.step;
-    const door = RULES.stealerCosts.door;
+    const field = computeSalvagerDistanceField(onlyLead);
+    const step = RULES.sporedCosts.step;
+    const door = RULES.sporedCosts.door;
     // (5,2) -> (4,2) : 1 pas ; (6,2) et (6,3) : un franchissement de porte chacun, jamais deux.
     expect(fieldAt(field, 6, 2)).toBe(2 * step + door);
     expect(fieldAt(field, 6, 3)).toBe(2 * step + door);
@@ -230,31 +230,31 @@ describe('Sas de 2 cases : ligne de vue, déplacements, sections', () => {
 /** Un pas d'IA, en levant comme `runAiTurnToCompletion` les fenêtres de réaction et de placement. */
 function aiStep(s: GameState): { state: GameState; done: boolean } {
   let cur = s;
-  if (cur.placement) cur = autoPlaceStealers(cur);
+  if (cur.placement) cur = autoPlaceSpored(cur);
   if (cur.reaction) cur = passReaction(cur);
   return stepAiTurn(cur, { rng: () => 0.5 });
 }
 
 describe('Sas de 2 cases : IA de la Verdure', () => {
-  it('un Genestealer au contact ouvre les deux battants et ne paie qu’une ouverture', () => {
+  it('un Sporulé au contact ouvre les deux battants et ne paie qu’une ouverture', () => {
     const lead = withLead(started(), 5, 2, 1);
     let s: GameState = initAiTurn({
       ...lead,
-      stealers: [{ id: 's1', x: 6, y: 2, dir: 3, ap: RULES.stealerAp, actedThisTurn: false, alive: true }],
+      spored: [{ id: 's1', x: 6, y: 2, dir: 3, ap: RULES.sporedAp, actedThisTurn: false, alive: true }],
     });
-    let apBefore: number = RULES.stealerAp;
+    let apBefore: number = RULES.sporedAp;
     for (let i = 0; i < 20 && !s.doors[KEY_A].open; i++) {
-      apBefore = s.stealers.find((u) => u.id === 's1')!.ap;
+      apBefore = s.spored.find((u) => u.id === 's1')!.ap;
       s = aiStep(s).state;
       expect(s.doors[KEY_A].open).toBe(s.doors[KEY_B].open);
     }
     expect(bothOpen(s)).toEqual([true, true]);
-    const st = s.stealers.find((u) => u.id === 's1')!;
-    expect(apBefore - st.ap).toBe(RULES.stealerCosts.door);
+    const st = s.spored.find((u) => u.id === 's1')!;
+    expect(apBefore - st.ap).toBe(RULES.sporedCosts.door);
   });
 
-  it('les battants restent toujours dans le même état pendant un tour Xenos complet', () => {
-    // Un écho révélé derrière le sas : les Genestealers l'ouvrent puis chargent.
+  it('les battants restent toujours dans le même état pendant un tour adverse complet', () => {
+    // Un écho révélé derrière le sas : les Sporulés l'ouvrent puis chargent.
     const base = withLead(started(), 3, 2, 1);
     let s: GameState = initAiTurn({
       ...base,
@@ -278,12 +278,12 @@ describe('Sas de 2 cases : IA de la Verdure', () => {
     const base = withLead(started(), 2, 3, 1);
     const s: GameState = {
       ...base,
-      stealers: [{ id: 's1', x: 9, y: 2, dir: 3, ap: RULES.stealerAp, actedThisTurn: false, alive: true }],
+      spored: [{ id: 's1', x: 9, y: 2, dir: 3, ap: RULES.sporedAp, actedThisTurn: false, alive: true }],
     };
     const a = runAiTurnToCompletion(s, { rng: makeRng([4, 2, 6, 3, 5, 1], 3) });
     const b = runAiTurnToCompletion(s, { rng: makeRng([4, 2, 6, 3, 5, 1], 3) });
     expect(JSON.stringify(a.state.doors)).toBe(JSON.stringify(b.state.doors));
-    expect(JSON.stringify(a.state.stealers)).toBe(JSON.stringify(b.state.stealers));
+    expect(JSON.stringify(a.state.spored)).toBe(JSON.stringify(b.state.spored));
     expect(a.state.doors[KEY_A].open).toBe(a.state.doors[KEY_B].open);
   });
 });

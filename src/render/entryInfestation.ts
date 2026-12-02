@@ -32,8 +32,8 @@ export interface EntryInfestationData {
 }
 
 /**
- * Détermine toutes les directions de contact (0=N, 1=E, 2=S, 3=O) d'une entrée Genestealer
- * vers les cases praticables adjacentes par lesquelles les Genestealers peuvent sortir.
+ * Détermine toutes les directions de contact (0=N, 1=E, 2=S, 3=O) d'une brèche fongique
+ * vers les cases praticables adjacentes par lesquelles les Sporulés peuvent sortir.
  */
 export function getEntryPointDirections(
   grid: TileType[][],
@@ -65,7 +65,7 @@ export function getEntryPointDirections(
 }
 
 /**
- * Retourne la direction principale d'émergence d'une entrée Genestealer.
+ * Retourne la direction principale d'émergence d'une brèche de la Verdure.
  */
 export function getEntryPointDirection(
   grid: TileType[][],
@@ -76,8 +76,8 @@ export function getEntryPointDirection(
 }
 
 /**
- * Génère de façon déterministe les visuels d'entrées Genestealers (flèches violettes)
- * ainsi que les fluides et l'infestation xenos violette autour de chaque entrée.
+ * Génère de façon déterministe les visuels des brèches fongiques (flèches vert acide)
+ * ainsi que le mycélium et les flaques de spores vertes autour de chaque entrée.
  */
 export function generateEntryInfestation(params: {
   mission: Pick<MissionDef, 'id' | 'seed'>;
@@ -107,7 +107,7 @@ export function generateEntryInfestation(params: {
       const variantSeed = Math.floor(rng.next() * 0xffffff);
       entries.push({ x, y, dirs, variantSeed });
 
-      // Infestation violette accrochée aux cloisons bordant l'alcôve d'entrée
+      // Contamination fongique accrochée aux cloisons bordant l'alcôve de brèche
       for (let d = 0 as Direction; d < 4; d = (d + 1) as Direction) {
         const nx = x + DIR_DX[d];
         const ny = y + DIR_DY[d];
@@ -122,7 +122,7 @@ export function generateEntryInfestation(params: {
         }
       }
 
-      // Propagation organique des fluides et vrilles violettes sur 1 à 2 cases autour de l'entrée
+      // Propagation organique des spores vertes et filaments sur 1 à 2 cases autour de la brèche
       const visited = new Set<string>([`${x},${y}`]);
       const queue: { pt: Point; dist: number; fromDir: Direction }[] = [];
 
@@ -184,17 +184,17 @@ export function generateEntryInfestation(params: {
 }
 
 /**
- * Dessine les fluides violets et l'infestation organique sur les cloisons
- * et les cases couloir entourant les points de départ des Genestealers.
+ * Dessine les flaques fongiques et le mycélium rampant sur les cloisons
+ * et les cases couloir entourant les points d'émergence des Sporulés.
  */
 export function drawEntryInfestationAround(
   ctx: CanvasRenderingContext2D,
   data: EntryInfestationData,
   tileSize: number,
   fireTiles: Record<string, boolean>,
-  catPos: Point | null,
+  blackBoxPos: Point | null,
 ): void {
-  // 1. Bio-infestation violette agrippée aux murs/bordures entourant chaque entrée
+  // 1. Mycélium vert agrippé aux cloisons/bordures entourant chaque brèche
   for (const rim of data.wallRims) {
     const subRng = createRng(rim.variantSeed);
     const cx = (rim.entryX + 0.5) * tileSize;
@@ -213,13 +213,13 @@ export function drawEntryInfestationAround(
       const rx = tileSize * (0.12 + subRng.next() * 0.12);
       const ry = tileSize * (0.14 + subRng.next() * 0.1);
 
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(88, 28, 135, 0.58)' : 'rgba(126, 34, 206, 0.45)';
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(63, 98, 18, 0.58)' : 'rgba(101, 163, 13, 0.45)';
       ctx.beginPath();
       ctx.ellipse(edgeX - tileSize * 0.02, yOff, rx, ry, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Vrille rampante le long du mur vers l'intérieur de l'alcôve
-      ctx.strokeStyle = 'rgba(168, 85, 247, 0.52)';
+      // Filament mycélien rampant le long de la cloison vers l'intérieur de l'alcôve
+      ctx.strokeStyle = 'rgba(132, 204, 22, 0.52)';
       ctx.lineWidth = Math.max(0.9, tileSize * 0.038);
       ctx.lineCap = 'round';
       ctx.beginPath();
@@ -236,11 +236,11 @@ export function drawEntryInfestationAround(
     ctx.restore();
   }
 
-  // 2. Flaques de fluide bio-organique et vrilles violettes autour de l'entrée (couloirs adjacents)
+  // 2. Flaques de spores fongiques et filaments verts autour de l'entrée (coursives adjacentes)
   for (const patch of data.floorPatches) {
     const key = `${patch.x},${patch.y}`;
     if (fireTiles[key]) continue;
-    if (catPos && catPos.x === patch.x && catPos.y === patch.y) continue;
+    if (blackBoxPos && blackBoxPos.x === patch.x && blackBoxPos.y === patch.y) continue;
 
     const subRng = createRng(patch.variantSeed);
     const px = patch.x * tileSize;
@@ -266,16 +266,16 @@ export function drawEntryInfestationAround(
     const alphaScale = patch.dist === 1 ? 1 : 0.72;
     const poolRadius = tileSize * (patch.dist === 1 ? 0.28 : 0.2) * patch.intensity;
 
-    // Flaque principale de fluide violet côté entrée (+X pointe vers l'entrée d'origine)
+    // Flaque principale de spores vertes côté entrée (+X pointe vers la brèche d'origine)
     const poolX = tileSize * (patch.dist === 1 ? 0.18 : 0.08);
     const poolY = (subRng.next() - 0.5) * tileSize * 0.24;
 
-    ctx.fillStyle = `rgba(88, 28, 135, ${0.42 * alphaScale})`;
+    ctx.fillStyle = `rgba(63, 98, 18, ${0.42 * alphaScale})`;
     ctx.beginPath();
     ctx.ellipse(poolX, poolY, poolRadius * 1.25, poolRadius * 0.9, 0.2, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = `rgba(147, 51, 234, ${0.38 * alphaScale})`;
+    ctx.fillStyle = `rgba(101, 163, 13, ${0.38 * alphaScale})`;
     ctx.beginPath();
     ctx.ellipse(
       poolX - tileSize * 0.04,
@@ -288,8 +288,8 @@ export function drawEntryInfestationAround(
     );
     ctx.fill();
 
-    // Reflet humide du fluide
-    ctx.fillStyle = `rgba(216, 180, 254, ${0.34 * alphaScale})`;
+    // Reflet bioluminescent du mycélium
+    ctx.fillStyle = `rgba(190, 242, 100, ${0.34 * alphaScale})`;
     ctx.beginPath();
     ctx.ellipse(
       poolX - tileSize * 0.06,
@@ -313,21 +313,21 @@ export function drawEntryInfestationAround(
       const endX = -tileSize * (0.08 + subRng.next() * (patch.dist === 1 ? 0.26 : 0.16));
       const endY = midY + (subRng.next() - 0.5) * tileSize * 0.18;
 
-      ctx.strokeStyle = `rgba(126, 34, 206, ${0.52 * alphaScale})`;
+      ctx.strokeStyle = `rgba(101, 163, 13, ${0.52 * alphaScale})`;
       ctx.lineWidth = Math.max(1, tileSize * 0.042);
       ctx.beginPath();
       ctx.moveTo(startX, startY);
       ctx.quadraticCurveTo(midX, midY, endX, endY);
       ctx.stroke();
 
-      // Spore / nodule violet au bout de la vrille
-      ctx.fillStyle = `rgba(192, 132, 252, ${0.55 * alphaScale})`;
+      // Spore / nodule vert au bout du filament
+      ctx.fillStyle = `rgba(163, 230, 53, ${0.55 * alphaScale})`;
       ctx.beginPath();
       ctx.arc(endX, endY, Math.max(1, tileSize * 0.038), 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Gouttelettes de fluide dispersées
+    // Gouttelettes fongiques dispersées
     const drops = patch.dist === 1 ? 4 : 3;
     for (let i = 0; i < drops; i++) {
       const dx = (subRng.next() - 0.5) * tileSize * 0.72;
@@ -335,8 +335,8 @@ export function drawEntryInfestationAround(
       const dr = Math.max(0.9, tileSize * (0.025 + subRng.next() * 0.032));
       ctx.fillStyle =
         i % 2 === 0
-          ? `rgba(168, 85, 247, ${0.48 * alphaScale})`
-          : `rgba(107, 33, 168, ${0.52 * alphaScale})`;
+          ? `rgba(132, 204, 22, ${0.48 * alphaScale})`
+          : `rgba(77, 124, 15, ${0.52 * alphaScale})`;
       ctx.beginPath();
       ctx.arc(dx, dy, dr, 0, Math.PI * 2);
       ctx.fill();
@@ -347,8 +347,8 @@ export function drawEntryInfestationAround(
 }
 
 /**
- * Dessine une zone d'ombre et des paires d'yeux de Genestealers luisants
- * tapis dans l'obscurité pour une entrée désactivée (verrouillée en LdV ou inactive).
+ * Dessine une zone d'ombre et des paires d'yeux sporulés bioluminescents
+ * tapis dans l'obscurité pour une brèche désactivée (verrouillée en LdV ou inactive).
  */
 export function drawDisabledEntryEyes(
   ctx: CanvasRenderingContext2D,
@@ -372,15 +372,15 @@ export function drawDisabledEntryEyes(
   // Ombre profonde au cœur de l'entrée pour évoquer la brèche obscure
   const shadow = ctx.createRadialGradient(0, 0, tileSize * 0.05, 0, 0, tileSize * 0.46);
   shadow.addColorStop(0, 'rgba(2, 4, 10, 0.95)');
-  shadow.addColorStop(0.68, 'rgba(12, 6, 24, 0.84)');
-  shadow.addColorStop(1, 'rgba(24, 12, 38, 0.2)');
+  shadow.addColorStop(0.68, 'rgba(8, 18, 6, 0.84)');
+  shadow.addColorStop(1, 'rgba(16, 32, 10, 0.2)');
   ctx.fillStyle = shadow;
   ctx.beginPath();
   ctx.arc(0, 0, tileSize * 0.46, 0, Math.PI * 2);
   ctx.fill();
 
   if (!isBlinking) {
-    // 2 paires d'yeux de Genestealers brillant ensemble dans l'obscurité
+    // 2 paires d'yeux contaminés brillant ensemble dans l'obscurité
     const pairs = [
       { forward: 0.06, side: -0.08, gap: 0.14, rx: 0.068, ry: 0.035, alpha: 1 },
       { forward: -0.14, side: 0.11, gap: 0.11, rx: 0.052, ry: 0.027, alpha: 0.82 },
@@ -405,14 +405,14 @@ export function drawDisabledEntryEyes(
         const ey = side * (eyeGap * 0.5);
         const tilt = side * -0.28;
 
-        // Halo lumineux violet/magenta autour de l'œil dans le noir
-        ctx.fillStyle = `rgba(217, 70, 239, ${0.44 * shimmer})`;
+        // Halo lumineux vert acide autour de l'œil dans le noir
+        ctx.fillStyle = `rgba(132, 204, 22, ${0.44 * shimmer})`;
         ctx.beginPath();
         ctx.arc(0, ey, eyeRx * 2.05, 0, Math.PI * 2);
         ctx.fill();
 
-        // Œil effilé du Genestealer
-        ctx.fillStyle = `rgba(240, 171, 252, ${0.96 * shimmer})`;
+        // Œil infecté du Sporulé
+        ctx.fillStyle = `rgba(190, 242, 100, ${0.96 * shimmer})`;
         ctx.beginPath();
         ctx.ellipse(0, ey, eyeRx, eyeRy, tilt, 0, Math.PI * 2);
         ctx.fill();
@@ -432,9 +432,9 @@ export function drawDisabledEntryEyes(
 }
 
 /**
- * Dessine la case d'entrée Genestealer : lit de fluide violet, vrilles d'infestation
- * et soit flèche(s) directionnelle(s) violette(s), soit des yeux tapis dans l'ombre
- * lorsque le point de spawn est désactivé.
+ * Dessine la case de brèche fongique : lit de spores vertes, filaments de mycélium
+ * et soit flèche(s) directionnelle(s) vert acide, soit des yeux tapis dans l'ombre
+ * lorsque la brèche est désactivée.
  */
 export function drawEntryTileVisual(
   ctx: CanvasRenderingContext2D,
@@ -451,20 +451,20 @@ export function drawEntryTileVisual(
   ctx.save();
   ctx.translate(cx, cy);
 
-  // Halo organique violet au sol de l'entrée
+  // Halo organique vert au sol de la brèche
   const aura = ctx.createRadialGradient(0, 0, tileSize * 0.06, 0, 0, tileSize * 0.48);
-  aura.addColorStop(0, disabled ? 'rgba(88, 28, 135, 0.24)' : 'rgba(168, 85, 247, 0.34)');
-  aura.addColorStop(0.65, disabled ? 'rgba(59, 7, 100, 0.16)' : 'rgba(107, 33, 168, 0.22)');
-  aura.addColorStop(1, 'rgba(59, 7, 100, 0.04)');
+  aura.addColorStop(0, disabled ? 'rgba(63, 98, 18, 0.24)' : 'rgba(132, 204, 22, 0.34)');
+  aura.addColorStop(0.65, disabled ? 'rgba(26, 46, 5, 0.16)' : 'rgba(77, 124, 15, 0.22)');
+  aura.addColorStop(1, 'rgba(26, 46, 5, 0.04)');
   ctx.fillStyle = aura;
   ctx.fillRect(-tileSize * 0.46, -tileSize * 0.46, tileSize * 0.92, tileSize * 0.92);
 
-  // Petites flaques & gouttes de fluide violet sur les bords de l'entrée
+  // Petites flaques & gouttes de spores vertes sur les bords de la brèche
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2 + subRng.next() * 0.6;
     const dist = tileSize * (0.24 + subRng.next() * 0.14);
     const r = Math.max(1.2, tileSize * (0.055 + subRng.next() * 0.045));
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(126, 34, 206, 0.55)' : 'rgba(192, 132, 252, 0.42)';
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(101, 163, 13, 0.55)' : 'rgba(163, 230, 53, 0.42)';
     ctx.beginPath();
     ctx.arc(Math.cos(a) * dist, Math.sin(a) * dist, r, 0, Math.PI * 2);
     ctx.fill();
@@ -476,7 +476,7 @@ export function drawEntryTileVisual(
     return;
   }
 
-  // Flèche(s) violette(s) orientée(s) vers chaque bord praticable en contact
+  // Flèche(s) vert acide orientée(s) vers chaque bord praticable en contact
   const pulse = reducedMotion ? 1 : 0.88 + 0.12 * Math.sin(now / 380 + entry.x + entry.y);
 
   if (entry.dirs.length === 1) {
@@ -495,9 +495,9 @@ export function drawEntryTileVisual(
     ctx.lineTo(-r * 0.56, 0);
     ctx.closePath();
 
-    ctx.fillStyle = `rgba(192, 132, 252, ${0.92 * pulse})`;
+    ctx.fillStyle = `rgba(163, 230, 53, ${0.92 * pulse})`;
     ctx.fill();
-    ctx.strokeStyle = '#3b0764';
+    ctx.strokeStyle = '#1a2e05';
     ctx.lineWidth = Math.max(1.2, tileSize * 0.045);
     ctx.stroke();
 
@@ -505,14 +505,14 @@ export function drawEntryTileVisual(
     ctx.moveTo(r * 0.2, -r * 0.34);
     ctx.lineTo(r * 0.72, 0);
     ctx.lineTo(r * 0.2, r * 0.34);
-    ctx.strokeStyle = `rgba(243, 232, 255, ${0.75 * pulse})`;
+    ctx.strokeStyle = `rgba(236, 252, 203, ${0.75 * pulse})`;
     ctx.lineWidth = Math.max(0.8, tileSize * 0.025);
     ctx.stroke();
     ctx.restore();
   } else {
     // Plusieurs bords en contact : noyau central + une flèche par direction d'accès
-    ctx.fillStyle = `rgba(147, 51, 234, ${0.9 * pulse})`;
-    ctx.strokeStyle = '#3b0764';
+    ctx.fillStyle = `rgba(101, 163, 13, ${0.9 * pulse})`;
+    ctx.strokeStyle = '#1a2e05';
     ctx.lineWidth = Math.max(1, tileSize * 0.04);
     ctx.beginPath();
     ctx.arc(0, 0, tileSize * 0.09, 0, Math.PI * 2);
@@ -539,9 +539,9 @@ export function drawEntryTileVisual(
       ctx.lineTo(startX, shaftHalf);
       ctx.closePath();
 
-      ctx.fillStyle = `rgba(192, 132, 252, ${0.92 * pulse})`;
+      ctx.fillStyle = `rgba(163, 230, 53, ${0.92 * pulse})`;
       ctx.fill();
-      ctx.strokeStyle = '#3b0764';
+      ctx.strokeStyle = '#1a2e05';
       ctx.lineWidth = Math.max(1, tileSize * 0.036);
       ctx.stroke();
 
@@ -549,7 +549,7 @@ export function drawEntryTileVisual(
       ctx.moveTo(headBackX + tileSize * 0.04, -headHalf * 0.58);
       ctx.lineTo(tipX - tileSize * 0.05, 0);
       ctx.lineTo(headBackX + tileSize * 0.04, headHalf * 0.58);
-      ctx.strokeStyle = `rgba(243, 232, 255, ${0.75 * pulse})`;
+      ctx.strokeStyle = `rgba(236, 252, 203, ${0.75 * pulse})`;
       ctx.lineWidth = Math.max(0.8, tileSize * 0.022);
       ctx.stroke();
 

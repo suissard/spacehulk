@@ -1,4 +1,4 @@
-import { createElement } from 'react';
+import { createElement, lazy } from 'react';
 import type { RouteObject } from 'react-router-dom';
 import { CampPage } from '../pages/CampPage';
 import { CodexPage } from '../pages/CodexPage';
@@ -9,6 +9,7 @@ import { NotFoundPage } from '../pages/NotFoundPage';
 import { SettingsPage } from '../pages/SettingsPage';
 import { ShopPage } from '../pages/ShopPage';
 import { SquadPage } from '../pages/SquadPage';
+import { AdminGuard } from './AdminGuard';
 import {
   AppGameLayout,
   AppModalLayout,
@@ -16,6 +17,14 @@ import {
   AppRootLayout,
 } from './AppLayouts';
 import { ROUTES } from './routes';
+
+// Outils d'administration chargés à la demande : absents du bundle des joueurs.
+const LazySimulationPage = lazy(() =>
+  import('../pages/admin/SimulationPage').then((m) => ({ default: m.SimulationPage })),
+);
+const LazyMapEditorPage = lazy(() =>
+  import('../pages/admin/MapEditorPage').then((m) => ({ default: m.MapEditorPage })),
+);
 
 /**
  * Arborescence déclarative des routes de l'application (routes imbriquées + layouts).
@@ -40,6 +49,14 @@ export function createAppRouteObjects(): RouteObject[] {
             { path: 'escouade', element: createElement(SquadPage) },
             { path: 'codex', element: createElement(CodexPage) },
             { path: 'parametres', element: createElement(SettingsPage) },
+            {
+              path: 'admin/simulation',
+              element: createElement(AdminGuard, null, createElement(LazySimulationPage)),
+            },
+            {
+              path: 'admin/editeur',
+              element: createElement(AdminGuard, null, createElement(LazyMapEditorPage)),
+            },
             { path: '*', element: createElement(NotFoundPage) },
           ],
         },

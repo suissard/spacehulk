@@ -1,4 +1,6 @@
+import type { ReactNode } from 'react';
 import type { LoadoutId } from '../game/types';
+import type { ExperimentalWeaponId } from '../game/weapons';
 
 interface RoleWeaponIconProps {
   loadout: LoadoutId;
@@ -6,13 +8,13 @@ interface RoleWeaponIconProps {
 }
 
 /**
- * Emblème SVG vectoriel caractéristique de chaque classe / armement de Terminator,
- * lisible aussi bien à 16px (puce d'escouade) qu'à 28px (éditeur d'escouade).
+ * Emblème SVG vectoriel caractéristique de chaque classe / armement de Ferrailleur,
+ * lisible aussi bien à 16px (puce d'équipe) qu'à 28px (éditeur d'équipe).
  */
 export function RoleWeaponIcon({ loadout, className = 'w-5 h-5' }: RoleWeaponIconProps) {
   switch (loadout) {
-    case 'SERGEANT_SWORD':
-      // Épée Énergétique à garde ailée + halo d'officier
+    case 'FOREMAN_CUTTER':
+      // Découpeuse Plasma du Chef d'équipe + halo de coordination
       return (
         <svg
           viewBox="0 0 24 24"
@@ -53,8 +55,8 @@ export function RoleWeaponIcon({ loadout, className = 'w-5 h-5' }: RoleWeaponIco
         </svg>
       );
 
-    case 'HEAVY_FLAMER':
-      // Lance-Flammes Lourd : double buse, bonbonne de prométhium et jet de flamme
+    case 'TORCH_PURGER':
+      // Chalumeau Purgeur : double buse, bonbonne de gaz comprimé et flamme industrielle
       return (
         <svg
           viewBox="0 0 24 24"
@@ -99,8 +101,8 @@ export function RoleWeaponIcon({ loadout, className = 'w-5 h-5' }: RoleWeaponIco
         </svg>
       );
 
-    case 'ASSAULT_CANNON':
-      // Canon d'Assaut rotatif multitube avec frettes et flash
+    case 'ROTARY_AUTOCANNON':
+      // Autocanon Rotatif multitube avec frettes et flash
       return (
         <svg
           viewBox="0 0 24 24"
@@ -141,8 +143,8 @@ export function RoleWeaponIcon({ loadout, className = 'w-5 h-5' }: RoleWeaponIco
         </svg>
       );
 
-    case 'STORM_BOLTER':
-      // Fulgurant jumelé : boîtier massif, double canon court et double chargeur faucille
+    case 'HEAVY_RIVETER':
+      // Riveteuse Lourde : boîtier massif, double buse et double chargeur
       return (
         <svg
           viewBox="0 0 24 24"
@@ -178,8 +180,8 @@ export function RoleWeaponIcon({ loadout, className = 'w-5 h-5' }: RoleWeaponIco
         </svg>
       );
 
-    case 'CHAINFIST':
-      // Poing Tronçonneur : gantelet blindé + lame dentelée de brèche
+    case 'BREACH_SAW':
+      // Scie de Brèche : pince hydraulique + lame dentelée de découpe
       return (
         <svg
           viewBox="0 0 24 24"
@@ -216,8 +218,8 @@ export function RoleWeaponIcon({ loadout, className = 'w-5 h-5' }: RoleWeaponIco
         </svg>
       );
 
-    case 'LIGHTNING_CLAWS':
-      // Griffes Éclair : triple lame courbe + arc électrique
+    case 'DUAL_SHEARS':
+      // Cisailles Doubles : double mâchoire courbe + arc électrique
       return (
         <svg
           viewBox="0 0 24 24"
@@ -246,8 +248,8 @@ export function RoleWeaponIcon({ loadout, className = 'w-5 h-5' }: RoleWeaponIco
         </svg>
       );
 
-    case 'THUNDER_HAMMER':
-      // Marteau Tonnerre & Bouclier Tempête cruciforme
+    case 'RAM_SHIELD':
+      // Bélier Pneumatique & Bouclier de Coque renforcé
       return (
         <svg
           viewBox="0 0 24 24"
@@ -291,8 +293,8 @@ export function RoleWeaponIcon({ loadout, className = 'w-5 h-5' }: RoleWeaponIco
         </svg>
       );
 
-    case 'LIBRARIAN':
-      // Hache de Force & Onde Psychique
+    case 'CEM_OPERATOR':
+      // Pique CEM & Arc Électromagnétique
       return (
         <svg
           viewBox="0 0 24 24"
@@ -324,5 +326,90 @@ export function RoleWeaponIcon({ loadout, className = 'w-5 h-5' }: RoleWeaponIco
           />
         </svg>
       );
+
+    default:
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          aria-hidden="true"
+          data-weapon-icon={loadout}
+          className={className}
+        >
+          {EXPERIMENTAL_ICONS[loadout]}
+        </svg>
+      );
   }
 }
+
+const S = { stroke: 'currentColor', strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
+
+/** Pictogrammes du matériel avancé (canon orienté vers la droite). */
+const EXPERIMENTAL_ICONS: Record<ExperimentalWeaponId, ReactNode> = {
+  PULSE_CARBINE: (
+    <>
+      <rect x="2" y="10" width="11" height="5" rx="1" fill="currentColor" fillOpacity="0.25" {...S} strokeWidth="1.6" />
+      <path d="M13 11h4M13 12.5h6M13 14h4" {...S} strokeWidth="1.3" />
+      <path d="M20 8.5v8M22 10v5" {...S} strokeWidth="1.2" opacity="0.7" />
+    </>
+  ),
+  ARC_PROJECTOR: (
+    <>
+      <circle cx="5" cy="12" r="3" fill="currentColor" fillOpacity="0.25" {...S} strokeWidth="1.6" />
+      <path d="M8 12h3l2-3 2 6 2-5 2 4 3-2" {...S} strokeWidth="1.6" />
+    </>
+  ),
+  CRYO_FLECHETTE: (
+    <>
+      <path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7" {...S} strokeWidth="1.6" />
+      <path d="M12 2l-2 2M12 2l2 2M12 22l-2-2M12 22l2-2" {...S} strokeWidth="1.3" />
+    </>
+  ),
+  COHERENT_BEAM: (
+    <>
+      <rect x="2" y="10" width="9" height="4" rx="1" fill="currentColor" fillOpacity="0.25" {...S} strokeWidth="1.6" />
+      <circle cx="12.5" cy="12" r="1.6" fill="currentColor" />
+      <path d="M14.5 12H22" {...S} strokeWidth="2.2" />
+    </>
+  ),
+  SONIC_CANNON: (
+    <>
+      <path d="M3 9.5h4l4-3.5v12l-4-3.5H3z" fill="currentColor" fillOpacity="0.25" {...S} strokeWidth="1.6" />
+      <path d="M14 9a4 4 0 0 1 0 6M17 6.5a7.5 7.5 0 0 1 0 11M20 4a11 11 0 0 1 0 16" {...S} strokeWidth="1.5" />
+    </>
+  ),
+  HELIO_PLASMA: (
+    <>
+      <rect x="2" y="10" width="8" height="4" rx="1" {...S} strokeWidth="1.6" />
+      <circle cx="16" cy="12" r="5" fill="currentColor" fillOpacity="0.3" {...S} strokeWidth="1.6" />
+      <circle cx="16" cy="12" r="2" fill="currentColor" />
+    </>
+  ),
+  THERMAL_LANCE: (
+    <>
+      <rect x="2" y="10" width="8" height="4" rx="1" {...S} strokeWidth="1.6" />
+      <path d="M10 12c3-4 6-4 11-6-2 3-2 9 0 12-5-2-8-2-11-6z" fill="currentColor" fillOpacity="0.3" {...S} strokeWidth="1.5" />
+      <path d="M13 12h5" {...S} strokeWidth="1.2" opacity="0.8" />
+    </>
+  ),
+  SWARM_MISSILES: (
+    <>
+      <path d="M3 6c5 0 9 2 12 5M3 18c5 0 9-2 12-5" {...S} strokeWidth="1.3" opacity="0.6" strokeDasharray="1.5 2" />
+      <path d="M15 9l5 2-5 2zM15 13l5 2-5 2zM15 5l5 2-5 2z" fill="currentColor" fillOpacity="0.35" {...S} strokeWidth="1.3" />
+    </>
+  ),
+  MAG_RAIL: (
+    <>
+      <path d="M2 9h18M2 15h18" {...S} strokeWidth="2" />
+      <path d="M6 7v10M10 7v10M14 7v10" {...S} strokeWidth="1.2" opacity="0.7" />
+      <path d="M17 12h5" {...S} strokeWidth="1.6" />
+    </>
+  ),
+  GRAVITY_LANCE: (
+    <>
+      <circle cx="12" cy="12" r="8.5" {...S} strokeWidth="1.4" strokeDasharray="3 2" />
+      <path d="M12 5.5a6.5 6.5 0 0 1 6.5 6.5M12 18.5A6.5 6.5 0 0 1 5.5 12" {...S} strokeWidth="1.5" />
+      <circle cx="12" cy="12" r="3" fill="currentColor" />
+    </>
+  ),
+};

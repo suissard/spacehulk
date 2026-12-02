@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="arme-droite">
+    <!-- Canon Sonique « Glas » : pavillon évasé et membranes -->
+    <rect x="97" y="244" width="38" height="56" rx="4" fill="var(--couleur-arme-droite-metal)" stroke="#0f172a" stroke-width="2" />
+    <rect x="97" y="244" width="38" height="56" rx="4" fill="url(#ombrage-horizontal)" />
+    <rect x="100" y="250" width="32" height="40" rx="2" fill="var(--couleur-arme-droite)" stroke="var(--couleur-contours)" stroke-width="1.5" />
+    <rect x="100" y="250" width="32" height="40" rx="2" fill="url(#ombrage-vertical)" />
+    <circle cx="86" cy="270" r="13" fill="#1e293b" stroke="#0f172a" stroke-width="2" />
+    <circle cx="86" cy="270" r="8" fill="none" stroke="#fde68a" stroke-width="1.6" />
+    <circle cx="86" cy="270" r="4" fill="none" stroke="#fde68a" stroke-width="1.6" />
+    <path d="M106 298 L126 298 L136 340 L96 340 Z" fill="var(--couleur-arme-droite-metal)" stroke="#0f172a" stroke-width="2" />
+    <path d="M100 330 Q116 338 132 330" fill="none" stroke="#fde68a" stroke-width="2" />
+    <path d="M103 318 Q116 325 129 318" fill="none" stroke="#fde68a" stroke-width="1.6" />
+  </g>
+</svg>

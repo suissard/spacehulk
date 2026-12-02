@@ -1,16 +1,22 @@
 import {
   getActionCost,
   getFireMode,
-  type MarineActionKind,
+  type SalvagerActionKind,
 } from '../game/actions';
-import { getActionableDoorsForMarine, getSelectedMarine } from '../game/board';
+import { getActionableDoorsForSalvager, getSelectedSalvager } from '../game/board';
 import {
   getMeleeWinChance,
   getOverwatchHitChance,
   getRangedHitChance,
   getRangedWeapon,
 } from '../game/combat';
-import { getVisibleStealersForMarine } from '../game/pathfinding';
+import { getVisibleSporedForSalvager } from '../game/pathfinding';
+import {
+  getWeaponDef,
+  isAreaWeapon,
+  weaponRangeLabel,
+  weaponStartingAmmo,
+} from '../game/weapons';
 import { RULES } from '../game/rules';
 import { useGame } from '../hooks/useGame';
 import {
@@ -55,31 +61,33 @@ export function MobileControls() {
     requestToggleDoor,
   } = useGame();
 
-  const m = getSelectedMarine(state);
+  const m = getSelectedSalvager(state);
   const visible = getVisibleControlIds(state, canUndo);
   const inReaction = state.reaction?.stage === 'CP';
   const unit = inReaction ? 'PC' : 'PA';
-  const pa = (kind: MarineActionKind) => `${getActionCost(kind)} ${unit}`;
+  const pa = (kind: SalvagerActionKind) => `${getActionCost(kind)} ${unit}`;
 
-  const actionableDoors = m ? getActionableDoorsForMarine(state, m) : [];
+  const actionableDoors = m ? getActionableDoorsForSalvager(state, m) : [];
   const frontDoor = actionableDoors[0] ?? null;
-  const visibleStealers = m ? getVisibleStealersForMarine(state, m) : [];
+  const visibleSpored = m ? getVisibleSporedForSalvager(state, m) : [];
   const squadApLeft = getSquadRemainingAp(state);
   const readyToEndTurn = !inReaction && squadApLeft === 0 && state.cp === 0;
   const weapon = m ? getRangedWeapon(m) : null;
 
   const fireMode = m ? getFireMode(state, m) : 'SHOOT';
-  const cancelFlamer = fireMode === 'FLAMER' && state.targetMode === 'FLAMER';
-  const closest = visibleStealers[0] ?? null;
+  const cancelTorch = fireMode === 'TORCH' && state.targetMode === 'TORCH';
+  const closest = visibleSpored[0] ?? null;
   const isSustained = Boolean(closest && m && m.sustainedTarget === closest.id);
+  const weaponDef = getWeaponDef(weapon);
+  const ammoLabel = weaponDef && weaponDef.ammo !== null && m ? ` · ${m.ammo}/${weaponStartingAmmo(weapon)}` : '';
   const shootTitle = isSustained
     ? '🔥 Soutenu'
-    : weapon === 'ASSAULT_CANNON'
-      ? '💥 Canon'
-      : '🔥 Tirer';
+    : weapon === 'HEAVY_RIVETER' || !weaponDef
+      ? '🔥 Tirer'
+      : `🔥 ${weaponDef.shortName}`;
   const shootCost = closest
-    ? `${pa('SHOOT')} · ${getRangedHitChance(weapon, isSustained, closest.broodlord ? 2 : 1)}%`
-    : pa('SHOOT');
+    ? `${pa('SHOOT')} · ${getRangedHitChance(weapon, isSustained, closest.myceliumMother ? 2 : 1)}%${ammoLabel}`
+    : `${pa('SHOOT')}${ammoLabel}`;
 
   let fireWarn = false;
   let fireTitle = shootTitle;
@@ -91,12 +99,12 @@ export function MobileControls() {
   } else if (fireMode === 'MELEE' && m) {
     fireTitle = '⚔ Assaut';
     fireCost = `${pa('MELEE')} · ${getMeleeWinChance(m)}%`;
-  } else if (fireMode === 'FLAMER' && m) {
-    fireTitle = cancelFlamer ? '✕ Annuler' : '🔥 Flamme';
-    fireCost = `${pa('FLAMER')} · ${m.ammo}/${RULES.flamerAmmo}`;
+  } else if (fireMode === 'TORCH' && m) {
+    fireTitle = cancelTorch ? '✕ Annuler' : '🔥 Chalumeau';
+    fireCost = `${pa('TORCH')}${ammoLabel}`;
   } else if (fireMode === 'ATTACK_DOOR') {
     fireTitle = '🪓 Enfoncer';
-    fireCost = `${pa('ATTACK_DOOR')} · ${m?.melee === 'CHAINFIST' ? 'auto' : '6 requis'}`;
+    fireCost = `${pa('ATTACK_DOOR')} · ${m?.melee === 'BREACH_SAW' ? 'auto' : '6 requis'}`;
   }
 
   // Construction de la liste unique des actions tactiques RÉELLEMENT utilisables maintenant
@@ -108,49 +116,46 @@ export function MobileControls() {
       label: fireTitle,
       sublabel: fireCost,
       ariaLabel: `${fireTitle}, ${fireCost}, raccourci F`,
-      ariaPressed: state.targetMode === 'FLAMER',
-      variant: getActionVariant(getFireActionKey(fireMode, cancelFlamer)),
+      ariaPressed: state.targetMode === 'TORCH',
+      variant: getActionVariant(getFireActionKey(fireMode, cancelTorch)),
       warn: fireWarn,
-      active: state.targetMode === 'FLAMER',
+      active: state.targetMode === 'TORCH',
       tooltip:
         fireMode === 'UNJAM'
-          ? `Désenrayer le Fulgurant bloqué lors d'un tir d'Alerte (${pa('UNJAM')}) [F]`
+          ? `Désenrayer ${weaponDef?.name ?? 'la Riveteuse'} (${pa('UNJAM')}) [F]`
           : fireMode === 'MELEE'
-            ? `Engager le corps-à-corps contre le Genestealer devant vous (${pa('MELEE')}) [F]`
-            : fireMode === 'FLAMER'
-              ? cancelFlamer
-                ? 'Annuler le ciblage du Lance-Flammes [Échap]'
-                : `Embraser toute une section en ligne de vue, tue sur 2+ (${pa('FLAMER')}) [F]`
+            ? `Engager le corps-à-corps contre le Sporulé devant vous (${pa('MELEE')}) [F]`
+            : fireMode === 'TORCH'
+              ? cancelTorch
+                ? `Annuler le ciblage du ${weaponDef?.name ?? 'Chalumeau Purgeur'} [Échap]`
+                : `Embraser toute une section en ligne de vue (${weaponDef ? weaponRangeLabel(weapon) : ''}), neutralise sur ${weaponDef?.areaKill ?? 2}+ (${pa('TORCH')}) [F]`
               : fireMode === 'ATTACK_DOOR'
-                ? `Détruire la porte fermée devant vous au corps-à-corps (${pa('ATTACK_DOOR')}) [F]`
-                : `Tirer sur le Genestealer visible le plus proche ; 2× de suite = Tir Soutenu (${pa('SHOOT')}) [F]`,
+                ? `Cisailler le sas fermé devant vous au corps-à-corps (${pa('ATTACK_DOOR')}) [F]`
+                : `Tirer sur le Sporulé visible le plus proche ; 2× de suite = Tir Soutenu (${pa('SHOOT')}) [F]`,
       onClick: () => dispatch({ type: 'FIRE_BUTTON' }),
     });
   }
 
   if (visible.has('shoot-melee') && m) {
-    const flamerActive = weapon === 'HEAVY_FLAMER' && state.targetMode === 'FLAMER';
-    const semantic =
-      weapon === 'HEAVY_FLAMER' ? (flamerActive ? 'cancel' : 'shoot-flamer') : 'shoot-melee';
+    const area = isAreaWeapon(weapon);
+    const torchActive = area && state.targetMode === 'TORCH';
+    const semantic = area ? (torchActive ? 'cancel' : 'shoot-torch') : 'shoot-melee';
     contextualActions.push({
       key: 'shoot-melee',
       label:
-        weapon === 'HEAVY_FLAMER'
-          ? flamerActive
+        area
+          ? torchActive
             ? '✕ Annuler'
-            : '🔥 Flamme'
+            : '🔥 Purgeur'
           : shootTitle,
-      sublabel:
-        weapon === 'HEAVY_FLAMER'
-          ? `${pa('FLAMER')} · ${m.ammo}/${RULES.flamerAmmo}`
-          : shootCost,
-      ariaPressed: flamerActive,
+      sublabel: area ? `${pa('TORCH')}${ammoLabel}` : shootCost,
+      ariaPressed: torchActive,
       variant: getActionVariant(semantic),
-      active: flamerActive,
+      active: torchActive,
       tooltip:
-        weapon === 'HEAVY_FLAMER'
-          ? 'Embraser la section du Genestealer devant vous au Lance-Flammes (2 PA) [T]'
-          : `Tirer à bout portant sur le Genestealer au contact sans engager la mêlée (${pa('SHOOT')}) [T]`,
+        area
+          ? `Embraser la section du Sporulé devant vous (${pa('TORCH')}) [T]`
+          : `Tirer à bout portant sur le Sporulé au contact sans engager la mêlée (${pa('SHOOT')}) [T]`,
       onClick: () => dispatch({ type: 'SHOOT_BUTTON' }),
     });
   }
@@ -161,23 +166,20 @@ export function MobileControls() {
       label: '⚔ Assaut',
       sublabel: `${pa('MELEE')} · ${getMeleeWinChance(m)}%`,
       variant: getActionVariant('melee-alt'),
-      tooltip: `Engager un assaut au corps-à-corps contre le Genestealer devant vous même si le Fulgurant est enrayé (${pa('MELEE')})`,
+      tooltip: `Engager un assaut au corps-à-corps contre le Sporulé devant vous même si l'arme est enrayée (${pa('MELEE')})`,
       onClick: () => dispatch({ type: 'MELEE_BUTTON' }),
     });
   }
 
   if (visible.has('overwatch')) {
-    const owChance =
-      weapon === 'ASSAULT_CANNON'
-        ? getRangedHitChance('ASSAULT_CANNON', false)
-        : getOverwatchHitChance();
+    const owChance = getOverwatchHitChance(weapon);
     contextualActions.push({
       key: 'overwatch',
       label: '👁 Alerte',
       sublabel: `${pa('OVERWATCH')} · ${owChance}%`,
       ariaLabel: `État d'Alerte, ${pa('OVERWATCH')}, raccourci O`,
       variant: getActionVariant('overwatch'),
-      tooltip: `Passer en État d'Alerte : tire automatiquement pendant le tour Xenos sur toute cible en vue (${pa('OVERWATCH')}) [O]`,
+      tooltip: `Passer en État d'Alerte : tire automatiquement pendant la phase Sporulée sur toute cible en vue (${pa('OVERWATCH')}) [O]`,
       onClick: () => dispatch({ type: 'OVERWATCH' }),
     });
   }
@@ -185,7 +187,7 @@ export function MobileControls() {
   if (visible.has('door')) {
     const doorLabel =
       actionableDoors.length > 1
-        ? `🚪 Portes (${actionableDoors.length})`
+        ? `🚪 Sas (${actionableDoors.length})`
         : frontDoor?.door.open
           ? '🚪 Fermer'
           : '🚪 Ouvrir';
@@ -197,8 +199,8 @@ export function MobileControls() {
       variant: getActionVariant('door'),
       tooltip:
         actionableDoors.length > 1
-          ? `Choisir quelle porte blindée actionner (${actionableDoors.length} à portée, ${pa('DOOR')}) [E]`
-          : `Ouvrir ou fermer la porte blindée devant le Terminator (${pa('DOOR')}) [E]`,
+          ? `Choisir quel sas pressurisé actionner (${actionableDoors.length} à portée, ${pa('DOOR')}) [E]`
+          : `Ouvrir ou fermer le sas pressurisé devant le Ferrailleur (${pa('DOOR')}) [E]`,
       onClick: requestToggleDoor,
     });
   }
@@ -207,9 +209,9 @@ export function MobileControls() {
     contextualActions.push({
       key: 'attack-door',
       label: '🪓 Enfoncer',
-      sublabel: `${pa('ATTACK_DOOR')} · ${m.melee === 'CHAINFIST' ? 'auto' : '6 requis'}`,
+      sublabel: `${pa('ATTACK_DOOR')} · ${m.melee === 'BREACH_SAW' ? 'auto' : '6 requis'}`,
       variant: getActionVariant('attack-door'),
-      tooltip: `Détruire définitivement la porte fermée devant vous au corps-à-corps (${m.melee === 'CHAINFIST' ? 'réussite auto' : 'sur 6'}) (${pa('ATTACK_DOOR')})`,
+      tooltip: `Détruire définitivement le sas fermé devant vous au corps-à-corps (${m.melee === 'BREACH_SAW' ? 'réussite auto' : 'sur 6'}) (${pa('ATTACK_DOOR')})`,
       onClick: () => dispatch({ type: 'ATTACK_DOOR' }),
     });
   }
@@ -233,7 +235,7 @@ export function MobileControls() {
       sublabel: `${state.cp} PC actuels`,
       variant: getActionVariant('reroll-cp'),
       tooltip:
-        'Pouvoir du Sergent : relancer les Points de Commandement du tour avant la 1re action (le 2e jet est conservé)',
+        "Pouvoir du Chef d'équipe : relancer les Points de Coordination du tour avant la 1re action (le 2e jet est conservé)",
       onClick: () => dispatch({ type: 'REROLL_CP' }),
     });
   }
@@ -242,9 +244,11 @@ export function MobileControls() {
     contextualActions.push({
       key: 'reload',
       label: '🔄 Recharger',
-      sublabel: `${pa('RELOAD')} · +${RULES.cannonReloadAmmo} tirs`,
+      sublabel: `${pa('RELOAD')} · +${weaponDef?.reloadAmmo ?? 0} tirs`,
       variant: getActionVariant('reload'),
-      tooltip: `Recharger le Canon d'Assaut (+${RULES.cannonReloadAmmo} tirs, 1× par partie ; un triple provoque une explosion) (${pa('RELOAD')})`,
+      tooltip: `Recharger le ${weaponDef?.name ?? 'Canon'} (+${weaponDef?.reloadAmmo ?? 0} tirs, 1× par contrat${
+        weaponDef?.explodesOnReloadedTriple ? ' ; un triple provoque une explosion' : ''
+      }) (${pa('RELOAD')})`,
       onClick: () => dispatch({ type: 'RELOAD' }),
     });
   }
@@ -252,64 +256,64 @@ export function MobileControls() {
   if (visible.has('give')) {
     contextualActions.push({
       key: 'give',
-      label: '🤝 Donner C.A.T.',
+      label: '🤝 Passer balise',
       sublabel: pa('GIVE'),
       variant: getActionVariant('give'),
-      tooltip: `Transférer l'unité C.A.T. au Terminator allié placé juste devant vous (${pa('GIVE')})`,
+      tooltip: `Transférer la Boîte Noire au Ferrailleur allié placé juste devant vous (${pa('GIVE')})`,
       onClick: () => dispatch({ type: 'GIVE_ITEM' }),
     });
   }
 
-  if (visible.has('psi-prescience')) {
+  if (visible.has('cem-analyze')) {
     contextualActions.push({
-      key: 'psi-prescience',
-      label: '🔮 Prescience',
-      sublabel: `${RULES.psi.prescience} Psi · +1 PC`,
-      variant: getActionVariant('psi-prescience'),
-      tooltip: `Pouvoir psychique : récupérer 1 Point de Commandement déjà dépensé ce tour (${RULES.psi.prescience} Psi, 0 PA)`,
-      onClick: () => dispatch({ type: 'PSI_PRESCIENCE' }),
+      key: 'cem-analyze',
+      label: '⚡ Recyclage',
+      sublabel: `${RULES.cem.analyze} CEM · +1 PC`,
+      variant: getActionVariant('cem-analyze'),
+      tooltip: `Module CEM : récupérer 1 Point de Coordination déjà dépensé ce tour (${RULES.cem.analyze} CEM, 0 PA)`,
+      onClick: () => dispatch({ type: 'CEM_ANALYZE' }),
     });
   }
 
-  if (visible.has('psi-barrier')) {
-    const active = state.targetMode === 'PSI_BARRIER';
+  if (visible.has('cem-barrier')) {
+    const active = state.targetMode === 'CEM_BARRIER';
     contextualActions.push({
-      key: 'psi-barrier',
-      label: active ? '✕ Annuler Psi' : '🛡 Barrière',
-      sublabel: `${RULES.psi.barrier} Psi`,
+      key: 'cem-barrier',
+      label: active ? '✕ Annuler CEM' : '🛡 Barrière',
+      sublabel: `${RULES.cem.barrier} CEM`,
       ariaPressed: active,
-      variant: getActionVariant(active ? 'cancel' : 'psi-barrier'),
+      variant: getActionVariant(active ? 'cancel' : 'cem-barrier'),
       active,
-      tooltip: `Pouvoir psychique : dresser une barrière infranchissable sur une case vide jusqu'à la fin du tour (${RULES.psi.barrier} Psi, 0 PA)`,
-      onClick: () => dispatch({ type: 'PSI_TARGET', mode: 'PSI_BARRIER' }),
+      tooltip: `Module CEM : dresser une barrière magnétique infranchissable sur une case vide jusqu'à la fin du tour (${RULES.cem.barrier} CEM, 0 PA)`,
+      onClick: () => dispatch({ type: 'CEM_TARGET', mode: 'CEM_BARRIER' }),
     });
   }
 
-  if (visible.has('psi-storm')) {
-    const active = state.targetMode === 'PSI_STORM';
+  if (visible.has('cem-surge')) {
+    const active = state.targetMode === 'CEM_SURGE';
     contextualActions.push({
-      key: 'psi-storm',
-      label: active ? '✕ Annuler Psi' : '🌀 Tempête',
-      sublabel: `${RULES.psi.storm} Psi · 2+`,
+      key: 'cem-surge',
+      label: active ? '✕ Annuler CEM' : '⚡ Arc CEM',
+      sublabel: `${RULES.cem.surge} CEM · 2+`,
       ariaPressed: active,
-      variant: getActionVariant(active ? 'cancel' : 'psi-storm'),
+      variant: getActionVariant(active ? 'cancel' : 'cem-surge'),
       active,
-      tooltip: `Pouvoir psychique : foudroyer un Genestealer ou Blip jusqu'à ${RULES.psi.stormRange} cases, détruit sur 2+ (${RULES.psi.storm} Psi, 0 PA)`,
-      onClick: () => dispatch({ type: 'PSI_TARGET', mode: 'PSI_STORM' }),
+      tooltip: `Module CEM : foudroyer un Sporulé ou un Écho jusqu'à ${RULES.cem.surgeRange} cases, neutralisé sur 2+ (${RULES.cem.surge} CEM, 0 PA)`,
+      onClick: () => dispatch({ type: 'CEM_TARGET', mode: 'CEM_SURGE' }),
     });
   }
 
-  if (visible.has('psi-storm-section')) {
-    const active = state.targetMode === 'PSI_STORM_SECTION';
+  if (visible.has('cem-surge-section')) {
+    const active = state.targetMode === 'CEM_SURGE_SECTION';
     contextualActions.push({
-      key: 'psi-storm-section',
-      label: active ? '✕ Annuler Psi' : '🌀 Section',
-      sublabel: `${RULES.psi.storm} Psi · 4+`,
+      key: 'cem-surge-section',
+      label: active ? '✕ Annuler CEM' : '⚡ Section CEM',
+      sublabel: `${RULES.cem.surge} CEM · 4+`,
       ariaPressed: active,
-      variant: getActionVariant(active ? 'cancel' : 'psi-storm-section'),
+      variant: getActionVariant(active ? 'cancel' : 'cem-surge-section'),
       active,
-      tooltip: `Pouvoir psychique : frapper toute une section du vaisseau, chaque Xenos détruit sur 4+ (${RULES.psi.storm} Psi, 0 PA)`,
-      onClick: () => dispatch({ type: 'PSI_TARGET', mode: 'PSI_STORM_SECTION' }),
+      tooltip: `Module CEM : saturer tout un compartiment de l'épave, chaque Sporulé détruit sur 4+ (${RULES.cem.surge} CEM, 0 PA)`,
+      onClick: () => dispatch({ type: 'CEM_TARGET', mode: 'CEM_SURGE_SECTION' }),
     });
   }
 
@@ -323,18 +327,18 @@ export function MobileControls() {
   return (
     <>
       <div className="p-2 min-h-[176px] lg:min-h-[212px] flex flex-col justify-between gap-1.5">
-        {/* Cas 1 : Phase Genestealer hors réaction -> uniquement les contrôles utiles du tour Xenos */}
+        {/* Cas 1 : Phase Sporulée hors réaction -> uniquement les contrôles utiles */}
         {visible.has('skip-ai') ? (
-          <div className="min-h-[112px] p-2.5 rounded-lg bg-purple-950/50 border border-purple-500/50 flex items-center justify-between gap-2">
-            <span className="font-orbitron text-xs font-bold text-purple-200 truncate">
-              👾 Mouvement Xenos…
+          <div className="min-h-[112px] p-2.5 rounded-lg bg-lime-950/50 border border-lime-500/50 flex items-center justify-between gap-2">
+            <span className="font-orbitron text-xs font-bold text-lime-200 truncate">
+              🍄 Mouvement Sporulé…
             </span>
             <div className="flex items-center gap-1.5 shrink-0">
               <ActionButton
                 variant={getActionVariant('ai-speed')}
                 size="sm"
                 onClick={cycleAiSpeed}
-                data-tooltip={`Changer la vitesse d'animation du tour Xenos (actuellement ×${aiSpeed})`}
+                data-tooltip={`Changer la vitesse d'animation de la phase Sporulée (actuellement ×${aiSpeed})`}
                 className="font-orbitron sh-tabular"
               >
                 ×{aiSpeed}
@@ -344,7 +348,7 @@ export function MobileControls() {
                   variant={getActionVariant('skip-ai')}
                   size="sm"
                   onClick={skipAiTurn}
-                  data-tooltip="Passer immédiatement la fin des déplacements Xenos"
+                  data-tooltip="Passer immédiatement la fin des déplacements Sporulés"
                   className="font-orbitron"
                 >
                   ⏩ Accélérer
@@ -377,7 +381,7 @@ export function MobileControls() {
             </div>
           </div>
         ) : (
-          /* Cas 3 : Tour Marine ou Réaction CP -> zones à hauteur réservée pour zéro saut du plateau */
+          /* Cas 3 : Tour Ferrailleur ou Réaction CP -> zones à hauteur réservée pour zéro saut du plateau */
           <>
             <div className="min-h-[112px] flex flex-col gap-1.5">
               {(showTurns || showLadder) && (
@@ -397,7 +401,7 @@ export function MobileControls() {
                       variant={getActionVariant('turn-left')}
                       size="tac"
                       aria-label={`Pivoter à gauche de 90 degrés, ${pa('TURN')}, raccourci Q`}
-                      onClick={() => dispatch({ type: 'TURN_MARINE', deltaDir: -1 })}
+                      onClick={() => dispatch({ type: 'TURN_SALVAGER', deltaDir: -1 })}
                       data-tooltip={`Pivoter de 90° à gauche pour orienter le champ de vision (${pa('TURN')}) [Q / ←]`}
                       label="↺ 90° G"
                       sublabel={pa('TURN')}
@@ -410,8 +414,8 @@ export function MobileControls() {
                       variant={getActionVariant('ladder')}
                       size="tac"
                       aria-label={`Emprunter l'échelle, ${pa('LADDER')}`}
-                      onClick={() => dispatch({ type: 'MOVE_MARINE', moveType: 'LADDER' })}
-                      data-tooltip={`Changer de niveau via l'échelle située sous le Terminator (${pa('LADDER')})`}
+                      onClick={() => dispatch({ type: 'MOVE_SALVAGER', moveType: 'LADDER' })}
+                      data-tooltip={`Changer de niveau via l'échelle située sous le Ferrailleur (${pa('LADDER')})`}
                       label="⇅ Échelle"
                       sublabel={pa('LADDER')}
                       className="text-xs"
@@ -423,7 +427,7 @@ export function MobileControls() {
                       variant={getActionVariant('turn-right')}
                       size="tac"
                       aria-label={`Pivoter à droite de 90 degrés, ${pa('TURN')}, raccourci D`}
-                      onClick={() => dispatch({ type: 'TURN_MARINE', deltaDir: 1 })}
+                      onClick={() => dispatch({ type: 'TURN_SALVAGER', deltaDir: 1 })}
                       data-tooltip={`Pivoter de 90° à droite pour orienter le champ de vision (${pa('TURN')}) [D / →]`}
                       label="↻ 90° D"
                       sublabel={pa('TURN')}
@@ -465,9 +469,9 @@ export function MobileControls() {
                 !state.placement && (
                   <p className="min-h-[50px] px-2.5 py-1.5 rounded-lg bg-slate-900/80 border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] text-center leading-snug flex items-center justify-center">
                     {showSpendCp
-                      ? `${m?.name ?? 'Ce Terminator'} est à 0 PA — dépensez 1 PC (+1 PA) ou sélectionnez un autre Marine.`
+                      ? `${m?.name ?? 'Ce Ferrailleur'} est à 0 PA — dépensez 1 PC (+1 PA) ou sélectionnez un autre équipier.`
                       : squadApLeft > 0
-                        ? `${m?.name ?? 'Ce Terminator'} a terminé son activation — sélectionnez un autre frère.`
+                        ? `${m?.name ?? 'Ce Ferrailleur'} a terminé son activation — sélectionnez un autre équipier.`
                         : "Plus d'action disponible ce tour — lancez Fin du tour."}
                   </p>
                 )
@@ -477,14 +481,14 @@ export function MobileControls() {
             <div
               className="min-h-[50px] flex items-stretch gap-1.5"
               role="group"
-              aria-label="Commandement et fin de tour"
+              aria-label="Coordination et fin de tour"
             >
               {showSpendCp && (
                 <ActionButton
                   variant={getActionVariant('spend-cp')}
                   size="tac"
-                  aria-label={`Dépenser 1 point de commandement pour ajouter ${RULES.apPerCommandPoint} PA (${state.cp} PC restants)`}
-                  data-tooltip={`Convertir 1 Point de Commandement en +${RULES.apPerCommandPoint} PA pour le Terminator sélectionné [C]`}
+                  aria-label={`Dépenser 1 point de coordination pour ajouter ${RULES.apPerCommandPoint} PA (${state.cp} PC restants)`}
+                  data-tooltip={`Convertir 1 Point de Coordination en +${RULES.apPerCommandPoint} PA pour le Ferrailleur sélectionné [C]`}
                   onClick={() => dispatch({ type: 'SPEND_CP' })}
                   label={`⚡ +${RULES.apPerCommandPoint} PA`}
                   sublabel={`${state.cp} PC dispo`}
@@ -497,7 +501,7 @@ export function MobileControls() {
                   variant={getActionVariant('undo')}
                   size="tac"
                   aria-label="Annuler la dernière action (U ou Ctrl+Z)"
-                  data-tooltip="Annuler la dernière action sans lancer de dé (mouvement, pivot, porte) [U / Ctrl+Z]"
+                  data-tooltip="Annuler la dernière action sans lancer de dé (mouvement, pivot, sas) [U / Ctrl+Z]"
                   onClick={undo}
                   label="↶"
                   sublabel="Annuler"
@@ -510,7 +514,7 @@ export function MobileControls() {
                   variant={getActionVariant('reaction-pass')}
                   size="tac"
                   onClick={() => dispatch({ type: 'REACTION_PASS' })}
-                  data-tooltip="Ne pas dépenser de PC en réaction et reprendre le tour Genestealer [Espace]"
+                  data-tooltip="Ne pas dépenser de PC en réaction et reprendre la phase Sporulée [Espace]"
                   label="PASSER ⏭"
                   sublabel="Fin réaction"
                   className="font-orbitron text-xs flex-1 min-w-0"
@@ -522,13 +526,13 @@ export function MobileControls() {
                   variant={getActionVariant('end-turn')}
                   size="tac"
                   active={readyToEndTurn}
-                  aria-label={`Terminer le tour des Marines (${squadApLeft} PA restants dans l'escouade)`}
-                  data-tooltip="Clore le tour des Terminators et lancer l'activation des Genestealers [Espace]"
+                  aria-label={`Terminer le tour des Ferrailleurs (${squadApLeft} PA restants dans l'équipe)`}
+                  data-tooltip="Clore le tour des Ferrailleurs et lancer l'activation de la Verdure [Espace]"
                   onClick={requestEndTurn}
                   label="FIN DU TOUR ⏭"
                   sublabel={
                     readyToEndTurn
-                      ? 'Escouade prête'
+                      ? 'Équipe prête'
                       : `${squadApLeft} PA restant${squadApLeft > 1 ? 's' : ''}`
                   }
                   className="font-orbitron text-xs flex-1 min-w-0"
@@ -539,17 +543,17 @@ export function MobileControls() {
         )}
       </div>
 
-      {/* Journal Auspex complet visible sur grand écran */}
+      {/* Journal Télémétrie complet visible sur grand écran */}
       <section
-        aria-label="Journal Auspex"
+        aria-label="Journal Télémétrie"
         className="hidden lg:flex flex-col flex-1 min-h-0 border-t border-[var(--border-subtle)] bg-slate-950/80 p-2.5"
       >
         <div className="flex items-center justify-between mb-1.5">
-          <span className="font-orbitron text-xs font-bold text-[var(--auspex-400)] tracking-wider">
-            JOURNAL AUSPEX
+          <span className="font-orbitron text-xs font-bold text-[var(--lidar-400)] tracking-wider">
+            JOURNAL TÉLÉMÉTRIE
           </span>
-          <span className="text-xs text-[var(--xenos-300)] font-semibold sh-tabular">
-            Xenos : {state.kills}
+          <span className="text-xs text-[var(--spore-300)] font-semibold sh-tabular">
+            Sporulés : {state.kills}
           </span>
         </div>
         <div className="flex-1 overflow-y-auto space-y-1.5 text-xs pr-1">

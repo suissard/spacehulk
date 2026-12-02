@@ -11,14 +11,14 @@ const ALL_SOUNDS: SoundId[] = [
   'PING',
   'STEP',
   'DOOR',
-  'BOLTER',
-  'FLAMER',
+  'RIVETER',
+  'TORCH',
   'JAM',
   'MELEE',
   'SCREECH',
   'RICOCHET',
   'CANNON',
-  'PSI',
+  'CEM',
   'EXPLOSION',
   'PURCHASE',
   'REWARD',
@@ -58,7 +58,7 @@ describe('useAudio sound effects & persistence (M11)', () => {
     vi.unstubAllGlobals();
   });
 
-  it('plays an audio synth for every SoundId including CANNON, EXPLOSION and PSI', () => {
+  it('plays an audio synth for every SoundId including CANNON, EXPLOSION and CEM', () => {
     vi.useFakeTimers();
     for (const id of ALL_SOUNDS) {
       const { Tone, triggered } = createMockTone();

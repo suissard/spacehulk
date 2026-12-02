@@ -1,7 +1,7 @@
 /**
  * Module de domaine pur : modèle et fonctions pures de progression (aucun accès localStorage).
  */
-export const PROGRESSION_STORAGE_KEY = 'spacehulk_progression_v1';
+export const PROGRESSION_STORAGE_KEY = 'terranullius_progression_v1';
 export const PROGRESSION_SCHEMA_VERSION = 1 as const;
 
 export interface MissionCompletionRecord {
@@ -9,7 +9,7 @@ export interface MissionCompletionRecord {
   missionNumber?: number;
   bestTurns: number;
   bestKills: number;
-  bestMarinesAlive: number;
+  bestSalvagersAlive: number;
   completions: number;
   lastCompletedAt: string;
 }
@@ -24,7 +24,7 @@ export interface RecordVictoryParams {
   missionNumber?: number;
   turns: number;
   kills: number;
-  marinesAlive: number;
+  salvagersAlive: number;
   completedAt?: string;
 }
 
@@ -105,11 +105,12 @@ export function parseProgression(raw: string | null): ProgressionData {
     for (const [key, entry] of Object.entries(obj.completed as Record<string, unknown>)) {
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
       const rec = entry as Record<string, unknown>;
+      const rawAlive = isFiniteNonNegInt(rec.bestSalvagersAlive) ? rec.bestSalvagersAlive : null;
       if (
         typeof rec.missionKey !== 'string' ||
         !isFiniteNonNegInt(rec.bestTurns) ||
         !isFiniteNonNegInt(rec.bestKills) ||
-        !isFiniteNonNegInt(rec.bestMarinesAlive) ||
+        rawAlive === null ||
         !isFiniteNonNegInt(rec.completions) ||
         typeof rec.lastCompletedAt !== 'string'
       ) {
@@ -122,7 +123,7 @@ export function parseProgression(raw: string | null): ProgressionData {
           : undefined,
         bestTurns: Math.max(1, Math.floor(rec.bestTurns)),
         bestKills: Math.floor(rec.bestKills),
-        bestMarinesAlive: Math.min(5, Math.floor(rec.bestMarinesAlive)),
+        bestSalvagersAlive: Math.min(5, Math.floor(rawAlive)),
         completions: Math.max(1, Math.floor(rec.completions)),
         lastCompletedAt: rec.lastCompletedAt,
       };
@@ -144,7 +145,7 @@ export function recordMissionVictory(
   const prev = data.completed[params.missionKey];
   const turns = Math.max(1, Math.floor(params.turns));
   const kills = Math.max(0, Math.floor(params.kills));
-  const marinesAlive = Math.max(0, Math.min(5, Math.floor(params.marinesAlive)));
+  const salvagersAlive = Math.max(0, Math.min(5, Math.floor(params.salvagersAlive)));
   const completedAt = params.completedAt ?? new Date().toISOString();
 
   const nextRecord: MissionCompletionRecord = prev
@@ -153,7 +154,7 @@ export function recordMissionVictory(
         missionNumber: params.missionNumber ?? prev.missionNumber,
         bestTurns: Math.min(prev.bestTurns, turns),
         bestKills: Math.max(prev.bestKills, kills),
-        bestMarinesAlive: Math.max(prev.bestMarinesAlive, marinesAlive),
+        bestSalvagersAlive: Math.max(prev.bestSalvagersAlive, salvagersAlive),
         completions: prev.completions + 1,
         lastCompletedAt: completedAt,
       }
@@ -162,7 +163,7 @@ export function recordMissionVictory(
         missionNumber: params.missionNumber,
         bestTurns: turns,
         bestKills: kills,
-        bestMarinesAlive: marinesAlive,
+        bestSalvagersAlive: salvagersAlive,
         completions: 1,
         lastCompletedAt: completedAt,
       };

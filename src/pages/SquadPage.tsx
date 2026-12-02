@@ -5,7 +5,7 @@ import { composeUnitSpec, resolveLoadoutToUnitSpec } from '../game/catalog';
 import { MISSIONS, SQUAD_SLOTS } from '../game/missions';
 import {
   applyWeaponFinishToPalette,
-  getPurchasedChapterPresets,
+  getPurchasedConsortiumPresets,
   getPurchasedWeaponFinishes,
   type WeaponFinishDef,
 } from '../game/shop';
@@ -28,7 +28,7 @@ import { getKitDef, isConsumableKit, kitCount, kitsValue } from '../economy/kits
 import { planSquadDeployment } from '../economy/deployment';
 import { useEconomy, useGame, useUiOverlay } from '../hooks/useGame';
 import {
-  CHAPTER_PRESETS,
+  CONSORTIUM_PRESETS,
   createDefaultPalette,
   hashPalette,
   type PaintPalette,
@@ -36,12 +36,12 @@ import {
 import {
   cloneSquadPaintConfig,
   createDefaultSquadPaintConfig,
-  getDefaultTerminatorName,
-  MAX_TERMINATOR_NAME_LENGTH,
-  sanitizeTerminatorName,
+  getDefaultSalvagerName,
+  MAX_SALVAGER_NAME_LENGTH,
+  sanitizeSalvagerName,
   type SquadPaintConfig,
 } from '../paint/storage';
-import { composeTerminatorSvg } from '../paint/terminatorSvg';
+import { composeSalvagerSvg } from '../paint/salvagerSvg';
 import { SPRITE_FILES, buildSpriteUrl } from '../render/sprites';
 import { ROLE_WEAPON_ACCENT } from '../utils/uxHelpers';
 
@@ -86,9 +86,9 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
   const [activeCode, setActiveCode] = useState<string>(SQUAD_SLOTS[0].code);
   const [inspectedLoadoutId, setInspectedLoadoutId] = useState<LoadoutId | null>(null);
   const [nameInput, setNameInput] = useState<string>(
-    () => paintConfig.terminators[SQUAD_SLOTS[0].code]?.name ?? SQUAD_SLOTS[0].name,
+    () => paintConfig.salvagers[SQUAD_SLOTS[0].code]?.name ?? SQUAD_SLOTS[0].name,
   );
-  const [showChapterOptions, setShowChapterOptions] = useState(false);
+  const [showConsortiumOptions, setShowConsortiumOptions] = useState(false);
   const [previewDir, setPreviewDir] = useState<0 | 1 | 2 | 3>(2);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
@@ -97,12 +97,12 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
     [activeCode],
   );
 
-  const activeEntry = paintDraft.terminators[activeCode] ?? {
+  const activeEntry = paintDraft.salvagers[activeCode] ?? {
     name: activeSlot.name,
     palette: createDefaultPalette(),
   };
 
-  const activeLoadoutId: LoadoutId = loadoutDraft[activeCode] ?? 'STORM_BOLTER';
+  const activeLoadoutId: LoadoutId = loadoutDraft[activeCode] ?? 'HEAVY_RIVETER';
   const displayedLoadoutId: LoadoutId = inspectedLoadoutId ?? activeLoadoutId;
   const activeMeta = LOADOUT_CATALOG[activeLoadoutId];
   const displayedMeta = LOADOUT_CATALOG[displayedLoadoutId];
@@ -115,8 +115,8 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
     [displayedLoadoutId],
   );
 
-  const availableChapters = useMemo(
-    () => [...CHAPTER_PRESETS, ...getPurchasedChapterPresets(economy)],
+  const availableConsortiums = useMemo(
+    () => [...CONSORTIUM_PRESETS, ...getPurchasedConsortiumPresets(economy)],
     [economy],
   );
   const availableWeaponFinishes = useMemo(
@@ -125,9 +125,9 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
   );
 
   const activePaletteHash = useMemo(() => hashPalette(activeEntry.palette), [activeEntry.palette]);
-  const activeChapter = useMemo(
-    () => availableChapters.find((p) => hashPalette(p.palette) === activePaletteHash) ?? null,
-    [availableChapters, activePaletteHash],
+  const activeConsortium = useMemo(
+    () => availableConsortiums.find((p) => hashPalette(p.palette) === activePaletteHash) ?? null,
+    [availableConsortiums, activePaletteHash],
   );
 
   const constraints = useMemo(() => getMissionSquadConstraints(targetMission), [targetMission]);
@@ -137,7 +137,7 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
     [loadoutDraft, targetMission, unlockedLoadouts],
   );
 
-  // Dotations d'armes : qui part équipé, qui repasse au Fulgurant faute de stock.
+  // Dotations d'armes : qui part équipé, qui repasse à la Riveteuse standard faute de stock.
   const deploymentPlan = useMemo(
     () =>
       planSquadDeployment(
@@ -151,7 +151,7 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
   const downgradedNames = deploymentPlan.downgradedCodes
     .map((code) => {
       const kitName = getKitDef(loadoutDraft[code])?.name ?? loadoutDraft[code];
-      return `${paintConfig.terminators[code]?.name ?? code} (${kitName})`;
+      return `${paintConfig.salvagers[code]?.name ?? code} (${kitName})`;
     })
     .join(', ');
 
@@ -165,7 +165,7 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
       setPreviewUrl(null);
       return;
     }
-    const composed = composeTerminatorSvg(displayedLoadoutId, activeEntry.palette);
+    const composed = composeSalvagerSvg(displayedLoadoutId, activeEntry.palette);
     const blob = new Blob([composed], { type: 'image/svg+xml;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     setPreviewUrl(url);
@@ -174,14 +174,14 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
     };
   }, [displayedLoadoutId, activeEntry.palette]);
 
-  const handleSelectTerminator = (code: string) => {
-    const committedName = sanitizeTerminatorName(nameInput, activeSlot.name);
+  const handleSelectSalvager = (code: string) => {
+    const committedName = sanitizeSalvagerName(nameInput, activeSlot.name);
     setPaintDraft((prev) => ({
       ...prev,
-      terminators: {
-        ...prev.terminators,
+      salvagers: {
+        ...prev.salvagers,
         [activeCode]: {
-          ...prev.terminators[activeCode],
+          ...prev.salvagers[activeCode],
           name: committedName,
         },
       },
@@ -191,7 +191,7 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
     const nextName =
       code === activeCode
         ? committedName
-        : (paintDraft.terminators[code]?.name ?? getDefaultTerminatorName(code));
+        : (paintDraft.salvagers[code]?.name ?? getDefaultSalvagerName(code));
     setNameInput(nextName);
   };
 
@@ -199,10 +199,10 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
     setNameInput(value);
     setPaintDraft((prev) => ({
       ...prev,
-      terminators: {
-        ...prev.terminators,
+      salvagers: {
+        ...prev.salvagers,
         [activeCode]: {
-          ...prev.terminators[activeCode],
+          ...prev.salvagers[activeCode],
           name: value,
         },
       },
@@ -223,11 +223,11 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
   const handleApplyWeaponFinishToCurrent = (finish: WeaponFinishDef) => {
     setPaintDraft((prev) => ({
       ...prev,
-      terminators: {
-        ...prev.terminators,
+      salvagers: {
+        ...prev.salvagers,
         [activeCode]: {
-          ...prev.terminators[activeCode],
-          palette: applyWeaponFinishToPalette(prev.terminators[activeCode].palette, finish),
+          ...prev.salvagers[activeCode],
+          palette: applyWeaponFinishToPalette(prev.salvagers[activeCode].palette, finish),
         },
       },
     }));
@@ -253,13 +253,13 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
     setIsCustomLoadout(true);
   };
 
-  const handleApplyChapterToCurrent = (palette: Readonly<PaintPalette>) => {
+  const handleApplyConsortiumToCurrent = (palette: Readonly<PaintPalette>) => {
     setPaintDraft((prev) => ({
       ...prev,
-      terminators: {
-        ...prev.terminators,
+      salvagers: {
+        ...prev.salvagers,
         [activeCode]: {
-          ...prev.terminators[activeCode],
+          ...prev.salvagers[activeCode],
           palette: { ...palette },
         },
       },
@@ -269,24 +269,24 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
   const handleApplyPaletteToSquad = () => {
     const sourcePalette = { ...activeEntry.palette };
     setPaintDraft((prev) => {
-      const nextTerminators = { ...prev.terminators };
+      const nextSalvagers = { ...prev.salvagers };
       for (const tpl of SQUAD_SLOTS) {
-        nextTerminators[tpl.code] = {
-          ...nextTerminators[tpl.code],
+        nextSalvagers[tpl.code] = {
+          ...nextSalvagers[tpl.code],
           palette: { ...sourcePalette },
         };
       }
-      return { ...prev, terminators: nextTerminators };
+      return { ...prev, salvagers: nextSalvagers };
     });
   };
 
   const handleResetCurrentPaint = () => {
-    const defName = getDefaultTerminatorName(activeCode);
+    const defName = getDefaultSalvagerName(activeCode);
     setNameInput(defName);
     setPaintDraft((prev) => ({
       ...prev,
-      terminators: {
-        ...prev.terminators,
+      salvagers: {
+        ...prev.salvagers,
         [activeCode]: {
           name: defName,
           palette: createDefaultPalette(),
@@ -298,7 +298,7 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
   const handleResetAll = () => {
     const reset = createDefaultSquadPaintConfig();
     setPaintDraft(reset);
-    setNameInput(reset.terminators[activeCode]?.name ?? activeSlot.name);
+    setNameInput(reset.salvagers[activeCode]?.name ?? activeSlot.name);
     handleResetDefaultLoadouts();
   };
 
@@ -306,11 +306,11 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
     if (!validation.valid) return;
     const sanitizedPaint = cloneSquadPaintConfig({
       ...paintDraft,
-      terminators: {
-        ...paintDraft.terminators,
+      salvagers: {
+        ...paintDraft.salvagers,
         [activeCode]: {
-          ...paintDraft.terminators[activeCode],
-          name: sanitizeTerminatorName(nameInput, activeSlot.name),
+          ...paintDraft.salvagers[activeCode],
+          name: sanitizeSalvagerName(nameInput, activeSlot.name),
         },
       },
     });
@@ -320,7 +320,7 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
     }
   };
 
-  const fallbackSpriteUrl = buildSpriteUrl(SPRITE_FILES.terminator);
+  const fallbackSpriteUrl = buildSpriteUrl(SPRITE_FILES.salvager);
   const displayedPreviewSrc = previewUrl ?? fallbackSpriteUrl;
   const inActivePlay = state.started && state.phase !== 'GAMEOVER';
 
@@ -334,18 +334,18 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
     >
       <div className={inModal ? 'p-3 sm:p-4 overflow-y-auto flex-1 min-h-0 space-y-3' : 'p-3.5 sm:p-5 space-y-3.5'}>
         {squadEditorMission.isTutorial && (
-          <div className="px-3 py-2 rounded-lg bg-emerald-950/60 border border-emerald-600/60 text-xs text-emerald-200">
-            🎓 Les chapitres du <strong>Tutoriel</strong> utilisent une dotation fixe
-            d&apos;instruction. Les rôles configurés ici s&apos;appliquent aux missions Classiques
-            et Procédurales (noms et couleurs s&apos;appliquent partout).
+          <div className="px-3 py-2 rounded-lg bg-cyan-950/60 border border-cyan-600/60 text-xs text-cyan-200">
+            🎓 Les modules de <strong>Formation</strong> utilisent une dotation fixe. Les rôles
+            configurés ici s&apos;appliquent aux contrats Sectoriels et Aléatoires (noms et
+            livrées s&apos;appliquent partout).
           </div>
         )}
 
-        {/* Bandeau mission ciblée + progression des rôles */}
+        {/* Bandeau contrat ciblé + progression des rôles */}
         <div className="p-2.5 rounded-xl bg-slate-950/90 border border-[var(--border-default)] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="min-w-0 space-y-1">
             <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="font-orbitron text-[11px] font-bold px-2 py-0.5 rounded bg-red-950/90 border border-red-700/70 text-red-100">
+              <span className="font-orbitron text-[11px] font-bold px-2 py-0.5 rounded bg-amber-950/90 border border-amber-700/70 text-amber-100">
                 {targetMission.code} · {targetMission.title}
               </span>
               <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-800 border border-[var(--border-default)] text-[var(--text-secondary)]">
@@ -366,8 +366,8 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
                 )
               </p>
             ) : (
-              <p className="text-xs text-emerald-300 leading-snug">
-                ✓ Arsenal complet : les 8 rôles de Terminator sont débloqués !
+              <p className="text-xs text-cyan-300 leading-snug">
+                ✓ Équipement complet : les 8 rôles de Ferrailleur sont débloqués !
               </p>
             )}
             {constraints.notes.length > 0 && (
@@ -398,10 +398,10 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
           >
             <span>
               {deploymentPlan.downgradedCodes.length > 0
-                ? `⚠️ Dotations insuffisantes : ${downgradedNames} partira${deploymentPlan.downgradedCodes.length > 1 ? 'ont' : ''} au Fulgurant réglementaire.`
+                ? `⚠️ Dotations insuffisantes : ${downgradedNames} partira${deploymentPlan.downgradedCodes.length > 1 ? 'ont' : ''} à la Riveteuse standard.`
                 : deploymentPlan.deployedKits.length > 0
-                  ? `🔫 ${deploymentPlan.deployedKits.length} dotation${deploymentPlan.deployedKits.length > 1 ? 's' : ''} engagée${deploymentPlan.deployedKits.length > 1 ? 's' : ''} (${kitsValue(deploymentPlan.deployedKits)} ⚜) : perdue si son porteur tombe.`
-                  : '🔫 Aucune dotation engagée : escouade en équipement réglementaire.'}
+                  ? `🔫 ${deploymentPlan.deployedKits.length} dotation${deploymentPlan.deployedKits.length > 1 ? 's' : ''} engagée${deploymentPlan.deployedKits.length > 1 ? 's' : ''} (${kitsValue(deploymentPlan.deployedKits)} ¤) : perdue si son porteur tombe.`
+                  : '🔫 Aucune dotation engagée : équipe en dotation standard.'}
             </span>
             <ActionButton variant="valider" size="sm" onClick={openArmory} className="shrink-0">
               🛒 Armes
@@ -412,15 +412,15 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
         {!validation.valid && (
           <div
             role="alert"
-            className="p-2.5 rounded-xl bg-red-950/90 border border-red-500 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+            className="p-2.5 rounded-xl bg-orange-950/90 border border-orange-500 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
           >
-            <div className="text-xs text-red-100 font-semibold leading-snug">
+            <div className="text-xs text-orange-100 font-semibold leading-snug">
               🚫 Composition invalide pour {targetMission.code} : {validation.warnings.join(' · ')}
             </div>
             <button
               type="button"
               onClick={handleEnforceMandatory}
-              className="min-h-[40px] px-3 rounded-lg bg-red-700 hover:bg-red-600 border border-red-300 text-xs font-orbitron font-bold text-white shrink-0 cursor-pointer"
+              className="min-h-[40px] px-3 rounded-lg bg-orange-700 hover:bg-orange-600 border border-orange-300 text-xs font-orbitron font-bold text-white shrink-0 cursor-pointer"
             >
               Corriger automatiquement
             </button>
@@ -429,25 +429,25 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
 
         {inActivePlay && (
           <div className="px-3 py-2 rounded-lg bg-sky-950/60 border border-sky-700/60 text-xs text-sky-200">
-            ℹ Partie en cours : les <strong>noms et couleurs de Chapitre</strong> s&apos;appliquent
+            ℹ Partie en cours : les <strong>noms et livrées de Consortium</strong> s&apos;appliquent
             tout de suite ; la nouvelle <strong>composition d&apos;armes</strong> s&apos;appliquera
             à votre prochain déploiement.
           </div>
         )}
 
-        {/* Sélecteur des 5 Terminators */}
+        {/* Sélecteur des 5 Ferrailleurs */}
         <div
           role="tablist"
-          aria-label="Choisir un Terminator à configurer"
+          aria-label="Choisir un Ferrailleur à configurer"
           className="grid grid-cols-5 gap-1.5"
         >
           {SQUAD_SLOTS.map((slot) => {
-            const entry = paintDraft.terminators[slot.code];
+            const entry = paintDraft.salvagers[slot.code];
             const isSelected = slot.code === activeCode;
-            const troncColor = entry?.palette.tronc ?? '#b91212';
-            const trimColor = entry?.palette.bordureEpauliereGauche ?? '#eab308';
-            const labelName = sanitizeTerminatorName(entry?.name, slot.name);
-            const assignedId = loadoutDraft[slot.code] ?? 'STORM_BOLTER';
+            const troncColor = entry?.palette.tronc ?? '#52525b';
+            const trimColor = entry?.palette.bordureEpauliereGauche ?? '#f59e0b';
+            const labelName = sanitizeSalvagerName(entry?.name, slot.name);
+            const assignedId = loadoutDraft[slot.code] ?? 'HEAVY_RIVETER';
             const meta = LOADOUT_CATALOG[assignedId];
             const isReq = mandatoryIds.has(assignedId);
             const isLoan = !isLoadoutUnlocked(assignedId, progression, purchasedLoadouts);
@@ -459,10 +459,10 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
                 role="tab"
                 aria-selected={isSelected}
                 aria-label={`${labelName} (${slot.code}), ${meta.roleLabel}`}
-                onClick={() => handleSelectTerminator(slot.code)}
+                onClick={() => handleSelectSalvager(slot.code)}
                 className={`min-h-[58px] px-1.5 py-1.5 rounded-lg border flex flex-col items-center justify-center gap-0.5 transition cursor-pointer ${
                   isSelected
-                    ? 'bg-red-950/90 border-[var(--amber-400)] shadow-[var(--shadow-glow-amber)]'
+                    ? 'bg-amber-950/85 border-[var(--amber-400)] shadow-[var(--shadow-glow-amber)]'
                     : 'bg-slate-800/85 border-[var(--border-default)] hover:border-[var(--border-strong)]'
                 }`}
               >
@@ -488,7 +488,7 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
                   </span>
                 </div>
                 <span className="text-[11px] font-semibold text-[var(--text-primary)] w-full text-center truncate leading-tight">
-                  {labelName.replace(/^(Frère|Sgt\.)\s+/i, '')}
+                  {labelName.replace(/^(Chef)\s+/i, '')}
                 </span>
                 <span
                   className={`text-[10px] w-full text-center truncate leading-tight ${
@@ -503,13 +503,13 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
           })}
         </div>
 
-        {/* Fiche du Terminator sélectionné + composition corps / 2 mains du registre */}
+        {/* Fiche du Ferrailleur sélectionné + composition corps / 2 mains du registre */}
         <div className="p-3 rounded-xl bg-slate-950/90 border border-[var(--border-default)] flex flex-col sm:flex-row items-center gap-3">
           <div className="flex items-center gap-2.5 shrink-0">
             <div className="relative w-24 h-24 sm:w-28 sm:h-28 rounded-xl bg-[radial-gradient(circle_at_center,#1e293b_0%,#05080f_82%)] border border-[var(--border-strong)] flex items-center justify-center overflow-hidden">
               <img
                 src={displayedPreviewSrc}
-                alt={`Aperçu de ${sanitizeTerminatorName(nameInput, activeSlot.name)} équipé de ${displayedMeta.weaponLabel} orienté vers le ${PREVIEW_DIR_LABELS[previewDir]}`}
+                alt={`Aperçu de ${sanitizeSalvagerName(nameInput, activeSlot.name)} équipé de ${displayedMeta.weaponLabel} orienté vers le ${PREVIEW_DIR_LABELS[previewDir]}`}
                 className="w-20 h-20 sm:w-24 sm:h-24 object-contain select-none"
                 style={{
                   transform: `rotate(${PREVIEW_ROTATION_DEG[previewDir]}deg)`,
@@ -535,19 +535,19 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
           <div className="w-full flex-1 min-w-0 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <label
-                htmlFor="paint-terminator-name"
+                htmlFor="paint-salvager-name"
                 className="text-xs font-orbitron font-bold text-[var(--amber-300)] tracking-wide"
               >
-                NOM DU TERMINATOR ({activeSlot.code})
+                NOM DU FERRAILLEUR ({activeSlot.code})
               </label>
               <span className="text-[11px] text-[var(--text-muted)] font-mono sh-tabular">
-                {nameInput.length}/{MAX_TERMINATOR_NAME_LENGTH}
+                {nameInput.length}/{MAX_SALVAGER_NAME_LENGTH}
               </span>
             </div>
             <input
-              id="paint-terminator-name"
+              id="paint-salvager-name"
               type="text"
-              maxLength={MAX_TERMINATOR_NAME_LENGTH}
+              maxLength={MAX_SALVAGER_NAME_LENGTH}
               value={nameInput}
               placeholder={activeSlot.name}
               onChange={(e) => handleNameChange(e.target.value)}
@@ -560,9 +560,9 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
               <span className="text-[var(--text-secondary)] font-semibold">
                 {activeMeta.weaponLabel}
               </span>
-              {activeChapter && (
+              {activeConsortium && (
                 <span className="px-2 py-0.5 rounded bg-slate-800/90 border border-[var(--border-default)] text-[11px] text-[var(--text-secondary)]">
-                  {activeChapter.name}
+                  {activeConsortium.name}
                 </span>
               )}
             </div>
@@ -591,7 +591,7 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
         <section aria-label="Choix du rôle et de l'armement" className="space-y-2">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <h3 className="text-xs font-orbitron font-bold text-[var(--text-secondary)] uppercase tracking-wider">
-              Armement &amp; Rôle de {sanitizeTerminatorName(nameInput, activeSlot.name)}
+              Armement &amp; Rôle de {sanitizeSalvagerName(nameInput, activeSlot.name)}
             </h3>
             <span className="text-[11px] text-[var(--text-muted)]">
               Cliquez sur un rôle verrouillé 🔒 pour consulter ses mécaniques
@@ -621,7 +621,7 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
                   style={{ '--stagger-index': idx } as CSSProperties}
                   className={`sh-stagger-item sh-menu-card h-[64px] p-2 rounded-lg border text-left cursor-pointer flex flex-col justify-between gap-1 ${
                     equipped
-                      ? 'bg-red-950/90 border-[var(--amber-400)] shadow-[var(--shadow-glow-amber)]'
+                      ? 'bg-amber-950/85 border-[var(--amber-400)] shadow-[var(--shadow-glow-amber)]'
                       : inspected
                         ? 'bg-slate-800/95 border-amber-500/70'
                         : unlocked
@@ -656,8 +656,8 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
                         aria-label={`${kitCount(kitStock, id)} dotation(s) en stock`}
                         className={`px-1 py-0.5 rounded border text-[9px] font-bold shrink-0 sh-tabular ${
                           kitCount(kitStock, id) > 0
-                            ? 'bg-emerald-950 border-emerald-500/70 text-emerald-200'
-                            : 'bg-red-950 border-red-500/70 text-red-200'
+                            ? 'bg-cyan-950 border-cyan-500/70 text-cyan-200'
+                            : 'bg-orange-950 border-orange-500/70 text-orange-200'
                         }`}
                       >
                         ×{kitCount(kitStock, id)}
@@ -683,7 +683,7 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
                 </span>
               ) : mandatoryIds.has(displayedMeta.id) ? (
                 <span className="text-[11px] px-2 py-0.5 rounded bg-orange-950 border border-orange-500/70 text-orange-200 font-semibold">
-                  Arme requise par la mission
+                  Arme requise par le contrat
                 </span>
               ) : null}
             </div>
@@ -694,7 +694,7 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
                   🔒 {describeLoadoutUnlockRequirement(displayedLoadoutId, progression, purchasedLoadouts)}
                 </span>
                 <ActionButton variant="valider" size="sm" onClick={openShop}>
-                  🛒 Boutique
+                  🛒 Comptoir
                 </ActionButton>
               </div>
             )}
@@ -711,7 +711,7 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
                 </ul>
               </div>
               <div className="space-y-1">
-                <div className="font-orbitron text-[11px] font-bold text-emerald-300 uppercase tracking-wide">
+                <div className="font-orbitron text-[11px] font-bold text-amber-300 uppercase tracking-wide">
                   ✦ Avantages tactiques
                 </div>
                 <ul className="space-y-1 text-[var(--text-secondary)] leading-snug list-disc pl-4">
@@ -724,16 +724,16 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
           </div>
         </section>
 
-        {/* Option dépliable : Chapitres Space Marine */}
+        {/* Option dépliable : Consortiums de Salvage */}
         <section
-          aria-label="Choix du Chapitre Space Marine (optionnel)"
+          aria-label="Choix de la livrée Consortium (optionnel)"
           className="rounded-xl bg-slate-900/75 border border-[var(--border-default)] overflow-hidden"
         >
           <button
             type="button"
-            aria-expanded={showChapterOptions}
-            aria-controls="squad-chapter-options-panel"
-            onClick={() => setShowChapterOptions((open) => !open)}
+            aria-expanded={showConsortiumOptions}
+            aria-controls="squad-consortium-options-panel"
+            onClick={() => setShowConsortiumOptions((open) => !open)}
             className="w-full min-h-[44px] px-3 py-2 flex items-center justify-between gap-2 text-left bg-slate-900 hover:bg-slate-800/90 cursor-pointer transition"
           >
             <div className="flex items-center gap-2 min-w-0">
@@ -741,40 +741,40 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
                 🎨
               </span>
               <span className="font-orbitron text-xs font-bold text-[var(--amber-300)] tracking-wide">
-                CHAPITRE SPACE MARINE (OPTIONNEL)
+                LIVRÉE CONSORTIUM (OPTIONNEL)
               </span>
               <span className="text-[11px] text-[var(--text-muted)] hidden sm:inline sh-tabular">
-                {activeChapter ? `${activeChapter.name} · ` : ''}
-                {availableChapters.length} Chapitres disponibles
+                {activeConsortium ? `${activeConsortium.name} · ` : ''}
+                {availableConsortiums.length} Consortiums disponibles
               </span>
             </div>
             <span className="text-xs font-bold text-[var(--text-secondary)] shrink-0">
-              {showChapterOptions ? '▾ Masquer' : '▸ Choisir Chapitre'}
+              {showConsortiumOptions ? '▾ Masquer' : '▸ Choisir Livrée'}
             </span>
           </button>
 
-          {showChapterOptions && (
+          {showConsortiumOptions && (
             <div
-              id="squad-chapter-options-panel"
+              id="squad-consortium-options-panel"
               className="p-3 border-t border-[var(--border-subtle)] space-y-3"
             >
               <div
                 className="grid grid-cols-1 sm:grid-cols-2 gap-1.5"
                 role="radiogroup"
-                aria-label="Chapitres Space Marine"
+                aria-label="Consortiums de Salvage"
               >
-                {availableChapters.map((preset) => {
-                  const isCurrent = activeChapter?.id === preset.id;
+                {availableConsortiums.map((preset) => {
+                  const isCurrent = activeConsortium?.id === preset.id;
                   return (
                     <button
                       key={preset.id}
                       type="button"
                       role="radio"
                       aria-checked={isCurrent}
-                      onClick={() => handleApplyChapterToCurrent(preset.palette)}
+                      onClick={() => handleApplyConsortiumToCurrent(preset.palette)}
                       className={`min-h-[46px] px-2.5 py-1.5 rounded-lg border flex items-center justify-between gap-2 text-left cursor-pointer transition ${
                         isCurrent
-                          ? 'bg-red-950/85 border-[var(--amber-400)] shadow-[var(--shadow-glow-amber)]'
+                          ? 'bg-amber-950/85 border-[var(--amber-400)] shadow-[var(--shadow-glow-amber)]'
                           : 'bg-slate-800/85 border-[var(--border-default)] hover:border-[var(--border-strong)]'
                       }`}
                     >
@@ -833,7 +833,7 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
 
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <ActionButton variant="deplacement" size="sm" onClick={handleApplyPaletteToSquad}>
-                  Appliquer ce Chapitre aux 5 Marines
+                  Appliquer cette livrée aux 5 Ferrailleurs
                 </ActionButton>
                 <ActionButton variant="neutre" size="sm" onClick={handleResetCurrentPaint}>
                   Rétablir {activeSlot.code}
@@ -845,7 +845,7 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
 
         <div className="flex justify-end">
           <ActionButton variant="combat" size="sm" onClick={handleResetAll}>
-            Tout réinitialiser (armes, noms &amp; Chapitre)
+            Tout réinitialiser (armes, noms &amp; livrée)
           </ActionButton>
         </div>
       </div>
@@ -862,7 +862,7 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
           onClick={handleApply}
           className="font-orbitron tracking-wider"
         >
-          ✓ APPLIQUER L&apos;ESCOUADE
+          ✓ APPLIQUER L&apos;ÉQUIPE
         </ActionButton>
       </div>
     </div>

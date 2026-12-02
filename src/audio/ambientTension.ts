@@ -2,7 +2,7 @@ export type TensionTier = 'CALM' | 'TENSION' | 'ASSAULT';
 
 export interface AmbientParams {
   tier: TensionTier;
-  /** Intensité normalisée [0..1] proportionnelle au nombre de Genestealers actifs. */
+  /** Intensité normalisée [0..1] proportionnelle au nombre de Sporulés actifs. */
   intensity: number;
   bpm: number;
   filterCutoffHz: number;
@@ -16,18 +16,18 @@ export interface AmbientParams {
 
 /**
  * Calcule les paramètres dynamiques de la boucle dark ambient 8-bit en fonction
- * du nombre de Genestealers visibles sur le plateau et de `prefers-reduced-motion`.
+ * du nombre de Sporulés visibles sur le plateau et de `prefers-reduced-motion`.
  *
  * 3 paliers audibles :
- * - CALM (0 Genestealer) : basse pulsée sourde + nappe dissonante discrète (72 BPM)
- * - TENSION (1–3 Genestealers) : accélération, ouverture du filtre, entrée de l'arpège mineur
- * - ASSAULT (4+ Genestealers) : tempo rapide, filtre ouvert, arpège plein + pulsation percussive 8-bit
+ * - CALM (0 Sporulé) : basse pulsée sourde + nappe dissonante discrète (72 BPM)
+ * - TENSION (1–3 Sporulés) : accélération, ouverture du filtre, entrée de l'arpège mineur
+ * - ASSAULT (4+ Sporulés) : tempo rapide, filtre ouvert, arpège plein + pulsation percussive 8-bit
  */
 export function computeAmbientParams(
-  visibleStealers: number,
+  visibleSpored: number,
   reducedMotion = false,
 ): AmbientParams {
-  const count = Math.max(0, Math.floor(visibleStealers));
+  const count = Math.max(0, Math.floor(visibleSpored));
 
   let tier: TensionTier;
   let intensity: number;
@@ -65,7 +65,7 @@ export function computeAmbientParams(
     pulseActive = false;
   } else {
     tier = 'ASSAULT';
-    const t = Math.min(1, (count - 4) / 4); // sature proprement à 8+ Genestealers
+    const t = Math.min(1, (count - 4) / 4); // sature proprement à 8+ Sporulés
     intensity = Number((0.72 + t * 0.28).toFixed(3));
     bpm = Math.round(108 + t * 16); // 108 -> 124
     filterCutoffHz = Math.round(1550 + t * 750); // 1550 -> 2300 Hz

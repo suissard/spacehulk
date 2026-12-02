@@ -6,11 +6,11 @@ import {
 } from '../game/catalog';
 import type { Direction, LoadoutId } from '../game/types';
 import { hashPalette, isDefaultPalette, type PaintPalette } from '../paint/palette';
-import { recolorTerminatorSvg } from '../paint/svgRecolor';
-import { composeTerminatorSvg } from '../paint/terminatorSvg';
+import { recolorSalvagerSvg } from '../paint/svgRecolor';
+import { composeSalvagerSvg } from '../paint/salvagerSvg';
 import { composeUnitSvg, makeUnitCompositionAngleKeys } from './unitComposer';
 
-export type SpriteKind = 'terminator' | 'genestealer';
+export type SpriteKind = 'salvager' | 'spored';
 
 /** Index d'orientation discret (aligné sur `Direction` : 0=Nord, 1=Est, 2=Sud, 3=Ouest). */
 export type SpriteAngleIndex = Direction;
@@ -20,8 +20,8 @@ export const SPRITE_ANGLE_COUNT = 4;
 /**
  * Taille maximale du cache LRU de variantes de sprites recolorés (`(kind, hashPalette)`).
  * Chaque entrée détient 4 surfaces `OffscreenCanvas` (jusqu'à 256×256 px chacune).
- * Une borne fixe de 12 entrées couvre largement une escouade de 5 Terminators + les
- * essais en cours dans l'Éditeur d'escouade tout en plafonnant la mémoire GPU.
+ * Une borne fixe de 12 entrées couvre largement une équipe de 5 Ferrailleurs + les
+ * essais en cours dans l'Atelier de peinture tout en plafonnant la mémoire GPU.
  */
 export const MAX_SPRITE_VARIANT_CACHE_ENTRIES = 12;
 
@@ -33,8 +33,8 @@ export const MAX_SPRITE_VARIANT_CACHE_ENTRIES = 12;
 export const MAX_COMPOSED_FRAME_CACHE_ENTRIES = 48;
 
 export const SPRITE_FILES: Readonly<Record<SpriteKind, string>> = {
-  terminator: 'sprites/terminator.svg',
-  genestealer: 'sprites/genestealer.svg',
+  salvager: 'sprites/salvager.svg',
+  spored: 'sprites/spored.svg',
 };
 
 export const DEFAULT_SPRITE_RASTER_SIZE = 128;
@@ -78,13 +78,13 @@ export interface SpriteFraming {
 
 /**
  * Emprises mesurées sur les géométries réelles des SVG sources (viewBox 400×400).
- * - terminator.svg : chargeur bolter x=77 → gantelet x=319.6 (w=242.6), évent dorsal y=106.7 → canons y=337.8 (h=231.1).
- * - genestealer.svg : éperons coudes x=67.1 → x=332.9 (w=265.8), carapace y=101 → griffes centrales y=343 (h=242).
+ * - salvager.svg : exosquelette blindé x=77 → pince x=319.6 (w=242.6), propulseur dorsal y=106.7 → canons y=337.8 (h=231.1).
+ * - spored.svg : éperons dorsaux x=67.1 → x=332.9 (w=265.8), chapeau/carapace y=101 → griffes fongiques y=343 (h=242).
  * Normaliser chaque sprite sur sa propre bbox garantit une taille perçue cohérente entre les deux factions.
  */
 export const SPRITE_CONTENT_BOUNDS: Readonly<Record<SpriteKind, SpriteContentBounds>> = {
-  terminator: { viewBoxSize: 400, minX: 77, minY: 106.7, maxX: 319.6, maxY: 337.8 },
-  genestealer: { viewBoxSize: 400, minX: 67.1, minY: 101, maxX: 332.9, maxY: 343 },
+  salvager: { viewBoxSize: 400, minX: 77, minY: 106.7, maxX: 319.6, maxY: 337.8 },
+  spored: { viewBoxSize: 400, minX: 67.1, minY: 101, maxX: 332.9, maxY: 343 },
 };
 
 /**
@@ -92,8 +92,8 @@ export const SPRITE_CONTENT_BOUNDS: Readonly<Record<SpriteKind, SpriteContentBou
  * 0.92 laisse 4 % de marge périphérique dans le cadre pour préserver l'ombre portée
  * (`feDropShadow`) et les lueurs (`power-glow`) sans découpe, tout en maintenant
  * les deux axes visibles dans [80 %, 90 %] de la case (desktop 0.96 × 0.92 = 88,3 %
- * max / 84,1 % Terminator & 80,4 % Genestealer sur l'axe avant/arrière ; mobile
- * 0.97 × 0.92 = 89,2 % max / 85,0 % Terminator & 81,2 % Genestealer).
+ * max / 84,1 % Ferrailleur & 80,4 % Sporulé sur l'axe avant/arrière ; mobile
+ * 0.97 × 0.92 = 89,2 % max / 85,0 % Ferrailleur & 81,2 % Sporulé).
  */
 export const SPRITE_SILHOUETTE_FRAME_FILL = 0.92;
 
@@ -168,12 +168,12 @@ export function makeSpriteVariantKey(kind: SpriteKind, paletteHash: string): str
   return `${kind}:${paletteHash}`;
 }
 
-/** Construit la clé de cache dédiée à un équipement et une palette de Chapitre donnés. */
-export function makeTerminatorLoadoutVariantKey(
+/** Construit la clé de cache dédiée à un équipement et une palette de Consortium donnés. */
+export function makeSalvagerLoadoutVariantKey(
   loadoutId: LoadoutId,
   palette: PaintPalette,
 ): string {
-  return makeSpriteVariantKey('terminator', `${loadoutId}:${hashPalette(palette)}`);
+  return makeSpriteVariantKey('salvager', `${loadoutId}:${hashPalette(palette)}`);
 }
 
 /**
@@ -249,7 +249,7 @@ export class SpriteVariantLruCache<T> {
 
 /**
  * Construit l'URL d'un asset statique en respectant `import.meta.env.BASE_URL`
- * (`/spacehulk/` en production derrière le funnel, `/` en dev).
+ * (`/terra-nullius/` en production derrière le funnel, `/` en dev).
  */
 export function buildSpriteUrl(
   relativePath: string,
@@ -406,7 +406,7 @@ export function hasVisibleRasterPixels(surface: RasterizedSpriteFrame): boolean 
 export function rasterizeSpriteAngles(
   source: CanvasImageSource,
   rasterSize: number,
-  bounds: SpriteContentBounds = SPRITE_CONTENT_BOUNDS.terminator,
+  bounds: SpriteContentBounds = SPRITE_CONTENT_BOUNDS.salvager,
 ): (RasterizedSpriteFrame | null)[] | null {
   const frames: (RasterizedSpriteFrame | null)[] = new Array(SPRITE_ANGLE_COUNT).fill(null);
   const framing = computeSpriteFraming(bounds);
@@ -459,8 +459,8 @@ interface InternalComposedEntry {
 }
 
 const entries: Record<SpriteKind, InternalSpriteEntry> = {
-  terminator: createEmptyEntry(),
-  genestealer: createEmptyEntry(),
+  salvager: createEmptyEntry(),
+  spored: createEmptyEntry(),
 };
 
 const variantCache = new SpriteVariantLruCache<InternalVariantEntry>(
@@ -486,8 +486,8 @@ const composedUnitSources = new SpriteVariantLruCache<InternalComposedEntry>(
 );
 
 let desiredRasterSize = DEFAULT_SPRITE_RASTER_SIZE;
-let terminatorSvgSourceCache: string | null = null;
-let terminatorSvgSourcePromise: Promise<string | null> | null = null;
+let salvagerSvgSourceCache: string | null = null;
+let salvagerSvgSourcePromise: Promise<string | null> | null = null;
 const spriteListeners = new Set<() => void>();
 
 function notifySpriteListeners(): void {
@@ -508,41 +508,41 @@ export function subscribeUnitSprites(listener: () => void): () => void {
 }
 
 /**
- * Charge le texte source de `sprites/terminator.svg` **une seule fois** et le garde
+ * Charge le texte source de `sprites/salvager.svg` **une seule fois** et le garde
  * en mémoire pour générer les variantes recolorées sans requêtes réseau répétées.
  * Retourne `null` sans lever d'exception si `fetch` est indisponible ou échoue.
  */
-export function loadTerminatorSvgSource(): Promise<string | null> {
-  if (terminatorSvgSourceCache !== null) {
-    return Promise.resolve(terminatorSvgSourceCache);
+export function loadSalvagerSvgSource(): Promise<string | null> {
+  if (salvagerSvgSourceCache !== null) {
+    return Promise.resolve(salvagerSvgSourceCache);
   }
-  if (terminatorSvgSourcePromise) {
-    return terminatorSvgSourcePromise;
+  if (salvagerSvgSourcePromise) {
+    return salvagerSvgSourcePromise;
   }
   if (typeof fetch !== 'function') {
     return Promise.resolve(null);
   }
 
-  const url = buildSpriteUrl(SPRITE_FILES.terminator);
-  terminatorSvgSourcePromise = fetch(url)
+  const url = buildSpriteUrl(SPRITE_FILES.salvager);
+  salvagerSvgSourcePromise = fetch(url)
     .then((res) => {
       if (!res.ok) return null;
       return res.text();
     })
     .then((text) => {
       if (text && text.includes('<svg')) {
-        terminatorSvgSourceCache = text;
+        salvagerSvgSourceCache = text;
         return text;
       }
       return null;
     })
     .catch(() => null);
 
-  return terminatorSvgSourcePromise;
+  return salvagerSvgSourcePromise;
 }
 
-export function getCachedTerminatorSvgSource(): string | null {
-  return terminatorSvgSourceCache;
+export function getCachedSalvagerSvgSource(): string | null {
+  return salvagerSvgSourceCache;
 }
 
 function rasterizeLoadedEntry(kind: SpriteKind, rasterSize: number): void {
@@ -615,11 +615,11 @@ function rasterizeComposedEntry(entry: InternalComposedEntry, rasterSize: number
 }
 
 /**
- * Précharge et pré-rasterise une variante recolorée du Terminator via
+ * Précharge et pré-rasterise une variante recolorée du Ferrailleur via
  * `Blob` + `URL.createObjectURL`, puis libère immédiatement l'objectURL après rastérisation.
  * Si le fetch ou le chargement échoue, le jeu conserve le sprite par défaut / repli procédural.
  */
-export function preloadTerminatorVariant(
+export function preloadSalvagerVariant(
   palette: PaintPalette,
   tileSize?: number,
   devicePixelRatio = 1,
@@ -627,7 +627,7 @@ export function preloadTerminatorVariant(
   if (isDefaultPalette(palette)) return null;
 
   const paletteHash = hashPalette(palette);
-  const key = makeSpriteVariantKey('terminator', paletteHash);
+  const key = makeSpriteVariantKey('salvager', paletteHash);
 
   if (tileSize !== undefined) {
     desiredRasterSize = computeRasterSize(tileSize, devicePixelRatio);
@@ -656,7 +656,7 @@ export function preloadTerminatorVariant(
   }
 
   const entry: InternalVariantEntry = {
-    kind: 'terminator',
+    kind: 'salvager',
     palette: { ...palette },
     status: 'loading',
     image: null,
@@ -665,7 +665,7 @@ export function preloadTerminatorVariant(
   };
   variantCache.set(key, entry);
 
-  void loadTerminatorSvgSource().then((svgSource) => {
+  void loadSalvagerSvgSource().then((svgSource) => {
     // Si l'entrée a été évincée entre-temps, ne pas gaspiller de travail
     if (variantCache.peek(key) !== entry) return;
     if (!svgSource) {
@@ -675,7 +675,7 @@ export function preloadTerminatorVariant(
 
     let objectUrl: string | null = null;
     try {
-      const recoloredSvg = recolorTerminatorSvg(svgSource, entry.palette);
+      const recoloredSvg = recolorSalvagerSvg(svgSource, entry.palette);
       const blob = new Blob([recoloredSvg], { type: 'image/svg+xml;charset=utf-8' });
       objectUrl = URL.createObjectURL(blob);
     } catch {
@@ -715,7 +715,7 @@ export function preloadTerminatorVariant(
   return key;
 }
 
-export function preloadTerminatorVariants(
+export function preloadSalvagerVariants(
   palettes: readonly PaintPalette[],
   tileSize?: number,
   devicePixelRatio = 1,
@@ -724,21 +724,21 @@ export function preloadTerminatorVariants(
     desiredRasterSize = computeRasterSize(tileSize, devicePixelRatio);
   }
   for (const palette of palettes) {
-    preloadTerminatorVariant(palette);
+    preloadSalvagerVariant(palette);
   }
 }
 
 /**
- * Précharge et pré-rasterise un sprite Terminator assemblé pour un couple
+ * Précharge et pré-rasterise un sprite Ferrailleur assemblé pour un couple
  * `(loadoutId, palette)` à partir des SVG découpés, sans requête réseau.
  */
-export function preloadTerminatorLoadoutVariant(
+export function preloadSalvagerLoadoutVariant(
   loadoutId: LoadoutId,
   palette: PaintPalette,
   tileSize?: number,
   devicePixelRatio = 1,
 ): string {
-  const key = makeTerminatorLoadoutVariantKey(loadoutId, palette);
+  const key = makeSalvagerLoadoutVariantKey(loadoutId, palette);
 
   if (tileSize !== undefined) {
     desiredRasterSize = computeRasterSize(tileSize, devicePixelRatio);
@@ -767,7 +767,7 @@ export function preloadTerminatorLoadoutVariant(
   }
 
   const entry: InternalVariantEntry = {
-    kind: 'terminator',
+    kind: 'salvager',
     palette: { ...palette },
     status: 'loading',
     image: null,
@@ -778,7 +778,7 @@ export function preloadTerminatorLoadoutVariant(
 
   let objectUrl: string | null = null;
   try {
-    const composedSvg = composeTerminatorSvg(loadoutId, entry.palette);
+    const composedSvg = composeSalvagerSvg(loadoutId, entry.palette);
     const blob = new Blob([composedSvg], { type: 'image/svg+xml;charset=utf-8' });
     objectUrl = URL.createObjectURL(blob);
   } catch {
@@ -816,7 +816,7 @@ export function preloadTerminatorLoadoutVariant(
   return key;
 }
 
-export function preloadSquadTerminatorVariants(
+export function preloadSquadSalvagerVariants(
   items: ReadonlyArray<{ loadout: LoadoutId; palette: PaintPalette }>,
   tileSize?: number,
   devicePixelRatio = 1,
@@ -825,13 +825,13 @@ export function preloadSquadTerminatorVariants(
     desiredRasterSize = computeRasterSize(tileSize, devicePixelRatio);
   }
   // Pipeline unique (variantCache) dédupliqué par clé (loadout, palette) — supprime la
-  // double rastérisation vers composedFrameCache jamais lue par drawTerminator (M4).
+  // double rastérisation vers composedFrameCache jamais lue par drawSalvager (M4).
   const seen = new Set<string>();
   for (const item of items) {
-    const key = makeTerminatorLoadoutVariantKey(item.loadout, item.palette);
+    const key = makeSalvagerLoadoutVariantKey(item.loadout, item.palette);
     if (seen.has(key)) continue;
     seen.add(key);
-    preloadTerminatorLoadoutVariant(item.loadout, item.palette);
+    preloadSalvagerLoadoutVariant(item.loadout, item.palette);
   }
 }
 
@@ -942,7 +942,7 @@ export function preloadUnitSprites(tileSize?: number, devicePixelRatio = 1): voi
     desiredRasterSize = computeRasterSize(tileSize, devicePixelRatio);
   }
 
-  const kinds: SpriteKind[] = ['terminator', 'genestealer'];
+  const kinds: SpriteKind[] = ['salvager', 'spored'];
   for (const kind of kinds) {
     const entry = entries[kind];
 
@@ -986,8 +986,8 @@ export function preloadUnitSprites(tileSize?: number, devicePixelRatio = 1): voi
     }
   }
 
-  // Précharger également les compositions ennemies (ex. Genestealer Alpha)
-  preloadUnitComposition(UNIT_PRESETS.broodlord, null);
+  // Précharger également les compositions ennemies (ex. Mycète-Mère)
+  preloadUnitComposition(UNIT_PRESETS.mycelium_mother, null);
   for (const composed of composedUnitSources.values()) {
     if (composed.status === 'ready' && composed.image && composed.rasterSize !== desiredRasterSize) {
       rasterizeComposedEntry(composed, desiredRasterSize);

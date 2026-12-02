@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DIR_DX, DIR_DY, dirToAngle } from '../../game/board';
-import type { Direction, Marine } from '../../game/types';
-import { drawGenestealer, drawTerminator } from '../drawUnits';
+import type { Direction, Salvager } from '../../game/types';
+import { drawSalvager, drawSpored } from '../drawUnits';
 import {
   angleIndexToSvgRotationRad,
   buildSpriteUrl,
@@ -19,8 +19,8 @@ import {
   MOBILE_SPRITE_TILE_SCALE,
   normalizeAngleDelta,
   orientationToAngleIndex,
-  preloadSquadTerminatorVariants,
-  preloadTerminatorLoadoutVariant,
+  preloadSquadSalvagerVariants,
+  preloadSalvagerLoadoutVariant,
   preloadUnitComposition,
   rasterizeSpriteAngles,
   SPRITE_ANGLE_COUNT,
@@ -59,14 +59,14 @@ function makeMockCtx() {
   };
 }
 
-function makeMarine(overrides: Partial<Marine> = {}): Marine {
+function makeSalvager(overrides: Partial<Salvager> = {}): Salvager {
   return {
     id: 'm1',
     code: 'L',
-    name: 'Sgt. Lorenzo',
-    role: 'SERGEANT',
-    weapon: 'Storm Bolter',
-    isFlamer: false,
+    name: 'Chef Lask',
+    role: 'FOREMAN',
+    weapon: 'Rivetier Lourd',
+    isTorch: false,
     meleeBonus: 1,
     x: 2,
     y: 3,
@@ -76,7 +76,7 @@ function makeMarine(overrides: Partial<Marine> = {}): Marine {
     overwatch: false,
     jammed: false,
     guard: false,
-    hasCat: false,
+    hasBlackBox: false,
     ammo: 0,
     sustainedTarget: null,
     ...overrides,
@@ -138,12 +138,12 @@ describe('sprite orientation mapping and URL resolution', () => {
   });
 
   it('builds sprite URLs from BASE_URL without hardcoding /sprites/', () => {
-    expect(buildSpriteUrl('sprites/terminator.svg', '/spacehulk/')).toBe(
-      '/spacehulk/sprites/terminator.svg',
+    expect(buildSpriteUrl('sprites/salvager.svg', '/terra-nullius/')).toBe(
+      '/terra-nullius/sprites/salvager.svg',
     );
-    expect(buildSpriteUrl('sprites/genestealer.svg', '/')).toBe('/sprites/genestealer.svg');
-    expect(buildSpriteUrl('/sprites/terminator.svg', '/spacehulk')).toBe(
-      '/spacehulk/sprites/terminator.svg',
+    expect(buildSpriteUrl('sprites/spored.svg', '/')).toBe('/sprites/spored.svg');
+    expect(buildSpriteUrl('/sprites/salvager.svg', '/terra-nullius')).toBe(
+      '/terra-nullius/sprites/salvager.svg',
     );
   });
 });
@@ -192,22 +192,22 @@ describe('sprite tile scaling, centering and raster resolution', () => {
     expect(computeRasterSize(0, 1)).toBe(DEFAULT_SPRITE_RASTER_SIZE);
   });
 
-  it('frames terminator and genestealer from real SVG bboxes to fill 75-90% of tile consistently', () => {
-    const termBounds = SPRITE_CONTENT_BOUNDS.terminator;
-    const stealerBounds = SPRITE_CONTENT_BOUNDS.genestealer;
-    const termFraming = computeSpriteFraming(termBounds);
-    const stealerFraming = computeSpriteFraming(stealerBounds);
+  it('frames salvager and spored from real SVG bboxes to fill 75-90% of tile consistently', () => {
+    const salvagerBounds = SPRITE_CONTENT_BOUNDS.salvager;
+    const sporedBounds = SPRITE_CONTENT_BOUNDS.spored;
+    const salvagerFraming = computeSpriteFraming(salvagerBounds);
+    const sporedFraming = computeSpriteFraming(sporedBounds);
 
     // Les deux factions atteignent la même emprise normalisée dans le cadre raster
-    expect(Math.max(termFraming.silhouetteWidthRatio, termFraming.silhouetteHeightRatio)).toBeCloseTo(
-      SPRITE_SILHOUETTE_FRAME_FILL,
-    );
     expect(
-      Math.max(stealerFraming.silhouetteWidthRatio, stealerFraming.silhouetteHeightRatio),
+      Math.max(salvagerFraming.silhouetteWidthRatio, salvagerFraming.silhouetteHeightRatio),
+    ).toBeCloseTo(SPRITE_SILHOUETTE_FRAME_FILL);
+    expect(
+      Math.max(sporedFraming.silhouetteWidthRatio, sporedFraming.silhouetteHeightRatio),
     ).toBeCloseTo(SPRITE_SILHOUETTE_FRAME_FILL);
 
     // Occupation réelle de la case : entre 75 % et 90 % (desktop & mobile) sans débordement
-    for (const framing of [termFraming, stealerFraming]) {
+    for (const framing of [salvagerFraming, sporedFraming]) {
       const desktopW = framing.silhouetteWidthRatio * SPRITE_TILE_SCALE;
       const desktopH = framing.silhouetteHeightRatio * SPRITE_TILE_SCALE;
       const mobileMax =
@@ -225,8 +225,8 @@ describe('sprite tile scaling, centering and raster resolution', () => {
     // Le centre géométrique de chaque bbox atterrit exactement sur le pivot (0, 0) de rotation
     const rasterSize = 128;
     for (const [bounds, framing] of [
-      [termBounds, termFraming],
-      [stealerBounds, stealerFraming],
+      [salvagerBounds, salvagerFraming],
+      [sporedBounds, sporedFraming],
     ] as const) {
       const drawDim = rasterSize * framing.fitScale;
       const drawX = -drawDim / 2 + drawDim * framing.offsetXRatio;
@@ -264,16 +264,16 @@ describe('sprite tile scaling, centering and raster resolution', () => {
 
   it('keeps visible silhouette width in [0.80, 0.92] of tile across orientations and tile sizes (16, 32, 70px) for both factions', () => {
     const tileSizes = [16, 32, 70] as const;
-    const termFraming = computeSpriteFraming(SPRITE_CONTENT_BOUNDS.terminator);
-    const stealerFraming = computeSpriteFraming(SPRITE_CONTENT_BOUNDS.genestealer);
+    const salvagerFraming = computeSpriteFraming(SPRITE_CONTENT_BOUNDS.salvager);
+    const sporedFraming = computeSpriteFraming(SPRITE_CONTENT_BOUNDS.spored);
 
     for (const tileSize of tileSizes) {
       const rect = computeSpriteDrawRect(0, 0, tileSize);
       const rectTileRatio = rect.size / tileSize;
 
       // En orientation Nord/Sud (dir 0/2), la largeur horizontale correspond à silhouetteWidthRatio.
-      // En orientation Est/Ouest (dir 1/3, ex. déploiement Mission I), elle correspond à silhouetteHeightRatio.
-      for (const framing of [termFraming, stealerFraming]) {
+      // En orientation Est/Ouest (dir 1/3, ex. déploiement Contrat I), elle correspond à silhouetteHeightRatio.
+      for (const framing of [salvagerFraming, sporedFraming]) {
         const widthRatioNS = framing.silhouetteWidthRatio * rectTileRatio;
         const widthRatioEW = framing.silhouetteHeightRatio * rectTileRatio;
 
@@ -283,14 +283,14 @@ describe('sprite tile scaling, centering and raster resolution', () => {
         expect(widthRatioEW).toBeLessThanOrEqual(0.92);
       }
 
-      // Taille perçue cohérente entre Terminator et Genestealer
-      expect(termFraming.silhouetteWidthRatio * rectTileRatio).toBeCloseTo(
-        stealerFraming.silhouetteWidthRatio * rectTileRatio,
+      // Taille perçue cohérente entre Ferrailleur et Sporulé
+      expect(salvagerFraming.silhouetteWidthRatio * rectTileRatio).toBeCloseTo(
+        sporedFraming.silhouetteWidthRatio * rectTileRatio,
         6,
       );
       expect(
         Math.abs(
-          (termFraming.silhouetteHeightRatio - stealerFraming.silhouetteHeightRatio) * rectTileRatio,
+          (salvagerFraming.silhouetteHeightRatio - sporedFraming.silhouetteHeightRatio) * rectTileRatio,
         ),
       ).toBeLessThan(0.05);
 
@@ -307,9 +307,9 @@ describe('procedural fallback when sprites are not loaded vs sprite rendering', 
     getStatus: () => 'loading',
   };
 
-  it('uses the procedural Genestealer drawing when sprite is not yet loaded', () => {
+  it('uses the procedural Spored drawing when sprite is not yet loaded', () => {
     const ctx = makeMockCtx();
-    drawGenestealer(ctx as unknown as CanvasRenderingContext2D, 2, 4, 32, 2, unloadedSprites);
+    drawSpored(ctx as unknown as CanvasRenderingContext2D, 2, 4, 32, 2, unloadedSprites);
 
     expect(ctx.drawImage).not.toHaveBeenCalled();
     expect(ctx.arc).toHaveBeenCalledTimes(1);
@@ -319,15 +319,15 @@ describe('procedural fallback when sprites are not loaded vs sprite rendering', 
     expect(ctx.lineTo).toHaveBeenCalledTimes(2);
   });
 
-  it('uses the procedural Terminator drawing when sprite is not loaded and keeps overlays', () => {
+  it('uses the procedural Salvager drawing when sprite is not loaded and keeps overlays', () => {
     const ctx = makeMockCtx();
-    const marine = makeMarine({ overwatch: true, dir: 1 });
-    drawTerminator(
+    const salvager = makeSalvager({ overwatch: true, dir: 1 });
+    drawSalvager(
       ctx as unknown as CanvasRenderingContext2D,
-      marine,
-      marine.x,
-      marine.y,
-      dirToAngle(marine.dir),
+      salvager,
+      salvager.x,
+      salvager.y,
+      dirToAngle(salvager.dir),
       36,
       true,
       true,
@@ -344,15 +344,15 @@ describe('procedural fallback when sprites are not loaded vs sprite rendering', 
     expect(ctx.fillText).toHaveBeenCalledWith('A', expect.any(Number), expect.any(Number));
   });
 
-  it('draws Genestealer from the pre-rasterized sprite cache when ready', () => {
+  it('draws Spored from the pre-rasterized sprite cache when ready', () => {
     const mockFrame = { width: 128, height: 128 } as unknown as RasterizedSpriteFrame;
     const getFrame = vi.fn(() => mockFrame);
     const readySprites: UnitSpriteStore = { getFrame, getStatus: () => 'ready' };
 
     const ctx = makeMockCtx();
-    drawGenestealer(ctx as unknown as CanvasRenderingContext2D, 3, 2, 40, 3, readySprites);
+    drawSpored(ctx as unknown as CanvasRenderingContext2D, 3, 2, 40, 3, readySprites);
 
-    expect(getFrame).toHaveBeenCalledWith('genestealer', 3);
+    expect(getFrame).toHaveBeenCalledWith('spored', 3);
     const expected = computeSpriteDrawRect(3, 2, 40);
     expect(ctx.drawImage).toHaveBeenCalledTimes(1);
     expect(ctx.drawImage).toHaveBeenCalledWith(
@@ -365,20 +365,20 @@ describe('procedural fallback when sprites are not loaded vs sprite rendering', 
     expect(ctx.arc).not.toHaveBeenCalled();
   });
 
-  it('draws Terminator from the sprite cache while preserving overlays and residual rotation', () => {
+  it('draws Salvager from the sprite cache while preserving overlays and residual rotation', () => {
     const mockFrame = { width: 128, height: 128 } as unknown as RasterizedSpriteFrame;
     const getFrame = vi.fn(() => mockFrame);
     const readySprites: UnitSpriteStore = { getFrame, getStatus: () => 'ready' };
 
     const ctx = makeMockCtx();
-    const marine = makeMarine({ dir: 1, overwatch: true });
+    const salvager = makeSalvager({ dir: 1, overwatch: true });
     // Angle aligné avec la direction : aucune rotation résiduelle nécessaire
-    drawTerminator(
+    drawSalvager(
       ctx as unknown as CanvasRenderingContext2D,
-      marine,
-      marine.x,
-      marine.y,
-      dirToAngle(marine.dir),
+      salvager,
+      salvager.x,
+      salvager.y,
+      dirToAngle(salvager.dir),
       40,
       true,
       false,
@@ -387,8 +387,8 @@ describe('procedural fallback when sprites are not loaded vs sprite rendering', 
       readySprites,
     );
 
-    const expected = computeSpriteDrawRect(marine.x, marine.y, 40);
-    expect(getFrame).toHaveBeenCalledWith('terminator', 1);
+    const expected = computeSpriteDrawRect(salvager.x, salvager.y, 40);
+    expect(getFrame).toHaveBeenCalledWith('salvager', 1);
     expect(ctx.drawImage).toHaveBeenCalledWith(
       mockFrame,
       -expected.size / 2,
@@ -403,12 +403,12 @@ describe('procedural fallback when sprites are not loaded vs sprite rendering', 
 
     // En cours de rotation animée : applique uniquement la rotation résiduelle
     const ctxTurning = makeMockCtx();
-    drawTerminator(
+    drawSalvager(
       ctxTurning as unknown as CanvasRenderingContext2D,
-      marine,
-      marine.x,
-      marine.y,
-      dirToAngle(marine.dir) - Math.PI / 4,
+      salvager,
+      salvager.x,
+      salvager.y,
+      dirToAngle(salvager.dir) - Math.PI / 4,
       40,
       false,
       false,
@@ -420,21 +420,21 @@ describe('procedural fallback when sprites are not loaded vs sprite rendering', 
     expect(ctxTurning.rotate.mock.calls[0][0]).toBeCloseTo(-Math.PI / 4);
   });
 
-  it('passes custom variantKey to UnitSpriteStore when drawing a painted Terminator', () => {
+  it('passes custom variantKey to UnitSpriteStore when drawing a painted Salvager', () => {
     const mockFrame = { width: 128, height: 128 } as unknown as RasterizedSpriteFrame;
     const getFrame = vi.fn(() => mockFrame);
     const readySprites: UnitSpriteStore = { getFrame, getStatus: () => 'ready' };
 
     const ctx = makeMockCtx();
-    const marine = makeMarine({ dir: 2 });
-    const variantKey = makeSpriteVariantKey('terminator', 'deadbeef');
+    const salvager = makeSalvager({ dir: 2 });
+    const variantKey = makeSpriteVariantKey('salvager', 'deadbeef');
 
-    drawTerminator(
+    drawSalvager(
       ctx as unknown as CanvasRenderingContext2D,
-      marine,
-      marine.x,
-      marine.y,
-      dirToAngle(marine.dir),
+      salvager,
+      salvager.x,
+      salvager.y,
+      dirToAngle(salvager.dir),
       40,
       false,
       false,
@@ -444,7 +444,7 @@ describe('procedural fallback when sprites are not loaded vs sprite rendering', 
       variantKey,
     );
 
-    expect(getFrame).toHaveBeenCalledWith('terminator', 2, variantKey);
+    expect(getFrame).toHaveBeenCalledWith('salvager', 2, variantKey);
     expect(ctx.drawImage).toHaveBeenCalledTimes(1);
   });
 });
@@ -459,10 +459,10 @@ describe('bounded LRU sprite variant cache', () => {
       evicted.push(key);
     });
 
-    const k1 = makeSpriteVariantKey('terminator', 'pal1');
-    const k2 = makeSpriteVariantKey('terminator', 'pal2');
-    const k3 = makeSpriteVariantKey('terminator', 'pal3');
-    const k4 = makeSpriteVariantKey('terminator', 'pal4');
+    const k1 = makeSpriteVariantKey('salvager', 'pal1');
+    const k2 = makeSpriteVariantKey('salvager', 'pal2');
+    const k3 = makeSpriteVariantKey('salvager', 'pal3');
+    const k4 = makeSpriteVariantKey('salvager', 'pal4');
 
     cache.set(k1, 1);
     cache.set(k2, 2);
@@ -490,15 +490,15 @@ describe('bounded LRU sprite variant cache', () => {
 
     const total = MAX_SPRITE_VARIANT_CACHE_ENTRIES + 4;
     for (let i = 0; i < total; i++) {
-      cache.set(makeSpriteVariantKey('terminator', `hash_${i}`), `val_${i}`);
+      cache.set(makeSpriteVariantKey('salvager', `hash_${i}`), `val_${i}`);
     }
 
     expect(cache.size).toBe(MAX_SPRITE_VARIANT_CACHE_ENTRIES);
     expect(evicted).toHaveLength(4);
-    expect(evicted[0]).toBe(makeSpriteVariantKey('terminator', 'hash_0'));
-    expect(evicted[3]).toBe(makeSpriteVariantKey('terminator', 'hash_3'));
-    expect(cache.has(makeSpriteVariantKey('terminator', 'hash_0'))).toBe(false);
-    expect(cache.has(makeSpriteVariantKey('terminator', `hash_${total - 1}`))).toBe(true);
+    expect(evicted[0]).toBe(makeSpriteVariantKey('salvager', 'hash_0'));
+    expect(evicted[3]).toBe(makeSpriteVariantKey('salvager', 'hash_3'));
+    expect(cache.has(makeSpriteVariantKey('salvager', 'hash_0'))).toBe(false);
+    expect(cache.has(makeSpriteVariantKey('salvager', `hash_${total - 1}`))).toBe(true);
   });
 });
 
@@ -539,7 +539,7 @@ describe('rasterization non-empty guard and null fallback on image failure', () 
       const emptyCanvas = new OffscreenCanvas(16, 16) as unknown as RasterizedSpriteFrame;
       expect(hasVisibleRasterPixels(emptyCanvas)).toBe(false);
       expect(
-        rasterizeSpriteAngles({} as CanvasImageSource, 16, SPRITE_CONTENT_BOUNDS.terminator),
+        rasterizeSpriteAngles({} as CanvasImageSource, 16, SPRITE_CONTENT_BOUNDS.salvager),
       ).toBeNull();
 
       // 2. Canvas avec pixels non transparents -> hasVisibleRasterPixels=true et 4 frames retournées
@@ -550,7 +550,7 @@ describe('rasterization non-empty guard and null fallback on image failure', () 
       const frames = rasterizeSpriteAngles(
         {} as CanvasImageSource,
         16,
-        SPRITE_CONTENT_BOUNDS.terminator,
+        SPRITE_CONTENT_BOUNDS.salvager,
       );
       expect(frames).not.toBeNull();
       expect(frames).toHaveLength(SPRITE_ANGLE_COUNT);
@@ -580,7 +580,7 @@ describe('rasterization non-empty guard and null fallback on image failure', () 
       URL.createObjectURL = vi.fn(() => 'blob:mock-failed-svg');
       URL.revokeObjectURL = vi.fn();
 
-      const variantKey = preloadTerminatorLoadoutVariant('STORM_BOLTER', {
+      const variantKey = preloadSalvagerLoadoutVariant('HEAVY_RIVETER', {
         tronc: '#112233',
         casque: '#112233',
         epauliereDroite: '#112233',
@@ -601,13 +601,13 @@ describe('rasterization non-empty guard and null fallback on image failure', () 
         ornements: '#112233',
         contours: '#112233',
       });
-      expect(getUnitSpriteFrame('terminator', 1, variantKey)).toBeNull();
+      expect(getUnitSpriteFrame('salvager', 1, variantKey)).toBeNull();
 
       const angleKeys = preloadUnitComposition(
         {
-          bodyId: 'terminator_indomitus',
+          bodyId: 'exo_rig_heavy',
           roleId: 'TEST_FAIL',
-          equipment: { right: 'storm_bolter', left: 'power_fist' },
+          equipment: { right: 'heavy_riveter', left: 'hydraulic_claw' },
         },
         null,
       );
@@ -669,13 +669,13 @@ describe('rasterization non-empty guard and null fallback on image failure', () 
       URL.createObjectURL = vi.fn(() => 'blob:mock-m4');
       URL.revokeObjectURL = vi.fn();
 
-      // 3 Marines dont 2 partagent exactement (STORM_BOLTER + paletteA) :
+      // 3 Ferrailleurs dont 2 partagent exactement (HEAVY_RIVETER + paletteA) :
       // seulement 2 créations d'Image (jamais 6 via le double pipeline composedFrameCache)
-      preloadSquadTerminatorVariants(
+      preloadSquadSalvagerVariants(
         [
-          { loadout: 'STORM_BOLTER', palette: paletteA },
-          { loadout: 'STORM_BOLTER', palette: paletteA },
-          { loadout: 'HEAVY_FLAMER', palette: paletteA },
+          { loadout: 'HEAVY_RIVETER', palette: paletteA },
+          { loadout: 'HEAVY_RIVETER', palette: paletteA },
+          { loadout: 'TORCH_PURGER', palette: paletteA },
         ],
         32,
         2,

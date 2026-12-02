@@ -1,3 +1,5 @@
+import type { ShotFxSpec } from './shotFx';
+
 export type Direction = 0 | 1 | 2 | 3; // 0=Nord, 1=Est, 2=Sud, 3=Ouest
 
 export type TileType = 0 | 1 | 3 | 4 | 5;
@@ -13,7 +15,7 @@ export interface Door {
   x2: number;
   y2: number;
   open: boolean;
-  /** Porte détruite au corps-à-corps : ouverte définitivement, ne peut plus être fermée. */
+  /** Sas cisaillé au corps-à-corps : ouvert définitivement, ne peut plus être refermé. */
   destroyed?: boolean;
   /**
    * Sas de 2 cases : clé (`getEdgeKey`) de l'arête jumelle. Les deux battants changent
@@ -22,60 +24,88 @@ export interface Door {
   pair?: string;
 }
 
-export type MarineRole =
-  | 'SERGEANT'
-  | 'FLAMER'
-  | 'MARINE'
-  | 'ASSAULT_CANNON'
-  | 'CLAWS'
-  | 'HAMMER'
-  | 'LIBRARIAN';
+export type SalvagerRole =
+  | 'FOREMAN'
+  | 'TORCH'
+  | 'SALVAGER'
+  | 'AUTOCANNON'
+  | 'SHEARS'
+  | 'RAM'
+  | 'CEM_OP';
 
-/** Arme de tir d'un Terminator (null : aucune, ex. Griffes Éclair). */
-export type RangedWeapon = 'STORM_BOLTER' | 'ASSAULT_CANNON' | 'HEAVY_FLAMER' | null;
+/** Identifiant d'arme de tir (profils et règles dans `weapons.ts`). */
+export type RangedWeaponId =
+  | 'HEAVY_RIVETER'
+  | 'ROTARY_AUTOCANNON'
+  | 'TORCH_PURGER'
+  | 'ARC_PROJECTOR'
+  | 'COHERENT_BEAM'
+  | 'PULSE_CARBINE'
+  | 'HELIO_PLASMA'
+  | 'MAG_RAIL'
+  | 'CRYO_FLECHETTE'
+  | 'SONIC_CANNON'
+  | 'GRAVITY_LANCE'
+  | 'SWARM_MISSILES'
+  | 'THERMAL_LANCE';
 
-/** Arme de corps-à-corps d'un Terminator. */
+/** Arme de tir d'un Ferrailleur (null : aucune). Règles détaillées dans `weapons.ts`. */
+export type RangedWeapon = RangedWeaponId | null;
+
+/** Arme de corps-à-corps d'un Ferrailleur. */
 export type MeleeWeapon =
-  | 'POWER_FIST'
-  | 'POWER_SWORD'
-  | 'CHAINFIST'
-  | 'LIGHTNING_CLAWS'
-  | 'THUNDER_HAMMER'
-  | 'FORCE_AXE';
+  | 'HYDRAULIC_CLAW'
+  | 'PLASMA_CUTTER'
+  | 'BREACH_SAW'
+  | 'DUAL_SHEARS'
+  | 'PNEUMATIC_RAM'
+  | 'CEM_PIKE';
 
-/** Équipement complet d'un emplacement d'escouade (voir `LOADOUTS` dans missions.ts). */
+/** Équipement complet d'un emplacement d'équipe (voir `LOADOUTS` dans missions.ts). */
 export type LoadoutId =
-  | 'SERGEANT_SWORD'
-  | 'HEAVY_FLAMER'
-  | 'ASSAULT_CANNON'
-  | 'STORM_BOLTER'
-  | 'CHAINFIST'
-  | 'LIGHTNING_CLAWS'
-  | 'THUNDER_HAMMER'
-  | 'LIBRARIAN';
+  | 'FOREMAN_CUTTER'
+  | 'TORCH_PURGER'
+  | 'ROTARY_AUTOCANNON'
+  | 'HEAVY_RIVETER'
+  | 'BREACH_SAW'
+  | 'DUAL_SHEARS'
+  | 'RAM_SHIELD'
+  | 'CEM_OPERATOR'
+  | 'ARC_PROJECTOR'
+  | 'COHERENT_BEAM'
+  | 'PULSE_CARBINE'
+  | 'HELIO_PLASMA'
+  | 'MAG_RAIL'
+  | 'CRYO_FLECHETTE'
+  | 'SONIC_CANNON'
+  | 'GRAVITY_LANCE'
+  | 'SWARM_MISSILES'
+  | 'THERMAL_LANCE';
 
-export interface MarineTemplate {
+export interface SalvagerTemplate {
   id: string;
   code: string;
   name: string;
-  role: MarineRole;
+  role: SalvagerRole;
   /** Libellé lisible de l'équipement. */
   weapon: string;
-  /** Raccourci historique : vrai si l'arme de tir est le Lance-Flammes Lourd. */
-  isFlamer: boolean;
-  /** Bonus de figurine au corps-à-corps de face (Sergent, vétéran). */
+  /** Raccourci historique : vrai si l'arme de tir est le Chalumeau Purgeur. */
+  isTorch: boolean;
+  /** Bonus d'exosquelette au corps-à-corps de face (Chef d'équipe, vétéran). */
   meleeBonus: number;
   loadout?: LoadoutId;
   ranged?: RangedWeapon;
   melee?: MeleeWeapon;
-  /** Réserve de Points Psi de la mission (Archiviste uniquement). */
-  psiMax?: number;
+  /** Réserve d'Énergie CEM de la mission (Opérateur CEM uniquement). */
+  cemMax?: number;
+  /** Profil visuel de tir imposé (clé de `SHOT_FX_PROFILES`), sinon déduit de la dotation. */
+  shotFx?: string;
 }
 
-/** Étape d'activation séquentielle d'un Terminator pendant le tour Marine. */
-export type MarineActivation = 'FRESH' | 'ACTIVE' | 'DONE';
+/** Étape d'activation séquentielle d'un Ferrailleur pendant le tour de l'équipe. */
+export type SalvagerActivation = 'FRESH' | 'ACTIVE' | 'DONE';
 
-export interface Marine extends MarineTemplate {
+export interface Salvager extends SalvagerTemplate {
   x: number;
   y: number;
   dir: Direction;
@@ -84,18 +114,18 @@ export interface Marine extends MarineTemplate {
   overwatch: boolean;
   jammed: boolean;
   guard: boolean;
-  hasCat: boolean;
+  hasBlackBox: boolean;
   ammo: number;
   sustainedTarget: string | null;
   /** FRESH : pas encore activé ; ACTIVE : en cours ; DONE : activation close (PA perdus). */
-  activation?: MarineActivation;
-  /** Canon d'Assaut déjà rechargé (une seule fois par partie, active le risque d'explosion). */
+  activation?: SalvagerActivation;
+  /** Autocanon Rotatif déjà rechargé (une seule fois par contrat, active le risque d'explosion). */
   reloaded?: boolean;
-  /** Points Psi restants (Archiviste). */
-  psi?: number;
+  /** Charges CEM restantes (Opérateur CEM). */
+  cem?: number;
 }
 
-export interface Stealer {
+export interface Spored {
   id: string;
   x: number;
   y: number;
@@ -106,8 +136,8 @@ export interface Stealer {
   alive: boolean;
   /** Tours consécutifs passés sans bouger ni attaquer (patience de l'IA). */
   idleTurns?: number;
-  /** Genestealer Alpha : difficile à tuer, Coup Puissant, Résistance Mentale. */
-  broodlord?: boolean;
+  /** Mycète-Mère : hôte massif difficile à abattre, choc violent, isolation synaptique. */
+  myceliumMother?: boolean;
 }
 
 export interface Blip {
@@ -116,13 +146,13 @@ export interface Blip {
   y: number;
   count: number;
   alive: boolean;
-  /** Orientation (direction du dernier pas), utilisée pour orienter les Genestealers révélés. */
+  /** Orientation (direction du dernier pas), utilisée pour orienter les Sporulés révélés. */
   dir?: Direction;
   /** Tours consécutifs passés sans bouger (patience de l'IA). */
   idleTurns?: number;
 }
 
-/** Blip en attente hors plateau devant un point d'entrée (valeur cachée au joueur). */
+/** Signal en attente hors épave devant une brèche d'accès (valeur cachée au joueur). */
 export interface ReserveBlip {
   id: string;
   count: number;
@@ -139,41 +169,41 @@ export interface LadderLink {
 }
 
 export type UnitRef =
-  | { type: 'MARINE'; unit: Marine }
-  | { type: 'STEALER'; unit: Stealer }
+  | { type: 'SALVAGER'; unit: Salvager }
+  | { type: 'SPORED'; unit: Spored }
   | { type: 'BLIP'; unit: Blip };
 
 export type WinType =
   | 'PURGE_ROOM'
   | 'KILL_COUNT'
-  | 'CAT_RETRIEVAL'
+  | 'BOX_RETRIEVAL'
   | 'SURVIVE_TURNS'
   | 'REACH_EXIT';
 
-export interface MissionMarineSpawn {
+export interface MissionSalvagerSpawn {
   x: number;
   y: number;
   dir: Direction;
 }
 
 export interface MissionBalanceConfig {
-  /** Budget de difficulté total alloué pour cette mission (borné [18..100]). */
+  /** Budget de difficulté total alloué pour ce contrat (borné [18..100]). */
   difficultyBudget: number;
   /** Palier de difficulté (1..5). */
   tier: number;
-  /** Limite de tours optionnelle (null pour les missions de survie ou classiques). */
+  /** Limite de tours optionnelle (null pour les contrats de survie ou classiques). */
   maxTurns: number | null;
   /** Bonus de Points de Commandement par tour (0..2, total plafonné). */
   cpBonus: number;
-  /** Nombre de blips de renfort par tour en début de partie. */
+  /** Nombre d'échos de renfort par tour en début de partie. */
   reinforcePerTurn: number;
-  /** Tour à partir duquel les renforts augmentent (+1 blip/tour, max 2). */
+  /** Tour à partir duquel les renforts augmentent (+1 écho/tour, max 2). */
   reinforceRampTurn: number;
-  /** Taille maximale d'un blip (1..3 Genestealers). */
+  /** Taille maximale d'un écho (1..3 Sporulés). */
   maxBlipSize: number;
   /** Plafond souple d'ennemis actifs simultanés pour garantir la jouabilité. */
-  maxActiveStealers: number;
-  /** Distance BFS minimale garantie entre le déploiement et tout spawn/blip initial. */
+  maxActiveSpored: number;
+  /** Distance BFS minimale garantie entre le déploiement et tout spawn/écho initial. */
   minSpawnDistance: number;
 }
 
@@ -185,8 +215,8 @@ export interface MissionDef {
   desc: string;
   winType: WinType;
   winTarget: number;
-  catPos: Point | null;
-  /** Cases de la zone d'extraction / dépôt (missions `CAT_RETRIEVAL` uniquement). */
+  blackBoxPos: Point | null;
+  /** Cases de la zone d'extraction / sas de retour (contrats `BOX_RETRIEVAL` uniquement). */
   extractionZone?: Point[];
   map: TileType[][];
   doors: [number, number, number, number][];
@@ -196,29 +226,29 @@ export interface MissionDef {
    * (x,y)-(x,y+1) → (x+1,y)-(x+1,y+1).
    */
   wideDoors?: [number, number, number, number][];
-  marines: MissionMarineSpawn[];
+  salvagers: MissionSalvagerSpawn[];
   initialBlips: Point[];
-  /** Métadonnées optionnelles (renseignées sur les missions procédurales). */
+  /** Métadonnées optionnelles (renseignées sur les contrats procéduraux). */
   seed?: number;
   missionNumber?: number;
   isProcedural?: boolean;
   maxTurns?: number | null;
   balance?: MissionBalanceConfig;
   purgeRoomCenter?: Point | null;
-  /** Équipement par emplacement d'escouade (code L/Z/G/D/N), sinon `DEFAULT_SQUAD_LOADOUT`. */
+  /** Équipement par emplacement d'équipe (code L/Z/G/D/N), sinon `DEFAULT_SQUAD_LOADOUT`. */
   squad?: Partial<Record<string, LoadoutId>>;
   /** Échelles reliant deux niveaux : chaque paire de cases est adjacente et de face. */
   ladders?: [number, number, number, number][];
-  /** Le premier Blip de valeur 3 révélé devient le Genestealer Alpha. */
-  broodlord?: boolean;
-  /** Mission d'apprentissage guidée pas-à-pas (1..4). */
+  /** Le premier Écho de valeur 3 révélé déploie le Mycète-Mère. */
+  myceliumMother?: boolean;
+  /** Contrat d'apprentissage guidé pas-à-pas (1..4). */
   isTutorial?: boolean;
   tutorialStep?: number;
 }
 
-export type GamePhase = 'MENU' | 'MARINES' | 'STEALERS' | 'GAMEOVER';
+export type GamePhase = 'MENU' | 'SALVAGERS' | 'SPORED' | 'GAMEOVER';
 
-export type TargetMode = null | 'FLAMER' | 'PSI_BARRIER' | 'PSI_STORM' | 'PSI_STORM_SECTION';
+export type TargetMode = null | 'TORCH' | 'CEM_BARRIER' | 'CEM_SURGE' | 'CEM_SURGE_SECTION';
 
 export type MoveType = 'FWD' | 'DIAG_L' | 'DIAG_R' | 'BACK' | 'BACK_L' | 'BACK_R' | 'LADDER';
 
@@ -233,32 +263,32 @@ export type SoundId =
   | 'PING'
   | 'STEP'
   | 'DOOR'
-  | 'BOLTER'
-  | 'FLAMER'
+  | 'RIVETER'
+  | 'TORCH'
   | 'JAM'
   | 'MELEE'
   | 'SCREECH'
   | 'RICOCHET'
   | 'CANNON'
-  | 'PSI'
+  | 'CEM'
   | 'EXPLOSION'
-  /** Interface : achat validé (cascade de pièces). */
+  /** Interface : achat validé (cascade de crédits). */
   | 'PURCHASE'
-  /** Interface : récompense, victoire, butin de reliquaire (fanfare ascendante). */
+  /** Interface : récompense, contrat rempli, contenu du conteneur (signal ascendant). */
   | 'REWARD'
-  /** Interface : série d'éliminations (accord percutant). */
+  /** Interface : série d'abattages (impulsion percussive). */
   | 'STREAK';
 
-export interface BolterTracer {
-  /** Coordonnée X finale de la balle (en unités de case, flottant). */
+export interface ShotTracer {
+  /** Coordonnée X finale du projectile (en unités de case, flottant). */
   ex: number;
-  /** Coordonnée Y finale de la balle (en unités de case, flottant). */
+  /** Coordonnée Y finale du projectile (en unités de case, flottant). */
   ey: number;
-  /** Décalage normalisé de départ dans la rafale [0..0.4]. */
+  /** Décalage de départ dans la salve, en fraction de la durée totale de l'effet [0..1[. */
   delay: number;
-  /** Vrai si la balle percute un mur ou une porte fermée. */
+  /** Vrai si le projectile percute une cloison ou un sas fermé. */
   hitWall: boolean;
-  /** Vrai si la balle touche la cible. */
+  /** Vrai si le projectile touche la cible. */
   hitTarget: boolean;
 }
 
@@ -272,13 +302,15 @@ export type VisualEffectSpec =
       y2: number;
       color: string;
       hit: boolean;
-      burst?: BolterTracer[];
+      burst?: ShotTracer[];
+      /** Apparence de la salve (absent : traceurs ambre historiques). */
+      fx?: ShotFxSpec;
     }
-  | { type: 'FLAME_BURST'; x1: number; y1: number; x2: number; y2: number }
+  | { type: 'TORCH_BURST'; x1: number; y1: number; x2: number; y2: number; fx?: ShotFxSpec }
   | { type: 'MELEE_SLASH'; x: number; y: number }
   | { type: 'RADAR_PING'; x: number; y: number; color: string }
   | { type: 'TEXT'; x: number; y: number; text: string; color: string }
-  /** Éclatement d'un Xenos abattu : onde de choc + gerbe d'ichor. */
+  /** Éclatement d'un Sporulé abattu : onde de choc + gerbe de spores vertes. */
   | { type: 'KILL_BURST'; x: number; y: number; color: string };
 
 /** Effet visuel horodaté par la couche UI au moment où l'événement est reçu. */
@@ -305,8 +337,8 @@ export type LogTone =
   | 'repair'
   | 'death'
   | 'danger'
-  | 'alien'
-  | 'alienMuted'
+  | 'fungal'
+  | 'fungalMuted'
   | 'radar'
   | 'objective'
   | 'door'
@@ -325,54 +357,54 @@ export interface GameOverInfo {
 }
 
 /**
- * Fenêtre de réaction du joueur Marine pendant le tour Genestealer : un Genestealer vient
- * d'agir dans la ligne de vue d'au moins un Terminator. Le joueur peut dépenser des PC pour
- * une action unique de n'importe quel Terminator, puis choisir les tireurs en Alerte.
+ * Fenêtre de réaction de l'équipe pendant la phase Sporulée : un Sporulé vient d'agir
+ * dans la ligne de vue d'au moins un Ferrailleur. Le joueur peut dépenser des PC pour une
+ * action unique de n'importe quel Ferrailleur, puis choisir les tireurs en Alerte.
  */
 export interface ReactionState {
-  /** Genestealer dont l'action a ouvert la fenêtre. */
-  stealerId: string;
+  /** Sporulé dont l'action a ouvert la fenêtre. */
+  sporedId: string;
   /** CP : action à PC possible ; OVERWATCH : choix des tireurs (Alertes croisées). */
   stage: 'CP' | 'OVERWATCH';
-  /** Terminators en Alerte capables de tirer sur la cible. */
+  /** Ferrailleurs en Alerte capables de tirer sur la cible. */
   overwatchIds: string[];
   /** Tireurs retenus par le joueur (par défaut tous). */
   selectedIds: string[];
 }
 
 /**
- * Placement des Genestealers d'un Blip révélé : en conversion involontaire, c'est le joueur
- * Marine qui choisit les cases adjacentes des figurines supplémentaires.
+ * Placement des Sporulés d'un Écho révélé : en conversion involontaire, c'est le joueur
+ * qui choisit les cases adjacentes des hôtes supplémentaires.
  */
 export interface PlacementState {
   origin: Point;
-  /** Figurines restant à placer. */
+  /** Hôtes restant à placer. */
   remaining: number;
-  /** Les figurines placées pourront agir ce tour-ci (6 PA). */
+  /** Les hôtes placés pourront agir ce tour-ci (6 PA). */
   canAct: boolean;
-  /** Orientation imposée (choisie par le joueur Genestealer). */
+  /** Orientation imposée. */
   dir: Direction;
-  /** Cases encore disponibles (vides, adjacentes à la case du Blip). */
+  /** Cases encore disponibles (vides, adjacentes à la case de l'Écho). */
   candidates: Point[];
 }
 
 export interface AiTurnState {
-  stage: 'REINFORCE' | 'BLIPS' | 'STEALERS' | 'FINISH_TURN';
+  stage: 'REINFORCE' | 'BLIPS' | 'SPORED' | 'FINISH_TURN';
   blipQueue: string[];
   activeBlipId: string | null;
   activeBlipAp: number;
-  stealerQueue: string[];
-  activeStealerId: string | null;
+  sporedQueue: string[];
+  activeSporedId: string | null;
   overwatchQueue: string[];
   overwatchTargetId: string | null;
-  pendingMeleeMarineId: string | null;
-  /** Unités déjà renvoyées en fin de file ce tour-ci (couloir encombré). */
+  pendingMeleeSalvagerId: string | null;
+  /** Unités déjà renvoyées en fin de file ce tour-ci (coursive encombrée). */
   deferredIds?: string[];
   /** Destination retenue au pas précédent par l'unité active. */
   activeTarget?: Point | null;
   /** L'unité active a bougé ou attaqué pendant son activation. */
   activeHasActed?: boolean;
-  /** Le Genestealer actif a déjà bénéficié de son pivot gratuit sur ce pas. */
+  /** Le Sporulé actif a déjà bénéficié de son pivot gratuit sur ce pas. */
   freeTurnUsed?: boolean;
   /** Une fenêtre de réaction a déjà été proposée pour l'action en cours. */
   reactionDone?: boolean;
@@ -386,46 +418,46 @@ export interface GameState {
   turn: number;
   cp: number;
   timerEnabled: boolean;
-  /** Durée du sablier choisie pour la partie (secondes). */
+  /** Durée du sablier choisie pour le contrat (secondes). */
   turnTimeLimit: number;
   timeLeft: number;
   kills: number;
   isAnimating: boolean;
   targetMode: TargetMode;
-  selectedMarineId: string;
+  selectedSalvagerId: string;
   cols: number;
   rows: number;
   grid: TileType[][];
   doors: Record<string, Door>;
   entryPoints: Point[];
-  /** Section (couloir, salle, intersection…) de chaque case, -1 pour un mur. */
+  /** Section (coursive, baie, carrefour…) de chaque case, -1 pour une cloison. */
   sections: number[][];
   /** Échelles : cases adjacentes et de face l'une par rapport à l'autre. */
   ladders: LadderLink[];
   fireTiles: Record<string, boolean>;
-  /** Barrières de Force (Archiviste) : bloquent mouvement et ligne de vue jusqu'à la fin du tour. */
+  /** Barrières CEM (Opérateur CEM) : bloquent mouvement et ligne de vue jusqu'à la fin du tour. */
   barrierTiles: Record<string, boolean>;
-  catPos: Point | null;
-  marines: Marine[];
-  stealers: Stealer[];
+  blackBoxPos: Point | null;
+  salvagers: Salvager[];
+  spored: Spored[];
   blips: Blip[];
-  /** Pioche cachée des valeurs de Blips (9×1, 4×2, 9×3, mélangée). */
+  /** Pioche cachée des valeurs d'Échos (9×1, 4×2, 9×3, mélangée). */
   blipDeck: number[];
-  /** Blips en attente devant les points d'entrée. */
+  /** Échos en attente devant les brèches d'entrée. */
   blipReserve: ReserveBlip[];
-  /** Phase de Commandement : PC tirés mais pas encore validés (le sablier n'a pas démarré). */
+  /** Phase de Commandement : PC tirés mais pas encore validés (le chrono n'a pas démarré). */
   commandPhase: boolean;
-  /** Le Sergent peut encore faire retirer les PC de ce tour. */
+  /** Le Chef d'équipe peut encore relancer le tirage des PC de ce tour. */
   cpRerollAvailable: boolean;
-  /** PC tirés en début de tour (pool initial, révélé en fin de tour). */
+  /** PC tirés en début de tour (réserve initiale, révélée en fin de tour). */
   cpDrawn: number;
-  /** PC dépensés ce tour-ci (Prescience peut en récupérer un). */
+  /** PC dépensés ce tour-ci (Analyse Lidar peut en récupérer un). */
   cpSpent: number;
-  /** Un pouvoir psychique a déjà été utilisé ce tour Marine. */
-  psychicUsed: boolean;
-  /** Le Genestealer Alpha a déjà été déployé dans cette mission. */
-  broodlordDeployed: boolean;
-  /** Fenêtres de réaction (PC / Alertes croisées) pendant le tour Genestealer. */
+  /** Une décharge CEM a déjà été utilisée pendant ce tour de l'équipe. */
+  cemUsed: boolean;
+  /** Le Mycète-Mère a déjà été déployé dans ce contrat. */
+  motherDeployed: boolean;
+  /** Fenêtres de réaction (PC / Alertes croisées) pendant la phase Sporulée. */
   reactionsEnabled: boolean;
   reaction: ReactionState | null;
   placement: PlacementState | null;
@@ -464,13 +496,13 @@ export interface AiStepResult {
 
 export interface EnemyReach {
   reachableTiles: Set<string>;
-  threatenedMarineIds: Set<string>;
+  threatenedSalvagerIds: Set<string>;
 }
 
 export interface AllEnemyThreats {
-  stealerTiles: Set<string>;
+  sporedTiles: Set<string>;
   blipTiles: Set<string>;
-  threatenedMarineIds: Set<string>;
+  threatenedSalvagerIds: Set<string>;
 }
 
 export type GameAction =
@@ -494,10 +526,10 @@ export type GameAction =
       /** Durée du sablier par tour (secondes, défaut `RULES.turnTimerSeconds`). */
       timerSeconds?: number;
     }
-  | { type: 'APPLY_TERMINATOR_NAMES'; namesByCode: Record<string, string> }
-  | { type: 'SELECT_MARINE'; marineId: string }
-  | { type: 'MOVE_MARINE'; moveType: MoveType }
-  | { type: 'TURN_MARINE'; deltaDir: -1 | 1 }
+  | { type: 'APPLY_SALVAGER_NAMES'; namesByCode: Record<string, string> }
+  | { type: 'SELECT_SALVAGER'; salvagerId: string }
+  | { type: 'MOVE_SALVAGER'; moveType: MoveType }
+  | { type: 'TURN_SALVAGER'; deltaDir: -1 | 1 }
   | { type: 'TOGGLE_DOOR'; doorKey?: string | null }
   | { type: 'OVERWATCH' }
   | { type: 'GUARD' }
@@ -507,7 +539,7 @@ export type GameAction =
   | { type: 'SHOOT_BUTTON' }
   | { type: 'MELEE_BUTTON' }
   | { type: 'CANVAS_CLICK'; x: number; y: number }
-  | { type: 'END_MARINE_TURN' }
+  | { type: 'END_SALVAGER_TURN' }
   | { type: 'TICK_TIMER' }
   | { type: 'TOGGLE_ENEMY_RANGE' }
   | { type: 'SET_TIMER_ENABLED'; enabled: boolean }
@@ -516,12 +548,12 @@ export type GameAction =
   | { type: 'RELOAD' }
   | { type: 'ATTACK_DOOR' }
   | { type: 'GIVE_ITEM' }
-  | { type: 'PSI_PRESCIENCE' }
-  | { type: 'PSI_TARGET'; mode: 'PSI_BARRIER' | 'PSI_STORM' | 'PSI_STORM_SECTION' }
+  | { type: 'CEM_ANALYZE' }
+  | { type: 'CEM_TARGET'; mode: 'CEM_BARRIER' | 'CEM_SURGE' | 'CEM_SURGE_SECTION' }
   | { type: 'REACTION_PASS' }
-  | { type: 'REACTION_TOGGLE_SHOOTER'; marineId: string }
+  | { type: 'REACTION_TOGGLE_SHOOTER'; salvagerId: string }
   | { type: 'REACTION_CONFIRM_SHOOTERS' }
   | { type: 'SET_REACTIONS_ENABLED'; enabled: boolean }
-  | { type: 'PLACE_STEALER'; x: number; y: number }
-  | { type: 'AUTO_PLACE_STEALERS' }
+  | { type: 'PLACE_SPORED'; x: number; y: number }
+  | { type: 'AUTO_PLACE_SPORED' }
   | { type: 'ABANDON_MISSION' };

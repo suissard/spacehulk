@@ -23,6 +23,9 @@ export const ROUTES = {
   gameCodex: '/jeu/codex',
   gameSettings: '/jeu/parametres',
   gameLog: '/jeu/journal',
+  /** Outils d'administration (rôle `admin` vérifié côté serveur). */
+  adminSimulation: '/admin/simulation',
+  adminEditor: '/admin/editeur',
 } as const;
 
 export type LayoutName = 'RootLayout' | 'PageLayout' | 'GameLayout' | 'ModalLayout';
@@ -37,6 +40,10 @@ export interface RouteMeta {
   breadcrumbs: readonly RouteBreadcrumbItem[];
   modalMaxWidth?: string;
   modalBorderClass?: string;
+  /** Largeur maximale du contenu en PageLayout (défaut `max-w-4xl`). */
+  pageMaxWidth?: string;
+  /** Page réservée aux administrateurs : invisible (404) pour tout autre visiteur. */
+  adminOnly?: boolean;
 }
 
 export function normalizeRouterBasename(baseUrl?: string): string {
@@ -57,47 +64,47 @@ export const PAGE_LAYOUT_MATRIX: readonly RouteMeta[] = [
   {
     path: ROUTES.camp,
     pageId: 'CampPage',
-    title: "CAMP D'ENTRAÎNEMENT",
-    eyebrow: 'Instruction Blood Angels',
-    subtitle: 'Tutoriel progressif en 4 chapitres & déblocage des rôles spécialisés',
+    title: 'CHANTIER D’INSTRUCTION',
+    eyebrow: 'Qualification Consortium',
+    subtitle: 'Tutoriel progressif en 4 modules & déblocage des rôles spécialisés',
     layouts: ['RootLayout', 'PageLayout'],
-    breadcrumbs: [{ label: 'Accueil', to: ROUTES.home }, { label: "Camp d'entraînement" }],
+    breadcrumbs: [{ label: 'Accueil', to: ROUTES.home }, { label: 'Chantier d’instruction' }],
   },
   {
     path: ROUTES.missions,
     pageId: 'MissionsPage',
-    title: 'MISSIONS & SECTEURS',
-    eyebrow: 'Auspex de Campagne',
-    subtitle: 'Tutoriel progressif, Secteurs procéduraux & Campagne Blood Angels',
+    title: 'CONTRATS & ÉPAVES',
+    eyebrow: 'Lidar Orbital',
+    subtitle: 'Tutoriel progressif, Épaves procédurales & Contrats classiques',
     layouts: ['RootLayout', 'PageLayout'],
-    breadcrumbs: [{ label: 'Accueil', to: ROUTES.home }, { label: 'Missions' }],
+    breadcrumbs: [{ label: 'Accueil', to: ROUTES.home }, { label: 'Contrats' }],
   },
   {
     path: ROUTES.shop,
     pageId: 'ShopPage',
-    title: 'BOUTIQUE DU CHAPITRE',
-    eyebrow: 'Armurerie Impériale',
-    subtitle: 'Monnaie gagnée uniquement en mission · Zéro bonus pay-to-win',
+    title: 'COMPTOIR DU CONSORTIUM',
+    eyebrow: 'Ravitaillement & Licences',
+    subtitle: 'Crédits gagnés uniquement en contrat · Zéro bonus pay-to-win',
     layouts: ['RootLayout', 'PageLayout'],
     breadcrumbs: [{ label: 'Accueil', to: ROUTES.home }, { label: 'Boutique' }],
   },
   {
     path: ROUTES.squad,
     pageId: 'SquadPage',
-    title: "ÉDITEUR D'ESCOUADE",
-    eyebrow: 'Forge & Héraldique',
-    subtitle: 'Équipez vos châssis, armes à deux mains, noms et couleurs de Chapitre',
+    title: "ATELIER D'ÉQUIPAGE",
+    eyebrow: 'Soudure & Livrées',
+    subtitle: 'Équipez vos exosquelettes, outils à deux mains, noms et livrées de Consortium',
     layouts: ['RootLayout', 'PageLayout'],
-    breadcrumbs: [{ label: 'Accueil', to: ROUTES.home }, { label: 'Escouade' }],
+    breadcrumbs: [{ label: 'Accueil', to: ROUTES.home }, { label: 'Équipage' }],
   },
   {
     path: ROUTES.codex,
     pageId: 'CodexPage',
-    title: 'CODEX — RÈGLES STRICTES',
-    eyebrow: 'Archives Tactiques',
+    title: 'MANUEL — RÈGLES STRICTES',
+    eyebrow: 'Archives Techniques',
     subtitle: 'Coûts en PA, probabilités de combat, châssis & raccourcis clavier',
     layouts: ['RootLayout', 'PageLayout'],
-    breadcrumbs: [{ label: 'Accueil', to: ROUTES.home }, { label: 'Codex' }],
+    breadcrumbs: [{ label: 'Accueil', to: ROUTES.home }, { label: 'Manuel' }],
   },
   {
     path: ROUTES.settings,
@@ -111,57 +118,57 @@ export const PAGE_LAYOUT_MATRIX: readonly RouteMeta[] = [
   {
     path: ROUTES.game,
     pageId: 'GamePage',
-    title: 'Partie en cours',
+    title: 'Opération en cours',
     layouts: ['GameLayout'],
-    breadcrumbs: [{ label: 'Accueil', to: ROUTES.home }, { label: 'Partie' }],
+    breadcrumbs: [{ label: 'Accueil', to: ROUTES.home }, { label: 'Opération' }],
   },
   {
     path: ROUTES.gameCamp,
     pageId: 'CampPage (Modal)',
-    title: "CAMP D'ENTRAÎNEMENT",
-    subtitle: 'Tutoriel progressif en 4 chapitres & déblocage des rôles',
+    title: "CHANTIER D'INSTRUCTION",
+    subtitle: 'Tutoriel progressif en 4 modules & déblocage des rôles',
     layouts: ['GameLayout', 'ModalLayout'],
-    breadcrumbs: [{ label: 'Partie', to: ROUTES.game }, { label: 'Camp' }],
+    breadcrumbs: [{ label: 'Opération', to: ROUTES.game }, { label: 'Instruction' }],
     modalMaxWidth: 'max-w-2xl',
     modalBorderClass: 'border-[var(--amber-500)]',
   },
   {
     path: ROUTES.gameMissions,
     pageId: 'MissionsPage (Modal)',
-    title: 'MISSIONS',
-    subtitle: 'Tutoriel progressif, Secteurs procéduraux & Campagne Blood Angels',
+    title: 'CONTRATS & ÉPAVES',
+    subtitle: 'Tutoriel progressif, Épaves procédurales & Contrats classiques',
     layouts: ['GameLayout', 'ModalLayout'],
-    breadcrumbs: [{ label: 'Partie', to: ROUTES.game }, { label: 'Missions' }],
+    breadcrumbs: [{ label: 'Opération', to: ROUTES.game }, { label: 'Contrats' }],
     modalMaxWidth: 'max-w-xl',
-    modalBorderClass: 'border-[var(--blood-700)]',
+    modalBorderClass: 'border-[var(--rust-700)]',
   },
   {
     path: ROUTES.gameShop,
     pageId: 'ShopPage (Modal)',
-    title: '🛒 BOUTIQUE DU CHAPITRE',
-    subtitle: 'Monnaie gagnée uniquement en mission · Zéro bonus pay-to-win',
+    title: '🛒 COMPTOIR DU CONSORTIUM',
+    subtitle: 'Crédits gagnés uniquement en contrat · Zéro bonus pay-to-win',
     layouts: ['GameLayout', 'ModalLayout'],
-    breadcrumbs: [{ label: 'Partie', to: ROUTES.game }, { label: 'Boutique' }],
+    breadcrumbs: [{ label: 'Opération', to: ROUTES.game }, { label: 'Boutique' }],
     modalMaxWidth: 'max-w-3xl',
     modalBorderClass: 'border-[var(--amber-500)]',
   },
   {
     path: ROUTES.gameSquad,
     pageId: 'SquadPage (Modal)',
-    title: "⚔️ ÉDITEUR D'ESCOUADE",
-    subtitle: 'Équipez les rôles débloqués, personnalisez les noms et le Chapitre',
+    title: "🔧 ATELIER D'ÉQUIPAGE",
+    subtitle: 'Équipez les rôles débloqués, personnalisez les noms et la livrée',
     layouts: ['GameLayout', 'ModalLayout'],
-    breadcrumbs: [{ label: 'Partie', to: ROUTES.game }, { label: 'Escouade' }],
+    breadcrumbs: [{ label: 'Opération', to: ROUTES.game }, { label: 'Équipage' }],
     modalMaxWidth: 'max-w-3xl',
     modalBorderClass: 'border-[var(--amber-500)]',
   },
   {
     path: ROUTES.gameCodex,
     pageId: 'CodexPage (Modal)',
-    title: 'CODEX — RÈGLES STRICTES',
+    title: 'MANUEL — RÈGLES STRICTES',
     subtitle: 'Règles strictes, châssis et raccourcis clavier',
     layouts: ['GameLayout', 'ModalLayout'],
-    breadcrumbs: [{ label: 'Partie', to: ROUTES.game }, { label: 'Codex' }],
+    breadcrumbs: [{ label: 'Opération', to: ROUTES.game }, { label: 'Manuel' }],
     modalMaxWidth: 'max-w-2xl',
     modalBorderClass: 'border-[var(--border-default)]',
   },
@@ -171,35 +178,84 @@ export const PAGE_LAYOUT_MATRIX: readonly RouteMeta[] = [
     title: 'PARAMÈTRES',
     subtitle: 'Affichage du plateau, audio et PWA',
     layouts: ['GameLayout', 'ModalLayout'],
-    breadcrumbs: [{ label: 'Partie', to: ROUTES.game }, { label: 'Paramètres' }],
+    breadcrumbs: [{ label: 'Opération', to: ROUTES.game }, { label: 'Paramètres' }],
     modalMaxWidth: 'max-w-lg',
     modalBorderClass: 'border-[var(--border-default)]',
   },
   {
     path: ROUTES.gameLog,
     pageId: 'LogPage (Modal)',
-    title: 'HISTORIQUE AUSPEX',
+    title: 'JOURNAL LIDAR',
     subtitle: 'Journal complet des actions, tirs et lancers de dés',
     layouts: ['GameLayout', 'ModalLayout'],
-    breadcrumbs: [{ label: 'Partie', to: ROUTES.game }, { label: 'Journal' }],
+    breadcrumbs: [{ label: 'Opération', to: ROUTES.game }, { label: 'Journal' }],
     modalMaxWidth: 'max-w-md',
-    modalBorderClass: 'border-emerald-700/80',
+    modalBorderClass: 'border-cyan-700/80',
+  },
+  {
+    path: ROUTES.adminSimulation,
+    pageId: 'SimulationPage',
+    title: 'BANC DE SIMULATION',
+    eyebrow: 'Outils admin · Équilibrage',
+    subtitle: 'Parties IA contre IA en série, statistiques par contrat, carte et arme',
+    layouts: ['RootLayout', 'PageLayout'],
+    breadcrumbs: [{ label: 'Accueil', to: ROUTES.home }, { label: 'Admin' }, { label: 'Simulation' }],
+    pageMaxWidth: 'max-w-6xl',
+    adminOnly: true,
+  },
+  {
+    path: ROUTES.adminEditor,
+    pageId: 'MapEditorPage',
+    title: 'ÉDITEUR D’ÉPAVES',
+    eyebrow: 'Outils admin · Cartes',
+    subtitle: 'Création de cartes et de tronçons, sas larges, validation en direct',
+    layouts: ['RootLayout', 'PageLayout'],
+    breadcrumbs: [{ label: 'Accueil', to: ROUTES.home }, { label: 'Admin' }, { label: 'Éditeur' }],
+    pageMaxWidth: 'max-w-6xl',
+    adminOnly: true,
   },
 ] as const;
+
+/** Entrées de navigation des outils d'administration (affichées aux seuls admins). */
+export const ADMIN_NAV_ITEMS: readonly { to: string; label: string; icon: string }[] = [
+  { to: ROUTES.adminSimulation, label: 'Simulation', icon: '🧪' },
+  { to: ROUTES.adminEditor, label: 'Éditeur', icon: '🧱' },
+];
+
+/** Vrai si le chemin désigne une page réservée aux administrateurs. */
+export function isAdminRoutePath(pathname: string): boolean {
+  const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+  return clean === '/admin' || clean.startsWith('/admin/');
+}
+
+/** Ajoute les entrées admin à une navigation, uniquement si l'accès est accordé. */
+export function withAdminNavItems<T extends { to: string }>(
+  items: readonly T[],
+  isAdmin: boolean,
+  toItem: (admin: (typeof ADMIN_NAV_ITEMS)[number]) => T,
+): readonly T[] {
+  return isAdmin ? [...items, ...ADMIN_NAV_ITEMS.map(toItem)] : items;
+}
 
 const NOT_FOUND_META: RouteMeta = {
   path: '*',
   pageId: 'NotFoundPage',
   title: 'SECTEUR INTROUVABLE',
-  eyebrow: 'Erreur Auspex 404',
+  eyebrow: 'Erreur Lidar 404',
   subtitle: "Ces coordonnées ne correspondent à aucun module de l'application.",
   layouts: ['RootLayout', 'PageLayout'],
   breadcrumbs: [{ label: 'Accueil', to: ROUTES.home }, { label: '404' }],
 };
 
-export function resolveRouteMeta(pathname: string): RouteMeta {
+/**
+ * Métadonnées de la route. Une page `adminOnly` n'est révélée (titre, fil d'Ariane)
+ * que si `options.isAdmin` est vrai : sinon elle se présente comme une 404.
+ */
+export function resolveRouteMeta(pathname: string, options: { isAdmin?: boolean } = {}): RouteMeta {
   const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname || '/';
-  return PAGE_LAYOUT_MATRIX.find((r) => r.path === clean) ?? NOT_FOUND_META;
+  const meta = PAGE_LAYOUT_MATRIX.find((r) => r.path === clean);
+  if (!meta || (meta.adminOnly && !options.isAdmin)) return NOT_FOUND_META;
+  return meta;
 }
 
 export function isGameRoutePath(pathname: string): boolean {

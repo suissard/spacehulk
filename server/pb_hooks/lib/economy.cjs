@@ -76,7 +76,7 @@ var DIFFICULTY_BOUNDS = {
   MAX_BUDGET: 100,
   MAX_INITIAL_BLIPS: 5,
   MAX_ENTRY_POINTS: 6,
-  MAX_ACTIVE_STEALERS: 16,
+  MAX_ACTIVE_SPORED: 16,
   MAX_REINFORCE_PER_TURN: 2,
   MAX_KILL_TARGET: 18,
   MAX_SURVIVE_TURNS: 9
@@ -141,8 +141,8 @@ function computeDifficultyProfile(missionNumber) {
   const maxBlipSize = difficultyBudget < 28 ? 2 : 3;
   const reinforcePerTurn = difficultyBudget >= 85 ? 2 : 1;
   const reinforceRampTurn = difficultyBudget < 30 ? 4 : difficultyBudget < 55 ? 3 : difficultyBudget < 85 ? 2 : 1;
-  const maxActiveStealers = Math.min(
-    DIFFICULTY_BOUNDS.MAX_ACTIVE_STEALERS,
+  const maxActiveSpored = Math.min(
+    DIFFICULTY_BOUNDS.MAX_ACTIVE_SPORED,
     Math.round(8 + (difficultyBudget - 18) / 82 * 8)
   );
   const cpBonus = tier >= 5 ? 2 : tier >= 3 ? 1 : 0;
@@ -163,7 +163,7 @@ function computeDifficultyProfile(missionNumber) {
     reinforcePerTurn,
     reinforceRampTurn,
     maxBlipSize,
-    maxActiveStealers,
+    maxActiveSpored,
     minSpawnDistance,
     colsRange,
     rowsRange,
@@ -192,45 +192,95 @@ function getCompletedLevelsCount(data) {
 // src/game/unlocks.ts
 var ROLE_UNLOCK_SCHEDULE = [
   {
-    loadoutId: "STORM_BOLTER",
+    loadoutId: "HEAVY_RIVETER",
     minLevelsCompleted: 0,
     shortRequirement: "D\xE9part"
   },
   {
-    loadoutId: "SERGEANT_SWORD",
+    loadoutId: "FOREMAN_CUTTER",
     minLevelsCompleted: 0,
     shortRequirement: "D\xE9part"
   },
   {
-    loadoutId: "HEAVY_FLAMER",
+    loadoutId: "TORCH_PURGER",
     minLevelsCompleted: 1,
     altTutorialId: "tuto4",
     shortRequirement: "Tuto IV ou 1 niv."
   },
   {
-    loadoutId: "CHAINFIST",
+    loadoutId: "BREACH_SAW",
     minLevelsCompleted: 2,
     shortRequirement: "2 niv."
   },
   {
-    loadoutId: "ASSAULT_CANNON",
+    loadoutId: "ROTARY_AUTOCANNON",
     minLevelsCompleted: 3,
     shortRequirement: "3 niv."
   },
   {
-    loadoutId: "LIGHTNING_CLAWS",
+    loadoutId: "DUAL_SHEARS",
     minLevelsCompleted: 5,
     shortRequirement: "5 niv."
   },
   {
-    loadoutId: "THUNDER_HAMMER",
+    loadoutId: "RAM_SHIELD",
     minLevelsCompleted: 7,
     shortRequirement: "7 niv."
   },
   {
-    loadoutId: "LIBRARIAN",
+    loadoutId: "CEM_OPERATOR",
     minLevelsCompleted: 9,
     shortRequirement: "9 niv."
+  },
+  {
+    loadoutId: "PULSE_CARBINE",
+    minLevelsCompleted: 2,
+    shortRequirement: "2 niv."
+  },
+  {
+    loadoutId: "ARC_PROJECTOR",
+    minLevelsCompleted: 4,
+    shortRequirement: "4 niv."
+  },
+  {
+    loadoutId: "CRYO_FLECHETTE",
+    minLevelsCompleted: 4,
+    shortRequirement: "4 niv."
+  },
+  {
+    loadoutId: "COHERENT_BEAM",
+    minLevelsCompleted: 6,
+    shortRequirement: "6 niv."
+  },
+  {
+    loadoutId: "SONIC_CANNON",
+    minLevelsCompleted: 6,
+    shortRequirement: "6 niv."
+  },
+  {
+    loadoutId: "HELIO_PLASMA",
+    minLevelsCompleted: 8,
+    shortRequirement: "8 niv."
+  },
+  {
+    loadoutId: "THERMAL_LANCE",
+    minLevelsCompleted: 8,
+    shortRequirement: "8 niv."
+  },
+  {
+    loadoutId: "SWARM_MISSILES",
+    minLevelsCompleted: 10,
+    shortRequirement: "10 niv."
+  },
+  {
+    loadoutId: "MAG_RAIL",
+    minLevelsCompleted: 12,
+    shortRequirement: "12 niv."
+  },
+  {
+    loadoutId: "GRAVITY_LANCE",
+    minLevelsCompleted: 14,
+    shortRequirement: "14 niv."
   }
 ];
 var RULE_BY_LOADOUT = Object.fromEntries(
@@ -256,32 +306,52 @@ function isLoadoutUnlocked(loadoutId, progression, purchasedLoadouts) {
 
 // src/economy/catalogMeta.ts
 var ECONOMY_SCHEMA_VERSION = 1;
-var CURRENCY_SYMBOL = "\u269C";
+var CURRENCY_SYMBOL = "\xA4";
 var LOADOUT_LABELS = {
-  SERGEANT_SWORD: { roleLabel: "Sergent", weaponLabel: "Fulgurant & \xC9p\xE9e \xC9nerg\xE9tique" },
-  STORM_BOLTER: { roleLabel: "Tactique", weaponLabel: "Fulgurant & Gantelet \xC9nerg\xE9tique" },
-  HEAVY_FLAMER: { roleLabel: "Sp\xE9cialiste Flamme", weaponLabel: "Lance-Flammes Lourd" },
-  ASSAULT_CANNON: { roleLabel: "Arme Lourde", weaponLabel: "Canon d\u2019Assaut" },
-  CHAINFIST: { roleLabel: "Br\xE8che", weaponLabel: "Fulgurant & Poing Tron\xE7onneur" },
-  LIGHTNING_CLAWS: { roleLabel: "Assaut", weaponLabel: "Griffes \xC9clair" },
-  THUNDER_HAMMER: { roleLabel: "Bouclier", weaponLabel: "Marteau Tonnerre & Bouclier Temp\xEAte" },
-  LIBRARIAN: { roleLabel: "Archiviste", weaponLabel: "Hache de Force & Pouvoirs Psi" }
+  FOREMAN_CUTTER: { roleLabel: "Chef d'\xE9quipe", weaponLabel: "Rivetier + D\xE9coupeur Plasma" },
+  HEAVY_RIVETER: { roleLabel: "Ferrailleur", weaponLabel: "Rivetier + Pince Hydraulique" },
+  TORCH_PURGER: { roleLabel: "Op\xE9rateur Thermique", weaponLabel: "Chalumeau Purgeur" },
+  ROTARY_AUTOCANNON: { roleLabel: "Arme Lourde", weaponLabel: "Autocanon Rotatif" },
+  BREACH_SAW: { roleLabel: "Br\xE8che", weaponLabel: "Rivetier + Scie de Br\xE8che" },
+  DUAL_SHEARS: { roleLabel: "D\xE9coupeur", weaponLabel: "Doubles Cisailles" },
+  RAM_SHIELD: { roleLabel: "Bouclier", weaponLabel: "B\xE9lier Pneumatique + Bouclier de Coque" },
+  CEM_OPERATOR: { roleLabel: "Op\xE9rateur CEM", weaponLabel: "Rivetier + Pique CEM" },
+  PULSE_CARBINE: { roleLabel: "Op\xE9rateur Lyre", weaponLabel: "Carabine \xE0 Impulsions \xAB Lyre \xBB" },
+  ARC_PROJECTOR: { roleLabel: "\xC9lectro-Soudeur", weaponLabel: "Projecteur \xE0 Arc \xAB Voltigeur \xBB" },
+  CRYO_FLECHETTE: { roleLabel: "Cryo-Tireur", weaponLabel: "Fusil \xE0 Fl\xE9chettes Cryo" },
+  COHERENT_BEAM: { roleLabel: "Pointeur Laser", weaponLabel: "Faisceau Coh\xE9rent L-9" },
+  SONIC_CANNON: { roleLabel: "Sonicien", weaponLabel: "Canon Sonique \xAB Glas \xBB" },
+  HELIO_PLASMA: { roleLabel: "Plasmiste", weaponLabel: "Torche Plasma H\xE9liaque" },
+  THERMAL_LANCE: { roleLabel: "Thermiste Arc", weaponLabel: "Projecteur Thermique \xAB Arc-Bleu \xBB" },
+  SWARM_MISSILES: { roleLabel: "Artilleur Frelon", weaponLabel: "Nu\xE9e de Micro-Missiles \xAB Frelon \xBB" },
+  MAG_RAIL: { roleLabel: "Tireur Magn\xE9tique", weaponLabel: "Fusil Magn\xE9tique \xAB Aiguillon \xBB" },
+  GRAVITY_LANCE: { roleLabel: "Gravitiste", weaponLabel: "Lance \xE0 Singularit\xE9" }
 };
 var SHOP_CATALOG_META = [
-  { id: "role:HEAVY_FLAMER", category: "roles", name: "Sp\xE9cialiste Flamme", price: 75, requiredLevels: 0, loadoutId: "HEAVY_FLAMER" },
-  { id: "role:CHAINFIST", category: "roles", name: "Br\xE8che", price: 110, requiredLevels: 0, loadoutId: "CHAINFIST" },
-  { id: "role:ASSAULT_CANNON", category: "roles", name: "Arme Lourde", price: 150, requiredLevels: 1, loadoutId: "ASSAULT_CANNON" },
-  { id: "role:LIGHTNING_CLAWS", category: "roles", name: "Assaut", price: 200, requiredLevels: 2, loadoutId: "LIGHTNING_CLAWS" },
-  { id: "role:THUNDER_HAMMER", category: "roles", name: "Bouclier", price: 260, requiredLevels: 3, loadoutId: "THUNDER_HAMMER" },
-  { id: "role:LIBRARIAN", category: "roles", name: "Archiviste", price: 340, requiredLevels: 4, loadoutId: "LIBRARIAN" },
-  { id: "weapon:bolter-or", category: "armes", name: "Dorure Relique", price: 60, requiredLevels: 0 },
-  { id: "weapon:plasma-emeraude", category: "armes", name: "Champ \xC9meraude", price: 90, requiredLevels: 1 },
-  { id: "weapon:pyro-forge", category: "armes", name: "Forge Pyroclaste", price: 120, requiredLoadout: "HEAVY_FLAMER" },
-  { id: "weapon:warp-amethyste", category: "armes", name: "Relique Warp", price: 160, requiredLoadout: "LIBRARIAN" },
-  { id: "skin:sanguinary-gold", category: "apparences", name: "Garde Sanguinienne", price: 80, requiredLevels: 0 },
-  { id: "skin:death-company", category: "apparences", name: "Compagnie de la Mort", price: 110, requiredLevels: 1 },
-  { id: "skin:legion-damned", category: "apparences", name: "L\xE9gion des Damn\xE9s", price: 150, requiredLevels: 3 },
-  { id: "skin:custodes-auramite", category: "apparences", name: "Auramite Imp\xE9riale", price: 220, requiredLevels: 5 }
+  { id: "role:TORCH_PURGER", category: "roles", name: "Op\xE9rateur Thermique", price: 75, requiredLevels: 0, loadoutId: "TORCH_PURGER" },
+  { id: "role:BREACH_SAW", category: "roles", name: "Br\xE8che", price: 110, requiredLevels: 0, loadoutId: "BREACH_SAW" },
+  { id: "role:ROTARY_AUTOCANNON", category: "roles", name: "Arme Lourde", price: 150, requiredLevels: 1, loadoutId: "ROTARY_AUTOCANNON" },
+  { id: "role:DUAL_SHEARS", category: "roles", name: "D\xE9coupeur", price: 200, requiredLevels: 2, loadoutId: "DUAL_SHEARS" },
+  { id: "role:RAM_SHIELD", category: "roles", name: "Bouclier", price: 260, requiredLevels: 3, loadoutId: "RAM_SHIELD" },
+  { id: "role:CEM_OPERATOR", category: "roles", name: "Op\xE9rateur CEM", price: 340, requiredLevels: 4, loadoutId: "CEM_OPERATOR" },
+  { id: "role:PULSE_CARBINE", category: "roles", name: "Op\xE9rateur Lyre", price: 100, requiredLevels: 0, loadoutId: "PULSE_CARBINE" },
+  { id: "role:ARC_PROJECTOR", category: "roles", name: "\xC9lectro-Soudeur", price: 160, requiredLevels: 1, loadoutId: "ARC_PROJECTOR" },
+  { id: "role:CRYO_FLECHETTE", category: "roles", name: "Cryo-Tireur", price: 150, requiredLevels: 1, loadoutId: "CRYO_FLECHETTE" },
+  { id: "role:COHERENT_BEAM", category: "roles", name: "Pointeur Laser", price: 200, requiredLevels: 2, loadoutId: "COHERENT_BEAM" },
+  { id: "role:SONIC_CANNON", category: "roles", name: "Sonicien", price: 210, requiredLevels: 2, loadoutId: "SONIC_CANNON" },
+  { id: "role:HELIO_PLASMA", category: "roles", name: "Plasmiste", price: 260, requiredLevels: 3, loadoutId: "HELIO_PLASMA" },
+  { id: "role:THERMAL_LANCE", category: "roles", name: "Thermiste Arc", price: 240, requiredLevels: 3, loadoutId: "THERMAL_LANCE" },
+  { id: "role:SWARM_MISSILES", category: "roles", name: "Artilleur Frelon", price: 300, requiredLevels: 4, loadoutId: "SWARM_MISSILES" },
+  { id: "role:MAG_RAIL", category: "roles", name: "Tireur Magn\xE9tique", price: 320, requiredLevels: 4, loadoutId: "MAG_RAIL" },
+  { id: "role:GRAVITY_LANCE", category: "roles", name: "Gravitiste", price: 380, requiredLevels: 5, loadoutId: "GRAVITY_LANCE" },
+  { id: "weapon:cuivre-usine", category: "armes", name: "Cuivre Usin\xE9", price: 60, requiredLevels: 0 },
+  { id: "weapon:neon-cyan", category: "armes", name: "Arc Lidar Cyan", price: 90, requiredLevels: 1 },
+  { id: "weapon:chalumeau-forge", category: "armes", name: "Forge Industrielle", price: 120, requiredLoadout: "TORCH_PURGER" },
+  { id: "weapon:bobine-cem", category: "armes", name: "Bobinage CEM", price: 160, requiredLoadout: "CEM_OPERATOR" },
+  { id: "skin:laiton-lourd", category: "apparences", name: "Directoire Laiton", price: 80, requiredLevels: 0 },
+  { id: "skin:noir-carbone", category: "apparences", name: "\xC9quipe Nuit-Z\xE9ro", price: 110, requiredLevels: 1 },
+  { id: "skin:braise-soudure", category: "apparences", name: "Syndicat Pyro-Soudure", price: 150, requiredLevels: 3 },
+  { id: "skin:chrome-directoire", category: "apparences", name: "Corps Inspecteur", price: 220, requiredLevels: 5 }
 ];
 var META_BY_ID = Object.fromEntries(
   SHOP_CATALOG_META.map((item) => [item.id, item])
@@ -309,8 +379,8 @@ function calculateMissionReward(params) {
   }
   const base = params.isFirstClear ? firstBase : Math.round(firstBase * 0.35);
   const squadTotal = Math.max(1, Math.floor(params.squadTotal));
-  const marinesAlive = Math.max(0, Math.min(squadTotal, Math.floor(params.marinesAlive)));
-  const intactBonus = marinesAlive === squadTotal ? 15 : 0;
+  const salvagersAlive = Math.max(0, Math.min(squadTotal, Math.floor(params.salvagersAlive)));
+  const intactBonus = salvagersAlive === squadTotal ? 15 : 0;
   const kills = Math.max(0, Math.floor(params.kills));
   const killsBonus = Math.min(30, kills * 2);
   return {
@@ -339,7 +409,7 @@ function getShopItemMetaState(item, economy, progression) {
       status: "owned",
       ownedViaProgression: false,
       canBuy: false,
-      reason: "D\xE9j\xE0 poss\xE9d\xE9 dans votre arsenal."
+      reason: "D\xE9j\xE0 acquis dans votre inventaire."
     };
   }
   if (item.loadoutId && isLoadoutUnlocked(item.loadoutId, progression)) {
@@ -347,7 +417,7 @@ function getShopItemMetaState(item, economy, progression) {
       status: "owned",
       ownedViaProgression: true,
       canBuy: false,
-      reason: "D\xE9j\xE0 d\xE9bloqu\xE9 gr\xE2ce \xE0 vos victoires en mission."
+      reason: "D\xE9j\xE0 certifi\xE9 gr\xE2ce \xE0 vos contrats remplis."
     };
   }
   const completedLevels = getCompletedLevelsCount(progression);
@@ -356,7 +426,7 @@ function getShopItemMetaState(item, economy, progression) {
       status: "locked",
       ownedViaProgression: false,
       canBuy: false,
-      reason: `Pr\xE9requis : ${item.requiredLevels} mission${item.requiredLevels > 1 ? "s" : ""} r\xE9ussie${item.requiredLevels > 1 ? "s" : ""} (${completedLevels}/${item.requiredLevels}).`
+      reason: `Pr\xE9requis : ${item.requiredLevels} contrat${item.requiredLevels > 1 ? "s" : ""} rempli${item.requiredLevels > 1 ? "s" : ""} (${completedLevels}/${item.requiredLevels}).`
     };
   }
   if (item.requiredLoadout && !isLoadoutUnlocked(item.requiredLoadout, progression, purchasedLoadouts)) {
@@ -365,7 +435,7 @@ function getShopItemMetaState(item, economy, progression) {
       status: "locked",
       ownedViaProgression: false,
       canBuy: false,
-      reason: `Pr\xE9requis : d\xE9bloquer le r\xF4le ${reqMeta.roleLabel} (${reqMeta.weaponLabel}).`
+      reason: `Pr\xE9requis : d\xE9bloquer la qualification ${reqMeta.roleLabel} (${reqMeta.weaponLabel}).`
     };
   }
   if (economy.balance < item.price) {
@@ -441,40 +511,40 @@ var TUTORIAL_MISSION_META = [
     id: "tuto1",
     winType: "REACH_EXIT",
     winTarget: 1,
-    marineCount: 1,
+    salvagerCount: 1,
     initialBlipCount: 0,
     reinforcePerTurn: 0,
-    maxActiveStealers: 0,
+    maxActiveSpored: 0,
     maxBlipSize: 1
   },
   {
     id: "tuto2",
     winType: "KILL_COUNT",
     winTarget: 2,
-    marineCount: 2,
+    salvagerCount: 2,
     initialBlipCount: 2,
     reinforcePerTurn: 0,
-    maxActiveStealers: 4,
+    maxActiveSpored: 4,
     maxBlipSize: 1
   },
   {
     id: "tuto3",
     winType: "KILL_COUNT",
     winTarget: 3,
-    marineCount: 2,
+    salvagerCount: 2,
     initialBlipCount: 2,
     reinforcePerTurn: 1,
-    maxActiveStealers: 5,
+    maxActiveSpored: 5,
     maxBlipSize: 2
   },
   {
     id: "tuto4",
     winType: "PURGE_ROOM",
     winTarget: 1,
-    marineCount: 3,
+    salvagerCount: 3,
     initialBlipCount: 1,
     reinforcePerTurn: 0,
-    maxActiveStealers: 4,
+    maxActiveSpored: 4,
     maxBlipSize: 2
   }
 ];
@@ -483,33 +553,33 @@ var CLASSIC_MISSION_META = [
     id: "mission1",
     winType: "PURGE_ROOM",
     winTarget: 1,
-    marineCount: 5,
+    salvagerCount: 5,
     initialBlipCount: 2,
-    broodlord: false
+    myceliumMother: false
   },
   {
     id: "mission2",
     winType: "KILL_COUNT",
     winTarget: 10,
-    marineCount: 5,
+    salvagerCount: 5,
     initialBlipCount: 3,
-    broodlord: false
+    myceliumMother: false
   },
   {
     id: "mission3",
-    winType: "CAT_RETRIEVAL",
+    winType: "BOX_RETRIEVAL",
     winTarget: 1,
-    marineCount: 5,
+    salvagerCount: 5,
     initialBlipCount: 3,
-    broodlord: false
+    myceliumMother: false
   },
   {
     id: "mission4",
     winType: "SURVIVE_TURNS",
     winTarget: 6,
-    marineCount: 5,
+    salvagerCount: 5,
     initialBlipCount: 3,
-    broodlord: true
+    myceliumMother: true
   }
 ];
 
@@ -519,19 +589,29 @@ var KIT_LIMITS = {
   maxStockPerKit: 10,
   /** Quantité maximale par achat. */
   maxPerPurchase: 5,
-  /** Taille maximale d'escouade déclarée au lancement. */
+  /** Taille maximale d'équipe déclarée au lancement. */
   maxDeployed: 5,
-  /** Dotations offertes avec l'achat d'une licence de rôle en boutique. */
+  /** Dotations offertes avec l'achat d'une qualification au comptoir. */
   licenceStarterKits: 1
 };
-var STANDARD_ISSUE_LOADOUTS = ["STORM_BOLTER", "SERGEANT_SWORD"];
+var STANDARD_ISSUE_LOADOUTS = ["HEAVY_RIVETER", "FOREMAN_CUTTER"];
 var KIT_CATALOG = [
-  { loadoutId: "HEAVY_FLAMER", name: "Lance-Flammes Lourd", price: 15 },
-  { loadoutId: "CHAINFIST", name: "Poing Tron\xE7onneur", price: 15 },
-  { loadoutId: "ASSAULT_CANNON", name: "Canon d\u2019Assaut", price: 20 },
-  { loadoutId: "LIGHTNING_CLAWS", name: "Griffes \xC9clair", price: 20 },
-  { loadoutId: "THUNDER_HAMMER", name: "Marteau Tonnerre", price: 25 },
-  { loadoutId: "LIBRARIAN", name: "Hache de Force", price: 30 }
+  { loadoutId: "TORCH_PURGER", name: "Chalumeau Purgeur", price: 15 },
+  { loadoutId: "BREACH_SAW", name: "Scie de Br\xE8che", price: 15 },
+  { loadoutId: "ROTARY_AUTOCANNON", name: "Autocanon Rotatif", price: 20 },
+  { loadoutId: "DUAL_SHEARS", name: "Doubles Cisailles", price: 20 },
+  { loadoutId: "RAM_SHIELD", name: "B\xE9lier Pneumatique", price: 25 },
+  { loadoutId: "CEM_OPERATOR", name: "Pique & Modules CEM", price: 30 },
+  { loadoutId: "PULSE_CARBINE", name: "Carabine \xE0 Impulsions \xAB Lyre \xBB", price: 15 },
+  { loadoutId: "ARC_PROJECTOR", name: "Projecteur \xE0 Arc \xAB Voltigeur \xBB", price: 20 },
+  { loadoutId: "CRYO_FLECHETTE", name: "Fusil \xE0 Fl\xE9chettes Cryo", price: 20 },
+  { loadoutId: "COHERENT_BEAM", name: "Faisceau Coh\xE9rent L-9", price: 20 },
+  { loadoutId: "SONIC_CANNON", name: "Canon Sonique \xAB Glas \xBB", price: 20 },
+  { loadoutId: "HELIO_PLASMA", name: "Torche Plasma H\xE9liaque", price: 25 },
+  { loadoutId: "THERMAL_LANCE", name: "Projecteur Thermique \xAB Arc-Bleu \xBB", price: 25 },
+  { loadoutId: "SWARM_MISSILES", name: "Nu\xE9e de Micro-Missiles \xAB Frelon \xBB", price: 25 },
+  { loadoutId: "MAG_RAIL", name: "Fusil Magn\xE9tique \xAB Aiguillon \xBB", price: 25 },
+  { loadoutId: "GRAVITY_LANCE", name: "Lance \xE0 Singularit\xE9", price: 25 }
 ];
 var KIT_BY_ID = new Map(KIT_CATALOG.map((k) => [k.loadoutId, k]));
 function getKitDef(id) {
@@ -594,12 +674,12 @@ function depositKits(stock, list) {
   }
   return sanitizeKitStock(next);
 }
-function settleKits(deployedRaw, survivorsRaw, marinesAlive) {
+function settleKits(deployedRaw, survivorsRaw, salvagersAlive) {
   var _a;
   const deployed = sanitizeKitList(deployedRaw);
   const survivors = sanitizeKitList(survivorsRaw);
   const available = countList(deployed);
-  const cap = Math.max(0, Math.floor(Number.isFinite(marinesAlive) ? marinesAlive : 0));
+  const cap = Math.max(0, Math.floor(Number.isFinite(salvagersAlive) ? salvagersAlive : 0));
   const returned = [];
   for (const id of survivors) {
     if (returned.length >= cap) break;
@@ -632,7 +712,7 @@ function evaluateKitPurchase(loadoutId, quantityRaw, balance, stock, roleUnlocke
   if (!roleUnlocked) {
     return fail(
       "ROLE_LOCKED",
-      `R\xF4le verrouill\xE9 : d\xE9bloquez-le (victoires ou boutique) avant d\u2019acheter des ${kit.name}.`,
+      `Qualification verrouill\xE9e : d\xE9bloquez-la (contrats ou comptoir) avant d\u2019acheter des ${kit.name}.`,
       quantity
     );
   }
@@ -640,7 +720,7 @@ function evaluateKitPurchase(loadoutId, quantityRaw, balance, stock, roleUnlocke
   if (owned + quantity > KIT_LIMITS.maxStockPerKit) {
     return fail(
       "STOCK_FULL",
-      `Arsenal plein : ${owned}/${KIT_LIMITS.maxStockPerKit} ${kit.name}.`,
+      `Armurerie pleine : ${owned}/${KIT_LIMITS.maxStockPerKit} ${kit.name}.`,
       quantity
     );
   }
@@ -648,7 +728,7 @@ function evaluateKitPurchase(loadoutId, quantityRaw, balance, stock, roleUnlocke
   if (balance < price) {
     return fail(
       "INSUFFICIENT_FUNDS",
-      `Solde insuffisant : il manque ${price - balance} \u269C (${balance}/${price}).`,
+      `Solde insuffisant : il manque ${price - balance} \xA4 (${balance}/${price}).`,
       quantity
     );
   }
@@ -657,10 +737,10 @@ function evaluateKitPurchase(loadoutId, quantityRaw, balance, stock, roleUnlocke
     kit,
     quantity,
     price,
-    message: `${quantity} \xD7 ${kit.name} ajout\xE9${quantity > 1 ? "s" : ""} \xE0 l\u2019arsenal pour ${price} \u269C.`
+    message: `${quantity} \xD7 ${kit.name} ajout\xE9${quantity > 1 ? "s" : ""} \xE0 l\u2019armurerie pour ${price} \xA4.`
   };
 }
-function applyKitBudget(loadoutByCode, codes, stock, lent = {}, fallback = "STORM_BOLTER") {
+function applyKitBudget(loadoutByCode, codes, stock, lent = {}, fallback = "HEAVY_RIVETER") {
   var _a, _b, _c, _d;
   const map = __spreadValues({}, loadoutByCode);
   const lentLeft = /* @__PURE__ */ new Map();
@@ -697,26 +777,26 @@ function kitsValue(list) {
 
 // src/economy/rules.ts
 var ECONOMY_LIMITS = {
-  /** Durée de validité d'un jeton de mission (tolère une coupure réseau en fin de partie). */
+  /** Durée de validité d'un jeton de contrat (tolère une coupure réseau en fin de partie). */
   runTtlMs: 3 * 60 * 60 * 1e3,
-  /** Durée minimale plausible d'une victoire, par type de mission. */
+  /** Durée minimale plausible d'une victoire, par type de contrat. */
   minRunMs: {
-    /** Tutoriel court sans ennemi (Tuto I). */
+    /** Chantier court sans ennemi (Tuto I). */
     tutorialShort: 1e4,
-    /** Tutoriels de combat (Tuto II à IV). */
+    /** Modules de combat (Tuto II à IV). */
     tutorial: 2e4,
-    /** Missions classiques (I à IV). */
+    /** Contrats classiques (I à IV). */
     classic: 45e3,
-    /** Missions procédurales par palier (tier 1..5). */
+    /** Contrats procéduraux par palier (tier 1..5). */
     proceduralByTier: [35e3, 45e3, 55e3, 65e3, 75e3]
   },
   /** Victoires récompensées max par heure glissante et par joueur. */
   maxRewardedRunsPerHour: 12,
-  /** Missions procédurales récompensées : jusqu'à max(base, plus haute validée + marge). */
+  /** Contrats procéduraux récompensés : jusqu'à max(base, plus haut validé + marge). */
   procBaseCount: 10,
   procSlack: 5,
   procMaxNumber: 1e5,
-  /** Bornes globales des valeurs de fin de partie (affinnées par mission dans `missionOutcomeBounds`). */
+  /** Bornes globales des valeurs de fin de partie (affinées par contrat dans `missionOutcomeBounds`). */
   maxKills: 60,
   maxSquad: 5,
   maxTurns: 150,
@@ -757,7 +837,7 @@ function progressionFromKeys(keys) {
       missionKey: key,
       bestTurns: 1,
       bestKills: 0,
-      bestMarinesAlive: 0,
+      bestSalvagersAlive: 0,
       completions: 1,
       lastCompletedAt: "1970-01-01T00:00:00.000Z"
     };
@@ -785,7 +865,7 @@ function checkMissionEligibility(mission, validatedKeys) {
 function minRunDurationMs(mission) {
   if (mission.kind === "tutorial") {
     const def = TUTORIAL_BY_ID.get(mission.key.slice(5));
-    const hasNoEnemies = def !== void 0 && def.initialBlipCount === 0 && def.maxActiveStealers === 0 && def.reinforcePerTurn === 0;
+    const hasNoEnemies = def !== void 0 && def.initialBlipCount === 0 && def.maxActiveSpored === 0 && def.reinforcePerTurn === 0;
     return hasNoEnemies ? ECONOMY_LIMITS.minRunMs.tutorialShort : ECONOMY_LIMITS.minRunMs.tutorial;
   }
   if (mission.kind === "classic") {
@@ -806,9 +886,9 @@ function missionOutcomeBounds(mission) {
         maxTurns: 60
       };
     }
-    const maxSquad = Math.min(ECONOMY_LIMITS.maxSquad, Math.max(1, def.marineCount));
+    const maxSquad = Math.min(ECONOMY_LIMITS.maxSquad, Math.max(1, def.salvagerCount));
     const reinforce = def.reinforcePerTurn;
-    const maxActive = def.maxActiveStealers;
+    const maxActive = def.maxActiveSpored;
     const maxBlipSize = def.maxBlipSize;
     let maxKills;
     if (def.initialBlipCount === 0 && reinforce === 0 && maxActive === 0) {
@@ -833,12 +913,12 @@ function missionOutcomeBounds(mission) {
         maxTurns: 120
       };
     }
-    const maxSquad = Math.min(ECONOMY_LIMITS.maxSquad, Math.max(1, def.marineCount));
+    const maxSquad = Math.min(ECONOMY_LIMITS.maxSquad, Math.max(1, def.salvagerCount));
     let maxKills;
     if (def.winType === "KILL_COUNT") {
       maxKills = def.winTarget + 5;
     } else if (def.winType === "SURVIVE_TURNS") {
-      maxKills = def.initialBlipCount * 3 + def.winTarget * 4 + (def.broodlord ? 1 : 0) + 5;
+      maxKills = def.initialBlipCount * 3 + def.winTarget * 4 + (def.myceliumMother ? 1 : 0) + 5;
     } else {
       maxKills = def.initialBlipCount * 3 + 24;
     }
@@ -850,7 +930,7 @@ function missionOutcomeBounds(mission) {
     };
   }
   const profile = computeDifficultyProfile((_a = mission.missionNumber) != null ? _a : 1);
-  const plausibleEnemies = profile.initialBlipCount * profile.maxBlipSize + profile.maxActiveStealers + profile.reinforcePerTurn * 6 + 4;
+  const plausibleEnemies = profile.initialBlipCount * profile.maxBlipSize + profile.maxActiveSpored + profile.reinforcePerTurn * 6 + 4;
   return {
     maxKills: Math.min(ECONOMY_LIMITS.maxKills, plausibleEnemies),
     maxSquad: ECONOMY_LIMITS.maxSquad,
@@ -869,9 +949,10 @@ function sanitizeOutcome(raw, mission) {
     maxTurns: ECONOMY_LIMITS.maxTurns
   };
   const squadTotal = clampInt(o.squadTotal, 1, bounds.maxSquad);
+  const aliveRaw = o.salvagersAlive;
   return {
     kills: clampInt(o.kills, 0, bounds.maxKills),
-    marinesAlive: clampInt(o.marinesAlive, 0, squadTotal),
+    salvagersAlive: clampInt(aliveRaw, 0, squadTotal),
     squadTotal,
     turns: clampInt(o.turns, 1, bounds.maxTurns)
   };
@@ -884,7 +965,7 @@ function computeServerReward(mission, isFirstClear, rawOutcome) {
     tier: mission.tier,
     isFirstClear,
     kills: outcome.kills,
-    marinesAlive: outcome.marinesAlive,
+    salvagersAlive: outcome.salvagersAlive,
     squadTotal: outcome.squadTotal
   });
 }
@@ -917,10 +998,10 @@ function isRoleUnlockedForKits(loadoutId, ownedIds, validatedKeys) {
 var COSMETIC_POOL = SHOP_CATALOG_META.filter((i) => i.category !== "roles").map((i) => i.id);
 var BOOSTERS = [
   {
-    id: "reliquaire",
-    name: "Reliquaire du Chapitre",
-    description: "Contient une finition d\u2019arme ou une livr\xE9e de Chapitre au hasard. Les plus pr\xE9cieuses sont les plus rares ; un doublon est converti en Sceaux.",
-    icon: "\u{1F381}",
+    id: "conteneur-scelle",
+    name: "Conteneur Scell\xE9 du Consortium",
+    description: "Contient une finition d\u2019outil ou une livr\xE9e de consortium au hasard. Les plus rares ont moins de chances de sortir ; un doublon est converti en Cr\xE9dits.",
+    icon: "\u{1F4E6}",
     price: 90,
     pool: COSMETIC_POOL,
     duplicateRefundRate: 0.5

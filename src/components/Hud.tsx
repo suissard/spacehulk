@@ -3,7 +3,7 @@ import { useGame } from '../hooks/useGame';
 import { usePwa } from '../pwa/usePwa';
 import { getHudLayoutConfig, resolveHudLayoutMode } from '../utils/hudLayout';
 import { formatTabularCounter } from '../utils/layoutStability';
-import { getCatRetrievalFocus, getObjectiveSummary } from '../utils/uxHelpers';
+import { getBoxRetrievalFocus, getObjectiveSummary } from '../utils/uxHelpers';
 import { ActionButton } from './ActionButton';
 
 const MENU_ITEM_CLS =
@@ -71,15 +71,15 @@ export function Hud() {
     };
   }, [moreOpen]);
 
-  const inPlay = state.started && (state.phase === 'MARINES' || state.phase === 'STEALERS');
+  const inPlay = state.started && (state.phase === 'SALVAGERS' || state.phase === 'SPORED');
   const hasEnemiesInMission =
     state.mission.initialBlips.length > 0 ||
     state.entryPoints.length > 0 ||
     state.blips.length > 0 ||
-    state.stealers.length > 0;
+    state.spored.length > 0;
 
   const objText = getObjectiveSummary(state);
-  const catDelivering = getCatRetrievalFocus(state).kind === 'DELIVER_CAT';
+  const boxDelivering = getBoxRetrievalFocus(state).kind === 'DELIVER_BOX';
 
   const mins = Math.floor(state.timeLeft / 60);
   const secs = state.timeLeft % 60;
@@ -87,27 +87,27 @@ export function Hud() {
     ? `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
     : '∞';
   const timerUrgent =
-    state.timerEnabled && state.timeLeft <= 15 && state.phase === 'MARINES';
+    state.timerEnabled && state.timeLeft <= 15 && state.phase === 'SALVAGERS';
 
   const phaseMeta =
-    state.phase === 'STEALERS'
+    state.phase === 'SPORED'
       ? {
-          label: 'TOUR XENOS',
-          shortLabel: 'XENOS',
-          cls: 'bg-purple-950/90 border-purple-400 text-purple-100',
+          label: 'PHASE SPORULÉE',
+          shortLabel: 'VERDURE',
+          cls: 'bg-lime-950/90 border-lime-400 text-lime-100',
         }
       : state.phase === 'GAMEOVER'
         ? {
-            label: state.gameOver?.victory ? 'VICTOIRE' : 'DÉFAITE',
-            shortLabel: state.gameOver?.victory ? 'VICTOIRE' : 'DÉFAITE',
+            label: state.gameOver?.victory ? 'CONTRAT REMPLI' : 'ÉCHEC',
+            shortLabel: state.gameOver?.victory ? 'GAGNÉ' : 'ÉCHEC',
             cls: state.gameOver?.victory
               ? 'bg-amber-950/90 border-amber-400 text-amber-100'
-              : 'bg-red-950/90 border-red-400 text-red-100',
+              : 'bg-orange-950/95 border-orange-400 text-orange-100',
           }
         : {
             label: 'VOTRE TOUR',
-            shortLabel: 'MARINES',
-            cls: 'bg-red-950/90 border-red-500/80 text-red-100',
+            shortLabel: 'ÉQUIPE',
+            cls: 'bg-cyan-950/90 border-cyan-500/80 text-cyan-100',
           };
 
   const phaseText =
@@ -180,7 +180,7 @@ export function Hud() {
             <div
               title={objText}
               className={`text-xs sm:text-sm font-semibold leading-tight truncate ${
-                catDelivering ? 'text-cyan-300' : 'text-[var(--text-primary)]'
+                boxDelivering ? 'text-cyan-300' : 'text-[var(--text-primary)]'
               }`}
             >
               {objText}
@@ -224,7 +224,7 @@ export function Hud() {
               <div
                 className={`min-h-[40px] px-2 py-1 rounded-md border text-center min-w-[62px] whitespace-nowrap flex flex-col justify-center ${
                   timerUrgent
-                    ? 'bg-red-950/85 border-red-400'
+                    ? 'bg-orange-950/85 border-orange-400'
                     : 'bg-slate-800 border-[var(--border-default)]'
                 }`}
               >
@@ -233,7 +233,7 @@ export function Hud() {
                 </div>
                 <div
                   className={`font-orbitron text-sm font-bold leading-tight sh-tabular ${
-                    timerUrgent ? 'text-red-300 animate-pulse' : 'text-[var(--auspex-400)]'
+                    timerUrgent ? 'text-orange-300 animate-pulse' : 'text-[var(--lidar-400)]'
                   }`}
                 >
                   {timerLabel}
@@ -253,8 +253,8 @@ export function Hud() {
                 active={paused}
                 data-tooltip={
                   paused
-                    ? 'Reprendre la partie et réactiver le chrono / tour Xenos [P]'
-                    : 'Mettre la partie en pause (suspend le chrono et le tour Xenos) [P]'
+                    ? 'Reprendre le contrat et réactiver le chrono / phase Sporulée [P]'
+                    : 'Mettre le contrat en pause (suspend le chrono et la phase Sporulée) [P]'
                 }
               >
                 <span aria-hidden="true">{paused ? '▶️' : '⏸️'}</span>
@@ -266,8 +266,8 @@ export function Hud() {
                 variant="neutre"
                 size="icon"
                 onClick={cycleAiSpeed}
-                aria-label={`Vitesse du tour Genestealer : ×${aiSpeed}`}
-                data-tooltip={`Accélérer ou ralentir les animations du tour Genestealer (actuellement ×${aiSpeed})`}
+                aria-label={`Vitesse de la phase Sporulée : ×${aiSpeed}`}
+                data-tooltip={`Accélérer ou ralentir les animations de la phase Sporulée (actuellement ×${aiSpeed})`}
                 className="font-orbitron text-[11px] sh-tabular"
               >
                 ×{aiSpeed}
@@ -279,7 +279,7 @@ export function Hud() {
                 variant="neutre"
                 size="icon"
                 onClick={openLog}
-                aria-label="Ouvrir le journal Auspex"
+                aria-label="Ouvrir le journal Télémétrie"
                 data-tooltip="Ouvrir le journal complet des actions et lancers de dés"
               >
                 <span aria-hidden="true">📜</span>
@@ -300,11 +300,11 @@ export function Hud() {
                       }
                       aria-label={
                         state.reactionsEnabled
-                          ? 'Désactiver les fenêtres de réaction du tour Xenos'
-                          : 'Activer les fenêtres de réaction du tour Xenos'
+                          ? 'Désactiver les fenêtres de réaction pendant la phase Sporulée'
+                          : 'Activer les fenêtres de réaction pendant la phase Sporulée'
                       }
                       aria-pressed={state.reactionsEnabled}
-                      data-tooltip="Activer ou couper les pauses de réaction (PC et Alertes croisées) pendant le tour Genestealer"
+                      data-tooltip="Activer ou couper les pauses de réaction (PC et Alertes croisées) pendant la phase Sporulée"
                       className={`hud-icon-btn ${state.reactionsEnabled ? '' : 'opacity-50'}`}
                     >
                       <span aria-hidden="true">⚡</span>
@@ -315,11 +315,11 @@ export function Hud() {
                       onClick={() => dispatch({ type: 'TOGGLE_ENEMY_RANGE' })}
                       aria-label={
                         state.showEnemyRange
-                          ? 'Masquer les portées ennemies Xenos'
-                          : 'Afficher les portées ennemies Xenos'
+                          ? 'Masquer les portées des Sporulés'
+                          : 'Afficher les portées des Sporulés'
                       }
                       aria-pressed={state.showEnemyRange}
-                      data-tooltip="Afficher ou masquer les cases atteignables par les Blips et Genestealers [V]"
+                      data-tooltip="Afficher ou masquer les cases atteignables par les Échos et Sporulés [V]"
                       className="hud-icon-btn"
                     >
                       <span aria-hidden="true">📡</span>
@@ -331,8 +331,8 @@ export function Hud() {
                   variant="neutre"
                   size="icon"
                   onClick={openShop}
-                  aria-label="Ouvrir la boutique"
-                  data-tooltip="Boutique : débloquer des rôles, armes et chapitres"
+                  aria-label="Ouvrir le Comptoir"
+                  data-tooltip="Comptoir : débloquer des rôles, équipements et consortiums"
                 >
                   <span aria-hidden="true">🛒</span>
                 </ActionButton>
@@ -341,18 +341,18 @@ export function Hud() {
                   variant="neutre"
                   size="icon"
                   onClick={() => openPaint(null)}
-                  aria-label="Ouvrir l'Éditeur d'escouade (rôles, armes et peinture)"
-                  data-tooltip="Éditeur d'escouade : composer les rôles/armes (ou aléatoire), noms et couleurs d'armure"
+                  aria-label="Ouvrir l'Atelier d'équipe (rôles, armes et livrées)"
+                  data-tooltip="Atelier d'équipe : composer les rôles/armes (ou aléatoire), noms et livrées d'exosquelette"
                 >
-                  <span aria-hidden="true">⚔️</span>
+                  <span aria-hidden="true">⚒️</span>
                 </ActionButton>
 
                 <ActionButton
                   variant="neutre"
                   size="icon"
                   onClick={openMissions}
-                  aria-label="Choisir une mission"
-                  data-tooltip="Choisir une autre mission classique ou procédurale"
+                  aria-label="Choisir un contrat"
+                  data-tooltip="Choisir un autre contrat secteur ou aléatoire"
                 >
                   <span aria-hidden="true">🗺️</span>
                 </ActionButton>
@@ -379,8 +379,8 @@ export function Hud() {
                     variant="combat"
                     size="icon"
                     onClick={abandonMission}
-                    aria-label="Abandonner la mission"
-                    data-tooltip="Abandonner la mission en cours (compte comme une défaite)"
+                    aria-label="Abandonner le contrat"
+                    data-tooltip="Abandonner le contrat en cours (compte comme un échec)"
                   >
                     <span aria-hidden="true">🏳️</span>
                   </ActionButton>
@@ -390,8 +390,8 @@ export function Hud() {
                   variant="neutre"
                   size="icon"
                   onClick={openRules}
-                  aria-label="Ouvrir le Codex des règles"
-                  data-tooltip="Consulter le Codex des règles et la liste des raccourcis clavier"
+                  aria-label="Ouvrir le manuel tactique"
+                  data-tooltip="Consulter le manuel des règles et la liste des raccourcis clavier"
                 >
                   <span aria-hidden="true">📖</span>
                 </ActionButton>
@@ -434,7 +434,7 @@ export function Hud() {
                       ? "Plus d'outils de mission (mise à jour disponible)"
                       : "Plus d'outils de mission"
                   }
-                  data-tooltip="Autres outils de mission (réactions, portées, escouade, missions, son, règles, paramètres)"
+                  data-tooltip="Autres outils de contrat (réactions, portées, équipe, contrats, son, manuel, paramètres)"
                   className="hud-icon-btn relative font-bold"
                 >
                   <span aria-hidden="true">⋯</span>
@@ -458,14 +458,14 @@ export function Hud() {
                         type="button"
                         role="menuitem"
                         onClick={cycleAiSpeed}
-                        aria-label={`Vitesse du tour Genestealer : ×${aiSpeed}`}
+                        aria-label={`Vitesse de la phase Sporulée : ×${aiSpeed}`}
                         className={MENU_ITEM_CLS}
                       >
                         <span className="flex items-center gap-2">
                           <span aria-hidden="true" className="w-5 text-center font-orbitron text-[11px]">
                             ×{aiSpeed}
                           </span>
-                          <span>Vitesse Xenos</span>
+                          <span>Vitesse Sporulés</span>
                         </span>
                         <span className="text-[11px] text-[var(--amber-300)] font-orbitron">
                           ×{aiSpeed}
@@ -487,11 +487,11 @@ export function Hud() {
                     >
                       <span className="flex items-center gap-2">
                         <span aria-hidden="true" className="w-5 text-center">⚡</span>
-                        <span>Réactions tour Xenos</span>
+                        <span>Réactions phase Sporulée</span>
                       </span>
                       <span
                         className={`text-[11px] ${
-                          state.reactionsEnabled ? 'text-[var(--auspex-400)]' : 'text-[var(--text-muted)]'
+                          state.reactionsEnabled ? 'text-[var(--lidar-400)]' : 'text-[var(--text-muted)]'
                         }`}
                       >
                         {state.reactionsEnabled ? 'Actif' : 'Coupé'}
@@ -507,11 +507,11 @@ export function Hud() {
                     >
                       <span className="flex items-center gap-2">
                         <span aria-hidden="true" className="w-5 text-center">📡</span>
-                        <span>Portées ennemies</span>
+                        <span>Portées Sporulés</span>
                       </span>
                       <span
                         className={`text-[11px] ${
-                          state.showEnemyRange ? 'text-[var(--xenos-300)]' : 'text-[var(--text-muted)]'
+                          state.showEnemyRange ? 'text-[var(--spore-300)]' : 'text-[var(--text-muted)]'
                         }`}
                       >
                         {state.showEnemyRange ? 'Affiché' : 'Masqué'}
@@ -526,7 +526,7 @@ export function Hud() {
                     >
                       <span className="flex items-center gap-2">
                         <span aria-hidden="true" className="w-5 text-center">🛒</span>
-                        <span>Boutique du Chapitre</span>
+                        <span>Comptoir du Salvage</span>
                       </span>
                     </button>
 
@@ -537,8 +537,8 @@ export function Hud() {
                       className={MENU_ITEM_CLS}
                     >
                       <span className="flex items-center gap-2">
-                        <span aria-hidden="true" className="w-5 text-center">⚔️</span>
-                        <span>Éditeur d&apos;escouade</span>
+                        <span aria-hidden="true" className="w-5 text-center">⚒️</span>
+                        <span>Atelier d&apos;équipe</span>
                       </span>
                     </button>
 
@@ -550,7 +550,7 @@ export function Hud() {
                     >
                       <span className="flex items-center gap-2">
                         <span aria-hidden="true" className="w-5 text-center">🗺️</span>
-                        <span>Choisir une mission</span>
+                        <span>Choisir un contrat</span>
                       </span>
                     </button>
 
@@ -569,7 +569,7 @@ export function Hud() {
                       </span>
                       <span
                         className={`text-[11px] ${
-                          audioEnabled ? 'text-[var(--auspex-400)]' : 'text-[var(--text-muted)]'
+                          audioEnabled ? 'text-[var(--lidar-400)]' : 'text-[var(--text-muted)]'
                         }`}
                       >
                         {audioEnabled ? 'Actif' : 'Coupé'}

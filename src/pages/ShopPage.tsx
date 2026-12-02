@@ -18,9 +18,9 @@ import { celebratePurchase, flash, haptic, nope } from '../utils/juice';
 
 const CATEGORIES: readonly { id: ShopCategoryTab; label: string; icon: string }[] = [
   { id: 'dotations', label: 'Armes', icon: '🔫' },
-  { id: 'roles', label: 'Rôles', icon: '⚔️' },
+  { id: 'roles', label: 'Rôles', icon: '⚒️' },
   { id: 'armes', label: 'Finitions', icon: '✨' },
-  { id: 'apparences', label: 'Apparences', icon: '🎨' },
+  { id: 'apparences', label: 'Consortiums', icon: '🎨' },
 ];
 
 export interface ShopPageProps {
@@ -38,7 +38,7 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
     kitStock,
   } = useEconomy();
   const totalKits = KIT_CATALOG.reduce((sum, k) => sum + kitCount(kitStock, k.loadoutId), 0);
-  const { equipChapterToSquad, equipWeaponFinishToSquad, playSounds } = usePreferences();
+  const { equipConsortiumToSquad, equipWeaponFinishToSquad, playSounds } = usePreferences();
   const cardRefs = useRef(new Map<string, HTMLElement>());
   const [justBought, setJustBought] = useState<{ id: string; n: number } | null>(null);
 
@@ -74,7 +74,7 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
   const canTransact = economyMode === 'local' || economyMode === 'online';
   const transactBlockedReason =
     economyMode === 'guest'
-      ? 'Connectez-vous dans Paramètres pour gagner et dépenser des Sceaux de Pureté.'
+      ? 'Connectez-vous dans Paramètres pour gagner et dépenser des Crédits de Salvage.'
       : economyMode === 'offline'
         ? 'Hors ligne : solde du dernier passage, achats indisponibles.'
         : null;
@@ -102,10 +102,10 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
   const handleEquipOwned = (item: ShopItemDef) => {
     playSounds(['PING']);
     flash(cardRefs.current.get(item.id));
-    if (item.chapterPreset) {
-      equipChapterToSquad(item.chapterPreset);
+    if (item.consortiumPreset) {
+      equipConsortiumToSquad(item.consortiumPreset);
       setFeedback({
-        text: `Chapitre « ${item.chapterPreset.name} » appliqué à toute l’escouade.`,
+        text: `Livrée « ${item.consortiumPreset.name} » appliquée à toute l’équipe.`,
         tone: 'success',
       });
       return;
@@ -113,13 +113,13 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
     if (item.weaponFinish) {
       equipWeaponFinishToSquad(item.weaponFinish);
       setFeedback({
-        text: `Finition « ${item.weaponFinish.name} » appliquée aux armes de l’escouade.`,
+        text: `Finition « ${item.weaponFinish.name} » appliquée aux armes de l’équipe.`,
         tone: 'success',
       });
       return;
     }
     setFeedback({
-      text: `${item.name} est déjà disponible dans l’Éditeur d’escouade.`,
+      text: `${item.name} est déjà disponible dans l’Atelier d’équipe.`,
       tone: 'neutral',
     });
   };
@@ -136,7 +136,7 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
       <div className="px-3 sm:px-4 pt-3 pb-2 space-y-2 shrink-0 border-b border-[var(--border-subtle)] bg-slate-950/60">
         <div
           role="tablist"
-          aria-label="Catégories de la boutique"
+          aria-label="Catégories du comptoir"
           className="grid grid-cols-2 sm:grid-cols-4 gap-1.5"
         >
           {CATEGORIES.map((cat) => {
@@ -160,7 +160,7 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
                 }}
                 className={`min-h-[44px] px-2 rounded-lg border font-orbitron text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 transition cursor-pointer ${
                   active
-                    ? 'bg-red-950/90 border-amber-400 text-white shadow'
+                    ? 'bg-amber-950/85 border-amber-400 text-white shadow'
                     : 'bg-slate-900 border-[var(--border-default)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
                 }`}
               >
@@ -178,7 +178,7 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
           aria-live="polite"
           className={`min-h-[42px] px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center justify-between gap-2 ${
             feedback?.tone === 'success'
-              ? 'bg-emerald-950/85 border-emerald-500/70 text-emerald-100'
+              ? 'bg-cyan-950/85 border-cyan-500/70 text-cyan-100'
               : feedback?.tone === 'warn'
                 ? 'bg-amber-950/85 border-amber-400/70 text-amber-100'
                 : 'bg-slate-900/90 border-[var(--border-subtle)] text-[var(--text-secondary)]'
@@ -188,8 +188,8 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
             {feedback?.text ??
               transactBlockedReason ??
               (shopCategory === 'dotations'
-                ? 'Les armes des spécialistes tombés au combat sont perdues : gardez une réserve.'
-                : 'Tous les rôles restent aussi déblocables gratuitement via les victoires.')}
+                ? 'Les armes des spécialistes tombés en contrat sont perdues : gardez une réserve.'
+                : 'Tous les rôles restent aussi déblocables gratuitement via les contrats.')}
           </span>
           <ActionButton
             variant="neutre"
@@ -197,7 +197,7 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
             onClick={() => openPaint('shop')}
             className="shrink-0 hidden sm:inline-flex font-orbitron"
           >
-            ⚔️ Escouade
+            ⚒️ Équipe
           </ActionButton>
         </div>
       </div>
@@ -226,15 +226,15 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
                   ? 'Achetable'
                   : 'Solde bas';
             const badgeCls = isOwned
-              ? 'bg-emerald-950 border-emerald-500/80 text-emerald-200'
+              ? 'bg-cyan-950 border-cyan-500/80 text-cyan-200'
               : isLocked
                 ? 'bg-slate-900 border-slate-600 text-slate-300'
                 : evalState.canBuy
                   ? 'bg-amber-950 border-amber-400 text-amber-200'
-                  : 'bg-red-950/80 border-red-500/70 text-red-200';
+                  : 'bg-orange-950/80 border-orange-500/70 text-orange-200';
 
-            const swatch = item.chapterPreset?.swatch ?? item.weaponFinish?.swatch ?? null;
-            const accent = item.chapterPreset?.accent ?? item.weaponFinish?.accent ?? '#fbbf24';
+            const swatch = item.consortiumPreset?.swatch ?? item.weaponFinish?.swatch ?? null;
+            const accent = item.consortiumPreset?.accent ?? item.weaponFinish?.accent ?? '#fbbf24';
 
             return (
               <article
@@ -246,9 +246,9 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
                 style={{ '--stagger-index': idx } as CSSProperties}
                 className={`sh-stagger-item sh-menu-card min-h-[196px] p-3 rounded-xl border flex flex-col justify-between gap-2 ${
                   isConfirming
-                    ? 'bg-emerald-950/35 border-emerald-400 sh-juice-confirming'
+                    ? 'bg-cyan-950/35 border-cyan-400 sh-juice-confirming'
                     : isOwned
-                      ? 'bg-slate-900/90 border-emerald-700/60'
+                      ? 'bg-slate-900/90 border-cyan-700/60'
                       : 'bg-slate-900/85 border-[var(--border-default)]'
                 }`}
               >
@@ -332,12 +332,12 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
                       </ActionButton>
                     </div>
                   ) : isOwned ? (
-                    item.chapterPreset || item.weaponFinish ? (
+                    item.consortiumPreset || item.weaponFinish ? (
                       <ActionButton
                         variant="deplacement"
                         size="sm"
                         onClick={() => handleEquipOwned(item)}
-                        data-tooltip="Appliquer immédiatement à toute l'escouade"
+                        data-tooltip="Appliquer immédiatement à toute l'équipe"
                       >
                         Appliquer
                       </ActionButton>

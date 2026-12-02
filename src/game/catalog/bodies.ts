@@ -1,20 +1,20 @@
-import terminatorBaseSvg from '../../paint/terminatorParts/base.svg?raw';
-import genestealerSvg from '../../../public/sprites/genestealer.svg?raw';
+import salvagerBaseSvg from '../../paint/salvagerParts/base.svg?raw';
+import sporedSvg from '../../../public/sprites/spored.svg?raw';
 import scoutBodySvg from './assets/body-scout.svg?raw';
-import broodlordBodySvg from './assets/body-broodlord.svg?raw';
+import motherBodySvg from './assets/body-mycelium-mother.svg?raw';
 import type { BodyDef } from './types';
 
 /**
- * Registre des châssis/corps jouables et ennemis.
+ * Registre des châssis/corps jouables et contaminés.
  * Chaque corps expose deux points d'ancrage normalisés (main droite, main gauche)
- * permettant d'assembler des armes rapportées sans jamais déformer le corps.
+ * permettant d'assembler des outils rapportés sans jamais déformer le châssis.
  */
 export const BODY_CATALOG: Readonly<Record<string, BodyDef>> = {
-  terminator_indomitus: {
-    id: 'terminator_indomitus',
-    name: 'Armure Terminator Indomitus',
-    shortName: 'Terminator',
-    faction: 'imperium',
+  exo_rig_heavy: {
+    id: 'exo_rig_heavy',
+    name: 'Exosquelette Lourd MK-IV',
+    shortName: 'Ferrailleur',
+    faction: 'salvage',
     playable: true,
     scale: 1,
     baseStats: {
@@ -25,7 +25,7 @@ export const BODY_CATALOG: Readonly<Record<string, BodyDef>> = {
       wounds: 1,
     },
     allowedSlots: ['left', 'right', 'backpack', 'overlay'],
-    compatibilityTags: ['imperium', 'terminator', 'heavy', 'psi-capable'],
+    compatibilityTags: ['salvage', 'exo-heavy', 'heavy', 'cem-capable'],
     anchors: {
       right: { x: 0.29, y: 0.63 },
       left: { x: 0.71, y: 0.625 },
@@ -39,18 +39,18 @@ export const BODY_CATALOG: Readonly<Record<string, BodyDef>> = {
       maxX: 319.6,
       maxY: 337.8,
     },
-    svgAsset: terminatorBaseSvg,
+    svgAsset: salvagerBaseSvg,
     fallbackVisual: {
-      primaryColor: '#b91c1c',
-      accentColor: '#fbbf24',
+      primaryColor: '#9a4219',
+      accentColor: '#22d3ee',
       shape: 'armored',
     },
   },
-  veteran_scout: {
-    id: 'veteran_scout',
-    name: 'Éclaireur Astartes Recon',
+  salvager_scout: {
+    id: 'salvager_scout',
+    name: 'Éclaireur de Coque',
     shortName: 'Éclaireur',
-    faction: 'imperium',
+    faction: 'salvage',
     playable: true,
     scale: 0.9,
     baseStats: {
@@ -61,7 +61,7 @@ export const BODY_CATALOG: Readonly<Record<string, BodyDef>> = {
       wounds: 1,
     },
     allowedSlots: ['left', 'right'],
-    compatibilityTags: ['imperium', 'light', 'recon'],
+    compatibilityTags: ['salvage', 'light', 'recon'],
     anchors: {
       right: { x: 0.32, y: 0.61 },
       left: { x: 0.68, y: 0.61 },
@@ -75,16 +75,16 @@ export const BODY_CATALOG: Readonly<Record<string, BodyDef>> = {
     },
     svgAsset: scoutBodySvg,
     fallbackVisual: {
-      primaryColor: '#991b1b',
-      accentColor: '#38bdf8',
+      primaryColor: '#7c2d12',
+      accentColor: '#22d3ee',
       shape: 'scout',
     },
   },
-  genestealer_purestrain: {
-    id: 'genestealer_purestrain',
-    name: 'Genestealer Purestrain',
-    shortName: 'Genestealer',
-    faction: 'xenos',
+  spored_host: {
+    id: 'spored_host',
+    name: 'Sporulé Infesté',
+    shortName: 'Sporulé',
+    faction: 'fungal',
     playable: false,
     scale: 1,
     baseStats: {
@@ -94,7 +94,7 @@ export const BODY_CATALOG: Readonly<Record<string, BodyDef>> = {
       wounds: 1,
     },
     allowedSlots: ['left', 'right'],
-    compatibilityTags: ['xenos', 'tyranid', 'purestrain'],
+    compatibilityTags: ['fungal', 'mycelium', 'spored'],
     anchors: {
       right: { x: 0.28, y: 0.68 },
       left: { x: 0.72, y: 0.68 },
@@ -106,18 +106,18 @@ export const BODY_CATALOG: Readonly<Record<string, BodyDef>> = {
       maxX: 332.9,
       maxY: 343,
     },
-    svgAsset: genestealerSvg,
+    svgAsset: sporedSvg,
     fallbackVisual: {
-      primaryColor: '#581c87',
-      accentColor: '#c084fc',
-      shape: 'xenos',
+      primaryColor: '#3f6212',
+      accentColor: '#84cc16',
+      shape: 'fungal',
     },
   },
-  broodlord_alpha: {
-    id: 'broodlord_alpha',
-    name: 'Genestealer Alpha (Patriarche)',
-    shortName: 'Alpha',
-    faction: 'xenos',
+  mycelium_mother: {
+    id: 'mycelium_mother',
+    name: 'Mycète-Mère',
+    shortName: 'Mycète-Mère',
+    faction: 'fungal',
     playable: false,
     scale: 1.06,
     baseStats: {
@@ -127,7 +127,7 @@ export const BODY_CATALOG: Readonly<Record<string, BodyDef>> = {
       wounds: 2,
     },
     allowedSlots: ['left', 'right'],
-    compatibilityTags: ['xenos', 'tyranid', 'alpha', 'heavy-xenos'],
+    compatibilityTags: ['fungal', 'mycelium', 'mother', 'heavy-fungal'],
     anchors: {
       right: { x: 0.24, y: 0.66 },
       left: { x: 0.76, y: 0.66 },
@@ -139,11 +139,11 @@ export const BODY_CATALOG: Readonly<Record<string, BodyDef>> = {
       maxX: 328,
       maxY: 338,
     },
-    svgAsset: broodlordBodySvg,
+    svgAsset: motherBodySvg,
     fallbackVisual: {
-      primaryColor: '#4c1d95',
-      accentColor: '#facc15',
-      shape: 'alpha',
+      primaryColor: '#1a2e05',
+      accentColor: '#bef264',
+      shape: 'mother',
     },
   },
 };

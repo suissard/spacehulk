@@ -1,61 +1,27 @@
-# Dotations d'armes : équipement perdable
+# Économie des dotations consommables (`src/economy/kits.ts` & `rules.ts`)
 
-Les règles vivent dans [`src/economy/kits.ts`](../src/economy/kits.ts). Le fichier est partagé entre le front et le serveur (bundle `server/pb_hooks/lib/economy.cjs`). Le serveur fait foi.
+Système d'armement consommable engagé avant le déploiement d'une bordée de **Ferrailleurs**, indexé en **Crédits de Salvage (`¤`)**.
 
-## Principe
+## 1. Principe & séparation des couches
 
-| Élément | Nature | Comment l'obtenir | Peut se perdre ? |
-|---|---|---|---|
-| **Rôle** (Brèche, Archiviste…) | Licence permanente | Victoires, ou achat dans l'onglet *Rôles* | Non |
-| **Dotation d'arme** (Poing Tronçonneur, Hache de Force…) | Consommable | Onglet *Armes* de la boutique | **Oui** |
-| Fulgurant, Sergent | Équipement réglementaire | Toujours disponible, illimité | Non |
-| Finitions, apparences | Cosmétiques permanents | Onglets *Finitions* et *Apparences*, reliquaires | Non |
+- `FOREMAN_CUTTER` (Chef d'équipe) et `HEAVY_RIVETER` (Ferrailleur standard) restent **gratuits et illimités** (`STANDARD_ISSUE_LOADOUTS`).
+- Toutes les spécialisations et armes expérimentales peuvent être acquises au Comptoir en tant que **dotations consommables** (`1` kit consommé par membre équipé au déploiement ou à la résolution du contrat).
+- La source de vérité unique (`src/economy/kits.ts` + `src/economy/rules.ts`) est compilée vers PocketBase via `npm run build:hooks` afin de garantir exactement les mêmes prix et récompenses entre le client hors-ligne et le serveur.
 
-- Un spécialiste déployé dans une mission récompensée emporte **une dotation**. Le serveur la **réserve** au lancement (`/missions/start`, champ `kits`).
-- En fin de mission (victoire `/missions/complete` ou défaite `/missions/fail`) :
-  - la dotation d'un Terminator **survivant** revient au stock ;
-  - celle d'un Terminator **tombé** est **perdue**.
-- Une mission **abandonnée** ou **relancée** (nouveau `/missions/start`), ou un jeton expiré, perd toutes les dotations engagées. Sans cette règle, on pourrait quitter une partie mal engagée sans rien risquer.
-- Le serveur ne rend jamais plus de dotations qu'il n'en a réservé, et au plus une par survivant déclaré.
-- Le Lance-Flammes imposé par une mission de Purge est **prêté** : il n'est ni facturé, ni perdu.
-- Sans dotation en stock, le Terminator part au Fulgurant. L'éditeur d'escouade et le lancement de mission le signalent.
-- L'achat d'une licence de rôle offre 1 dotation de départ.
-- Les dotations ne s'appliquent que sur un compte connecté avec serveur joignable. Hors ligne ou en invité, le jeu reste libre : aucune réservation et aucune récompense, conformément à la règle « pas de gain sans serveur ».
+## 2. Grille tarifaire (`KIT_CATALOG` dans `src/economy/kits.ts`)
 
-## Équilibrage
+| Catégorie | Identifiant | Libellé | Coût (`¤`) | Rôle clé |
+| :--- | :--- | :--- | :--- | :--- |
+| Standard | `FOREMAN_CUTTER` / `HEAVY_RIVETER` | Chef d'équipe / Ferrailleur | `0 ¤` | Dotations de base illimitées |
+| Spécialiste | `TORCH_PURGER` | Opérateur Thermique | `15 ¤` | Purge de zone & contrats thermiques |
+| Spécialiste | `BREACH_SAW` | Brèche | `15 ¤` | Cisaillage auto des sas + Rivetier |
+| Spécialiste | `ROTARY_AUTOCANNON` | Arme Lourde | `20 ¤` | Salves `3D6`, perce le Mycète-Mère |
+| Spécialiste | `DUAL_SHEARS` | Découpeur | `20 ¤` | Mêlée `2D6 + 1`, verrouillage de soute |
+| Spécialiste | `RAM_SHIELD` | Bouclier | `25 ¤` | Défense frontale `-1` dé ennemi |
+| Spécialiste | `CEM_OPERATOR` | Opérateur CEM | `30 ¤` | Analyse (`+1 PC`), Barrière & Décharge |
+| Expérimental | `PULSE_CARBINE` .. `GRAVITY_LANCE` | Arsenal expérimental (`10` modèles) | `15–25 ¤` | Armes spéciales débloquées |
 
-Gains de référence pour une victoire rejouée (8 éliminations, 1 mort) :
+## 3. Équilibre gains / dépenses
 
-| Palier | Missions | Gain d'une victoire rejouée | Gain d'une première victoire |
-|---|---|---|---|
-| 1 | 1–3 | 35 ⚜ | ≈ 71 ⚜ |
-| 2 | 4–8 | 41 ⚜ | ≈ 86 ⚜ |
-| 3 | 9–18 | 50 ⚜ | ≈ 105 ⚜ |
-
-Chaque prix est calé sur le palier où son rôle se débloque :
-
-| Dotation | Rôle débloqué après | Prix |
-|---|---|---|
-| Lance-Flammes Lourd | 1 mission (ou Tuto IV) | 15 ⚜ |
-| Poing Tronçonneur | 2 missions | 15 ⚜ |
-| Canon d'Assaut | 3 missions | 20 ⚜ |
-| Griffes Éclair | 5 missions | 20 ⚜ |
-| Marteau Tonnerre | 7 missions | 25 ⚜ |
-| Hache de Force (Archiviste) | 9 missions | 30 ⚜ |
-
-Contraintes vérifiées par `src/economy/__tests__/kits.test.ts` :
-
-- **Perte moyenne** : avec 2 spécialistes et ~25 % de pertes par Terminator, la perte reste **≤ ⅓ d'une victoire rejouée** au palier de déblocage. Les dotations restent ainsi rentables à jouer.
-- **Vrai coût** : chaque dotation vaut au moins ⅓ d'une victoire rejouée de palier 1, donc perdre un Terminator se ressent.
-- **Déroute totale** : perdre l'escouade la plus chère coûte 110 ⚜, soit environ une première victoire de palier 3. C'est douloureux mais rattrapable.
-- **Pas de spirale de ruine** : l'équipement réglementaire est gratuit, donc on peut toujours rejouer pour regagner des Sceaux.
-
-Plafonds : 10 dotations par type en stock, 5 par achat.
-
-### Réglages
-
-Tous les leviers sont dans `src/economy/kits.ts` :
-- `KIT_CATALOG` : les prix ;
-- `KIT_LIMITS` : stock maximal, quantité par achat, dotations offertes avec une licence.
-
-Après modification, lancer `npm run build:hooks` puis redémarrer PocketBase.
+- Un contrat standard réussi rapporte suffisamment de **Crédits de Salvage (`¤`)** et de primes de survie (`salvagersAlive`) pour financer l'engagement d'un ou deux spécialistes sans bloquer le joueur en cas d'échec (les dotations de base gratuites permettent toujours de repartir en mission).
+- Le déblocage permanent des **rôles** et les **Conteneurs scellés** (`conteneur-scelle`) restent cumulables via le Comptoir (`src/game/shop.ts`) et le journal des missions.

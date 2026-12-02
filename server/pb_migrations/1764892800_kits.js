@@ -3,7 +3,7 @@
 /**
  * Dotations d'armes consommables (voir src/economy/kits.ts).
  *
- * - `wallets.kits` : stock par rôle, ex. {"HEAVY_FLAMER": 2} ;
+ * - `wallets.kits` : stock par rôle, ex. {"TORCH_PURGER": 2} ;
  * - `mission_runs.kits` : dotations réservées au lancement (débitées du stock),
  *   rendues pour les survivants à la clôture, perdues sinon ;
  * - `ledger.reason` : nouveau motif `kit_purchase`.

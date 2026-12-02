@@ -13,7 +13,7 @@ import {
 } from '../progression';
 
 describe('progression storage (versioned localStorage, stats, resilience)', () => {
-  it('records victories and tracks best turns, kills, marines alive and completion count', () => {
+  it('records victories and tracks best turns, kills, salvagers alive and completion count', () => {
     let data = createEmptyProgression();
     expect(data.version).toBe(PROGRESSION_SCHEMA_VERSION);
 
@@ -22,7 +22,7 @@ describe('progression storage (versioned localStorage, stats, resilience)', () =
       missionNumber: 5,
       turns: 9,
       kills: 7,
-      marinesAlive: 4,
+      salvagersAlive: 4,
       completedAt: '2026-11-27T18:00:00.000Z',
     });
 
@@ -31,7 +31,7 @@ describe('progression storage (versioned localStorage, stats, resilience)', () =
       missionNumber: 5,
       bestTurns: 9,
       bestKills: 7,
-      bestMarinesAlive: 4,
+      bestSalvagersAlive: 4,
       completions: 1,
       lastCompletedAt: '2026-11-27T18:00:00.000Z',
     });
@@ -42,7 +42,7 @@ describe('progression storage (versioned localStorage, stats, resilience)', () =
       missionNumber: 5,
       turns: 6,
       kills: 5,
-      marinesAlive: 5,
+      salvagersAlive: 5,
       completedAt: '2026-11-27T19:00:00.000Z',
     });
 
@@ -51,7 +51,7 @@ describe('progression storage (versioned localStorage, stats, resilience)', () =
       missionNumber: 5,
       bestTurns: 6,
       bestKills: 7,
-      bestMarinesAlive: 5,
+      bestSalvagersAlive: 5,
       completions: 2,
       lastCompletedAt: '2026-11-27T19:00:00.000Z',
     });
@@ -74,7 +74,7 @@ describe('progression storage (versioned localStorage, stats, resilience)', () =
       missionNumber: 12,
       turns: 8,
       kills: 11,
-      marinesAlive: 5,
+      salvagersAlive: 5,
       completedAt: '2026-11-27T19:30:00.000Z',
     });
 
@@ -109,7 +109,7 @@ describe('progression storage (versioned localStorage, stats, resilience)', () =
           missionNumber: 1,
           bestTurns: 5,
           bestKills: 4,
-          bestMarinesAlive: 5,
+          bestSalvagersAlive: 5,
           completions: 1,
           lastCompletedAt: '2026-11-27T19:00:00.000Z',
         },
@@ -142,7 +142,7 @@ describe('getNextUncompletedMission & procedural dropdown ordering', () => {
       missionNumber,
       turns: 6,
       kills: 5,
-      marinesAlive: 5,
+      salvagersAlive: 5,
       completedAt: '2026-11-28T10:00:00.000Z',
     });
 
@@ -154,7 +154,7 @@ describe('getNextUncompletedMission & procedural dropdown ordering', () => {
       missionKey: 'classic:mission1',
       turns: 8,
       kills: 6,
-      marinesAlive: 4,
+      salvagersAlive: 4,
     });
     expect(getNextUncompletedMission(classicOnly)).toBe(1);
   });

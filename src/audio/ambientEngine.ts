@@ -90,9 +90,9 @@ export class AmbientMusicEngine {
   private chordIndex = 0;
   private currentParams: AmbientParams;
 
-  constructor(Tone: ToneModule, initialStealers = 0, reducedMotion = false) {
+  constructor(Tone: ToneModule, initialSpored = 0, reducedMotion = false) {
     this.Tone = Tone;
-    this.currentParams = computeAmbientParams(initialStealers, reducedMotion);
+    this.currentParams = computeAmbientParams(initialSpored, reducedMotion);
 
     this.masterGain = new Tone.Gain(0).toDestination();
     this.masterFilter = new Tone.Filter({
@@ -189,9 +189,9 @@ export class AmbientMusicEngine {
     }
   }
 
-  public updateTension(visibleStealers: number, reducedMotion: boolean): void {
+  public updateTension(visibleSpored: number, reducedMotion: boolean): void {
     if (this.disposed) return;
-    const next = computeAmbientParams(visibleStealers, reducedMotion);
+    const next = computeAmbientParams(visibleSpored, reducedMotion);
     this.currentParams = next;
     if (this.started) {
       this.applyParams(next, 1.5);

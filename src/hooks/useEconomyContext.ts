@@ -80,9 +80,9 @@ export interface MissionEndParams {
   mission: MissionDef;
   turns: number;
   kills: number;
-  marinesAlive: number;
+  salvagersAlive: number;
   squadTotal: number;
-  /** Dotations portées par les survivants (hors prêts de mission). */
+  /** Dotations portées par les survivants (hors prêts de contrat). */
   survivingKits?: LoadoutId[];
 }
 
@@ -95,7 +95,7 @@ export function describeKitSettlement(settlement: KitSettlement | null | undefin
     ids.map((id) => getKitDef(id)?.name ?? id).join(', ');
   const parts: string[] = [];
   if (lost.length > 0) {
-    parts.push(`${lost.length} perdue${lost.length > 1 ? 's' : ''} (${names(lost)}, ${kitsValue(lost)} ⚜)`);
+    parts.push(`${lost.length} perdue${lost.length > 1 ? 's' : ''} (${names(lost)}, ${kitsValue(lost)} ¤)`);
   }
   if (returned.length > 0) {
     parts.push(`${returned.length} récupérée${returned.length > 1 ? 's' : ''}`);
@@ -121,12 +121,12 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
   const serverEconomy = useServerEconomy(cloud.userId, {
     onLateReward: (reward) =>
       notifyRef.current(
-        `⚜ Victoire validée : +${reward.total} Sceaux de Pureté crédités.`,
+        `¤ Contrat validé : +${reward.total} Crédits de Salvage crédités.`,
         'success',
       ),
     onLegacyImported: (imported) =>
       notifyRef.current(
-        `⚜ Anciens Sceaux importés sur votre compte : ${imported.balance} ⚜ et ${imported.itemIds.length} objet(s).`,
+        `¤ Anciens Crédits importés sur votre compte : ${imported.balance} ¤ et ${imported.itemIds.length} objet(s).`,
         'success',
       ),
     onMultiTabConflict: () =>
@@ -198,7 +198,7 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const recordVictory = useCallback(
-    ({ mission, turns, kills, marinesAlive, squadTotal, survivingKits }: MissionEndParams) => {
+    ({ mission, turns, kills, salvagersAlive, squadTotal, survivingKits }: MissionEndParams) => {
       const missionKey = getMissionProgressKey(mission);
       const prevProg = progressionRef.current;
       const isFirstClear = !prevProg.completed[missionKey];
@@ -207,7 +207,7 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
         missionNumber: mission.isProcedural ? mission.missionNumber : undefined,
         turns,
         kills,
-        marinesAlive,
+        salvagersAlive,
       });
       const purchasedIds = getPurchasedLoadoutIds(economyRef.current);
       const newly = getNewlyUnlockedLoadouts(prevProg, nextProg, purchasedIds);
@@ -219,7 +219,7 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
         setLastVictoryReward(null);
         setVictoryRewardNote('Validation de la récompense auprès du serveur…');
         void serverEconomyRef.current
-          .completeMission(missionKey, { kills, marinesAlive, squadTotal, turns, survivingKits })
+          .completeMission(missionKey, { kills, salvagersAlive, squadTotal, turns, survivingKits })
           .then((res) => {
             setLastVictoryReward(res.reward);
             setLastKitSettlement(res.kits ?? null);
@@ -241,7 +241,7 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
         tier,
         isFirstClear,
         kills,
-        marinesAlive,
+        salvagersAlive,
         squadTotal,
       });
       const nextEcon = creditCurrency(economyRef.current, reward.total);
@@ -254,13 +254,13 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
   );
 
   const recordDefeat = useCallback(
-    ({ mission, turns, kills, marinesAlive, squadTotal, survivingKits }: MissionEndParams) => {
+    ({ mission, turns, kills, salvagersAlive, squadTotal, survivingKits }: MissionEndParams) => {
       const eco = serverEconomyRef.current;
       if (eco.mode === 'local') return;
       void eco
         .failMission(getMissionProgressKey(mission), {
           kills,
-          marinesAlive,
+          salvagersAlive,
           squadTotal,
           turns,
           survivingKits,
@@ -295,7 +295,7 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
       const eco = serverEconomyRef.current;
       if (eco.mode !== 'local') {
         if (eco.mode === 'guest') {
-          const message = 'Connectez-vous (Paramètres) pour acheter avec vos Sceaux.';
+          const message = 'Connectez-vous (Paramètres) pour acheter avec vos Crédits.';
           notify(message, 'warning');
           return { ok: false, message };
         }
@@ -325,7 +325,7 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
     async (boosterId: string) => {
       const eco = serverEconomyRef.current;
       if (eco.mode === 'local' || eco.mode === 'guest') {
-        const message = 'Les reliquaires nécessitent un compte connecté au serveur.';
+        const message = 'Les conteneurs scellés nécessitent un compte connecté au serveur.';
         notify(message, 'warning');
         return { ok: false, message };
       }

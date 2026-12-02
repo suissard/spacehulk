@@ -1,4 +1,4 @@
-/* Boutons tactiques style console impériale (cibles >= 44px) */
+/* Boutons tactiques style console industrielle (cibles >= 44px) */
 .tac-btn {
   display: flex;
   flex-direction: column;
@@ -68,8 +68,8 @@
 }
 
 .tac-btn-red {
-  border-color: var(--blood-700);
-  background: linear-gradient(180deg, var(--blood-600) 0%, var(--blood-800) 100%);
+  border-color: var(--rust-700);
+  background: linear-gradient(180deg, var(--rust-600) 0%, var(--rust-800) 100%);
 }
 
 .tac-btn-amber {
@@ -88,8 +88,8 @@
 }
 
 .tac-btn-green {
-  border-color: var(--auspex-700);
-  background: linear-gradient(180deg, var(--auspex-600) 0%, var(--auspex-800) 100%);
+  border-color: var(--lidar-700);
+  background: linear-gradient(180deg, var(--lidar-600) 0%, var(--lidar-800) 100%);
 }
 
 .tac-btn-active {
@@ -128,9 +128,9 @@
 }
 
 .hud-icon-btn[aria-pressed='true'] {
-  background-color: var(--xenos-950);
-  border-color: var(--xenos-400);
-  color: var(--xenos-200);
+  background-color: var(--spore-950);
+  border-color: var(--spore-400);
+  color: var(--spore-200);
 }
 
 /* Pastilles d'escouade (hauteur tactile >= 44px) */
@@ -152,7 +152,7 @@
 }
 
 .squad-chip[aria-pressed='true'] {
-  background-color: var(--blood-950);
+  background-color: var(--rust-950);
   border-color: var(--amber-400);
   color: var(--text-primary);
   box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.35);

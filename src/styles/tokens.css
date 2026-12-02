@@ -1,17 +1,17 @@
 :root {
-  /* Surfaces */
-  --surface-canvas: #05080f;
-  --surface-base: #070b12;
-  --surface-panel: #0f172a;
-  --surface-elevated: #1e293b;
-  --surface-elevated-hover: #283548;
-  --surface-scrim: rgba(2, 6, 23, 0.84);
+  /* Surfaces acier / charbon industriel (Terra Nullius 2300) */
+  --surface-canvas: #08090a;
+  --surface-base: #0c0e10;
+  --surface-panel: #16191d;
+  --surface-elevated: #22262c;
+  --surface-elevated-hover: #2d333b;
+  --surface-scrim: rgba(8, 9, 10, 0.86);
 
   /* Bordures */
-  --border-subtle: #1e293b;
-  --border-default: #334155;
-  --border-strong: #475569;
-  --border-focus: #fbbf24;
+  --border-subtle: #262a30;
+  --border-default: #3b4048;
+  --border-strong: #565c66;
+  --border-focus: #f59e0b;
 
   /* Textes (contraste >= 4.5:1 sur --surface-panel et --surface-elevated) */
   --text-primary: #f8fafc;
@@ -19,22 +19,24 @@
   --text-muted: #94a3b8;
   --text-on-accent: #ffffff;
 
-  /* Couleurs sémantiques */
-  --blood-400: #f87171;
-  --blood-500: #dc2626;
-  --blood-600: #b91c1c;
-  --blood-700: #991b1b;
-  --blood-800: #7f1d1d;
-  --blood-950: #450a0a;
+  /* Couleurs sémantiques — Rouille industrielle (Ferrailleurs) */
+  --rust-400: #e07a42;
+  --rust-500: #c25927;
+  --rust-600: #9a4219;
+  --rust-700: #7c3415;
+  --rust-800: #5c2510;
+  --rust-950: #2c1108;
 
-  --auspex-300: #86efac;
-  --auspex-400: #4ade80;
-  --auspex-500: #22c55e;
-  --auspex-600: #16a34a;
-  --auspex-700: #15803d;
-  --auspex-800: #166534;
-  --auspex-950: #052e16;
+  /* Néon Lidar / HUD joueur (cyan-teal — le vert est réservé à la menace fongique) */
+  --lidar-300: #67e8f9;
+  --lidar-400: #22d3ee;
+  --lidar-500: #06b6d4;
+  --lidar-600: #0891b2;
+  --lidar-700: #0e7490;
+  --lidar-800: #155e75;
+  --lidar-950: #083344;
 
+  /* Ambre sécurité (commandement, sélection, crédits, balises) */
   --amber-200: #fde68a;
   --amber-300: #fcd34d;
   --amber-400: #fbbf24;
@@ -51,20 +53,14 @@
   --cyan-700: #0e7490;
   --cyan-800: #155e75;
 
-  --xenos-200: #e9d5ff;
-  --xenos-300: #d8b4fe;
-  --xenos-400: #c084fc;
-  --xenos-500: #a855f7;
-  --xenos-900: #581c87;
-  --xenos-950: #2e1065;
-
-  /* Alias historiques conservés pour compatibilité */
-  --bg-dark: var(--surface-base);
-  --panel-bg: var(--surface-panel);
-  --border-steel: var(--border-default);
-  --blood-red: var(--blood-600);
-  --auspex-green: var(--auspex-500);
-  --amber-gold: var(--amber-500);
+  /* Vert fongique — réservé exclusivement à la Verdure & aux Sporulés */
+  --spore-200: #d9f99d;
+  --spore-300: #bef264;
+  --spore-400: #84cc16;
+  --spore-500: #65a30d;
+  --spore-700: #3f6212;
+  --spore-900: #1a2e05;
+  --spore-950: #0f1f04;
 
   /* Espacements & rayons */
   --space-1: 0.25rem;
@@ -101,13 +97,13 @@
   --dur-normal: 160ms;
 
   /* Tokens sémantiques des boutons (repos / survol-focus / désactivé, contraste >= 4.5:1) */
-  --btn-combat-bg: #991b1b;
-  --btn-combat-hover: #b91c1c;
-  --btn-combat-border: #ef4444;
+  --btn-combat-bg: #9a3412;
+  --btn-combat-hover: #c2410c;
+  --btn-combat-border: #f97316;
   --btn-combat-text: #ffffff;
-  --btn-combat-disabled-bg: #2e1215;
-  --btn-combat-disabled-border: #7f1d1d;
-  --btn-combat-disabled-text: #e5a3a8;
+  --btn-combat-disabled-bg: #2c140b;
+  --btn-combat-disabled-border: #7c2d12;
+  --btn-combat-disabled-text: #ebb59b;
 
   --btn-deplacement-bg: #1e40af;
   --btn-deplacement-hover: #1d4ed8;
@@ -125,27 +121,27 @@
   --btn-defense-disabled-border: #78350f;
   --btn-defense-disabled-text: #ecc794;
 
-  --btn-special-bg: #6d28d9;
-  --btn-special-hover: #7c3aed;
-  --btn-special-border: #a78bfa;
+  --btn-special-bg: #3730a3;
+  --btn-special-hover: #4338ca;
+  --btn-special-border: #818cf8;
   --btn-special-text: #ffffff;
-  --btn-special-disabled-bg: #24163d;
-  --btn-special-disabled-border: #581c87;
-  --btn-special-disabled-text: #cbb5f7;
+  --btn-special-disabled-bg: #1e1b4b;
+  --btn-special-disabled-border: #312e81;
+  --btn-special-disabled-text: #c7d2fe;
 
-  --btn-valider-bg: #166534;
-  --btn-valider-hover: #15803d;
-  --btn-valider-border: #4ade80;
+  --btn-valider-bg: #0e7490;
+  --btn-valider-hover: #0891b2;
+  --btn-valider-border: #22d3ee;
   --btn-valider-text: #ffffff;
-  --btn-valider-disabled-bg: #102b1c;
-  --btn-valider-disabled-border: #14532d;
-  --btn-valider-disabled-text: #9ad6b0;
+  --btn-valider-disabled-bg: #082f3a;
+  --btn-valider-disabled-border: #155e75;
+  --btn-valider-disabled-text: #99d5e2;
 
-  --btn-neutre-bg: #334155;
-  --btn-neutre-hover: #475569;
-  --btn-neutre-border: #64748b;
+  --btn-neutre-bg: #3b4048;
+  --btn-neutre-hover: #4b525c;
+  --btn-neutre-border: #646b75;
   --btn-neutre-text: #f8fafc;
-  --btn-neutre-disabled-bg: #1a2332;
-  --btn-neutre-disabled-border: #334155;
+  --btn-neutre-disabled-bg: #1e2126;
+  --btn-neutre-disabled-border: #3b4048;
   --btn-neutre-disabled-text: #9fb0c5;
 }

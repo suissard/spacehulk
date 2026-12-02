@@ -52,7 +52,7 @@ function makeMockCtx() {
   } as unknown as CanvasRenderingContext2D;
 }
 
-describe('Genestealer entry point arrows and surrounding purple infestation', () => {
+describe('Spored entry point arrows and surrounding fungal infestation', () => {
   it('resolves entry arrow directions pointing toward every open contact border', () => {
     const m1 = buildBoardFromMission(MISSIONS[0]);
     expect(getEntryPointDirection(m1.grid, 19, 5)).toBe(2); // Sud -> (19,6)
@@ -111,7 +111,7 @@ describe('Genestealer entry point arrows and surrounding purple infestation', ()
     }
   });
 
-  it('draws purple arrows and surrounding fluid/infestation while skipping fire and CAT tiles', () => {
+  it('draws green arrows and surrounding fungal infestation while skipping fire and Black Box tiles', () => {
     const board = buildBoardFromMission(MISSIONS[0]);
     const data = generateEntryInfestation({
       mission: MISSIONS[0],
@@ -122,14 +122,14 @@ describe('Genestealer entry point arrows and surrounding purple infestation', ()
 
     const ctx = makeMockCtx();
     const fireTile = data.floorPatches[0];
-    const catTile = data.floorPatches[1];
+    const boxTile = data.floorPatches[1];
 
     drawEntryInfestationAround(
       ctx,
       data,
       36,
       fireTile ? { [`${fireTile.x},${fireTile.y}`]: true } : {},
-      catTile ? { x: catTile.x, y: catTile.y } : null,
+      boxTile ? { x: boxTile.x, y: boxTile.y } : null,
     );
 
     expect(ctx.ellipse).toHaveBeenCalled();
@@ -180,7 +180,7 @@ describe('Genestealer entry point arrows and surrounding purple infestation', ()
     expect(fillsA).toEqual(fillsB);
   });
 
-  it('darkens unseen tiles strongly while highlighting tiles in Terminator field of view', () => {
+  it('darkens unseen tiles strongly while highlighting tiles in Salvager field of view', () => {
     const base = startMission(createInitialState(0), 0, false, { rng: () => 0.5 }).state;
     const fillStyles: string[] = [];
     const ctx = makeMockCtx();
@@ -200,12 +200,12 @@ describe('Genestealer entry point arrows and surrounding purple infestation', ()
     expect(fillStyles).toContain('rgba(241, 245, 249, 0.08)');
   });
 
-  it('highlights the hovered Genestealer reachable zone in purple on the board', () => {
+  it('highlights the hovered Spored reachable zone in fungal green on the board', () => {
     const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
     const state = {
       ...base,
       showEnemyRange: false,
-      stealers: [{ id: 's1', x: 15, y: 8, dir: 3 as const, ap: 6, actedThisTurn: false, alive: true }],
+      spored: [{ id: 's1', x: 15, y: 8, dir: 3 as const, ap: 6, actedThisTurn: false, alive: true }],
     };
 
     const strokeStyles: string[] = [];
@@ -222,9 +222,9 @@ describe('Genestealer entry point arrows and surrounding purple infestation', ()
       reducedMotion: true,
     });
 
-    // Même lorsque showEnemyRange=false, le survol d'un Genestealer met sa zone atteignable en valeur en violet
-    expect(strokeStyles).toContain('rgba(216, 180, 254, 0.92)');
-    expect(strokeStyles).toContain('#e9d5ff');
+    // Même lorsque showEnemyRange=false, le survol d'un Sporulé met sa zone atteignable en valeur en vert fongique
+    expect(strokeStyles).toContain('rgba(190, 242, 100, 0.92)');
+    expect(strokeStyles).toContain('#bef264');
   });
 
   it('renders yellow multi-bullet bursts and wall-impact spark flashes', () => {

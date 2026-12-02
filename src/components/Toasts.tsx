@@ -3,8 +3,8 @@ import { useUiOverlay, type ToastTone } from '../hooks/useGame';
 const TONE_CLASSES: Record<ToastTone, string> = {
   info: 'bg-slate-900/95 border-[var(--amber-400)] text-[var(--amber-200)]',
   warning: 'bg-amber-950/95 border-[var(--amber-400)] text-amber-100',
-  error: 'bg-red-950/95 border-[var(--blood-400)] text-red-100',
-  success: 'bg-emerald-950/95 border-[var(--auspex-400)] text-emerald-100',
+  error: 'bg-orange-950/95 border-[var(--rust-400)] text-orange-100',
+  success: 'bg-cyan-950/95 border-[var(--lidar-400)] text-cyan-100',
 };
 
 export function Toasts() {

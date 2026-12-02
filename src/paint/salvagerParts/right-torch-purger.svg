@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="arme-droite">
+    <!-- Tuyau souple et réservoir latéral de combustible -->
+    <path d="M 92 228 Q 76 242 84 260" fill="none" stroke="#09090b" stroke-width="6" stroke-linecap="round" />
+    <path d="M 92 228 Q 76 242 84 260" fill="none" stroke="url(#rayures-danger)" stroke-width="3.5" stroke-linecap="round" />
+    <rect x="75" y="254" width="22" height="44" rx="8" fill="#ea580c" stroke="var(--couleur-contours)" stroke-width="2" />
+    <rect x="75" y="254" width="22" height="44" rx="8" fill="url(#ombrage-horizontal)" />
+    <rect x="79" y="264" width="14" height="6" rx="1" fill="var(--couleur-ornements)" />
+
+    <!-- Corps principal blindé du Chalumeau Purgeur -->
+    <rect x="95" y="242" width="42" height="66" rx="6" fill="var(--couleur-arme-droite-metal)" stroke="#0f172a" stroke-width="2" />
+    <rect x="95" y="242" width="42" height="66" rx="6" fill="url(#ombrage-horizontal)" />
+
+    <rect x="98" y="246" width="36" height="48" rx="4" fill="var(--couleur-arme-droite)" stroke="var(--couleur-contours)" stroke-width="1.6" />
+    <rect x="98" y="246" width="36" height="48" rx="4" fill="url(#ombrage-vertical)" />
+
+    <!-- Évents thermiques perforés -->
+    <g fill="#0f172a" opacity="0.82">
+      <rect x="103" y="254" width="10" height="4" rx="1.5" />
+      <rect x="119" y="254" width="10" height="4" rx="1.5" />
+      <rect x="103" y="262" width="10" height="4" rx="1.5" />
+      <rect x="119" y="262" width="10" height="4" rx="1.5" />
+      <rect x="103" y="270" width="10" height="4" rx="1.5" />
+      <rect x="119" y="270" width="10" height="4" rx="1.5" />
+    </g>
+
+    <!-- Tuyères jumelles et buse ignifuge dorée -->
+    <rect x="100" y="306" width="13" height="26" rx="2" fill="url(#metal-acier)" stroke="#090d16" stroke-width="1.6" />
+    <rect x="119" y="306" width="13" height="26" rx="2" fill="url(#metal-acier)" stroke="#090d16" stroke-width="1.6" />
+    <rect x="98" y="324" width="36" height="7" rx="2" fill="var(--couleur-ornements)" stroke="#451a03" stroke-width="1.3" />
+
+    <!-- Veilleuse d'allumage incandescente -->
+    <g filter="url(#lens-glow)">
+      <ellipse cx="116" cy="336" rx="9" ry="5" fill="#fb923c" opacity="0.88" />
+      <ellipse cx="116" cy="335" rx="4.5" ry="2.5" fill="#fef08a" />
+    </g>
+  </g>
+</svg>

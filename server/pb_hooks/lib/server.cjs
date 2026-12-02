@@ -140,11 +140,11 @@ function saveKitStock(txApp, wallet, stock) {
 }
 
 /**
- * Clôture les dotations d'une mission : rend celles des survivants au stock,
+ * Clôture les dotations d'un contrat : rend celles des survivants au stock,
  * les autres sont perdues. Renvoie le bilan `{ returned, lost }`.
  */
-function settleRunKits(txApp, userId, run, survivors, marinesAlive) {
-  const settlement = rules.settleKits(jsonField(run, 'kits'), survivors, marinesAlive);
+function settleRunKits(txApp, userId, run, survivors, salvagersAlive) {
+  const settlement = rules.settleKits(jsonField(run, 'kits'), survivors, salvagersAlive);
   if (settlement.returned.length > 0) {
     const wallet = ensureWallet(txApp, userId);
     saveKitStock(txApp, wallet, rules.depositKits(kitStockOf(wallet), settlement.returned));

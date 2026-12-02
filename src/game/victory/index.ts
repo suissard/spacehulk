@@ -3,16 +3,16 @@
  *
  * Ajouter un objectif : créer `monObjectif.ts` exportant une `EndRule` (voir `types.ts`),
  * puis l'ajouter à `END_RULES` ci-dessous. La première règle qui conclut gagne :
- * les défaites universelles (escouade anéantie) passent avant les règles de mission.
+ * les défaites universelles (équipe anéantie) passent avant les règles de contrat.
  */
 import type { GameState } from '../types';
-import { catRetrieval } from './catRetrieval';
-import { flamerLost } from './flamerLost';
+import { boxRetrieval } from './boxRetrieval';
 import { killCount } from './killCount';
 import { purgeRoom } from './purgeRoom';
 import { reachZone } from './reachZone';
 import { squadWiped } from './squadWiped';
 import { surviveTurns } from './surviveTurns';
+import { torchLost } from './torchLost';
 import { turnLimit } from './turnLimit';
 import type { EndEvent, EndRule } from './types';
 
@@ -20,11 +20,11 @@ export type { EndEvent, EndEventType, EndRule } from './types';
 
 export const END_RULES: readonly EndRule[] = [
   squadWiped,
-  flamerLost,
+  torchLost,
   purgeRoom,
   reachZone,
   killCount,
-  catRetrieval,
+  boxRetrieval,
   surviveTurns,
   turnLimit,
 ];
@@ -42,7 +42,7 @@ export function triggerGameOver(state: GameState, victory: boolean, message: str
 }
 
 /**
- * Évalue les règles concernées par `event` pour la mission en cours et termine la partie
+ * Évalue les règles concernées par `event` pour le contrat en cours et termine la partie
  * à la première qui conclut. Renvoie `state` inchangé sinon.
  */
 export function evaluateEndConditions(

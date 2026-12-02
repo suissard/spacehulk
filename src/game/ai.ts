@@ -1,3 +1,4 @@
+import { getRangedWeapon, weaponOverwatchRange } from './weapons';
 import {
   NEIGHBOR_OFFSETS,
   chebyshev,
@@ -8,16 +9,16 @@ import {
   isWalkableTile,
   setDoorState,
 } from './board';
-import { appendEffect, appendLog, fireBolterAt, resolveCloseAssault, rollD6 } from './combat';
+import { appendEffect, appendLog, fireRiveterAt, resolveCloseAssault, rollD6 } from './combat';
 import {
   AI_PATIENCE_TURNS,
   canOverwatchShoot,
-  computeMarineDistanceField,
-  facingTowardMarines,
+  computeSalvagerDistanceField,
+  facingTowardSalvagers,
   fieldAt,
   isBlipForbiddenTile,
   planBlipMove,
-  planStealer,
+  planSpored,
 } from './aiPlanning';
 import { canPassBetween, hasLineOfSight, isDirectlyInFront } from './pathfinding';
 import { RULES } from './rules';
@@ -32,27 +33,27 @@ import type {
   Point,
   ReserveBlip,
   SoundId,
-  Stealer,
+  Spored,
 } from './types';
 
 type LosBoard = Pick<
   GameState,
-  'cols' | 'rows' | 'grid' | 'fireTiles' | 'doors' | 'marines' | 'stealers' | 'blips'
+  'cols' | 'rows' | 'grid' | 'fireTiles' | 'doors' | 'salvagers' | 'spored' | 'blips'
 > &
   Partial<Pick<GameState, 'barrierTiles' | 'ladders'>>;
 
-export function isTileWatchedByMarine(state: LosBoard, tile: Point): boolean {
-  return state.marines.some(
-    (m) => m.alive && hasLineOfSight(state, m.x, m.y, m.dir, tile.x, tile.y, RULES.bolterRange),
+export function isTileWatchedBySalvager(state: LosBoard, tile: Point): boolean {
+  return state.salvagers.some(
+    (m) => m.alive && hasLineOfSight(state, m.x, m.y, m.dir, tile.x, tile.y, RULES.riveterRange),
   );
 }
 
 export function isBlipSpotted(state: GameState, blip: Blip): boolean {
-  return isTileWatchedByMarine(state, blip);
+  return isTileWatchedBySalvager(state, blip);
 }
 
 // ---------------------------------------------------------------------------
-// Pioche de Blips
+// Pioche d'Échos
 // ---------------------------------------------------------------------------
 
 /** Pioche complète mélangée (9×1, 4×2, 9×3), plafonnée à `maxBlipSize`. */
@@ -68,7 +69,7 @@ export function createBlipDeck(rng: () => number, maxBlipSize: number = RULES.ma
   return deck;
 }
 
-/** Tire la prochaine valeur de Blip (la pioche est reconstituée quand elle est vide). */
+/** Tire la prochaine valeur d'Écho (la pioche est reconstituée quand elle est vide). */
 export function drawBlipValue(state: GameState, rng: () => number): { state: GameState; value: number } {
   const maxBlipSize = state.mission.balance?.maxBlipSize ?? RULES.maxBlipSize;
   const deck = state.blipDeck.length > 0 ? [...state.blipDeck] : createBlipDeck(rng, maxBlipSize);
@@ -77,17 +78,21 @@ export function drawBlipValue(state: GameState, rng: () => number): { state: Gam
 }
 
 // ---------------------------------------------------------------------------
-// Conversion des Blips
+// Conversion des Échos
 // ---------------------------------------------------------------------------
 
-/** Cases vides adjacentes (8 directions, sans porte fermée) où placer un Genestealer. */
+/** Cases vides adjacentes (8 directions, sans sas fermé) où placer un Sporulé. */
 export function getPlacementCandidates(state: GameState, origin: Point): Point[] {
   const out: Point[] = [];
   for (const [dx, dy] of NEIGHBOR_OFFSETS) {
     const x = origin.x + dx;
     const y = origin.y + dy;
     if (!isWalkableTile(state, x, y) || state.fireTiles[`${x},${y}`] || isOccupied(state, x, y)) continue;
-    if (dx !== 0 && dy !== 0 ? !canPassBetween(state, origin.x, origin.y, x, y) : isDoorClosedBetween(state, origin.x, origin.y, x, y)) {
+    if (
+      dx !== 0 && dy !== 0
+        ? !canPassBetween(state, origin.x, origin.y, x, y)
+        : isDoorClosedBetween(state, origin.x, origin.y, x, y)
+    ) {
       continue;
     }
     out.push({ x, y });
@@ -95,77 +100,77 @@ export function getPlacementCandidates(state: GameState, origin: Point): Point[]
   return out;
 }
 
-function makeStealer(
+function makeSpored(
   state: GameState,
   pos: Point,
   origin: Point,
   dir: Direction,
   canAct: boolean,
-  extra: Partial<Stealer> = {},
-): { state: GameState; stealer: Stealer } {
-  const stealer: Stealer = {
+  extra: Partial<Spored> = {},
+): { state: GameState; spored: Spored } {
+  const spored: Spored = {
     id: 's' + state.nextEntityId,
     x: pos.x,
     y: pos.y,
     spawnOrigin: { ...origin },
     dir,
-    ap: canAct ? RULES.stealerAp : 0,
+    ap: canAct ? RULES.sporedAp : 0,
     actedThisTurn: !canAct,
     alive: true,
     ...extra,
   };
   return {
-    state: { ...state, stealers: [...state.stealers, stealer], nextEntityId: state.nextEntityId + 1 },
-    stealer,
+    state: { ...state, spored: [...state.spored, spored], nextEntityId: state.nextEntityId + 1 },
+    spored,
   };
 }
 
 /**
- * Applique le jet de danger lorsqu'un Genestealer pénètre sur une case en feu (tué sur 2+,
- * le Genestealer Alpha étant immunisé).
+ * Applique le jet de danger lorsqu'un Sporulé pénètre sur une case en feu (incinéré sur 2+,
+ * le Mycète-Mère étant immunisé).
  */
-export function resolveStealerFireStep(
+export function resolveSporedFireStep(
   state: GameState,
-  stealerId: string,
+  sporedId: string,
   x: number,
   y: number,
   rng: () => number = Math.random,
 ): { state: GameState; killed: boolean; sounds: SoundId[] } {
-  const st = state.stealers.find((s) => s.id === stealerId && s.alive);
-  if (!st || !state.fireTiles[`${x},${y}`] || st.broodlord) {
+  const st = state.spored.find((s) => s.id === sporedId && s.alive);
+  if (!st || !state.fireTiles[`${x},${y}`] || st.myceliumMother) {
     return { state, killed: false, sounds: [] };
   }
-  if (rollD6(rng) >= RULES.dice.flamerKill) {
+  if (rollD6(rng) >= RULES.dice.torchKill) {
     let next: GameState = {
       ...state,
-      stealers: state.stealers.map((s) => (s.id === stealerId ? { ...s, alive: false } : s)),
+      spored: state.spored.map((s) => (s.id === sporedId ? { ...s, alive: false } : s)),
       kills: state.kills + 1,
     };
-    next = appendLog(next, '🔥 Un Genestealer pénètre dans une case en feu et périt !', 'fire');
+    next = appendLog(next, '🔥 Un Sporulé pénètre dans une case en feu et brûle !', 'fire');
     next = evaluateEndConditions(next, { type: 'KILL' });
     return { state: next, killed: true, sounds: ['SCREECH'] };
   }
   return {
-    state: appendLog(state, '🔥 Un Genestealer traverse une case en feu indemne [1].', 'fire'),
+    state: appendLog(state, '🔥 Un Sporulé traverse une case en feu indemne [1].', 'fire'),
     killed: false,
     sounds: [],
   };
 }
 
-/** Révèle un Blip en Genestealers.
- *  - `chooser = 'GENESTEALER'` (conversion volontaire) : l'IA place les figurines supplémentaires
- *    sur les cases adjacentes hors ligne de vue, au plus près des Terminators ;
- *  - `chooser = 'MARINE'` (conversion involontaire) : le joueur Marine choisit les cases via
+/** Révèle un Écho en Sporulés.
+ *  - `chooser = 'SPORED'` (conversion volontaire) : l'IA place les hôtes supplémentaires
+ *    sur les cases adjacentes hors ligne de vue, au plus près des Ferrailleurs ;
+ *  - `chooser = 'SALVAGER'` (conversion involontaire) : le joueur choisit les cases via
  *    `state.placement`, l'IA choisit l'orientation.
- * Le premier Genestealer apparaît sur la case du Blip. Sans place (ou en feu), les
- * excédentaires sont perdus sans compter comme éliminés. Un Blip de valeur 3 peut devenir le
- * Genestealer Alpha (une fois par mission, si la mission l'autorise).
+ * Le premier Sporulé apparaît sur la case de l'Écho. Sans place (ou en feu), les
+ * excédentaires sont perdus sans compter comme abattus. Un Écho de valeur 3 peut révéler le
+ * Mycète-Mère (une fois par contrat, si le contrat le prévoit).
  */
-export function convertBlipToStealers(
+export function convertBlipToSpored(
   state: GameState,
   blipId: string,
   canActThisTurn = true,
-  chooser: 'GENESTEALER' | 'MARINE' = 'MARINE',
+  chooser: 'SPORED' | 'SALVAGER' = 'SALVAGER',
 ): { state: GameState; sounds: SoundId[] } {
   const blip = state.blips.find((b) => b.id === blipId && b.alive);
   if (!blip) return { state, sounds: [] };
@@ -174,38 +179,38 @@ export function convertBlipToStealers(
     ...state,
     blips: state.blips.map((b) => (b.id === blipId ? { ...b, alive: false } : b)),
   };
-  next = appendEffect(next, { type: 'RADAR_PING', x: blip.x, y: blip.y, color: '#c084fc' }, 520);
+  next = appendEffect(next, { type: 'RADAR_PING', x: blip.x, y: blip.y, color: '#84cc16' }, 520);
 
   if (next.fireTiles[`${blip.x},${blip.y}`]) {
-    next = appendLog(next, `🔥 Un écho se révèle dans les flammes : ${blip.count} Genestealer(s) calciné(s).`, 'fire');
+    next = appendLog(next, `🔥 Un écho se révèle dans les flammes : ${blip.count} Sporulé(s) calciné(s).`, 'fire');
     next = { ...next, kills: next.kills + blip.count };
     next = evaluateEndConditions(next, { type: 'KILL' });
     return { state: next, sounds: ['SCREECH'] };
   }
 
-  const field = computeMarineDistanceField(next);
-  const faceFor = (p: Point): Direction => facingTowardMarines(next, p, field) ?? blip.dir ?? 2;
+  const field = computeSalvagerDistanceField(next);
+  const faceFor = (p: Point): Direction => facingTowardSalvagers(next, p, field) ?? blip.dir ?? 2;
   const origin = { x: blip.x, y: blip.y };
 
-  if (blip.count === 3 && next.mission.broodlord && !next.broodlordDeployed) {
-    next = makeStealer(next, origin, origin, faceFor(origin), canActThisTurn, { broodlord: true }).state;
-    next = { ...next, broodlordDeployed: true };
-    next = appendLog(next, '👑 Le Genestealer Alpha surgit de l’écho !', 'alien');
+  if (blip.count === 3 && next.mission.myceliumMother && !next.motherDeployed) {
+    next = makeSpored(next, origin, origin, faceFor(origin), canActThisTurn, { myceliumMother: true }).state;
+    next = { ...next, motherDeployed: true };
+    next = appendLog(next, '🍄 Le Mycète-Mère surgit de l’écho fongique !', 'fungal');
     return { state: next, sounds: ['SCREECH'] };
   }
 
-  next = makeStealer(next, origin, origin, faceFor(origin), canActThisTurn, {
+  next = makeSpored(next, origin, origin, faceFor(origin), canActThisTurn, {
     idleTurns: blip.idleTurns ?? 0,
   }).state;
   let remaining = blip.count - 1;
 
-  if (remaining > 0 && chooser === 'GENESTEALER') {
+  if (remaining > 0 && chooser === 'SPORED') {
     const candidates = getPlacementCandidates(next, origin)
-      .filter((p) => !isTileWatchedByMarine(next, p))
+      .filter((p) => !isTileWatchedBySalvager(next, p))
       .sort((a, b) => fieldAt(field, a.x, a.y) - fieldAt(field, b.x, b.y));
     for (const p of candidates) {
       if (remaining === 0) break;
-      next = makeStealer(next, p, origin, faceFor(p), canActThisTurn, {
+      next = makeSpored(next, p, origin, faceFor(p), canActThisTurn, {
         idleTurns: blip.idleTurns ?? 0,
       }).state;
       remaining--;
@@ -221,77 +226,77 @@ export function convertBlipToStealers(
     }
   }
 
-  const spawned = next.stealers.length - state.stealers.length;
+  const spawned = next.spored.length - state.spored.length;
   next = appendLog(
     next,
-    chooser === 'GENESTEALER'
-      ? `📡 Révélation volontaire : ${spawned} Genestealer(s) ${canActThisTurn ? 'prêts à agir (6 PA)' : 'déployés'} !`
+    chooser === 'SPORED'
+      ? `📡 Révélation volontaire : ${spawned} Sporulé(s) ${canActThisTurn ? 'prêts à charger (6 PA)' : 'déployés'} !`
       : next.placement
-        ? `📡 Écho détecté : ${blip.count} Genestealer(s) — placez les ${next.placement.remaining} figurine(s) adjacente(s).`
-        : `📡 Écho détecté : ${spawned} Genestealer(s) surgissent !`,
-    'alien',
+        ? `📡 Écho détecté : ${blip.count} Sporulé(s) — placez les ${next.placement.remaining} hôte(s) adjacent(s).`
+        : `📡 Écho détecté : ${spawned} Sporulé(s) surgissent !`,
+    'fungal',
   );
   if (remaining > 0) {
-    next = appendLog(next, `🚫 ${remaining} Genestealer(s) perdus faute de place.`, 'alienMuted');
+    next = appendLog(next, `🚫 ${remaining} Sporulé(s) dispersés faute de place.`, 'fungalMuted');
   }
   return { state: next, sounds: ['SCREECH'] };
 }
 
-/** Place une figurine du placement en cours sur (x, y). */
-export function placePendingStealer(state: GameState, x: number, y: number): GameState | null {
+/** Place un hôte du placement en cours sur (x, y). */
+export function placePendingSpored(state: GameState, x: number, y: number): GameState | null {
   const p = state.placement;
   if (!p || !p.candidates.some((c) => c.x === x && c.y === y)) return null;
-  const field = computeMarineDistanceField(state);
-  const dir = facingTowardMarines(state, { x, y }, field) ?? p.dir;
-  let next = makeStealer({ ...state, placement: null }, { x, y }, p.origin, dir, p.canAct).state;
+  const field = computeSalvagerDistanceField(state);
+  const dir = facingTowardSalvagers(state, { x, y }, field) ?? p.dir;
+  let next = makeSpored({ ...state, placement: null }, { x, y }, p.origin, dir, p.canAct).state;
   const remaining = p.remaining - 1;
   const candidates = getPlacementCandidates(next, p.origin);
   if (remaining > 0 && candidates.length > 0) {
     next = { ...next, placement: { ...p, remaining, candidates } };
   } else if (remaining > 0) {
-    next = appendLog(next, `🚫 ${remaining} Genestealer(s) perdus faute de place.`, 'alienMuted');
+    next = appendLog(next, `🚫 ${remaining} Sporulé(s) dispersés faute de place.`, 'fungalMuted');
   }
   return next;
 }
 
 /**
- * Placement automatique pour le joueur Marine : cases les plus exposées aux Terminators
- * (vues par le plus de Marines), puis les plus éloignées d'eux.
+ * Placement automatique pour le joueur : cases les plus exposées aux Ferrailleurs
+ * (vues par le plus d'équipiers), puis les plus éloignées d'eux.
  */
-export function autoPlaceStealers(state: GameState): GameState {
+export function autoPlaceSpored(state: GameState): GameState {
   let next = state;
   while (next.placement) {
     const scored = next.placement.candidates.map((c) => ({
       c,
-      watchers: next.marines.filter(
-        (m) => m.alive && hasLineOfSight(next, m.x, m.y, m.dir, c.x, c.y, RULES.bolterRange),
+      watchers: next.salvagers.filter(
+        (m) => m.alive && hasLineOfSight(next, m.x, m.y, m.dir, c.x, c.y, RULES.riveterRange),
       ).length,
-      dist: Math.min(...next.marines.filter((m) => m.alive).map((m) => chebyshev(m.x, m.y, c.x, c.y))),
+      dist: Math.min(...next.salvagers.filter((m) => m.alive).map((m) => chebyshev(m.x, m.y, c.x, c.y))),
     }));
     scored.sort((a, b) => b.watchers - a.watchers || b.dist - a.dist || a.c.y - b.c.y || a.c.x - b.c.x);
-    const placed = placePendingStealer(next, scored[0].c.x, scored[0].c.y);
+    const placed = placePendingSpored(next, scored[0].c.x, scored[0].c.y);
     if (!placed) break;
     next = placed;
   }
   return next;
 }
 
-/** Le Blip n'a pas encore agi pendant ce tour Genestealer (ses figurines héritent de 6 PA). */
+/** L'Écho n'a pas encore agi pendant cette phase Sporulée (ses hôtes héritent de 6 PA). */
 function blipCanStillAct(ai: AiTurnState | null, blipId: string): boolean {
   if (!ai) return true;
   if (ai.activeBlipId === blipId) return !ai.activeHasActed;
   return ai.blipQueue.includes(blipId);
 }
 
-/** Conversion involontaire de tout Blip entré dans la ligne de vue d'un Terminator. */
-export function checkMarineRevealBlips(state: GameState): { state: GameState; sounds: SoundId[] } {
+/** Conversion involontaire de tout Écho entré dans la ligne de vue d'un Ferrailleur. */
+export function checkSalvagerRevealBlips(state: GameState): { state: GameState; sounds: SoundId[] } {
   let current = state;
   const sounds: SoundId[] = [];
   for (const blip of state.blips) {
     if (current.placement) break;
     const liveBlip = current.blips.find((b) => b.id === blip.id && b.alive);
     if (!liveBlip || !isBlipSpotted(current, liveBlip)) continue;
-    const res = convertBlipToStealers(current, liveBlip.id, blipCanStillAct(current.ai, liveBlip.id), 'MARINE');
+    const res = convertBlipToSpored(current, liveBlip.id, blipCanStillAct(current.ai, liveBlip.id), 'SALVAGER');
     current = res.state;
     if (current.ai?.activeBlipId === liveBlip.id) {
       current = { ...current, ai: { ...current.ai, activeBlipId: null, activeBlipAp: 0 } };
@@ -305,46 +310,46 @@ export function checkMarineRevealBlips(state: GameState): { state: GameState; so
 // Tours
 // ---------------------------------------------------------------------------
 
-function getEligibleOverwatchMarines(state: GameState, stealer: Stealer): string[] {
-  return state.marines
+function getEligibleOverwatchSalvagers(state: GameState, spored: Spored): string[] {
+  return state.salvagers
     .filter(
       (m) =>
         m.alive &&
         canOverwatchShoot(m) &&
-        hasLineOfSight(state, m.x, m.y, m.dir, stealer.x, stealer.y, RULES.overwatchRange),
+        hasLineOfSight(state, m.x, m.y, m.dir, spored.x, spored.y, weaponOverwatchRange(getRangedWeapon(m))),
     )
     .map((m) => m.id);
 }
 
-/** Tirage des Points de Commandement et remise à zéro des Terminators (Phase de Commandement). */
-export function beginMarineTurnCore(
+/** Tirage des Points de Commandement et remise à zéro des Ferrailleurs (Phase de Commandement). */
+export function beginSalvagerTurnCore(
   state: GameState,
   deps: EngineDeps = {},
 ): { state: GameState; sounds: SoundId[] } {
   const rng = deps.rng ?? Math.random;
   const cpBonus = state.mission.balance?.cpBonus ?? 0;
   const cp = Math.min(RULES.maxCommandPoints, rollD6(rng) + cpBonus);
-  const sergeantAlive = state.marines.some((m) => m.alive && m.role === 'SERGEANT');
+  const foremanAlive = state.salvagers.some((m) => m.alive && m.role === 'FOREMAN');
 
   let next: GameState = {
     ...state,
-    phase: 'MARINES',
+    phase: 'SALVAGERS',
     isAnimating: false,
     targetMode: null,
-    cp: cp,
+    cp,
     cpDrawn: cp,
     cpSpent: 0,
     commandPhase: false,
-    cpRerollAvailable: sergeantAlive,
-    psychicUsed: false,
+    cpRerollAvailable: foremanAlive,
+    cemUsed: false,
     timeLeft: state.turnTimeLimit,
     ai: null,
     reaction: null,
-    marines: state.marines.map((m) =>
+    salvagers: state.salvagers.map((m) =>
       m.alive
         ? {
             ...m,
-            ap: RULES.marineAp,
+            ap: RULES.salvagerAp,
             activation: 'FRESH' as const,
             overwatch: false,
             guard: false,
@@ -357,13 +362,13 @@ export function beginMarineTurnCore(
 
   next = appendLog(
     next,
-    `Tour ${next.turn} — Commandement : ${cp} PC${sergeantAlive ? ' (le Sergent peut faire retirer)' : ''}.`,
+    `Tour ${next.turn} — Coordination : ${cp} PC${foremanAlive ? ' (le Chef peut relancer)' : ''}.`,
     'turn',
   );
-  return checkMarineRevealBlips(next);
+  return checkSalvagerRevealBlips(next);
 }
 
-/** Retire les PC (option Sergent) : le second tirage est obligatoirement conservé. */
+/** Relance les PC (option Chef d'équipe) : le second tirage est obligatoirement conservé. */
 export function rerollCommandPoints(state: GameState, deps: EngineDeps = {}): GameState {
   const rng = deps.rng ?? Math.random;
   const cpBonus = state.mission.balance?.cpBonus ?? 0;
@@ -376,28 +381,28 @@ export function rerollCommandPoints(state: GameState, deps: EngineDeps = {}): Ga
     cpRerollAvailable: false,
     timeLeft: state.turnTimeLimit,
   };
-  return appendLog(next, `Le Sergent fait retirer les ordres : ${cp} PC (définitif).`, 'command');
+  return appendLog(next, `Le Chef relance la coordination : ${cp} PC (définitif).`, 'command');
 }
 
 export function initAiTurn(state: GameState): GameState {
   return {
     ...state,
-    phase: 'STEALERS',
+    phase: 'SPORED',
     isAnimating: true,
     targetMode: null,
     commandPhase: false,
     reaction: null,
-    stealers: state.stealers.map((st) => ({ ...st, actedThisTurn: false })),
+    spored: state.spored.map((st) => ({ ...st, actedThisTurn: false })),
     ai: {
       stage: 'REINFORCE',
       blipQueue: [],
       activeBlipId: null,
       activeBlipAp: 0,
-      stealerQueue: [],
-      activeStealerId: null,
+      sporedQueue: [],
+      activeSporedId: null,
       overwatchQueue: [],
       overwatchTargetId: null,
-      pendingMeleeMarineId: null,
+      pendingMeleeSalvagerId: null,
       deferredIds: [],
       activeTarget: null,
       activeHasActed: false,
@@ -405,9 +410,9 @@ export function initAiTurn(state: GameState): GameState {
   };
 }
 
-/** Ordonne les unités de la plus proche à la plus éloignée des Terminators (évite les bouchons). */
+/** Ordonne les unités de la plus proche à la plus éloignée des Ferrailleurs (évite les bouchons). */
 function sortByDistance(state: GameState, units: (Point & { id: string })[]): string[] {
-  const field = computeMarineDistanceField(state);
+  const field = computeSalvagerDistanceField(state);
   return [...units]
     .sort((a, b) => fieldAt(field, a.x, a.y) - fieldAt(field, b.x, b.y))
     .map((u) => u.id);
@@ -421,8 +426,8 @@ function sortByDistance(state: GameState, units: (Point & { id: string })[]): st
 export function endCpReaction(state: GameState): GameState {
   const r = state.reaction;
   if (!r || !state.ai) return { ...state, reaction: null };
-  const target = state.stealers.find((s) => s.id === r.stealerId && s.alive);
-  const ow = target ? getEligibleOverwatchMarines(state, target) : [];
+  const target = state.spored.find((s) => s.id === r.sporedId && s.alive);
+  const ow = target ? getEligibleOverwatchSalvagers(state, target) : [];
   if (state.reactionsEnabled && ow.length >= 2) {
     return { ...state, reaction: { ...r, stage: 'OVERWATCH', overwatchIds: ow, selectedIds: ow } };
   }
@@ -436,12 +441,12 @@ export function confirmOverwatchShooters(state: GameState): GameState {
   return { ...state, reaction: null, ai: { ...state.ai, overwatchQueue: [...r.selectedIds] } };
 }
 
-export function toggleOverwatchShooter(state: GameState, marineId: string): GameState {
+export function toggleOverwatchShooter(state: GameState, salvagerId: string): GameState {
   const r = state.reaction;
-  if (!r || r.stage !== 'OVERWATCH' || !r.overwatchIds.includes(marineId)) return state;
-  const selectedIds = r.selectedIds.includes(marineId)
-    ? r.selectedIds.filter((id) => id !== marineId)
-    : r.overwatchIds.filter((id) => id === marineId || r.selectedIds.includes(id));
+  if (!r || r.stage !== 'OVERWATCH' || !r.overwatchIds.includes(salvagerId)) return state;
+  const selectedIds = r.selectedIds.includes(salvagerId)
+    ? r.selectedIds.filter((id) => id !== salvagerId)
+    : r.overwatchIds.filter((id) => id === salvagerId || r.selectedIds.includes(id));
   return { ...state, reaction: { ...r, selectedIds } };
 }
 
@@ -462,7 +467,7 @@ export function passReaction(state: GameState): GameState {
 export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResult {
   const rng = deps.rng ?? Math.random;
 
-  if (state.phase !== 'STEALERS' || !state.ai) {
+  if (state.phase !== 'SPORED' || !state.ai) {
     return { state, sounds: [], delayMs: 0, done: true };
   }
   // En attente du joueur (réaction ou placement) : rien ne bouge.
@@ -476,7 +481,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
   const ai: AiTurnState = {
     ...state.ai,
     blipQueue: [...state.ai.blipQueue],
-    stealerQueue: [...state.ai.stealerQueue],
+    sporedQueue: [...state.ai.sporedQueue],
     overwatchQueue: [...state.ai.overwatchQueue],
     deferredIds: [...(state.ai.deferredIds ?? [])],
   };
@@ -485,17 +490,17 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
     return { state: withAi, sounds, delayMs, done: withAi.phase === 'GAMEOVER' };
   };
 
-  /** Résout l'assaut déclaré par `stealerId` sur `marineId` s'il est toujours possible. */
-  const resolvePendingMelee = (stealerId: string, marineId: string): AiStepResult => {
-    const st = current.stealers.find((s) => s.id === stealerId && s.alive);
-    const target = current.marines.find((m) => m.id === marineId && m.alive);
+  /** Résout l'assaut déclaré par `sporedId` sur `salvagerId` s'il est toujours possible. */
+  const resolvePendingMelee = (sporedId: string, salvagerId: string): AiStepResult => {
+    const st = current.spored.find((s) => s.id === sporedId && s.alive);
+    const target = current.salvagers.find((m) => m.id === salvagerId && m.alive);
     if (
       !st ||
       !target ||
       !isDirectlyInFront(current, st.x, st.y, st.dir, target.x, target.y) ||
       isDoorClosedBetween(current, st.x, st.y, target.x, target.y)
     ) {
-      if (st) current = appendLog(current, "• L'assaut du Genestealer frappe dans le vide.", 'alienMuted');
+      if (st) current = appendLog(current, "• L'assaut du Sporulé frappe dans le vide.", 'fungalMuted');
       return out(current, [], 160);
     }
     const res = resolveCloseAssault(current, target.id, st.id, false, { rng });
@@ -503,47 +508,47 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
   };
 
   /**
-   * Après chaque action d'un Genestealer : conversions involontaires (ligne de vue dégagée),
-   * perte du Tir Soutenu, puis fenêtre de réaction si un Terminator voit l'action.
+   * Après chaque action d'un Sporulé : conversions involontaires (ligne de vue dégagée),
+   * perte du Tir Soutenu, puis fenêtre de réaction si un Ferrailleur voit l'action.
    */
-  const afterStealerAction = (
-    stealerId: string,
-    meleeMarineId: string | null,
+  const afterSporedAction = (
+    sporedId: string,
+    meleeSalvagerId: string | null,
     sounds: SoundId[],
     delayMs: number,
   ): AiStepResult => {
-    const reveal = checkMarineRevealBlips(current);
+    const reveal = checkSalvagerRevealBlips(current);
     current = reveal.state;
     sounds = [...sounds, ...reveal.sounds];
-    const st = current.stealers.find((s) => s.id === stealerId && s.alive);
+    const st = current.spored.find((s) => s.id === sporedId && s.alive);
     if (!st) return out(current, sounds, delayMs);
 
     current = {
       ...current,
-      marines: current.marines.map((m) =>
-        m.sustainedTarget && m.sustainedTarget !== stealerId ? { ...m, sustainedTarget: null } : m,
+      salvagers: current.salvagers.map((m) =>
+        m.sustainedTarget && m.sustainedTarget !== sporedId ? { ...m, sustainedTarget: null } : m,
       ),
     };
-    const watched = current.marines.some(
-      (m) => m.alive && hasLineOfSight(current, m.x, m.y, m.dir, st.x, st.y, RULES.bolterRange),
+    const watched = current.salvagers.some(
+      (m) => m.alive && hasLineOfSight(current, m.x, m.y, m.dir, st.x, st.y, RULES.riveterRange),
     );
     if (!watched) {
-      if (meleeMarineId) {
-        const res = resolvePendingMelee(stealerId, meleeMarineId);
+      if (meleeSalvagerId) {
+        const res = resolvePendingMelee(sporedId, meleeSalvagerId);
         return { ...res, sounds: [...sounds, ...res.sounds] };
       }
       return out(current, sounds, delayMs);
     }
 
-    const ow = getEligibleOverwatchMarines(current, st);
-    ai.overwatchTargetId = stealerId;
-    ai.pendingMeleeMarineId = meleeMarineId;
+    const ow = getEligibleOverwatchSalvagers(current, st);
+    ai.overwatchTargetId = sporedId;
+    ai.pendingMeleeSalvagerId = meleeSalvagerId;
     ai.overwatchQueue = ow;
     if (current.reactionsEnabled && (current.cp > 0 || ow.length >= 2)) {
       current = {
         ...current,
         reaction: {
-          stealerId,
+          sporedId,
           stage: current.cp > 0 ? 'CP' : 'OVERWATCH',
           overwatchIds: ow,
           selectedIds: ow,
@@ -555,35 +560,43 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
 
   // 0. Tirs d'Alerte en attente, puis assaut au corps-à-corps déclaré
   if (ai.overwatchTargetId) {
-    const target = current.stealers.find((s) => s.id === ai.overwatchTargetId && s.alive);
+    const target = current.spored.find((s) => s.id === ai.overwatchTargetId && s.alive);
     if (!target) {
       ai.overwatchQueue = [];
       ai.overwatchTargetId = null;
-      ai.pendingMeleeMarineId = null;
+      ai.pendingMeleeSalvagerId = null;
       return stepAiTurn({ ...current, ai }, deps);
     }
 
     while (ai.overwatchQueue.length > 0) {
-      const marineId = ai.overwatchQueue.shift()!;
-      const marine = current.marines.find((m) => m.id === marineId && m.alive && canOverwatchShoot(m));
+      const salvagerId = ai.overwatchQueue.shift()!;
+      const salvager = current.salvagers.find((m) => m.id === salvagerId && m.alive && canOverwatchShoot(m));
       if (
-        marine &&
-        hasLineOfSight(current, marine.x, marine.y, marine.dir, target.x, target.y, RULES.overwatchRange)
+        salvager &&
+        hasLineOfSight(
+          current,
+          salvager.x,
+          salvager.y,
+          salvager.dir,
+          target.x,
+          target.y,
+          weaponOverwatchRange(getRangedWeapon(salvager)),
+        )
       ) {
-        const res = fireBolterAt(current, marine.id, target.id, true, { rng });
+        const res = fireRiveterAt(current, salvager.id, target.id, true, { rng });
         return out(res.state, res.sounds, 280);
       }
     }
 
-    const meleeMarineId = ai.pendingMeleeMarineId;
-    const stealerId = ai.overwatchTargetId;
+    const meleeSalvagerId = ai.pendingMeleeSalvagerId;
+    const sporedId = ai.overwatchTargetId;
     ai.overwatchTargetId = null;
-    ai.pendingMeleeMarineId = null;
-    if (meleeMarineId) return resolvePendingMelee(stealerId, meleeMarineId);
+    ai.pendingMeleeSalvagerId = null;
+    if (meleeSalvagerId) return resolvePendingMelee(sporedId, meleeSalvagerId);
     return stepAiTurn({ ...current, ai }, deps);
   }
 
-  // 1. Renforts : nouveaux Blips en réserve devant les points d'entrée
+  // 1. Renforts : nouveaux Échos en réserve devant les brèches d'entrée
   if (ai.stage === 'REINFORCE') {
     const balance = current.mission.balance;
     const reserveCount = (i: number) => current.blipReserve.filter((r) => r.entryIndex === i).length;
@@ -593,11 +606,11 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
     let desiredReinforce: number;
     if (balance) {
       const activeEnemies =
-        current.stealers.filter((s) => s.alive).length +
+        current.spored.filter((s) => s.alive).length +
         current.blips.filter((b) => b.alive).reduce((acc, b) => acc + b.count, 0) +
         current.blipReserve.reduce((acc, b) => acc + b.count, 0);
       desiredReinforce =
-        activeEnemies >= balance.maxActiveStealers
+        activeEnemies >= balance.maxActiveSpored
           ? 0
           : current.turn >= balance.reinforceRampTurn
             ? Math.min(2, balance.reinforcePerTurn + 1)
@@ -614,7 +627,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
       const { p, i: entryIndex } = pool.splice(Math.floor(rng() * pool.length), 1)[0];
       const draw = drawBlipValue(current, rng);
       current = draw.state;
-      const near = current.marines.some(
+      const near = current.salvagers.some(
         (m) => m.alive && chebyshev(m.x, m.y, p.x, p.y) <= RULES.entryLockDistance,
       );
       if (near) locked++;
@@ -625,7 +638,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
         availableTurn: near ? current.turn + 1 : current.turn,
       });
       current = { ...current, nextEntityId: current.nextEntityId + 1 };
-      current = appendEffect(current, { type: 'RADAR_PING', x: p.x, y: p.y, color: '#22c55e' }, 600);
+      current = appendEffect(current, { type: 'RADAR_PING', x: p.x, y: p.y, color: '#84cc16' }, 600);
       sounds.push('PING');
     }
     current = { ...current, blipReserve: [...current.blipReserve, ...added] };
@@ -633,8 +646,8 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
     if (added.length > 0) {
       current = appendLog(
         current,
-        `📡 Auspex : ${added.length} écho(s) en approche des points d'entrée${
-          locked ? ` (${locked} retardé(s) par la proximité d'un Terminator)` : ''
+        `📡 Lidar : ${added.length} signal(aux) de spores aux brèches d'entrée${
+          locked ? ` (${locked} retardé(s) par la proximité d'un Ferrailleur)` : ''
         }.`,
         'radar',
       );
@@ -651,7 +664,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
     return out(current, sounds, 350);
   }
 
-  // 2. Activation des Blips (entrée depuis la réserve comprise)
+  // 2. Activation des Échos (entrée depuis la réserve comprise)
   if (ai.stage === 'BLIPS') {
     const finishBlip = () => {
       const id = ai.activeBlipId;
@@ -661,7 +674,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
       const deferred = ai.deferredIds ?? [];
       if (
         !ai.activeHasActed &&
-        ai.activeBlipAp === RULES.stealerAp &&
+        ai.activeBlipAp === RULES.sporedAp &&
         !deferred.includes(id) &&
         ai.blipQueue.length > 0
       ) {
@@ -679,17 +692,17 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
     while (true) {
       if (!ai.activeBlipId) {
         if (ai.blipQueue.length === 0) {
-          ai.stage = 'STEALERS';
-          ai.stealerQueue = sortByDistance(
+          ai.stage = 'SPORED';
+          ai.sporedQueue = sortByDistance(
             current,
-            current.stealers.filter((s) => s.alive && !s.actedThisTurn),
+            current.spored.filter((s) => s.alive && !s.actedThisTurn),
           );
-          ai.activeStealerId = null;
+          ai.activeSporedId = null;
           return stepAiTurn({ ...current, ai }, deps);
         }
 
         const nextId = ai.blipQueue.shift()!;
-        if (!current.marines.some((m) => m.alive)) continue;
+        if (!current.salvagers.some((m) => m.alive)) continue;
 
         const reserve = current.blipReserve.find((r) => r.id === nextId);
         if (reserve) {
@@ -701,7 +714,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
             current.fireTiles[`${entry.x},${entry.y}`] ||
             isBlipForbiddenTile(current, entry.x, entry.y)
           ) {
-            continue; // L'entrée est bloquée ou surveillée : le Blip reste en réserve.
+            continue; // La brèche est bloquée ou surveillée : l'Écho reste en réserve.
           }
           const blip: Blip = { id: reserve.id, x: entry.x, y: entry.y, count: reserve.count, alive: true };
           current = {
@@ -709,9 +722,9 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
             blipReserve: current.blipReserve.filter((r) => r.id !== reserve.id),
             blips: [...current.blips, blip],
           };
-          current = appendEffect(current, { type: 'RADAR_PING', x: entry.x, y: entry.y, color: '#22c55e' }, 400);
+          current = appendEffect(current, { type: 'RADAR_PING', x: entry.x, y: entry.y, color: '#84cc16' }, 400);
           ai.activeBlipId = blip.id;
-          ai.activeBlipAp = RULES.stealerAp - RULES.stealerCosts.enter;
+          ai.activeBlipAp = RULES.sporedAp - RULES.sporedCosts.enter;
           ai.activeTarget = null;
           ai.activeHasActed = true;
           return out(current, ['PING'], 200);
@@ -721,22 +734,22 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
         if (!blip) continue;
 
         // Révélation volontaire AVANT de dépenser le moindre PA : si une attaque est
-        // possible ce tour-ci, ou si le Blip attend depuis trop longtemps (mode assaut).
-        const field = computeMarineDistanceField(current);
+        // possible ce tour-ci, ou si l'Écho attend depuis trop longtemps (mode assaut).
+        const field = computeSalvagerDistanceField(current);
         const idle = blip.idleTurns ?? 0;
         const aggressive = idle >= AI_PATIENCE_TURNS;
-        const asStealer = planStealer(current, blip, RULES.stealerAp, {
+        const asSpored = planSpored(current, blip, RULES.sporedAp, {
           field,
           aggressive,
-          broodlord: blip.count === 3 && Boolean(current.mission.broodlord) && !current.broodlordDeployed,
+          myceliumMother: blip.count === 3 && Boolean(current.mission.myceliumMother) && !current.motherDeployed,
         });
-        if (asStealer.kind === 'ATTACK' || (aggressive && asStealer.kind === 'MOVE')) {
-          const res = convertBlipToStealers(current, blip.id, true, 'GENESTEALER');
+        if (asSpored.kind === 'ATTACK' || (aggressive && asSpored.kind === 'MOVE')) {
+          const res = convertBlipToSpored(current, blip.id, true, 'SPORED');
           return out(res.state, res.sounds, 260);
         }
 
         ai.activeBlipId = blip.id;
-        ai.activeBlipAp = RULES.stealerAp;
+        ai.activeBlipAp = RULES.sporedAp;
         ai.activeTarget = null;
         ai.activeHasActed = false;
       }
@@ -751,7 +764,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
         continue;
       }
 
-      const field = computeMarineDistanceField(current);
+      const field = computeSalvagerDistanceField(current);
       const plan = planBlipMove(current, blip, ai.activeBlipAp, {
         field,
         previousTarget: ai.activeTarget,
@@ -777,9 +790,9 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
           doors: setDoorState(current.doors, edgeKey, { open: true }),
           blips: current.blips.map((b) => (b.id === blip.id ? { ...b, dir: step.dir } : b)),
         };
-        ai.activeBlipAp -= RULES.stealerCosts.door;
-        // Ouvrir la porte peut dévoiler le Blip : conversion involontaire, figurines inactives.
-        const reveal = checkMarineRevealBlips({ ...current, ai });
+        ai.activeBlipAp -= RULES.sporedCosts.door;
+        // Ouvrir le sas peut dévoiler l'Écho : conversion involontaire, hôtes inactifs.
+        const reveal = checkSalvagerRevealBlips({ ...current, ai });
         current = reveal.state;
         if (!current.blips.some((b) => b.id === blip.id && b.alive)) {
           ai.activeBlipId = null;
@@ -798,8 +811,8 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
           b.id === blip.id ? { ...b, x: step.x, y: step.y, dir: step.dir } : b,
         ),
       };
-      ai.activeBlipAp -= RULES.stealerCosts.step;
-      if (moved.fireTiles[`${step.x},${step.y}`] && rollD6(rng) >= RULES.dice.flamerKill) {
+      ai.activeBlipAp -= RULES.sporedCosts.step;
+      if (moved.fireTiles[`${step.x},${step.y}`] && rollD6(rng) >= RULES.dice.torchKill) {
         current = {
           ...moved,
           blips: moved.blips.map((b) => (b.id === blip.id ? { ...b, alive: false } : b)),
@@ -809,7 +822,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
         ai.activeBlipAp = 0;
         current = appendLog(
           current,
-          `🔥 Un écho pénètre dans les flammes : ${blip.count} Genestealer(s) calciné(s).`,
+          `🔥 Un écho pénètre dans les flammes : ${blip.count} Sporulé(s) calciné(s).`,
           'fire',
         );
         current = evaluateEndConditions(current, { type: 'KILL' });
@@ -817,7 +830,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
       }
       const movedBlip = moved.blips.find((b) => b.id === blip.id)!;
       if (isBlipSpotted(moved, movedBlip) || isBlipForbiddenTile(moved, movedBlip.x, movedBlip.y)) {
-        // Détection accidentelle : le Blip recule sur sa dernière case valide et perd ses PA.
+        // Détection accidentelle : l'Écho recule sur sa dernière case valide et perd ses PA.
         ai.activeBlipAp = 0;
         finishBlip();
         continue;
@@ -827,99 +840,99 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
     }
   }
 
-  // 3. Activation des Genestealers révélés
-  if (ai.stage === 'STEALERS') {
-    const finishStealer = () => {
-      const id = ai.activeStealerId;
-      ai.activeStealerId = null;
-      const st = current.stealers.find((s) => s.id === id && s.alive);
+  // 3. Activation des Sporulés révélés
+  if (ai.stage === 'SPORED') {
+    const finishSpored = () => {
+      const id = ai.activeSporedId;
+      ai.activeSporedId = null;
+      const st = current.spored.find((s) => s.id === id && s.alive);
       if (!id || !st) return;
       const deferred = ai.deferredIds ?? [];
       if (
         !ai.activeHasActed &&
-        st.ap === RULES.stealerAp &&
+        st.ap === RULES.sporedAp &&
         !deferred.includes(id) &&
-        ai.stealerQueue.length > 0
+        ai.sporedQueue.length > 0
       ) {
         ai.deferredIds = [...deferred, id];
-        ai.stealerQueue.push(id);
+        ai.sporedQueue.push(id);
         current = {
           ...current,
-          stealers: current.stealers.map((s) => (s.id === id ? { ...s, actedThisTurn: false } : s)),
+          spored: current.spored.map((s) => (s.id === id ? { ...s, actedThisTurn: false } : s)),
         };
         return;
       }
       const idleTurns = ai.activeHasActed ? 0 : (st.idleTurns ?? 0) + 1;
       current = {
         ...current,
-        stealers: current.stealers.map((s) => (s.id === id ? { ...s, idleTurns } : s)),
+        spored: current.spored.map((s) => (s.id === id ? { ...s, idleTurns } : s)),
       };
     };
 
-    const updateStealer = (id: string, patch: Partial<Stealer>) => {
+    const updateSpored = (id: string, patch: Partial<Spored>) => {
       current = {
         ...current,
-        stealers: current.stealers.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+        spored: current.spored.map((s) => (s.id === id ? { ...s, ...patch } : s)),
       };
     };
 
     while (true) {
-      if (!ai.activeStealerId) {
-        if (ai.stealerQueue.length === 0) {
+      if (!ai.activeSporedId) {
+        if (ai.sporedQueue.length === 0) {
           ai.stage = 'FINISH_TURN';
           return stepAiTurn({ ...current, ai }, deps);
         }
 
-        const nextStealerId = ai.stealerQueue.shift()!;
-        const st = current.stealers.find(
-          (s) => s.id === nextStealerId && s.alive && !s.actedThisTurn,
+        const nextSporedId = ai.sporedQueue.shift()!;
+        const st = current.spored.find(
+          (s) => s.id === nextSporedId && s.alive && !s.actedThisTurn,
         );
         if (!st) continue;
-        updateStealer(st.id, { ap: RULES.stealerAp, actedThisTurn: true });
-        ai.activeStealerId = st.id;
+        updateSpored(st.id, { ap: RULES.sporedAp, actedThisTurn: true });
+        ai.activeSporedId = st.id;
         ai.activeTarget = null;
         ai.activeHasActed = false;
       }
 
-      const st = current.stealers.find((s) => s.id === ai.activeStealerId && s.alive);
+      const st = current.spored.find((s) => s.id === ai.activeSporedId && s.alive);
       if (!st) {
-        ai.activeStealerId = null;
+        ai.activeSporedId = null;
         continue;
       }
-      if (st.ap <= 0 || !current.marines.some((m) => m.alive)) {
-        finishStealer();
+      if (st.ap <= 0 || !current.salvagers.some((m) => m.alive)) {
+        finishSpored();
         continue;
       }
 
-      const field = computeMarineDistanceField(current);
-      const plan = planStealer(current, st, st.ap, {
+      const field = computeSalvagerDistanceField(current);
+      const plan = planSpored(current, st, st.ap, {
         field,
         previousTarget: ai.activeTarget,
         aggressive: (st.idleTurns ?? 0) >= AI_PATIENCE_TURNS,
-        broodlord: Boolean(st.broodlord),
+        myceliumMother: Boolean(st.myceliumMother),
       });
 
       if (plan.kind === 'WAIT') {
-        finishStealer();
+        finishSpored();
         continue;
       }
       ai.activeHasActed = true;
 
-      // Attaque depuis la position actuelle (porte fermée devant : l'ouvrir d'abord)
+      // Attaque depuis la position actuelle (sas fermé devant : l'ouvrir d'abord)
       if (plan.kind === 'ATTACK' && !plan.node.firstStep) {
         ai.activeTarget = null;
-        const target = current.marines.find((m) => m.id === plan.marineId)!;
+        const target = current.salvagers.find((m) => m.id === plan.salvagerId)!;
         if (isDoorClosedBetween(current, st.x, st.y, target.x, target.y)) {
           const edgeKey = getEdgeKey(st.x, st.y, target.x, target.y);
           current = {
             ...current,
             doors: setDoorState(current.doors, edgeKey, { open: true }),
           };
-          updateStealer(st.id, { ap: st.ap - RULES.stealerCosts.door });
-          return afterStealerAction(st.id, null, ['DOOR'], 220);
+          updateSpored(st.id, { ap: st.ap - RULES.sporedCosts.door });
+          return afterSporedAction(st.id, null, ['DOOR'], 220);
         }
-        updateStealer(st.id, { ap: st.ap - RULES.stealerCosts.attack });
-        return afterStealerAction(st.id, target.id, [], 200);
+        updateSpored(st.id, { ap: st.ap - RULES.sporedCosts.attack });
+        return afterSporedAction(st.id, target.id, [], 200);
       }
 
       ai.activeTarget = { x: plan.node.x, y: plan.node.y };
@@ -928,28 +941,28 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
         const edgeKey = getEdgeKey(st.x, st.y, step.tx, step.ty);
         const doorObj = current.doors[edgeKey];
         if (doorObj && !doorObj.open && isDoorGroupAdjacentToFire(current, edgeKey)) {
-          finishStealer();
+          finishSpored();
           continue;
         }
         current = {
           ...current,
           doors: setDoorState(current.doors, edgeKey, { open: true }),
         };
-        updateStealer(st.id, { dir: step.dir, ap: st.ap - step.cost });
-        return afterStealerAction(st.id, null, ['DOOR'], 220);
+        updateSpored(st.id, { dir: step.dir, ap: st.ap - step.cost });
+        return afterSporedAction(st.id, null, ['DOOR'], 220);
       }
       if (step.kind === 'TURN') {
-        updateStealer(st.id, { dir: step.dir, ap: st.ap - step.cost });
-        return afterStealerAction(st.id, null, [], 120);
+        updateSpored(st.id, { dir: step.dir, ap: st.ap - step.cost });
+        return afterSporedAction(st.id, null, [], 120);
       }
-      updateStealer(st.id, { x: step.x, y: step.y, dir: step.dir, ap: st.ap - step.cost });
-      const fireCheck = resolveStealerFireStep(current, st.id, step.x, step.y, rng);
+      updateSpored(st.id, { x: step.x, y: step.y, dir: step.dir, ap: st.ap - step.cost });
+      const fireCheck = resolveSporedFireStep(current, st.id, step.x, step.y, rng);
       current = fireCheck.state;
       if (fireCheck.killed) {
-        ai.activeStealerId = null;
+        ai.activeSporedId = null;
         return out(current, fireCheck.sounds, 220);
       }
-      return afterStealerAction(st.id, null, [], 160);
+      return afterSporedAction(st.id, null, [], 160);
     }
   }
 
@@ -974,17 +987,17 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
     return { state: current, sounds: endSounds, delayMs: 0, done: true };
   }
 
-  const nextMarineTurn = beginMarineTurnCore(current, { rng });
+  const nextSalvagerTurn = beginSalvagerTurnCore(current, { rng });
   return {
-    state: nextMarineTurn.state,
-    sounds: nextMarineTurn.sounds,
+    state: nextSalvagerTurn.state,
+    sounds: nextSalvagerTurn.sounds,
     delayMs: 0,
     done: true,
   };
 }
 
 /**
- * Joue le tour Genestealer jusqu'au bout. Les fenêtres de réaction sont passées et les
+ * Joue la phase Sporulée jusqu'au bout. Les fenêtres de réaction sont passées et les
  * placements faits automatiquement (tests, simulations).
  */
 export function runAiTurnToCompletion(
@@ -992,12 +1005,12 @@ export function runAiTurnToCompletion(
   deps: EngineDeps = {},
   maxSteps = 800,
 ): { state: GameState; sounds: SoundId[]; steps: number } {
-  let current = state.phase === 'STEALERS' ? state : initAiTurn(state);
+  let current = state.phase === 'SPORED' ? state : initAiTurn(state);
   const sounds: SoundId[] = [];
   let steps = 0;
 
   while (steps < maxSteps) {
-    if (current.placement) current = autoPlaceStealers(current);
+    if (current.placement) current = autoPlaceSpored(current);
     if (current.reaction) current = passReaction(current);
     const res = stepAiTurn(current, deps);
     current = res.state;

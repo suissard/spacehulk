@@ -7,61 +7,112 @@ import {
 
 export interface RoleUnlockRule {
   loadoutId: LoadoutId;
-  /** Nombre minimal de missions réussies (hors tutoriel) pour débloquer ce rôle. */
+  /** Nombre minimal de contrats réussis (hors chantier d'instruction) pour débloquer ce rôle. */
   minLevelsCompleted: number;
-  /** Chapitre de tutoriel dont la réussite débloque également ce rôle (ex. `tuto4` -> Flamme). */
+  /** Module d'instruction dont la réussite débloque également ce rôle (ex. `tuto4` -> Chalumeau). */
   altTutorialId?: string;
   /** Résumé court affiché sur le badge verrouillé. */
   shortRequirement: string;
 }
 
 /**
- * Calendrier progressif de déblocage des 8 rôles de Terminator :
- * - Départ (0 victoire) : Tactique (Fulgurant) + Sergent
- * - Fin du Tutoriel IV ou 1 mission réussie : Spécialiste Flamme (aussi prêté d'office sur PURGE_ROOM)
- * - Puis 1 rôle débloqué toutes les 1 à 2 missions réussies jusqu'à l'Archiviste.
+ * Calendrier progressif de certification des équipements de Ferrailleur :
+ * - Départ (0 contrat) : Ferrailleur (Rivetier) + Chef d'équipe
+ * - Fin du Chantier IV ou 1 contrat réussi : Opérateur Thermique (aussi prêté d'office sur PURGE_ROOM)
+ * - Puis 1 qualification débloquée tous les 1 à 2 contrats réussis jusqu'à l'Opérateur CEM ;
+ * - Arsenal expérimental : de 2 à 14 contrats réussis (voir `weapons.ts`).
  */
 export const ROLE_UNLOCK_SCHEDULE: readonly RoleUnlockRule[] = [
   {
-    loadoutId: 'STORM_BOLTER',
+    loadoutId: 'HEAVY_RIVETER',
     minLevelsCompleted: 0,
     shortRequirement: 'Départ',
   },
   {
-    loadoutId: 'SERGEANT_SWORD',
+    loadoutId: 'FOREMAN_CUTTER',
     minLevelsCompleted: 0,
     shortRequirement: 'Départ',
   },
   {
-    loadoutId: 'HEAVY_FLAMER',
+    loadoutId: 'TORCH_PURGER',
     minLevelsCompleted: 1,
     altTutorialId: 'tuto4',
     shortRequirement: 'Tuto IV ou 1 niv.',
   },
   {
-    loadoutId: 'CHAINFIST',
+    loadoutId: 'BREACH_SAW',
     minLevelsCompleted: 2,
     shortRequirement: '2 niv.',
   },
   {
-    loadoutId: 'ASSAULT_CANNON',
+    loadoutId: 'ROTARY_AUTOCANNON',
     minLevelsCompleted: 3,
     shortRequirement: '3 niv.',
   },
   {
-    loadoutId: 'LIGHTNING_CLAWS',
+    loadoutId: 'DUAL_SHEARS',
     minLevelsCompleted: 5,
     shortRequirement: '5 niv.',
   },
   {
-    loadoutId: 'THUNDER_HAMMER',
+    loadoutId: 'RAM_SHIELD',
     minLevelsCompleted: 7,
     shortRequirement: '7 niv.',
   },
   {
-    loadoutId: 'LIBRARIAN',
+    loadoutId: 'CEM_OPERATOR',
     minLevelsCompleted: 9,
     shortRequirement: '9 niv.',
+  },
+  {
+    loadoutId: 'PULSE_CARBINE',
+    minLevelsCompleted: 2,
+    shortRequirement: '2 niv.',
+  },
+  {
+    loadoutId: 'ARC_PROJECTOR',
+    minLevelsCompleted: 4,
+    shortRequirement: '4 niv.',
+  },
+  {
+    loadoutId: 'CRYO_FLECHETTE',
+    minLevelsCompleted: 4,
+    shortRequirement: '4 niv.',
+  },
+  {
+    loadoutId: 'COHERENT_BEAM',
+    minLevelsCompleted: 6,
+    shortRequirement: '6 niv.',
+  },
+  {
+    loadoutId: 'SONIC_CANNON',
+    minLevelsCompleted: 6,
+    shortRequirement: '6 niv.',
+  },
+  {
+    loadoutId: 'HELIO_PLASMA',
+    minLevelsCompleted: 8,
+    shortRequirement: '8 niv.',
+  },
+  {
+    loadoutId: 'THERMAL_LANCE',
+    minLevelsCompleted: 8,
+    shortRequirement: '8 niv.',
+  },
+  {
+    loadoutId: 'SWARM_MISSILES',
+    minLevelsCompleted: 10,
+    shortRequirement: '10 niv.',
+  },
+  {
+    loadoutId: 'MAG_RAIL',
+    minLevelsCompleted: 12,
+    shortRequirement: '12 niv.',
+  },
+  {
+    loadoutId: 'GRAVITY_LANCE',
+    minLevelsCompleted: 14,
+    shortRequirement: '14 niv.',
   },
 ];
 
@@ -151,7 +202,7 @@ export function getNextRoleUnlock(
   return null;
 }
 
-/** Retourne les rôles nouvellement débloqués entre deux états de progression (ex. après une victoire). */
+/** Retourne les rôles nouvellement débloqués entre deux états de progression (ex. après un contrat). */
 export function getNewlyUnlockedLoadouts(
   before: ProgressionData,
   after: ProgressionData,
@@ -179,11 +230,11 @@ export function describeLoadoutUnlockRequirement(
   const rule = RULE_BY_LOADOUT[loadoutId];
   if (!rule || rule.minLevelsCompleted <= 0) return 'Disponible dès le début.';
   if (toPurchasedSet(purchasedLoadouts)?.has(loadoutId)) {
-    return 'Acquis en boutique.';
+    return 'Acquis au comptoir.';
   }
   const done = getCompletedLevelsCount(progression);
   if (rule.altTutorialId) {
-    return `Débloqué en terminant le Tutoriel IV, après ${rule.minLevelsCompleted} niveau réussi (${done}/${rule.minLevelsCompleted}), ou en boutique.`;
+    return `Débloqué en terminant le Chantier IV, après ${rule.minLevelsCompleted} contrat réussi (${done}/${rule.minLevelsCompleted}), ou au comptoir.`;
   }
-  return `Débloqué après ${rule.minLevelsCompleted} niveaux réussis hors tutoriel (${done}/${rule.minLevelsCompleted}), ou en boutique.`;
+  return `Débloqué après ${rule.minLevelsCompleted} contrats réussis hors chantier (${done}/${rule.minLevelsCompleted}), ou au comptoir.`;
 }

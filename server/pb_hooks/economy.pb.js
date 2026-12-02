@@ -1,10 +1,10 @@
 /// <reference path="../pb_data/types.d.ts" />
 /**
- * Routes de l'économie (Sceaux de Pureté ⚜). Le serveur fait foi :
+ * Routes de l'économie (Crédits de Salvage ¤). Le serveur fait foi :
  * - prix, prérequis, barème et tirages viennent de `lib/economy.cjs`
  *   (bundle de `src/economy/rules.ts`, régénéré par `npm run build:hooks`) ;
  * - toute écriture passe par `$app.runInTransaction` (sérialisée) ;
- * - achats et ouvertures de reliquaires sont idempotents (`idempotencyKey`).
+ * - achats et ouvertures de conteneurs scellés sont idempotents (`idempotencyKey`).
  *
  * Voir docs/backend-pocketbase.md.
  */
@@ -206,7 +206,7 @@ routerAdd(
       run.set('firstClear', firstClear);
       run.set('outcome', storedOutcome);
       txApp.save(run);
-      const kits = s.settleRunKits(txApp, userId, run, survivingKits, outcome.marinesAlive);
+      const kits = s.settleRunKits(txApp, userId, run, survivingKits, outcome.salvagersAlive);
 
       const wallet = s.ensureWallet(txApp, userId);
       s.applyDelta(txApp, wallet, reward.total, {
@@ -263,7 +263,7 @@ routerAdd(
       out = {
         kits: expired
           ? { returned: [], lost: s.rules.sanitizeKitList(s.jsonField(run, 'kits')) }
-          : s.settleRunKits(txApp, userId, run, survivingKits, outcome.marinesAlive),
+          : s.settleRunKits(txApp, userId, run, survivingKits, outcome.salvagersAlive),
       };
     });
     if (status !== 200) return e.json(status, out);
@@ -388,7 +388,7 @@ routerAdd(
   $apis.requireAuth('users'),
 );
 
-// Ouverture d'un reliquaire : tirage côté serveur uniquement.
+// Ouverture d'un conteneur scellé : tirage côté serveur uniquement.
 routerAdd(
   'POST',
   '/api/economy/boosters/open',
@@ -398,7 +398,7 @@ routerAdd(
     const b = s.body(e);
     const idem = s.idempotencyKeyOf(b);
     const booster = s.rules.getBoosterById(b.boosterId);
-    if (!booster) throw new BadRequestError('Reliquaire inconnu.');
+    if (!booster) throw new BadRequestError('Conteneur scellé inconnu.');
 
     let status = 200;
     let out = null;
@@ -411,7 +411,7 @@ routerAdd(
       const wallet = s.ensureWallet(txApp, userId);
       if (wallet.getInt('balance') < booster.price) {
         status = 400;
-        out = { message: 'Solde insuffisant pour ce reliquaire.', code: 'INSUFFICIENT_FUNDS' };
+        out = { message: 'Solde insuffisant pour ce conteneur scellé.', code: 'INSUFFICIENT_FUNDS' };
         return;
       }
       const roll = s.rules.rollBooster(
@@ -470,7 +470,7 @@ routerAdd(
         status = 409;
         out = {
           code: 'LEGACY_ALREADY_IMPORTED',
-          message: 'Vos anciens Sceaux ont déjà été importés sur ce compte.',
+          message: 'Vos anciens Crédits ont déjà été importés sur ce compte.',
         };
         return;
       }

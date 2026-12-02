@@ -1,26 +1,20 @@
 /**
- * Dotations d'armes : équipement CONSOMMABLE des rôles spécialistes.
+ * Dotations d'outils : équipement CONSOMMABLE des rôles spécialistes.
  *
  * Modèle (partagé front ⇄ serveur, bundlé dans `economy.cjs`, doit rester pur) :
- * - le RÔLE (licence) reste permanent : il se débloque par les victoires ou en
- *   boutique (`role:*`) et donne le droit d'acheter ses dotations ;
- * - la DOTATION est l'arme physique d'un Terminator spécialiste. Il en faut une
- *   par spécialiste déployé dans une mission récompensée ;
+ * - le RÔLE (qualification) reste permanent : il se débloque par les contrats ou au
+ *   comptoir (`role:*`) et donne le droit d'acheter ses dotations ;
+ * - la DOTATION est le matériel physique d'un Ferrailleur spécialiste. Il en faut une
+ *   par spécialiste déployé dans un contrat rémunéré ;
  * - au lancement, le serveur RÉSERVE les dotations déployées (débit du stock) ;
- *   à la fin, celles des Terminators survivants reviennent au stock, celles des
- *   morts sont PERDUES et doivent être rachetées ;
- * - abandonner ou relancer une mission perd toutes les dotations engagées
+ *   à la fin, celles des Ferrailleurs survivants reviennent au stock, celles des
+ *   pertes sont PERDUES et doivent être rachetées ;
+ * - rompre ou relancer un contrat perd toutes les dotations engagées
  *   (sinon on pourrait quitter une partie mal engagée sans rien risquer) ;
- * - l'équipement réglementaire (Fulgurant, Sergent) est illimité et gratuit :
- *   on peut toujours jouer et regagner des Sceaux, pas de spirale de ruine ;
- * - l'arme imposée par une mission (Lance-Flammes en Purge) est PRÊTÉE par le
- *   Chapitre pour le minimum requis : jamais facturée ni perdue.
- *
- * Équilibrage (voir docs/economie-dotations.md) : une dotation coûte 15 à 30 ⚜,
- * calibrée sur le palier où son rôle se débloque. Avec 2 spécialistes et ~25 %
- * de pertes par Terminator, la perte moyenne reste ≤ ⅓ d'une victoire rejouée
- * à ce palier (35 ⚜ au palier 1, 41 au 2, 50 au 3) ; une déroute totale avec
- * l'escouade la plus chère (110 ⚜) coûte environ une première victoire de palier 3.
+ * - l'équipement de base (Rivetier Lourd, Chef d'équipe) est illimité et gratuit :
+ *   on peut toujours intervenir et gagner des Crédits, pas de spirale de faillite ;
+ * - l'outil imposé par un contrat (Chalumeau Purgeur en Purge) est PRÊTÉ par le
+ *   consortium pour le minimum requis : jamais facturé ni perdu.
  */
 import type { LoadoutId } from '../game/types';
 
@@ -29,30 +23,40 @@ export const KIT_LIMITS = {
   maxStockPerKit: 10,
   /** Quantité maximale par achat. */
   maxPerPurchase: 5,
-  /** Taille maximale d'escouade déclarée au lancement. */
+  /** Taille maximale d'équipe déclarée au lancement. */
   maxDeployed: 5,
-  /** Dotations offertes avec l'achat d'une licence de rôle en boutique. */
+  /** Dotations offertes avec l'achat d'une qualification au comptoir. */
   licenceStarterKits: 1,
 } as const;
 
 export interface KitDef {
   loadoutId: LoadoutId;
-  /** Nom de l'arme (affichage). */
+  /** Nom de l'outil (affichage). */
   name: string;
   price: number;
 }
 
-/** Équipement réglementaire : illimité, jamais facturé ni perdu. */
-export const STANDARD_ISSUE_LOADOUTS: readonly LoadoutId[] = ['STORM_BOLTER', 'SERGEANT_SWORD'];
+/** Équipement de base : illimité, jamais facturé ni perdu. */
+export const STANDARD_ISSUE_LOADOUTS: readonly LoadoutId[] = ['HEAVY_RIVETER', 'FOREMAN_CUTTER'];
 
 /** Dotations consommables, par ordre de déblocage. */
 export const KIT_CATALOG: readonly KitDef[] = [
-  { loadoutId: 'HEAVY_FLAMER', name: 'Lance-Flammes Lourd', price: 15 },
-  { loadoutId: 'CHAINFIST', name: 'Poing Tronçonneur', price: 15 },
-  { loadoutId: 'ASSAULT_CANNON', name: 'Canon d’Assaut', price: 20 },
-  { loadoutId: 'LIGHTNING_CLAWS', name: 'Griffes Éclair', price: 20 },
-  { loadoutId: 'THUNDER_HAMMER', name: 'Marteau Tonnerre', price: 25 },
-  { loadoutId: 'LIBRARIAN', name: 'Hache de Force', price: 30 },
+  { loadoutId: 'TORCH_PURGER', name: 'Chalumeau Purgeur', price: 15 },
+  { loadoutId: 'BREACH_SAW', name: 'Scie de Brèche', price: 15 },
+  { loadoutId: 'ROTARY_AUTOCANNON', name: 'Autocanon Rotatif', price: 20 },
+  { loadoutId: 'DUAL_SHEARS', name: 'Doubles Cisailles', price: 20 },
+  { loadoutId: 'RAM_SHIELD', name: 'Bélier Pneumatique', price: 25 },
+  { loadoutId: 'CEM_OPERATOR', name: 'Pique & Modules CEM', price: 30 },
+  { loadoutId: 'PULSE_CARBINE', name: 'Carabine à Impulsions « Lyre »', price: 15 },
+  { loadoutId: 'ARC_PROJECTOR', name: 'Projecteur à Arc « Voltigeur »', price: 20 },
+  { loadoutId: 'CRYO_FLECHETTE', name: 'Fusil à Fléchettes Cryo', price: 20 },
+  { loadoutId: 'COHERENT_BEAM', name: 'Faisceau Cohérent L-9', price: 20 },
+  { loadoutId: 'SONIC_CANNON', name: 'Canon Sonique « Glas »', price: 20 },
+  { loadoutId: 'HELIO_PLASMA', name: 'Torche Plasma Héliaque', price: 25 },
+  { loadoutId: 'THERMAL_LANCE', name: 'Projecteur Thermique « Arc-Bleu »', price: 25 },
+  { loadoutId: 'SWARM_MISSILES', name: 'Nuée de Micro-Missiles « Frelon »', price: 25 },
+  { loadoutId: 'MAG_RAIL', name: 'Fusil Magnétique « Aiguillon »', price: 25 },
+  { loadoutId: 'GRAVITY_LANCE', name: 'Lance à Singularité', price: 25 },
 ];
 
 const KIT_BY_ID: ReadonlyMap<string, KitDef> = new Map(KIT_CATALOG.map((k) => [k.loadoutId, k]));
@@ -64,7 +68,7 @@ export function getKitDef(id: unknown): KitDef | null {
   return typeof id === 'string' ? (KIT_BY_ID.get(id) ?? null) : null;
 }
 
-/** Vrai si ce rôle consomme une dotation (faux pour l'équipement réglementaire). */
+/** Vrai si ce rôle consomme une dotation (faux pour l'équipement de base). */
 export function isConsumableKit(id: unknown): id is LoadoutId {
   return getKitDef(id) !== null;
 }
@@ -139,18 +143,18 @@ export interface KitSettlement {
 }
 
 /**
- * Bilan de fin de mission : seules les dotations réellement engagées peuvent
- * revenir, au plus une par Terminator survivant ; le reste est perdu.
+ * Bilan de fin de contrat : seules les dotations réellement engagées peuvent
+ * revenir, au plus une par Ferrailleur survivant ; le reste est perdu.
  */
 export function settleKits(
   deployedRaw: unknown,
   survivorsRaw: unknown,
-  marinesAlive: number,
+  salvagersAlive: number,
 ): KitSettlement {
   const deployed = sanitizeKitList(deployedRaw);
   const survivors = sanitizeKitList(survivorsRaw);
   const available = countList(deployed);
-  const cap = Math.max(0, Math.floor(Number.isFinite(marinesAlive) ? marinesAlive : 0));
+  const cap = Math.max(0, Math.floor(Number.isFinite(salvagersAlive) ? salvagersAlive : 0));
   const returned: LoadoutId[] = [];
   for (const id of survivors) {
     if (returned.length >= cap) break;
@@ -207,7 +211,7 @@ export function evaluateKitPurchase(
   if (!roleUnlocked) {
     return fail(
       'ROLE_LOCKED',
-      `Rôle verrouillé : débloquez-le (victoires ou boutique) avant d’acheter des ${kit.name}.`,
+      `Qualification verrouillée : débloquez-la (contrats ou comptoir) avant d’acheter des ${kit.name}.`,
       quantity,
     );
   }
@@ -215,7 +219,7 @@ export function evaluateKitPurchase(
   if (owned + quantity > KIT_LIMITS.maxStockPerKit) {
     return fail(
       'STOCK_FULL',
-      `Arsenal plein : ${owned}/${KIT_LIMITS.maxStockPerKit} ${kit.name}.`,
+      `Armurerie pleine : ${owned}/${KIT_LIMITS.maxStockPerKit} ${kit.name}.`,
       quantity,
     );
   }
@@ -223,7 +227,7 @@ export function evaluateKitPurchase(
   if (balance < price) {
     return fail(
       'INSUFFICIENT_FUNDS',
-      `Solde insuffisant : il manque ${price - balance} ⚜ (${balance}/${price}).`,
+      `Solde insuffisant : il manque ${price - balance} ¤ (${balance}/${price}).`,
       quantity,
     );
   }
@@ -232,24 +236,24 @@ export function evaluateKitPurchase(
     kit,
     quantity,
     price,
-    message: `${quantity} × ${kit.name} ajouté${quantity > 1 ? 's' : ''} à l’arsenal pour ${price} ⚜.`,
+    message: `${quantity} × ${kit.name} ajouté${quantity > 1 ? 's' : ''} à l’armurerie pour ${price} ¤.`,
   };
 }
 
 export interface KitBudgetResult {
-  /** Composition finale (emplacements sans dotation repassés en équipement réglementaire). */
+  /** Composition finale (emplacements sans dotation repassés en équipement de base). */
   map: Record<string, LoadoutId>;
   /** Dotations du stock engagées (à réserver auprès du serveur). */
   deployed: LoadoutId[];
-  /** Emplacements équipés par un prêt de mission (gratuits). */
+  /** Emplacements équipés par un prêt de contrat (gratuits). */
   lentCodes: string[];
   /** Emplacements rétrogradés faute de dotation. */
   downgradedCodes: string[];
 }
 
 /**
- * Applique le stock de dotations à une composition d'escouade, emplacement par
- * emplacement (dans l'ordre de `codes`) : prêt de mission d'abord, puis stock,
+ * Applique le stock de dotations à une composition d'équipe, emplacement par
+ * emplacement (dans l'ordre de `codes`) : prêt de contrat d'abord, puis stock,
  * sinon repli sur `fallback`.
  */
 export function applyKitBudget(
@@ -257,7 +261,7 @@ export function applyKitBudget(
   codes: readonly string[],
   stock: KitStock,
   lent: KitStock = {},
-  fallback: LoadoutId = 'STORM_BOLTER',
+  fallback: LoadoutId = 'HEAVY_RIVETER',
 ): KitBudgetResult {
   const map: Record<string, LoadoutId> = { ...loadoutByCode };
   const lentLeft = new Map<LoadoutId, number>();
@@ -286,7 +290,7 @@ export function applyKitBudget(
   return { map, deployed, lentCodes, downgradedCodes };
 }
 
-/** Valeur en ⚜ d'une liste de dotations (bilan affiché au joueur). */
+/** Valeur en ¤ d'une liste de dotations (bilan affiché au joueur). */
 export function kitsValue(list: readonly LoadoutId[]): number {
   return list.reduce((sum, id) => sum + (getKitDef(id)?.price ?? 0), 0);
 }

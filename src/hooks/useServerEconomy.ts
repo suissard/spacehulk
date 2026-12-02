@@ -152,12 +152,12 @@ export interface EconomyApiClient {
   ) => Promise<{ imported: { itemIds: string[]; balance: number }; state: ServerEconomyState }>;
 }
 
-const NOTE_GUEST = 'Mission non récompensée : connectez-vous (Paramètres) pour gagner des Sceaux.';
-const NOTE_OFFLINE = 'Mission lancée hors connexion : aucune récompense.';
+const NOTE_GUEST = 'Contrat non récompensé : connectez-vous (Paramètres) pour gagner des Crédits.';
+const NOTE_OFFLINE = 'Déploiement lancé hors connexion : aucune récompense.';
 const NOTE_EXPIRED =
-  'Jeton de mission expiré (> 3 h) : relancez la mission pour gagner des Sceaux.';
+  'Jeton de contrat expiré (> 3 h) : relancez le secteur pour gagner des Crédits.';
 const NOTE_NO_TOKEN =
-  'Partie reprise sans jeton serveur actif : relancez la mission pour gagner des Sceaux.';
+  'Partie reprise sans jeton serveur actif : relancez le secteur pour gagner des Crédits.';
 const NOTE_SERVER_DOWN = 'Serveur hors ligne : action indisponible pour le moment.';
 const NOTE_LATE =
   'Serveur injoignable : la victoire sera validée au retour de la connexion (3 h max).';
@@ -570,7 +570,7 @@ export function createServerEconomyController(
   const openBooster = async (boosterId: string): Promise<ActionResult<BoosterResult>> => {
     const client = deps.client;
     if (!client || !userId) {
-      return { ok: false, message: 'Connectez-vous (Paramètres) pour ouvrir un reliquaire.' };
+      return { ok: false, message: 'Connectez-vous (Paramètres) pour ouvrir un conteneur scellé.' };
     }
     if (busy) {
       return { ok: false, message: 'Opération déjà en cours, patientez un instant.' };

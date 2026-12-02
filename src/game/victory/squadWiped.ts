@@ -1,16 +1,16 @@
 import type { EndRule } from './types';
 
-/** Défaite (toutes missions) : plus aucun Terminator vivant. */
+/** Défaite (tous contrats) : plus aucun Ferrailleur opérationnel. */
 export const squadWiped: EndRule = {
   id: 'SQUAD_WIPED',
-  on: ['MARINE_DEATH'],
+  on: ['SALVAGER_DEATH'],
   applies: () => true,
   evaluate: (state) =>
-    state.marines.some((m) => m.alive)
+    state.salvagers.some((m) => m.alive)
       ? null
       : {
           victory: false,
           message:
-            "Toute l'escouade Blood Angels a été anéantie dans les entrailles du Space Hulk.",
+            "Toute l'équipe de salvage a été submergée par la Verdure dans les entrailles de l'épave.",
         },
 };

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="arme-droite">
+    <!-- Nuée de Micro-Missiles « Frelon » : nacelle à quatre tubes -->
+    <rect x="94" y="244" width="44" height="88" rx="5" fill="var(--couleur-arme-droite-metal)" stroke="#0f172a" stroke-width="2" />
+    <rect x="94" y="244" width="44" height="88" rx="5" fill="url(#ombrage-horizontal)" />
+    <rect x="98" y="250" width="36" height="20" rx="2" fill="var(--couleur-arme-droite)" stroke="var(--couleur-contours)" stroke-width="1.5" />
+    <circle cx="106" cy="292" r="7" fill="#0f172a" /><circle cx="126" cy="292" r="7" fill="#0f172a" />
+    <circle cx="106" cy="314" r="7" fill="#0f172a" /><circle cx="126" cy="314" r="7" fill="#0f172a" />
+    <circle cx="106" cy="292" r="3" fill="#fb923c" /><circle cx="126" cy="292" r="3" fill="#fb923c" />
+    <circle cx="106" cy="314" r="3" fill="#fb923c" /><circle cx="126" cy="314" r="3" fill="#fb923c" />
+    <rect x="80" y="262" width="16" height="22" rx="3" fill="#1e293b" stroke="#0f172a" stroke-width="2" />
+  </g>
+</svg>

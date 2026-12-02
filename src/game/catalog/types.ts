@@ -1,6 +1,6 @@
-import type { LoadoutId, MarineRole, MeleeWeapon, RangedWeapon } from '../types';
+import type { LoadoutId, MeleeWeapon, RangedWeapon, SalvagerRole } from '../types';
 
-export type FactionId = 'imperium' | 'xenos';
+export type FactionId = 'salvage' | 'fungal';
 
 export type EquipmentSlot = 'left' | 'right' | 'backpack' | 'overlay';
 
@@ -8,7 +8,7 @@ export type HandSlot = 'left' | 'right';
 
 /**
  * Coordonnées normalisées [0..1] d'un point d'ancrage sur le sprite natif orienté Sud.
- * Permet de positionner les armes sur les deux mains sans déformer le corps.
+ * Permet de positionner les outils sur les deux mains sans déformer le châssis.
  */
 export interface SpriteAnchor {
   /** Position horizontale normalisée dans [0..1] (0 = bord gauche, 1 = bord droit). */
@@ -40,7 +40,7 @@ export interface BodyBaseStats {
 export interface BodyFallbackVisual {
   primaryColor: string;
   accentColor: string;
-  shape: 'armored' | 'scout' | 'xenos' | 'alpha';
+  shape: 'armored' | 'scout' | 'fungal' | 'mother';
 }
 
 export interface BodyDef {
@@ -49,7 +49,7 @@ export interface BodyDef {
   shortName: string;
   faction: FactionId;
   playable: boolean;
-  /** Taille relative du corps dans la case [0.5..1.2]. */
+  /** Taille relative du châssis dans la case [0.5..1.2]. */
   scale: number;
   baseStats: BodyBaseStats;
   allowedSlots: readonly EquipmentSlot[];
@@ -74,7 +74,7 @@ export interface EquipmentStats {
   dice?: number;
   hitOn?: number;
   ammo?: number;
-  psiMax?: number;
+  cemMax?: number;
   grantsOverwatch?: boolean;
 }
 
@@ -93,7 +93,7 @@ export interface EquipmentDef {
   compatibleSlots: readonly EquipmentSlot[];
   requiredBodyTags: readonly string[];
   prerequisite?: EquipmentPrerequisite;
-  /** Point d'ancrage de compatibilité dans le référentiel normalisé [0..1] du sprite arme. */
+  /** Point d'ancrage de compatibilité dans le référentiel normalisé [0..1] du sprite outil. */
   anchorPoint: { x: number; y: number };
   svgAsset?: string | null;
   fallbackShape: EquipmentFallbackShape;
@@ -119,8 +119,8 @@ export interface UnitPresetDef extends UnitSpec {
   name: string;
   faction: FactionId;
   loadoutId?: LoadoutId;
-  marineRole?: MarineRole;
-  isBroodlord?: boolean;
+  salvagerRole?: SalvagerRole;
+  isMyceliumMother?: boolean;
 }
 
 export interface EquipmentCompatibilityResult {

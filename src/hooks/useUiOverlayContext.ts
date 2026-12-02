@@ -26,20 +26,20 @@ export interface TurnBannerInfo {
   id: number;
   title: string;
   subtitle: string;
-  tone: 'marines' | 'stealers';
+  tone: 'salvagers' | 'spored';
 }
 
 export interface LocatorPing {
   seq: number;
-  marineId: string;
+  salvagerId: string;
 }
 
 export type AppScreen = 'home' | 'game';
-/** Onglets de la boutique : `dotations` = armes consommables, `armes` = finitions cosmétiques. */
+/** Onglets du comptoir : `dotations` = armes consommables, `armes` = finitions cosmétiques. */
 export type ShopCategoryTab = 'dotations' | 'roles' | 'armes' | 'apparences';
 export type MissionsTab = 'tutorial' | 'procedural' | 'classic';
 
-const ONBOARDING_STORAGE_KEY = 'spacehulk_onboarding_seen_v1';
+const ONBOARDING_STORAGE_KEY = 'terranullius_onboarding_seen_v1';
 
 export function writeOnboardingSeen(): void {
   try {
@@ -85,8 +85,8 @@ export interface UiOverlayContextValue {
   setPaintTargetMission: (m: MissionDef | null) => void;
   paintReturnToRef: MutableRefObject<'missions' | 'onboarding' | 'shop' | null>;
   notify: (text: string, tone?: ToastTone) => void;
-  flashBanner: (title: string, subtitle: string, tone: 'marines' | 'stealers') => void;
-  pingMarineLocator: (marineId: string) => void;
+  flashBanner: (title: string, subtitle: string, tone: 'salvagers' | 'spored') => void;
+  pingSalvagerLocator: (salvagerId: string) => void;
   goHome: () => void;
   resumeGame: () => void;
   openOnboarding: () => void;
@@ -203,7 +203,7 @@ export function UiOverlayProvider({
   }, []);
 
   const flashBanner = useCallback(
-    (title: string, subtitle: string, tone: 'marines' | 'stealers') => {
+    (title: string, subtitle: string, tone: 'salvagers' | 'spored') => {
       bannerSeqRef.current += 1;
       setTurnBanner({ id: bannerSeqRef.current, title, subtitle, tone });
       if (bannerTimerRef.current !== null) {
@@ -217,9 +217,9 @@ export function UiOverlayProvider({
     [],
   );
 
-  const pingMarineLocator = useCallback((marineId: string) => {
+  const pingSalvagerLocator = useCallback((salvagerId: string) => {
     locatorSeqRef.current += 1;
-    setLocatorPing({ seq: locatorSeqRef.current, marineId });
+    setLocatorPing({ seq: locatorSeqRef.current, salvagerId });
     if (locatorTimerRef.current !== null) {
       window.clearTimeout(locatorTimerRef.current);
     }
@@ -361,7 +361,7 @@ export function UiOverlayProvider({
       paintReturnToRef,
       notify,
       flashBanner,
-      pingMarineLocator,
+      pingSalvagerLocator,
       goHome,
       resumeGame,
       openOnboarding,
@@ -407,7 +407,7 @@ export function UiOverlayProvider({
       paintTargetMission,
       notify,
       flashBanner,
-      pingMarineLocator,
+      pingSalvagerLocator,
       goHome,
       resumeGame,
       openOnboarding,

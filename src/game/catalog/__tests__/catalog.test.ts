@@ -40,7 +40,7 @@ describe('extensible unit catalog (bodies, equipment, units)', () => {
     }
   });
 
-  it('composes all declared unit presets and all 8 Terminator LoadoutIds cleanly', () => {
+  it('composes all declared unit presets and all Salvager LoadoutIds cleanly', () => {
     for (const preset of UNIT_PRESET_LIST) {
       const resolved = resolveUnitPreset(preset.id);
       expect(resolved.ok).toBe(true);
@@ -55,7 +55,7 @@ describe('extensible unit catalog (bodies, equipment, units)', () => {
       const resolved = composeUnitSpec(spec);
       expect(resolved.ok).toBe(true);
       if (resolved.ok) {
-        expect(resolved.body.id).toBe('terminator_indomitus');
+        expect(resolved.body.id).toBe('exo_rig_heavy');
         expect(resolved.equipment.right).not.toBeNull();
         expect(resolved.equipment.left).not.toBeNull();
       }
@@ -64,42 +64,42 @@ describe('extensible unit catalog (bodies, equipment, units)', () => {
     const scout = resolveUnitPreset('scout_recon');
     expect(scout.ok).toBe(true);
     if (scout.ok) {
-      expect(scout.body.id).toBe('veteran_scout');
-      expect(scout.equipment.right?.id).toBe('bolt_carbine');
-      expect(scout.equipment.left?.id).toBe('combat_blade');
+      expect(scout.body.id).toBe('salvager_scout');
+      expect(scout.equipment.right?.id).toBe('rivet_carbine');
+      expect(scout.equipment.left?.id).toBe('utility_blade');
     }
   });
 
-  it('rejects incompatible equipment combinations (heavy weapon on scout, xenos on imperium, wrong slot, unknown ids)', () => {
-    // Arme lourde Terminator refusée sur Éclaireur Recon
+  it('rejects incompatible equipment combinations (heavy weapon on scout, fungal on salvagers, wrong slot, unknown ids)', () => {
+    // Arme lourde d'exosquelette refusée sur Éclaireur Recon
     const heavyOnScout = composeUnitSpec({
-      bodyId: 'veteran_scout',
+      bodyId: 'salvager_scout',
       roleId: 'INVALID',
-      equipment: { right: 'assault_cannon', left: 'combat_blade' },
+      equipment: { right: 'rotary_autocannon', left: 'utility_blade' },
     });
     expect(heavyOnScout.ok).toBe(false);
     if (!heavyOnScout.ok) {
-      expect(heavyOnScout.errors.some((e) => e.includes('heavy') || e.includes('terminator'))).toBe(
+      expect(heavyOnScout.errors.some((e) => e.includes('heavy') || e.includes('exo-heavy'))).toBe(
         true,
       );
     }
 
-    // Arme Xenos refusée sur Terminator
-    const xenosOnTerminator = composeUnitSpec({
-      bodyId: 'terminator_indomitus',
+    // Arme fongique refusée sur Ferrailleur
+    const sporedOnSalvager = composeUnitSpec({
+      bodyId: 'exo_rig_heavy',
       roleId: 'INVALID',
-      equipment: { right: 'scything_talons_right', left: 'power_fist' },
+      equipment: { right: 'fungal_scythes_right', left: 'hydraulic_claw' },
     });
-    expect(xenosOnTerminator.ok).toBe(false);
-    if (!xenosOnTerminator.ok) {
-      expect(xenosOnTerminator.errors.some((e) => e.includes('Faction incompatible'))).toBe(true);
+    expect(sporedOnSalvager.ok).toBe(false);
+    if (!sporedOnSalvager.ok) {
+      expect(sporedOnSalvager.errors.some((e) => e.includes('Faction incompatible'))).toBe(true);
     }
 
     // Arme main gauche montée dans la main droite refusée
     const wrongSlot = composeUnitSpec({
-      bodyId: 'terminator_indomitus',
+      bodyId: 'exo_rig_heavy',
       roleId: 'INVALID',
-      equipment: { right: 'power_sword', left: 'power_fist' },
+      equipment: { right: 'plasma_cutter', left: 'hydraulic_claw' },
     });
     expect(wrongSlot.ok).toBe(false);
 
@@ -109,7 +109,7 @@ describe('extensible unit catalog (bodies, equipment, units)', () => {
     ).toBe(false);
     expect(
       composeUnitSpec({
-        bodyId: 'terminator_indomitus',
+        bodyId: 'exo_rig_heavy',
         roleId: 'X',
         equipment: { right: 'plasma_cannon_unknown' },
       }).ok,
@@ -117,16 +117,16 @@ describe('extensible unit catalog (bodies, equipment, units)', () => {
   });
 
   it('lists compatible equipment per body and slot without leaking incompatible items', () => {
-    const scoutRight = listCompatibleEquipmentForBody('veteran_scout', 'right').map((e) => e.id);
-    expect(scoutRight).toContain('bolt_carbine');
-    expect(scoutRight).toContain('storm_bolter');
-    expect(scoutRight).not.toContain('assault_cannon');
-    expect(scoutRight).not.toContain('heavy_flamer');
-    expect(scoutRight).not.toContain('scything_talons_right');
+    const scoutRight = listCompatibleEquipmentForBody('salvager_scout', 'right').map((e) => e.id);
+    expect(scoutRight).toContain('rivet_carbine');
+    expect(scoutRight).toContain('heavy_riveter');
+    expect(scoutRight).not.toContain('rotary_autocannon');
+    expect(scoutRight).not.toContain('torch_purger');
+    expect(scoutRight).not.toContain('fungal_scythes_right');
 
-    const termLeft = listCompatibleEquipmentForBody('terminator_indomitus', 'left').map((e) => e.id);
-    expect(termLeft).toContain('power_fist');
-    expect(termLeft).toContain('force_axe');
-    expect(termLeft).not.toContain('combat_blade');
+    const rigLeft = listCompatibleEquipmentForBody('exo_rig_heavy', 'left').map((e) => e.id);
+    expect(rigLeft).toContain('hydraulic_claw');
+    expect(rigLeft).toContain('cem_pike');
+    expect(rigLeft).not.toContain('utility_blade');
   });
 });

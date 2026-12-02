@@ -9,8 +9,8 @@ export interface CurrencyCounterProps {
 }
 
 /**
- * Compteur de Sceaux de l'en-tête : le chiffre roule vers le nouveau solde,
- * pulse en or (gain) ou en rouge (dépense) et affiche un delta flottant.
+ * Compteur de Crédits de Salvage de l'en-tête : le chiffre roule vers le nouveau solde,
+ * pulse en ambre (gain) ou en cuivre (dépense) et affiche un delta flottant.
  * Sert aussi de cible aux pièces volantes (`data-juice="currency"`).
  */
 export function CurrencyCounter({ balance }: CurrencyCounterProps) {

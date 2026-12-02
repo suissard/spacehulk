@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Lance Space Hulk en PRODUCTION locale, en une commande :
+# Lance Terra Nullius en PRODUCTION locale, en une commande :
 #   1. build optimisé du front (PWA, base « / », API sur la même origine) ;
 #   2. copie du build dans server/pb_public ;
 #   3. PocketBase sert À LA FOIS le jeu et l'API : http://127.0.0.1:8092/

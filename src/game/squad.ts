@@ -2,13 +2,19 @@ import {
   DEFAULT_SQUAD_LOADOUT,
   LOADOUTS,
   SQUAD_SLOTS,
-  buildMarineTemplate,
+  buildSalvagerTemplate,
   getSquadTemplates,
 } from './missions';
 import { RULES } from './rules';
-import type { LoadoutId, MarineTemplate, MissionDef } from './types';
+import {
+  EXPERIMENTAL_WEAPON_IDS,
+  RANGED_WEAPONS,
+  describeWeaponRules,
+  describeWeaponSummary,
+} from './weapons';
+import type { LoadoutId, MissionDef, SalvagerTemplate } from './types';
 
-export const SQUAD_LOADOUT_STORAGE_KEY = 'spacehulk_squad_loadout_v1';
+export const SQUAD_LOADOUT_STORAGE_KEY = 'terranullius_squad_loadout_v1';
 
 export type SquadLoadoutMap = Partial<Record<string, LoadoutId>>;
 
@@ -25,159 +31,300 @@ export interface LoadoutMetadata {
 }
 
 export const LOADOUT_ORDER: readonly LoadoutId[] = [
-  'SERGEANT_SWORD',
-  'HEAVY_FLAMER',
-  'ASSAULT_CANNON',
-  'STORM_BOLTER',
-  'CHAINFIST',
-  'LIGHTNING_CLAWS',
-  'THUNDER_HAMMER',
-  'LIBRARIAN',
+  'FOREMAN_CUTTER',
+  'TORCH_PURGER',
+  'ROTARY_AUTOCANNON',
+  'HEAVY_RIVETER',
+  'BREACH_SAW',
+  'DUAL_SHEARS',
+  'RAM_SHIELD',
+  'CEM_OPERATOR',
+  ...EXPERIMENTAL_WEAPON_IDS,
 ];
 
 export const LOADOUT_CATALOG: Record<LoadoutId, LoadoutMetadata> = {
-  SERGEANT_SWORD: {
-    id: 'SERGEANT_SWORD',
-    roleLabel: 'Sergent',
-    weaponLabel: LOADOUTS.SERGEANT_SWORD.weapon,
-    shortLabel: 'Sergent',
+  FOREMAN_CUTTER: {
+    id: 'FOREMAN_CUTTER',
+    roleLabel: "Chef d'équipe",
+    weaponLabel: LOADOUTS.FOREMAN_CUTTER.weapon,
+    shortLabel: 'Chef',
     icon: '⚔️',
     accentClass: 'border-amber-400/70 text-amber-200',
-    mechanicSummary: 'Commandement (relance des PC) · Tir Fulgurant · Parade en mêlée (+1)',
+    mechanicSummary: 'Coordination (relance des PC) · Rivetier Lourd · Parade (+1)',
     mechanics: [
-      `Commandement : tant qu'un Sergent vit, permet de retirer le dé de Points de Commandement 1×/tour.`,
-      `Tir : Fulgurant (${RULES.dice.bolterDice}D6 sur ${RULES.dice.bolterHit}+, Tir Soutenu ${RULES.dice.sustainedHit}+, Alerte ${RULES.marineCosts.overwatch} PA).`,
-      `Épée Énergétique : +1 au score de mêlée de face et Parade (force l'adversaire à relancer son meilleur dé).`,
+      `Coordination : tant qu'un Chef d'équipe vit, permet de relancer le dé de Points de Commandement 1×/tour.`,
+      `Tir : Rivetier Lourd (${RULES.dice.riveterDice}D6 sur ${RULES.dice.riveterHit}+, Tir Soutenu ${RULES.dice.sustainedHit}+, Alerte ${RULES.salvagerCosts.overwatch} PA).`,
+      `Découpeur Plasma : +1 au score de mêlée de face et Parade (force l'adversaire à relancer son meilleur dé).`,
     ],
     advantages: [
       'Stabilise l’économie de Points de Commandement à chaque tour.',
-      'Polyvalent en couloir et nettement plus sûr au contact que le Gantelet standard.',
+      'Polyvalent en coursive et nettement plus sûr au contact que la Pince standard.',
     ],
   },
-  HEAVY_FLAMER: {
-    id: 'HEAVY_FLAMER',
-    roleLabel: 'Spécialiste Flamme',
-    weaponLabel: LOADOUTS.HEAVY_FLAMER.weapon,
-    shortLabel: 'Flamme',
+  TORCH_PURGER: {
+    id: 'TORCH_PURGER',
+    roleLabel: 'Opérateur Thermique',
+    weaponLabel: LOADOUTS.TORCH_PURGER.weapon,
+    shortLabel: 'Chalumeau',
     icon: '🔥',
     accentClass: 'border-orange-500/70 text-orange-200',
-    mechanicSummary: `Purge de zone (${RULES.flamerAmmo} charges, tue sur ${RULES.dice.flamerKill}+) · Pas d'Alerte`,
+    mechanicSummary: `Purge de zone (${RULES.torchAmmo} charges, tue sur ${RULES.dice.torchKill}+) · Pas d'Alerte`,
     mechanics: [
-      `Tir de zone (${RULES.marineCosts.flamer} PA, portée ${RULES.flamerRange}) : embrase toute une salle ou un tronçon de couloir en ligne de vue.`,
-      `Combustion : chaque Genestealer ou Blip dans la zone est détruit sur ${RULES.dice.flamerKill}+ ; ${RULES.flamerAmmo} munitions au total.`,
-      `Limitation : ne peut pas se mettre en État d'Alerte ; Gantelet standard en mêlée (1D6).`,
+      `Tir de zone (${RULES.salvagerCosts.torch} PA, portée ${RULES.torchRange}) : sature toute une baie ou un tronçon de coursive en ligne de vue.`,
+      `Combustion : chaque Sporulé ou Écho dans la zone est incinéré sur ${RULES.dice.torchKill}+ ; ${RULES.torchAmmo} cartouches au total.`,
+      `Limitation : ne peut pas se mettre en État d'Alerte ; Pince Hydraulique standard en mêlée (1D6).`,
     ],
     advantages: [
-      'Obligatoire pour les missions d’Incendie / Purge de Salle de Contrôle.',
-      'Nettoie instantanément plusieurs cibles groupées et bloque les Blips hors de vue.',
+      'Obligatoire pour les contrats de Purge Thermique / Baie des Réacteurs.',
+      'Nettoie instantanément plusieurs cibles groupées et bloque les Échos hors de vue.',
     ],
   },
-  ASSAULT_CANNON: {
-    id: 'ASSAULT_CANNON',
+  ROTARY_AUTOCANNON: {
+    id: 'ROTARY_AUTOCANNON',
     roleLabel: 'Arme Lourde',
-    weaponLabel: LOADOUTS.ASSAULT_CANNON.weapon,
-    shortLabel: 'Canon',
+    weaponLabel: LOADOUTS.ROTARY_AUTOCANNON.weapon,
+    shortLabel: 'Autocanon',
     icon: '💥',
     accentClass: 'border-sky-400/70 text-sky-200',
     mechanicSummary: `${RULES.dice.cannonDice}D6 sur ${RULES.dice.cannonHit}+ · Alerte fiable · ${RULES.cannonAmmo} tirs + 1 recharge`,
     mechanics: [
-      `Rafale lourde : ${RULES.dice.cannonDice}D6 sur ${RULES.dice.cannonHit}+ (${RULES.dice.cannonSustainedHit}+ en Tir Soutenu) pour ${RULES.marineCosts.shoot} PA.`,
-      `Alerte sûre : ne s'enraye jamais sur un double. Dotation : ${RULES.cannonAmmo} munitions + 1 rechargement de ${RULES.cannonReloadAmmo} tirs (${RULES.marineCosts.reload} PA).`,
-      `Risque mécanique : après rechargement, un triple déclenche une explosion sur la section (tue/détruit sur ${RULES.dice.cannonExplosion}+).`,
+      `Rafale lourde : ${RULES.dice.cannonDice}D6 sur ${RULES.dice.cannonHit}+ (${RULES.dice.cannonSustainedHit}+ en Tir Soutenu) pour ${RULES.salvagerCosts.shoot} PA.`,
+      `Alerte sûre : ne s'enraye jamais sur un double. Dotation : ${RULES.cannonAmmo} munitions + 1 rechargement de ${RULES.cannonReloadAmmo} tirs (${RULES.salvagerCosts.reload} PA).`,
+      `Risque mécanique : après rechargement, un triple déclenche une surcharge sur la section (détruit sur ${RULES.dice.cannonExplosion}+).`,
     ],
     advantages: [
-      'Meilleure puissance de feu directe pour percer des couloirs saturés.',
-      'Capable d’abattre un Genestealer Alpha en une seule salve (2 touches requises).',
+      'Meilleure puissance de feu directe pour percer des coursives saturées.',
+      'Capable d’abattre un Mycète-Mère en une seule salve (2 touches requises).',
     ],
   },
-  STORM_BOLTER: {
-    id: 'STORM_BOLTER',
-    roleLabel: 'Tactique',
-    weaponLabel: LOADOUTS.STORM_BOLTER.weapon,
-    shortLabel: 'Fulgurant',
+  HEAVY_RIVETER: {
+    id: 'HEAVY_RIVETER',
+    roleLabel: 'Ferrailleur',
+    weaponLabel: LOADOUTS.HEAVY_RIVETER.weapon,
+    shortLabel: 'Rivetier',
     icon: '🎯',
-    accentClass: 'border-slate-400/70 text-slate-200',
-    mechanicSummary: `${RULES.dice.bolterDice}D6 sur ${RULES.dice.bolterHit}+ · Munitions continues · Gantelet 1D6`,
+    accentClass: 'border-stone-400/70 text-stone-200',
+    mechanicSummary: `${RULES.dice.riveterDice}D6 sur ${RULES.dice.riveterHit}+ · Munitions continues · Pince 1D6`,
     mechanics: [
-      `Tir standard (${RULES.marineCosts.shoot} PA) : ${RULES.dice.bolterDice}D6 sur ${RULES.dice.bolterHit}+ (${RULES.dice.sustainedHit}+ en Tir Soutenu sur la même cible).`,
-      `Alerte (${RULES.marineCosts.overwatch} PA) : couvre les axes d'approche ; s'enraye sur un double (désenrayage ${RULES.marineCosts.unjam} PA).`,
-      `Corps-à-corps : Gantelet Énergétique standard (1D6, sans malus de munition).`,
+      `Tir standard (${RULES.salvagerCosts.shoot} PA) : ${RULES.dice.riveterDice}D6 sur ${RULES.dice.riveterHit}+ (${RULES.dice.sustainedHit}+ en Tir Soutenu sur la même cible).`,
+      `Alerte (${RULES.salvagerCosts.overwatch} PA) : couvre les axes d'approche ; s'enraye sur un double (désenrayage ${RULES.salvagerCosts.unjam} PA).`,
+      `Corps-à-corps : Pince Hydraulique standard (1D6, sans malus de munition).`,
     ],
     advantages: [
-      'Aucune gestion de munitions ni risque d’explosion.',
-      'Fiable pour verrouiller les intersections longues en État d’Alerte.',
+      'Aucune gestion de munitions ni risque de surchauffe.',
+      'Fiable pour verrouiller les carrefours longs en État d’Alerte.',
     ],
   },
-  CHAINFIST: {
-    id: 'CHAINFIST',
+  BREACH_SAW: {
+    id: 'BREACH_SAW',
     roleLabel: 'Brèche',
-    weaponLabel: LOADOUTS.CHAINFIST.weapon,
-    shortLabel: 'Tronçonneur',
+    weaponLabel: LOADOUTS.BREACH_SAW.weapon,
+    shortLabel: 'Scie',
     icon: '⛓️',
     accentClass: 'border-cyan-400/70 text-cyan-200',
-    mechanicSummary: 'Destruction auto des portes · Tir Fulgurant · Alerte autorisée',
+    mechanicSummary: 'Cisaillage auto des sas · Tir Rivetier · Alerte autorisée',
     mechanics: [
-      `Brèche mécanique : détruit définitivement toute porte fermée devant lui en 1 attaque (${RULES.marineCosts.door} PA, réussite automatique au lieu de ${RULES.dice.doorAttack}+).`,
-      `Armement de tir identique au Fulgurant (${RULES.dice.bolterDice}D6 sur ${RULES.dice.bolterHit}+, État d'Alerte autorisé).`,
-      `Corps-à-corps : frappe à 1D6 contre les Genestealers.`,
+      `Découpe industrielle : détruit définitivement tout sas fermé devant lui en 1 attaque (${RULES.salvagerCosts.door} PA, réussite automatique au lieu de ${RULES.dice.doorAttack}+).`,
+      `Armement de tir identique au Rivetier Lourd (${RULES.dice.riveterDice}D6 sur ${RULES.dice.riveterHit}+, État d'Alerte autorisé).`,
+      `Corps-à-corps : frappe à 1D6 contre les Sporulés.`,
     ],
     advantages: [
       'Ouvre des raccourcis et des lignes de tir définitives sans aléa sur le dé.',
-      'Conserve toute l’utilité défensive d’un Terminator Fulgurant.',
+      'Conserve toute l’utilité défensive d’un Ferrailleur au Rivetier.',
     ],
   },
-  LIGHTNING_CLAWS: {
-    id: 'LIGHTNING_CLAWS',
-    roleLabel: 'Assaut',
-    weaponLabel: LOADOUTS.LIGHTNING_CLAWS.weapon,
-    shortLabel: 'Griffes',
+  DUAL_SHEARS: {
+    id: 'DUAL_SHEARS',
+    roleLabel: 'Découpeur',
+    weaponLabel: LOADOUTS.DUAL_SHEARS.weapon,
+    shortLabel: 'Cisailles',
     icon: '⚡',
-    accentClass: 'border-emerald-400/70 text-emerald-200',
+    accentClass: 'border-teal-400/70 text-teal-200',
     mechanicSummary: 'Mêlée 2D6 (+1 de face) · Aucune arme de tir ni Alerte',
     mechanics: [
-      `Duelliste frontal : lance 2D6 au corps-à-corps de face (meilleur dé retenu) avec un bonus de +1 au score.`,
-      `Spécialisation pure : ne possède aucune arme à distance et ne peut donc pas entrer en État d'Alerte.`,
+      `Spécialiste contact : lance 2D6 au corps-à-corps de face (meilleur dé retenu) avec un bonus de +1 au score.`,
+      `Équipement dédié : ne possède aucune arme à distance et ne peut donc pas entrer en État d'Alerte.`,
       `Déplacement et position de Garde disponibles normalement.`,
     ],
     advantages: [
-      'Taux d’élimination maximal en combat rapproché et excellent contre l’Alpha.',
-      'Parfait pour mener l’assaut dans les salles exiguës ou verrouiller un goulet.',
+      'Taux d’abattage maximal au corps-à-corps et excellent contre le Mycète-Mère.',
+      'Parfait pour mener l’avancée dans les soutes exiguës ou verrouiller un goulet.',
     ],
   },
-  THUNDER_HAMMER: {
-    id: 'THUNDER_HAMMER',
+  RAM_SHIELD: {
+    id: 'RAM_SHIELD',
     roleLabel: 'Bouclier',
-    weaponLabel: LOADOUTS.THUNDER_HAMMER.weapon,
-    shortLabel: 'Marteau',
+    weaponLabel: LOADOUTS.RAM_SHIELD.weapon,
+    shortLabel: 'Bélier',
     icon: '🛡️',
-    accentClass: 'border-indigo-400/70 text-indigo-200',
+    accentClass: 'border-amber-300/70 text-amber-200',
     mechanicSummary: '+1 mêlée de face · Bouclier (-1 dé ennemi en défense) · Sans tir',
     mechanics: [
-      `Marteau Tonnerre : +1 au résultat de mêlée lorsqu'il combat de face.`,
-      `Bouclier Tempête : en défense de face contre un assaut Xenos, le Genestealer lance ${RULES.dice.stealerMeleeDice - 1}D6 au lieu de ${RULES.dice.stealerMeleeDice}D6.`,
+      `Bélier Pneumatique : +1 au résultat de mêlée lorsqu'il combat de face.`,
+      `Bouclier de Coque : en défense de face contre un assaut fongique, le Sporulé lance ${RULES.dice.sporedMeleeDice - 1}D6 au lieu de ${RULES.dice.sporedMeleeDice}D6.`,
       `Spécialisation pure : aucune arme de tir ni État d'Alerte.`,
     ],
     advantages: [
-      'Résistance défensive exceptionnelle pour tenir seul un point d’étranglement.',
-      'Complète idéalement un tir d’Alerte en bloquant les percées ennemies.',
+      'Tenue défensive exceptionnelle pour bloquer seul un point d’étranglement.',
+      'Complète idéalement un tir d’Alerte en stoppant les percées ennemies.',
     ],
   },
-  LIBRARIAN: {
-    id: 'LIBRARIAN',
-    roleLabel: 'Archiviste',
-    weaponLabel: LOADOUTS.LIBRARIAN.weapon,
-    shortLabel: 'Archiviste',
-    icon: '🔮',
-    accentClass: 'border-purple-400/70 text-purple-200',
-    mechanicSummary: `${RULES.librarianPsi} Psi (Prescience, Barrière, Tempête) · Hache de Force (+1)`,
+  CEM_OPERATOR: {
+    id: 'CEM_OPERATOR',
+    roleLabel: 'Opérateur CEM',
+    weaponLabel: LOADOUTS.CEM_OPERATOR.weapon,
+    shortLabel: 'CEM',
+    icon: '📡',
+    accentClass: 'border-cyan-400/70 text-cyan-200',
+    mechanicSummary: `${RULES.cemOpEnergy} Énergie (Analyse, Barrière, Décharge) · Pique CEM (+1)`,
     mechanics: [
-      `Pouvoirs Psi (1/tour, 0 PA, ${RULES.librarianPsi} Psi) : Prescience (${RULES.psi.prescience} Psi : +1 PC), Barrière (${RULES.psi.barrier} Psi, portée ${RULES.psi.barrierRange}), Tempête (${RULES.psi.storm} Psi, portée ${RULES.psi.stormRange} : 2+ cible / 4+ section).`,
-      `Hache de Force : +1 de face et convertit automatiquement une défaite frontale en victoire en dépensant jusqu'à ${RULES.forceAxeAutoMax} Psi.`,
-      `Dispose également d'un Fulgurant standard et de l'État d'Alerte.`,
+      `Modules CEM (1/tour, 0 PA, ${RULES.cemOpEnergy} Énergie) : Analyse (${RULES.cem.analyze} : +1 PC), Barrière (${RULES.cem.barrier}, portée ${RULES.cem.barrierRange}), Décharge (${RULES.cem.surge}, portée ${RULES.cem.surgeRange} : 2+ cible / 4+ section).`,
+      `Pique CEM : +1 de face et convertit automatiquement une défaite frontale en victoire en dépensant jusqu'à ${RULES.cemPikeAutoMax} Énergie.`,
+      `Dispose également d'un Rivetier Lourd standard et de l'État d'Alerte.`,
     ],
     advantages: [
-      'Contrôle tactique sans équivalent : frappe derrière les portes/murs via Tempête et crée des barrières infranchissables.',
-      'Sécurise ses duels au contact et régénère des Points de Commandement.',
+      'Contrôle tactique sans équivalent : électrocute derrière les cloisons/sas via Décharge et pose des barrières électromagnétiques.',
+      'Sécurise ses duels au contact et génère des Points de Commandement.',
+    ],
+  },
+  PULSE_CARBINE: {
+    id: 'PULSE_CARBINE',
+    roleLabel: 'Opérateur Lyre',
+    weaponLabel: LOADOUTS.PULSE_CARBINE.weapon,
+    shortLabel: 'Lyre',
+    icon: '🎶',
+    accentClass: 'border-cyan-300/70 text-cyan-200',
+    mechanicSummary: describeWeaponSummary(RANGED_WEAPONS.PULSE_CARBINE),
+    mechanics: [...describeWeaponRules(RANGED_WEAPONS.PULSE_CARBINE), 'Corps-à-corps : Pince Hydraulique standard (1D6).'],
+    advantages: [
+      'Amélioration directe du Rivetier : plus de dés et un enrayage bien plus rare en Alerte.',
+      'Idéal pour tenir une longue coursive sans gestion de munitions.',
+    ],
+  },
+  ARC_PROJECTOR: {
+    id: 'ARC_PROJECTOR',
+    roleLabel: 'Électro-Soudeur',
+    weaponLabel: LOADOUTS.ARC_PROJECTOR.weapon,
+    shortLabel: 'Arc',
+    icon: '🌩️',
+    accentClass: 'border-sky-300/70 text-sky-100',
+    mechanicSummary: describeWeaponSummary(RANGED_WEAPONS.ARC_PROJECTOR),
+    mechanics: [...describeWeaponRules(RANGED_WEAPONS.ARC_PROJECTOR), 'Corps-à-corps : Pince Hydraulique standard (1D6).'],
+    advantages: [
+      'Nettoie les grappes serrées : chaque abattage peut en déclencher un second.',
+      'Alerte sans enrayage à courte portée.',
+    ],
+  },
+  CRYO_FLECHETTE: {
+    id: 'CRYO_FLECHETTE',
+    roleLabel: 'Cryo-Tireur',
+    weaponLabel: LOADOUTS.CRYO_FLECHETTE.weapon,
+    shortLabel: 'Cryo',
+    icon: '❄️',
+    accentClass: 'border-cyan-300/70 text-cyan-100',
+    mechanicSummary: describeWeaponSummary(RANGED_WEAPONS.CRYO_FLECHETTE),
+    mechanics: [...describeWeaponRules(RANGED_WEAPONS.CRYO_FLECHETTE), 'Corps-à-corps : Pince Hydraulique standard (1D6).'],
+    advantages: [
+      'Quatre dés : la meilleure chance de toucher en Alerte à bout portant.',
+      'Parfait pour garder un sas ou un angle mort.',
+    ],
+  },
+  COHERENT_BEAM: {
+    id: 'COHERENT_BEAM',
+    roleLabel: 'Pointeur Laser',
+    weaponLabel: LOADOUTS.COHERENT_BEAM.weapon,
+    shortLabel: 'L-9',
+    icon: '🔶',
+    accentClass: 'border-orange-400/70 text-orange-200',
+    mechanicSummary: describeWeaponSummary(RANGED_WEAPONS.COHERENT_BEAM),
+    mechanics: [...describeWeaponRules(RANGED_WEAPONS.COHERENT_BEAM), 'Corps-à-corps : Pince Hydraulique standard (1D6).'],
+    advantages: [
+      'Le tir actif le plus précis de l’arsenal, à toute distance.',
+      'Complète un Rivetier en Alerte en éliminant les Sporulés qui approchent.',
+    ],
+  },
+  SONIC_CANNON: {
+    id: 'SONIC_CANNON',
+    roleLabel: 'Sonicien',
+    weaponLabel: LOADOUTS.SONIC_CANNON.weapon,
+    shortLabel: 'Glas',
+    icon: '🔔',
+    accentClass: 'border-amber-300/70 text-amber-100',
+    mechanicSummary: describeWeaponSummary(RANGED_WEAPONS.SONIC_CANNON),
+    mechanics: [...describeWeaponRules(RANGED_WEAPONS.SONIC_CANNON), 'Corps-à-corps : Pince Hydraulique standard (1D6).'],
+    advantages: [
+      'Repousse les hôtes qui survivent : gagne du temps devant un sas.',
+      'Alerte fiable sans enrayage.',
+    ],
+  },
+  HELIO_PLASMA: {
+    id: 'HELIO_PLASMA',
+    roleLabel: 'Plasmiste',
+    weaponLabel: LOADOUTS.HELIO_PLASMA.weapon,
+    shortLabel: 'Plasma',
+    icon: '🌀',
+    accentClass: 'border-sky-400/70 text-sky-200',
+    mechanicSummary: describeWeaponSummary(RANGED_WEAPONS.HELIO_PLASMA),
+    mechanics: [...describeWeaponRules(RANGED_WEAPONS.HELIO_PLASMA), 'Corps-à-corps : Pince Hydraulique standard (1D6).'],
+    advantages: [
+      'Forte chance de toucher (4+) et vraie menace contre le Mycète-Mère (2 dés).',
+      'À gérer : 8 charges et une surchauffe sur tout double.',
+    ],
+  },
+  THERMAL_LANCE: {
+    id: 'THERMAL_LANCE',
+    roleLabel: 'Thermiste Arc',
+    weaponLabel: LOADOUTS.THERMAL_LANCE.weapon,
+    shortLabel: 'Arc-Bleu',
+    icon: '💠',
+    accentClass: 'border-blue-400/70 text-blue-200',
+    mechanicSummary: describeWeaponSummary(RANGED_WEAPONS.THERMAL_LANCE),
+    mechanics: [...describeWeaponRules(RANGED_WEAPONS.THERMAL_LANCE), 'Corps-à-corps : Pince Hydraulique standard (1D6).'],
+    advantages: [
+      'Purge une section sans y laisser de flamme persistante : l’équipe peut s’y engouffrer.',
+      'Plus court et moins de charges que le Chalumeau Purgeur.',
+    ],
+  },
+  SWARM_MISSILES: {
+    id: 'SWARM_MISSILES',
+    roleLabel: 'Artilleur Frelon',
+    weaponLabel: LOADOUTS.SWARM_MISSILES.weapon,
+    shortLabel: 'Frelon',
+    icon: '🚀',
+    accentClass: 'border-orange-400/70 text-orange-200',
+    mechanicSummary: describeWeaponSummary(RANGED_WEAPONS.SWARM_MISSILES),
+    mechanics: [...describeWeaponRules(RANGED_WEAPONS.SWARM_MISSILES), 'Corps-à-corps : Pince Hydraulique standard (1D6).'],
+    advantages: [
+      'Détruit des grappes entières en une salve.',
+      'Attention aux Ferrailleurs proches de la cible.',
+    ],
+  },
+  MAG_RAIL: {
+    id: 'MAG_RAIL',
+    roleLabel: 'Tireur Magnétique',
+    weaponLabel: LOADOUTS.MAG_RAIL.weapon,
+    shortLabel: 'Rail',
+    icon: '🧲',
+    accentClass: 'border-indigo-300/70 text-indigo-100',
+    mechanicSummary: describeWeaponSummary(RANGED_WEAPONS.MAG_RAIL),
+    mechanics: [...describeWeaponRules(RANGED_WEAPONS.MAG_RAIL), 'Corps-à-corps : Pince Hydraulique standard (1D6).'],
+    advantages: [
+      'Abat deux Sporulés alignés dans une coursive en un tir.',
+      'Portée illimitée, 6 projectiles.',
+    ],
+  },
+  GRAVITY_LANCE: {
+    id: 'GRAVITY_LANCE',
+    roleLabel: 'Gravitiste',
+    weaponLabel: LOADOUTS.GRAVITY_LANCE.weapon,
+    shortLabel: 'Singularité',
+    icon: '🕳️',
+    accentClass: 'border-cyan-300/70 text-cyan-100',
+    mechanicSummary: describeWeaponSummary(RANGED_WEAPONS.GRAVITY_LANCE),
+    mechanics: [...describeWeaponRules(RANGED_WEAPONS.GRAVITY_LANCE), 'Corps-à-corps : Pince Hydraulique standard (1D6).'],
+    advantages: [
+      'L’arme anti-Mycète-Mère par excellence : une seule touche le détruit.',
+      'Seulement 3 charges : gardez-les pour les hôtes majeurs.',
     ],
   },
 };
@@ -202,43 +349,47 @@ export interface SquadValidationResult {
 }
 
 const UNIQUE_SPECIALIST_CAPS: Partial<Record<LoadoutId, number>> = {
-  SERGEANT_SWORD: 1,
-  HEAVY_FLAMER: 1,
-  ASSAULT_CANNON: 1,
-  LIBRARIAN: 1,
+  FOREMAN_CUTTER: 1,
+  TORCH_PURGER: 1,
+  ROTARY_AUTOCANNON: 1,
+  CEM_OPERATOR: 1,
+  THERMAL_LANCE: 1,
+  SWARM_MISSILES: 1,
+  MAG_RAIL: 1,
+  GRAVITY_LANCE: 1,
 };
 
 export function isLoadoutId(value: unknown): value is LoadoutId {
   return typeof value === 'string' && value in LOADOUTS;
 }
 
-/** Retourne les rôles/armes minimaux imposés ou recommandés par une mission donnée. */
+/** Retourne les rôles/équipements minimaux imposés ou recommandés par un contrat donné. */
 export function getMissionSquadConstraints(
-  mission: Pick<MissionDef, 'winType' | 'broodlord' | 'squad'>,
+  mission: Pick<MissionDef, 'winType' | 'myceliumMother' | 'squad'>,
 ): MissionSquadConstraints {
   const requirements: SquadRequirement[] = [
     {
-      loadoutId: 'SERGEANT_SWORD',
+      loadoutId: 'FOREMAN_CUTTER',
       minCount: 1,
       mandatory: false,
-      reason: 'Chef d’escouade (permet le retirage du dé de Points de Commandement).',
+      reason: 'Chef d’équipe (permet la relance du dé de Points de Commandement).',
     },
   ];
   const notes: string[] = [];
 
   if (mission.winType === 'PURGE_ROOM') {
     requirements.unshift({
-      loadoutId: 'HEAVY_FLAMER',
+      loadoutId: 'TORCH_PURGER',
       minCount: 1,
       mandatory: true,
-      reason: 'Obligatoire : sans Lance-Flammes Lourd, la Salle de Contrôle ne peut pas être purgée.',
+      reason: 'Obligatoire : sans Chalumeau Purgeur, la Baie contaminée ne peut pas être incinérée.',
     });
-    notes.push('Au moins 1 Lance-Flammes Lourd est requis pour purifier la Salle de Contrôle.');
+    notes.push('Au moins 1 Chalumeau Purgeur est requis pour purger la Baie des Réacteurs.');
   }
 
-  if (mission.broodlord) {
+  if (mission.myceliumMother) {
     notes.push(
-      'Genestealer Alpha détecté : privilégiez Canon d’Assaut, Griffes Éclair, Marteau Tonnerre ou Archiviste.',
+      'Mycète-Mère détecté : privilégiez Autocanon Rotatif, Doubles Cisailles, Bélier Pneumatique ou Opérateur CEM.',
     );
   }
 
@@ -269,15 +420,15 @@ export function getEffectiveLoadoutMap(
       : isLoadoutId(fromMission)
         ? fromMission
         : DEFAULT_SQUAD_LOADOUT[slot.code];
-    map[slot.code] = unlocked && !unlocked.has(desired) ? 'STORM_BOLTER' : desired;
+    map[slot.code] = unlocked && !unlocked.has(desired) ? 'HEAVY_RIVETER' : desired;
   }
   return map;
 }
 
-/** Vérifie qu'une composition d'escouade satisfait les exigences minimales et les rôles débloqués. */
+/** Vérifie qu'une composition d'équipe satisfait les exigences minimales et les rôles débloqués. */
 export function validateSquadLoadout(
   loadoutByCode: Partial<Record<string, LoadoutId>>,
-  mission: Pick<MissionDef, 'winType' | 'broodlord' | 'squad' | 'isTutorial'>,
+  mission: Pick<MissionDef, 'winType' | 'myceliumMother' | 'squad' | 'isTutorial'>,
   unlockedLoadouts?: ReadonlySet<LoadoutId> | readonly LoadoutId[],
 ): SquadValidationResult {
   const unlocked = mission.isTutorial ? null : toUnlockedSet(unlockedLoadouts);
@@ -317,7 +468,7 @@ export function validateSquadLoadout(
         const allowedLoan = mandatoryMinByLoadout.get(id) ?? 0;
         if (count > allowedLoan) {
           warnings.push(
-            `${LOADOUT_CATALOG[id].roleLabel} (${LOADOUT_CATALOG[id].weaponLabel}) n'est pas encore débloqué.`,
+            `${LOADOUT_CATALOG[id].roleLabel} (${LOADOUT_CATALOG[id].weaponLabel}) n'est pas encore certifié.`,
           );
         }
       }
@@ -333,12 +484,12 @@ export function validateSquadLoadout(
 }
 
 /**
- * Garantit que les rôles/armes obligatoires d'une mission (ex. Lance-Flammes Lourd
+ * Garantit que les rôles/outils obligatoires d'un contrat (ex. Chalumeau Purgeur
  * sur `PURGE_ROOM`) sont présents au moment du déploiement (prêtés si non encore débloqués).
  */
 export function enforceMissionSquadRequirements(
   loadoutByCode: SquadLoadoutMap | null | undefined,
-  mission: Pick<MissionDef, 'winType' | 'broodlord' | 'squad' | 'isTutorial'>,
+  mission: Pick<MissionDef, 'winType' | 'myceliumMother' | 'squad' | 'isTutorial'>,
   unlockedLoadouts?: ReadonlySet<LoadoutId> | readonly LoadoutId[],
 ): Record<string, LoadoutId> {
   if (mission.isTutorial) {
@@ -352,7 +503,7 @@ export function enforceMissionSquadRequirements(
     let present = SQUAD_SLOTS.filter((s) => next[s.code] === req.loadoutId).length;
     if (present >= req.minCount) continue;
 
-    // Préfère l'emplacement canonique de cette arme (Z pour Lance-Flammes), sinon le premier créneau disponible
+    // Préfère l'emplacement canonique de cet outil (Z pour Chalumeau Purgeur), sinon le premier créneau libre
     const preferredOrder = ['Z', 'N', 'D', 'G', 'L'].filter((code) =>
       SQUAD_SLOTS.some((s) => s.code === code),
     );
@@ -372,23 +523,23 @@ export function enforceMissionSquadRequirements(
 }
 
 /**
- * Retourne les modèles de Terminators d'une mission en appliquant d'éventuels choix
- * personnalisés, le filtre des rôles débloqués, et la taille d'escouade de la mission.
+ * Retourne les modèles de Ferrailleurs d'un contrat en appliquant d'éventuels choix
+ * personnalisés, le filtre des rôles débloqués, et la taille d'équipe du contrat.
  */
 export function resolveSquadTemplates(
-  mission?: Pick<MissionDef, 'winType' | 'broodlord' | 'squad' | 'isTutorial' | 'marines'>,
+  mission?: Pick<MissionDef, 'winType' | 'myceliumMother' | 'squad' | 'isTutorial' | 'salvagers'>,
   customLoadouts?: SquadLoadoutMap | null,
   unlockedLoadouts?: ReadonlySet<LoadoutId> | readonly LoadoutId[],
-): MarineTemplate[] {
+): SalvagerTemplate[] {
   const slotLimit =
-    mission?.marines && mission.marines.length > 0 && mission.marines.length < SQUAD_SLOTS.length
-      ? mission.marines.length
+    mission?.salvagers && mission.salvagers.length > 0 && mission.salvagers.length < SQUAD_SLOTS.length
+      ? mission.salvagers.length
       : SQUAD_SLOTS.length;
   const activeSlots = SQUAD_SLOTS.slice(0, slotLimit);
 
   if (mission?.isTutorial) {
     const tutoMap = getEffectiveLoadoutMap(mission, null);
-    return activeSlots.map((slot) => buildMarineTemplate(slot, tutoMap[slot.code]));
+    return activeSlots.map((slot) => buildSalvagerTemplate(slot, tutoMap[slot.code]));
   }
 
   if (!customLoadouts && !unlockedLoadouts) {
@@ -397,7 +548,7 @@ export function resolveSquadTemplates(
   const resolved = mission
     ? enforceMissionSquadRequirements(customLoadouts, mission, unlockedLoadouts)
     : getEffectiveLoadoutMap(mission, customLoadouts, unlockedLoadouts);
-  return activeSlots.map((slot) => buildMarineTemplate(slot, resolved[slot.code]));
+  return activeSlots.map((slot) => buildSalvagerTemplate(slot, resolved[slot.code]));
 }
 
 function pickRandomIndex(length: number, rng: () => number): number {
@@ -405,11 +556,11 @@ function pickRandomIndex(length: number, rng: () => number): number {
 }
 
 /**
- * Génère une composition aléatoire pour les 5 Terminators en respectant les rôles débloqués
- * et les armes minimales requises par la mission (ex. Lance-Flammes Lourd sur Purge).
+ * Génère une composition aléatoire pour les 5 Ferrailleurs en respectant les rôles débloqués
+ * et les outils minimaux requis par le contrat (ex. Chalumeau Purgeur sur Purge).
  */
 export function generateRandomSquadLoadout(
-  mission: Pick<MissionDef, 'winType' | 'broodlord' | 'squad' | 'isTutorial'>,
+  mission: Pick<MissionDef, 'winType' | 'myceliumMother' | 'squad' | 'isTutorial'>,
   rng: () => number = Math.random,
   unlockedLoadouts?: ReadonlySet<LoadoutId> | readonly LoadoutId[],
 ): Record<string, LoadoutId> {
@@ -444,7 +595,7 @@ export function generateRandomSquadLoadout(
   const unlockedOrder = unlocked
     ? LOADOUT_ORDER.filter((id) => unlocked.has(id))
     : LOADOUT_ORDER;
-  const pool = unlockedOrder.length > 0 ? unlockedOrder : (['STORM_BOLTER'] as const);
+  const pool = unlockedOrder.length > 0 ? unlockedOrder : (['HEAVY_RIVETER'] as const);
 
   while (cursor < codes.length) {
     const code = codes[cursor++];
@@ -452,7 +603,7 @@ export function generateRandomSquadLoadout(
       const cap = UNIQUE_SPECIALIST_CAPS[id];
       return cap === undefined || (counts.get(id) ?? 0) < cap;
     });
-    const safeCandidates = candidates.length > 0 ? candidates : (['STORM_BOLTER'] as const);
+    const safeCandidates = candidates.length > 0 ? candidates : (['HEAVY_RIVETER'] as const);
     const chosen = safeCandidates[pickRandomIndex(safeCandidates.length, rng)];
     assigned[code] = chosen;
     counts.set(chosen, (counts.get(chosen) ?? 0) + 1);

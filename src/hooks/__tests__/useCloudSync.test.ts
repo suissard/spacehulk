@@ -114,7 +114,7 @@ describe('useCloudSync & cloudSync transport (M9)', () => {
     await expect(
       economyApi.completeMission(fakePb, 'tok_123456789012345678901234', {
         kills: 1,
-        marinesAlive: 1,
+        salvagersAlive: 1,
         squadTotal: 1,
         turns: 1,
       }),

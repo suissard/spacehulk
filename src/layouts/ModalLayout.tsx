@@ -123,7 +123,7 @@ export function ModalLayout({
         tabIndex={-1}
         className={`sh-modal-surface sh-modal-enter w-full ${maxWidthClass} max-h-[90dvh] flex flex-col border ${borderClass} overflow-hidden`}
       >
-        <div className="p-3 sm:p-4 bg-gradient-to-r from-red-950 via-slate-900 to-slate-900 border-b border-red-900/60 flex items-center justify-between gap-2 shrink-0">
+        <div className="p-3 sm:p-4 bg-gradient-to-r from-amber-950/85 via-stone-900 to-slate-900 border-b border-amber-700/40 flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0">
             <h2
               id={titleId}

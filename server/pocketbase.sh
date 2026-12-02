@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Lance le serveur PocketBase de Space Hulk (téléchargé au premier lancement).
+# Lance le serveur PocketBase de Terra Nullius (téléchargé au premier lancement).
 #
 #   ./server/pocketbase.sh                 # serve sur http://127.0.0.1:8091
 #   ./server/pocketbase.sh superuser upsert admin@example.com 'motdepasse'

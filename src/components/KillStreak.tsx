@@ -4,8 +4,8 @@ import { haptic } from '../utils/juice';
 import { streakLabel } from '../utils/killStreak';
 
 /**
- * Compteur de Xenos abattus (rebondit à chaque élimination) et bannière de série
- * quand plusieurs Xenos tombent d'un coup ou s'enchaînent dans le même tour.
+ * Compteur de Sporulés neutralisés (rebondit à chaque élimination) et bannière de série
+ * quand plusieurs contaminés tombent d'un coup ou s'enchaînent dans le même tour.
  */
 export function KillStreak() {
   const { state } = useGameState();
@@ -37,11 +37,11 @@ export function KillStreak() {
   return (
     <>
       <div
-        aria-label={`${state.kills} Xenos abattus`}
+        aria-label={`${state.kills} Sporulés neutralisés`}
         className="absolute top-2 right-2 z-20 pointer-events-none px-2 py-1 rounded-md bg-slate-950/85 border border-lime-500/60 font-orbitron text-xs font-black text-lime-300 sh-tabular shadow-lg"
       >
         <span key={bump} className={bump > 0 ? 'sh-kill-counter inline-block' : 'inline-block'}>
-          ☠ {state.kills}
+          ☣ {state.kills}
         </span>
       </div>
       {banner && (

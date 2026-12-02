@@ -28,9 +28,9 @@ function renderRoute(initialEntry: string): string {
 }
 
 describe('router basename & route resolution', () => {
-  it('normalizes BASE_URL for BrowserRouter basename (/spacehulk/ -> /spacehulk)', () => {
-    expect(normalizeRouterBasename('/spacehulk/')).toBe('/spacehulk');
-    expect(normalizeRouterBasename('/spacehulk')).toBe('/spacehulk');
+  it('normalizes BASE_URL for BrowserRouter basename (/terra-nullius/ -> /terra-nullius)', () => {
+    expect(normalizeRouterBasename('/terra-nullius/')).toBe('/terra-nullius');
+    expect(normalizeRouterBasename('/terra-nullius')).toBe('/terra-nullius');
     expect(normalizeRouterBasename('/')).toBe('/');
     expect(normalizeRouterBasename('')).toBe('/');
     expect(normalizeRouterBasename(undefined)).toBe('/');
@@ -60,16 +60,16 @@ describe('composable layouts mounted per route', () => {
     expect(html).toContain('data-layout="root"');
     expect(html).not.toContain('data-layout="page"');
     expect(html).not.toContain('data-layout="game"');
-    expect(html).toContain('Prochaine mission');
+    expect(html).toContain('Prochain contrat');
   });
 
   it('mounts RootLayout + PageLayout with breadcrumbs on content pages', () => {
     const cases = [
-      { path: ROUTES.camp, marker: "CAMP D&#x27;ENTRAÎNEMENT" },
-      { path: ROUTES.missions, marker: 'MISSIONS &amp; SECTEURS' },
-      { path: ROUTES.shop, marker: 'BOUTIQUE DU CHAPITRE' },
-      { path: ROUTES.squad, marker: "ÉDITEUR D&#x27;ESCOUADE" },
-      { path: ROUTES.codex, marker: 'CODEX — RÈGLES STRICTES' },
+      { path: ROUTES.camp, marker: 'CHANTIER D’INSTRUCTION' },
+      { path: ROUTES.missions, marker: 'CONTRATS &amp; ÉPAVES' },
+      { path: ROUTES.shop, marker: 'COMPTOIR DU CONSORTIUM' },
+      { path: ROUTES.squad, marker: 'ATELIER D&#x27;ÉQUIPAGE' },
+      { path: ROUTES.codex, marker: 'MANUEL — RÈGLES STRICTES' },
       { path: ROUTES.settings, marker: 'PARAMÈTRES' },
     ];
 
@@ -103,6 +103,6 @@ describe('composable layouts mounted per route', () => {
     expect(html).toContain('data-layout="root"');
     expect(html).toContain('data-layout="page"');
     expect(html).toContain('404');
-    expect(html).toContain('SECTEUR HORS CARTE AUSPEX');
+    expect(html).toContain('SECTEUR HORS CARTE TÉLÉMÉTRIQUE');
   });
 });

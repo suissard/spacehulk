@@ -25,13 +25,13 @@ describe('savegame serialization & recovery (M9)', () => {
     vi.unstubAllGlobals();
   });
 
-  it('detects resumable games only during MARINES or STEALERS phases', () => {
+  it('detects resumable games only during SALVAGERS or SPORED phases', () => {
     const menu = createInitialState(0);
     expect(isResumableGame(menu)).toBe(false);
 
     const active = startedState();
     expect(isResumableGame(active)).toBe(true);
-    expect(isResumableGame({ ...active, phase: 'STEALERS' })).toBe(true);
+    expect(isResumableGame({ ...active, phase: 'SPORED' })).toBe(true);
     expect(isResumableGame({ ...active, phase: 'GAMEOVER' })).toBe(false);
     expect(isResumableGame({ ...active, started: false })).toBe(false);
   });
@@ -47,7 +47,7 @@ describe('savegame serialization & recovery (M9)', () => {
     expect(parsed!.fx).toEqual([]);
     expect(parsed!.turn).toBe(active.turn);
     expect(parsed!.rngState).toBe(active.rngState);
-    expect(parsed!.marines.length).toBe(active.marines.length);
+    expect(parsed!.salvagers.length).toBe(active.salvagers.length);
   });
 
   it('rejects malformed, wrong-version, or structurally invalid payloads safely', () => {

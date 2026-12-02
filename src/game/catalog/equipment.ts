@@ -1,63 +1,87 @@
-import backpackAssaultCannonSvg from '../../paint/terminatorParts/backpack-assault-cannon.svg?raw';
-import backpackFlamerSvg from '../../paint/terminatorParts/backpack-flamer.svg?raw';
-import leftChainfistSvg from '../../paint/terminatorParts/left-chainfist.svg?raw';
-import leftForceAxeSvg from '../../paint/terminatorParts/left-force-axe.svg?raw';
-import leftLightningClawSvg from '../../paint/terminatorParts/left-lightning-claw.svg?raw';
-import leftPowerFistSvg from '../../paint/terminatorParts/left-power-fist.svg?raw';
-import leftPowerSwordSvg from '../../paint/terminatorParts/left-power-sword.svg?raw';
-import leftStormShieldSvg from '../../paint/terminatorParts/left-storm-shield.svg?raw';
-import rightAssaultCannonSvg from '../../paint/terminatorParts/right-assault-cannon.svg?raw';
-import rightHeavyFlamerSvg from '../../paint/terminatorParts/right-heavy-flamer.svg?raw';
-import rightLightningClawSvg from '../../paint/terminatorParts/right-lightning-claw.svg?raw';
-import rightStormBolterSvg from '../../paint/terminatorParts/right-storm-bolter.svg?raw';
-import rightThunderHammerSvg from '../../paint/terminatorParts/right-thunder-hammer.svg?raw';
-import roleLibrarianSvg from '../../paint/terminatorParts/role-librarian.svg?raw';
-import roleSergeantSvg from '../../paint/terminatorParts/role-sergeant.svg?raw';
-import boltCarbineSvg from './assets/weapon-bolt-carbine.svg?raw';
+import backpackAutocannonSvg from '../../paint/salvagerParts/backpack-autocannon.svg?raw';
+import backpackTorchSvg from '../../paint/salvagerParts/backpack-torch.svg?raw';
+import leftBreachSawSvg from '../../paint/salvagerParts/left-breach-saw.svg?raw';
+import leftCemPikeSvg from '../../paint/salvagerParts/left-cem-pike.svg?raw';
+import leftDualShearSvg from '../../paint/salvagerParts/left-dual-shear.svg?raw';
+import leftHullShieldSvg from '../../paint/salvagerParts/left-hull-shield.svg?raw';
+import leftHydraulicClawSvg from '../../paint/salvagerParts/left-hydraulic-claw.svg?raw';
+import leftPlasmaCutterSvg from '../../paint/salvagerParts/left-plasma-cutter.svg?raw';
+import rightArcProjectorSvg from '../../paint/salvagerParts/right-arc-projector.svg?raw';
+import rightCoherentBeamSvg from '../../paint/salvagerParts/right-coherent-beam.svg?raw';
+import rightCryoFlechetteSvg from '../../paint/salvagerParts/right-cryo-flechette.svg?raw';
+import rightDualShearSvg from '../../paint/salvagerParts/right-dual-shear.svg?raw';
+import rightGravityLanceSvg from '../../paint/salvagerParts/right-gravity-lance.svg?raw';
+import rightHeavyRiveterSvg from '../../paint/salvagerParts/right-heavy-riveter.svg?raw';
+import rightHelioPlasmaSvg from '../../paint/salvagerParts/right-helio-plasma.svg?raw';
+import rightMagRailSvg from '../../paint/salvagerParts/right-mag-rail.svg?raw';
+import rightPneumaticRamSvg from '../../paint/salvagerParts/right-pneumatic-ram.svg?raw';
+import rightPulseCarbineSvg from '../../paint/salvagerParts/right-pulse-carbine.svg?raw';
+import rightRotaryAutocannonSvg from '../../paint/salvagerParts/right-rotary-autocannon.svg?raw';
+import rightSonicCannonSvg from '../../paint/salvagerParts/right-sonic-cannon.svg?raw';
+import rightSwarmMissilesSvg from '../../paint/salvagerParts/right-swarm-missiles.svg?raw';
+import rightThermalLanceSvg from '../../paint/salvagerParts/right-thermal-lance.svg?raw';
+import rightTorchPurgerSvg from '../../paint/salvagerParts/right-torch-purger.svg?raw';
+import roleCemOperatorSvg from '../../paint/salvagerParts/role-cem-operator.svg?raw';
+import roleForemanSvg from '../../paint/salvagerParts/role-foreman.svg?raw';
 import combatBladeSvg from './assets/weapon-combat-blade.svg?raw';
-import scythingTalonsLeftSvg from './assets/weapon-scything-talons-left.svg?raw';
-import scythingTalonsRightSvg from './assets/weapon-scything-talons-right.svg?raw';
+import fungalScythesLeftSvg from './assets/weapon-fungal-scythes-left.svg?raw';
+import fungalScythesRightSvg from './assets/weapon-fungal-scythes-right.svg?raw';
+import rivetCarbineSvg from './assets/weapon-rivet-carbine.svg?raw';
+import { RANGED_WEAPONS } from '../weapons';
 import type { EquipmentDef } from './types';
 
+/** Statistiques d'équipement dérivées de la table des armes (source unique des règles). */
+function weaponStats(id: keyof typeof RANGED_WEAPONS): EquipmentDef['stats'] {
+  const w = RANGED_WEAPONS[id];
+  return {
+    rangedWeapon: id,
+    ...(w.range !== null ? { range: w.range } : {}),
+    dice: w.mode === 'AREA' ? 1 : w.dice,
+    hitOn: w.mode === 'AREA' ? (w.areaKill ?? 2) : w.hit,
+    ...(w.ammo !== null ? { ammo: w.ammo } : {}),
+    grantsOverwatch: w.overwatch,
+  };
+}
+
 /**
- * Registre extensible d'armes, gantelets, boucliers, paquetages et insignes.
+ * Registre extensible d'outils, pinces, boucliers, réservoirs et modules.
  * Chaque pièce porte son point d'ancrage de compatibilité et ses tags requis.
  */
 export const EQUIPMENT_CATALOG: Readonly<Record<string, EquipmentDef>> = {
-  // --- Armes main droite (Imperium) ---
-  storm_bolter: {
-    id: 'storm_bolter',
-    name: 'Fulgurant Jumelé',
-    shortName: 'Fulgurant',
-    faction: 'imperium',
+  // --- Outils main droite (Salvage) ---
+  heavy_riveter: {
+    id: 'heavy_riveter',
+    name: 'Rivetier Lourd',
+    shortName: 'Rivetier',
+    faction: 'salvage',
     compatibleSlots: ['right'],
-    requiredBodyTags: ['imperium'],
+    requiredBodyTags: ['salvage'],
     anchorPoint: { x: 0.29, y: 0.63 },
-    svgAsset: rightStormBolterSvg,
+    svgAsset: rightHeavyRiveterSvg,
     fallbackShape: 'gun',
     fallbackColor: '#94a3b8',
     stats: {
-      rangedWeapon: 'STORM_BOLTER',
+      rangedWeapon: 'HEAVY_RIVETER',
       range: 12,
       dice: 2,
       hitOn: 6,
       grantsOverwatch: true,
     },
   },
-  heavy_flamer: {
-    id: 'heavy_flamer',
-    name: 'Lance-Flammes Lourd',
-    shortName: 'Lance-Flammes',
-    faction: 'imperium',
+  torch_purger: {
+    id: 'torch_purger',
+    name: 'Chalumeau Purgeur',
+    shortName: 'Chalumeau',
+    faction: 'salvage',
     compatibleSlots: ['right'],
-    requiredBodyTags: ['imperium', 'terminator', 'heavy'],
-    prerequisite: { loadoutId: 'HEAVY_FLAMER' },
+    requiredBodyTags: ['salvage', 'exo-heavy', 'heavy'],
+    prerequisite: { loadoutId: 'TORCH_PURGER' },
     anchorPoint: { x: 0.29, y: 0.63 },
-    svgAsset: rightHeavyFlamerSvg,
+    svgAsset: rightTorchPurgerSvg,
     fallbackShape: 'gun',
     fallbackColor: '#f97316',
     stats: {
-      rangedWeapon: 'HEAVY_FLAMER',
+      rangedWeapon: 'TORCH_PURGER',
       range: 12,
       dice: 1,
       hitOn: 2,
@@ -65,20 +89,20 @@ export const EQUIPMENT_CATALOG: Readonly<Record<string, EquipmentDef>> = {
       grantsOverwatch: false,
     },
   },
-  assault_cannon: {
-    id: 'assault_cannon',
-    name: "Canon d'Assaut",
-    shortName: "Canon d'Assaut",
-    faction: 'imperium',
+  rotary_autocannon: {
+    id: 'rotary_autocannon',
+    name: 'Autocanon Rotatif',
+    shortName: 'Autocanon',
+    faction: 'salvage',
     compatibleSlots: ['right'],
-    requiredBodyTags: ['imperium', 'terminator', 'heavy'],
-    prerequisite: { loadoutId: 'ASSAULT_CANNON', minLevels: 1 },
+    requiredBodyTags: ['salvage', 'exo-heavy', 'heavy'],
+    prerequisite: { loadoutId: 'ROTARY_AUTOCANNON', minLevels: 1 },
     anchorPoint: { x: 0.29, y: 0.63 },
-    svgAsset: rightAssaultCannonSvg,
+    svgAsset: rightRotaryAutocannonSvg,
     fallbackShape: 'gun',
-    fallbackColor: '#38bdf8',
+    fallbackColor: '#22d3ee',
     stats: {
-      rangedWeapon: 'ASSAULT_CANNON',
+      rangedWeapon: 'ROTARY_AUTOCANNON',
       range: 12,
       dice: 3,
       hitOn: 5,
@@ -86,57 +110,57 @@ export const EQUIPMENT_CATALOG: Readonly<Record<string, EquipmentDef>> = {
       grantsOverwatch: true,
     },
   },
-  thunder_hammer: {
-    id: 'thunder_hammer',
-    name: 'Marteau Tonnerre',
-    shortName: 'Marteau',
-    faction: 'imperium',
+  pneumatic_ram: {
+    id: 'pneumatic_ram',
+    name: 'Bélier Pneumatique',
+    shortName: 'Bélier',
+    faction: 'salvage',
     compatibleSlots: ['right'],
-    requiredBodyTags: ['imperium', 'terminator'],
-    prerequisite: { loadoutId: 'THUNDER_HAMMER', minLevels: 4 },
+    requiredBodyTags: ['salvage', 'exo-heavy'],
+    prerequisite: { loadoutId: 'RAM_SHIELD', minLevels: 4 },
     anchorPoint: { x: 0.29, y: 0.63 },
-    svgAsset: rightThunderHammerSvg,
+    svgAsset: rightPneumaticRamSvg,
     fallbackShape: 'hammer',
-    fallbackColor: '#818cf8',
+    fallbackColor: '#fbbf24',
     stats: {
       rangedWeapon: null,
-      meleeWeapon: 'THUNDER_HAMMER',
+      meleeWeapon: 'PNEUMATIC_RAM',
       meleeBonus: 1,
       grantsOverwatch: false,
     },
   },
-  lightning_claw_right: {
-    id: 'lightning_claw_right',
-    name: 'Griffe Éclair (droite)',
-    shortName: 'Griffe D',
-    faction: 'imperium',
+  dual_shear_right: {
+    id: 'dual_shear_right',
+    name: 'Cisaille Hydraulique (droite)',
+    shortName: 'Cisaille D',
+    faction: 'salvage',
     compatibleSlots: ['right'],
-    requiredBodyTags: ['imperium', 'terminator'],
-    prerequisite: { loadoutId: 'LIGHTNING_CLAWS', minLevels: 3 },
+    requiredBodyTags: ['salvage', 'exo-heavy'],
+    prerequisite: { loadoutId: 'DUAL_SHEARS', minLevels: 3 },
     anchorPoint: { x: 0.29, y: 0.63 },
-    svgAsset: rightLightningClawSvg,
+    svgAsset: rightDualShearSvg,
     fallbackShape: 'claws',
     fallbackColor: '#22d3ee',
     stats: {
       rangedWeapon: null,
-      meleeWeapon: 'LIGHTNING_CLAWS',
+      meleeWeapon: 'DUAL_SHEARS',
       meleeBonus: 1,
       grantsOverwatch: false,
     },
   },
-  bolt_carbine: {
-    id: 'bolt_carbine',
-    name: 'Carabine Bolter Recon',
+  rivet_carbine: {
+    id: 'rivet_carbine',
+    name: 'Carabine de Reconnaissance',
     shortName: 'Carabine',
-    faction: 'imperium',
+    faction: 'salvage',
     compatibleSlots: ['right'],
-    requiredBodyTags: ['imperium', 'recon'],
+    requiredBodyTags: ['salvage', 'recon'],
     anchorPoint: { x: 0.32, y: 0.61 },
-    svgAsset: boltCarbineSvg,
+    svgAsset: rivetCarbineSvg,
     fallbackShape: 'gun',
     fallbackColor: '#cbd5e1',
     stats: {
-      rangedWeapon: 'STORM_BOLTER',
+      rangedWeapon: 'HEAVY_RIVETER',
       range: 10,
       dice: 2,
       hitOn: 6,
@@ -144,235 +168,377 @@ export const EQUIPMENT_CATALOG: Readonly<Record<string, EquipmentDef>> = {
     },
   },
 
-  // --- Armes main gauche (Imperium) ---
-  power_fist: {
-    id: 'power_fist',
-    name: 'Gantelet Énergétique',
-    shortName: 'Gantelet',
-    faction: 'imperium',
+  // --- Arsenal expérimental (règles dans `game/weapons.ts`) ---
+  pulse_carbine: {
+    id: 'pulse_carbine',
+    name: RANGED_WEAPONS.PULSE_CARBINE.name,
+    shortName: RANGED_WEAPONS.PULSE_CARBINE.shortName,
+    faction: 'salvage',
+    compatibleSlots: ['right'],
+    requiredBodyTags: ['salvage', 'exo-heavy'],
+    prerequisite: { loadoutId: 'PULSE_CARBINE' },
+    anchorPoint: { x: 0.29, y: 0.63 },
+    svgAsset: rightPulseCarbineSvg,
+    fallbackShape: 'gun',
+    fallbackColor: '#22d3ee',
+    stats: weaponStats('PULSE_CARBINE'),
+  },
+  arc_projector: {
+    id: 'arc_projector',
+    name: RANGED_WEAPONS.ARC_PROJECTOR.name,
+    shortName: RANGED_WEAPONS.ARC_PROJECTOR.shortName,
+    faction: 'salvage',
+    compatibleSlots: ['right'],
+    requiredBodyTags: ['salvage', 'exo-heavy'],
+    prerequisite: { loadoutId: 'ARC_PROJECTOR' },
+    anchorPoint: { x: 0.29, y: 0.63 },
+    svgAsset: rightArcProjectorSvg,
+    fallbackShape: 'gun',
+    fallbackColor: '#7dd3fc',
+    stats: weaponStats('ARC_PROJECTOR'),
+  },
+  cryo_flechette: {
+    id: 'cryo_flechette',
+    name: RANGED_WEAPONS.CRYO_FLECHETTE.name,
+    shortName: RANGED_WEAPONS.CRYO_FLECHETTE.shortName,
+    faction: 'salvage',
+    compatibleSlots: ['right'],
+    requiredBodyTags: ['salvage', 'exo-heavy'],
+    prerequisite: { loadoutId: 'CRYO_FLECHETTE' },
+    anchorPoint: { x: 0.29, y: 0.63 },
+    svgAsset: rightCryoFlechetteSvg,
+    fallbackShape: 'gun',
+    fallbackColor: '#67e8f9',
+    stats: weaponStats('CRYO_FLECHETTE'),
+  },
+  coherent_beam: {
+    id: 'coherent_beam',
+    name: RANGED_WEAPONS.COHERENT_BEAM.name,
+    shortName: RANGED_WEAPONS.COHERENT_BEAM.shortName,
+    faction: 'salvage',
+    compatibleSlots: ['right'],
+    requiredBodyTags: ['salvage', 'exo-heavy'],
+    prerequisite: { loadoutId: 'COHERENT_BEAM' },
+    anchorPoint: { x: 0.29, y: 0.63 },
+    svgAsset: rightCoherentBeamSvg,
+    fallbackShape: 'gun',
+    fallbackColor: '#f97316',
+    stats: weaponStats('COHERENT_BEAM'),
+  },
+  sonic_cannon: {
+    id: 'sonic_cannon',
+    name: RANGED_WEAPONS.SONIC_CANNON.name,
+    shortName: RANGED_WEAPONS.SONIC_CANNON.shortName,
+    faction: 'salvage',
+    compatibleSlots: ['right'],
+    requiredBodyTags: ['salvage', 'exo-heavy'],
+    prerequisite: { loadoutId: 'SONIC_CANNON' },
+    anchorPoint: { x: 0.29, y: 0.63 },
+    svgAsset: rightSonicCannonSvg,
+    fallbackShape: 'gun',
+    fallbackColor: '#fde68a',
+    stats: weaponStats('SONIC_CANNON'),
+  },
+  helio_plasma: {
+    id: 'helio_plasma',
+    name: RANGED_WEAPONS.HELIO_PLASMA.name,
+    shortName: RANGED_WEAPONS.HELIO_PLASMA.shortName,
+    faction: 'salvage',
+    compatibleSlots: ['right'],
+    requiredBodyTags: ['salvage', 'exo-heavy'],
+    prerequisite: { loadoutId: 'HELIO_PLASMA' },
+    anchorPoint: { x: 0.29, y: 0.63 },
+    svgAsset: rightHelioPlasmaSvg,
+    fallbackShape: 'gun',
+    fallbackColor: '#38bdf8',
+    stats: weaponStats('HELIO_PLASMA'),
+  },
+  thermal_lance: {
+    id: 'thermal_lance',
+    name: RANGED_WEAPONS.THERMAL_LANCE.name,
+    shortName: RANGED_WEAPONS.THERMAL_LANCE.shortName,
+    faction: 'salvage',
+    compatibleSlots: ['right'],
+    requiredBodyTags: ['salvage', 'exo-heavy'],
+    prerequisite: { loadoutId: 'THERMAL_LANCE' },
+    anchorPoint: { x: 0.29, y: 0.63 },
+    svgAsset: rightThermalLanceSvg,
+    fallbackShape: 'gun',
+    fallbackColor: '#3b82f6',
+    stats: weaponStats('THERMAL_LANCE'),
+  },
+  swarm_missiles: {
+    id: 'swarm_missiles',
+    name: RANGED_WEAPONS.SWARM_MISSILES.name,
+    shortName: RANGED_WEAPONS.SWARM_MISSILES.shortName,
+    faction: 'salvage',
+    compatibleSlots: ['right'],
+    requiredBodyTags: ['salvage', 'exo-heavy'],
+    prerequisite: { loadoutId: 'SWARM_MISSILES' },
+    anchorPoint: { x: 0.29, y: 0.63 },
+    svgAsset: rightSwarmMissilesSvg,
+    fallbackShape: 'gun',
+    fallbackColor: '#fb923c',
+    stats: weaponStats('SWARM_MISSILES'),
+  },
+  mag_rail: {
+    id: 'mag_rail',
+    name: RANGED_WEAPONS.MAG_RAIL.name,
+    shortName: RANGED_WEAPONS.MAG_RAIL.shortName,
+    faction: 'salvage',
+    compatibleSlots: ['right'],
+    requiredBodyTags: ['salvage', 'exo-heavy'],
+    prerequisite: { loadoutId: 'MAG_RAIL' },
+    anchorPoint: { x: 0.29, y: 0.63 },
+    svgAsset: rightMagRailSvg,
+    fallbackShape: 'gun',
+    fallbackColor: '#e0e7ff',
+    stats: weaponStats('MAG_RAIL'),
+  },
+  gravity_lance: {
+    id: 'gravity_lance',
+    name: RANGED_WEAPONS.GRAVITY_LANCE.name,
+    shortName: RANGED_WEAPONS.GRAVITY_LANCE.shortName,
+    faction: 'salvage',
+    compatibleSlots: ['right'],
+    requiredBodyTags: ['salvage', 'exo-heavy'],
+    prerequisite: { loadoutId: 'GRAVITY_LANCE' },
+    anchorPoint: { x: 0.29, y: 0.63 },
+    svgAsset: rightGravityLanceSvg,
+    fallbackShape: 'gun',
+    fallbackColor: '#06b6d4',
+    stats: weaponStats('GRAVITY_LANCE'),
+  },
+
+  // --- Outils main gauche (Salvage) ---
+  hydraulic_claw: {
+    id: 'hydraulic_claw',
+    name: 'Pince Hydraulique',
+    shortName: 'Pince',
+    faction: 'salvage',
     compatibleSlots: ['left'],
-    requiredBodyTags: ['imperium', 'terminator'],
+    requiredBodyTags: ['salvage', 'exo-heavy'],
     anchorPoint: { x: 0.71, y: 0.625 },
-    svgAsset: leftPowerFistSvg,
+    svgAsset: leftHydraulicClawSvg,
     fallbackShape: 'fist',
-    fallbackColor: '#dc2626',
+    fallbackColor: '#c25927',
     stats: {
-      meleeWeapon: 'POWER_FIST',
+      meleeWeapon: 'HYDRAULIC_CLAW',
       meleeBonus: 0,
     },
   },
-  power_sword: {
-    id: 'power_sword',
-    name: 'Épée Énergétique',
-    shortName: 'Épée',
-    faction: 'imperium',
+  plasma_cutter: {
+    id: 'plasma_cutter',
+    name: 'Découpeur Plasma',
+    shortName: 'Découpeur',
+    faction: 'salvage',
     compatibleSlots: ['left'],
-    requiredBodyTags: ['imperium'],
+    requiredBodyTags: ['salvage'],
     anchorPoint: { x: 0.71, y: 0.625 },
-    svgAsset: leftPowerSwordSvg,
+    svgAsset: leftPlasmaCutterSvg,
     fallbackShape: 'blade',
-    fallbackColor: '#fbbf24',
+    fallbackColor: '#22d3ee',
     stats: {
-      meleeWeapon: 'POWER_SWORD',
+      meleeWeapon: 'PLASMA_CUTTER',
       meleeBonus: 1,
     },
   },
-  chainfist: {
-    id: 'chainfist',
-    name: 'Poing Tronçonneur',
-    shortName: 'Tronçonneur',
-    faction: 'imperium',
+  breach_saw: {
+    id: 'breach_saw',
+    name: 'Scie de Brèche',
+    shortName: 'Scie',
+    faction: 'salvage',
     compatibleSlots: ['left'],
-    requiredBodyTags: ['imperium', 'terminator'],
-    prerequisite: { loadoutId: 'CHAINFIST' },
+    requiredBodyTags: ['salvage', 'exo-heavy'],
+    prerequisite: { loadoutId: 'BREACH_SAW' },
     anchorPoint: { x: 0.71, y: 0.625 },
-    svgAsset: leftChainfistSvg,
+    svgAsset: leftBreachSawSvg,
     fallbackShape: 'fist',
     fallbackColor: '#06b6d4',
     stats: {
-      meleeWeapon: 'CHAINFIST',
+      meleeWeapon: 'BREACH_SAW',
       meleeBonus: 0,
     },
   },
-  lightning_claw_left: {
-    id: 'lightning_claw_left',
-    name: 'Griffe Éclair (gauche)',
-    shortName: 'Griffe G',
-    faction: 'imperium',
+  dual_shear_left: {
+    id: 'dual_shear_left',
+    name: 'Cisaille Hydraulique (gauche)',
+    shortName: 'Cisaille G',
+    faction: 'salvage',
     compatibleSlots: ['left'],
-    requiredBodyTags: ['imperium', 'terminator'],
-    prerequisite: { loadoutId: 'LIGHTNING_CLAWS', minLevels: 3 },
+    requiredBodyTags: ['salvage', 'exo-heavy'],
+    prerequisite: { loadoutId: 'DUAL_SHEARS', minLevels: 3 },
     anchorPoint: { x: 0.71, y: 0.625 },
-    svgAsset: leftLightningClawSvg,
+    svgAsset: leftDualShearSvg,
     fallbackShape: 'claws',
     fallbackColor: '#22d3ee',
     stats: {
-      meleeWeapon: 'LIGHTNING_CLAWS',
+      meleeWeapon: 'DUAL_SHEARS',
     },
   },
-  storm_shield: {
-    id: 'storm_shield',
-    name: 'Bouclier Tempête',
+  hull_shield: {
+    id: 'hull_shield',
+    name: 'Bouclier de Coque',
     shortName: 'Bouclier',
-    faction: 'imperium',
+    faction: 'salvage',
     compatibleSlots: ['left'],
-    requiredBodyTags: ['imperium', 'terminator'],
-    prerequisite: { loadoutId: 'THUNDER_HAMMER', minLevels: 4 },
+    requiredBodyTags: ['salvage', 'exo-heavy'],
+    prerequisite: { loadoutId: 'RAM_SHIELD', minLevels: 4 },
     anchorPoint: { x: 0.71, y: 0.625 },
-    svgAsset: leftStormShieldSvg,
+    svgAsset: leftHullShieldSvg,
     fallbackShape: 'shield',
-    fallbackColor: '#6366f1',
+    fallbackColor: '#f59e0b',
     stats: {
-      meleeWeapon: 'THUNDER_HAMMER',
+      meleeWeapon: 'PNEUMATIC_RAM',
     },
   },
-  force_axe: {
-    id: 'force_axe',
-    name: 'Hache de Force',
-    shortName: 'Hache Force',
-    faction: 'imperium',
+  cem_pike: {
+    id: 'cem_pike',
+    name: 'Pique CEM',
+    shortName: 'Pique CEM',
+    faction: 'salvage',
     compatibleSlots: ['left'],
-    requiredBodyTags: ['imperium', 'psi-capable'],
-    prerequisite: { loadoutId: 'LIBRARIAN', minLevels: 5 },
+    requiredBodyTags: ['salvage', 'cem-capable'],
+    prerequisite: { loadoutId: 'CEM_OPERATOR', minLevels: 5 },
     anchorPoint: { x: 0.71, y: 0.625 },
-    svgAsset: leftForceAxeSvg,
+    svgAsset: leftCemPikeSvg,
     fallbackShape: 'blade',
-    fallbackColor: '#c084fc',
+    fallbackColor: '#22d3ee',
     stats: {
-      meleeWeapon: 'FORCE_AXE',
+      meleeWeapon: 'CEM_PIKE',
       meleeBonus: 1,
-      psiMax: 20,
+      cemMax: 20,
     },
   },
-  combat_blade: {
-    id: 'combat_blade',
-    name: 'Lame de Combat Astartes',
+  utility_blade: {
+    id: 'utility_blade',
+    name: 'Lame Utilitaire de Coque',
     shortName: 'Lame Recon',
-    faction: 'imperium',
+    faction: 'salvage',
     compatibleSlots: ['left'],
-    requiredBodyTags: ['imperium', 'recon'],
+    requiredBodyTags: ['salvage', 'recon'],
     anchorPoint: { x: 0.68, y: 0.61 },
     svgAsset: combatBladeSvg,
     fallbackShape: 'blade',
     fallbackColor: '#38bdf8',
     stats: {
-      meleeWeapon: 'POWER_SWORD',
+      meleeWeapon: 'PLASMA_CUTTER',
       meleeBonus: 0,
     },
   },
 
-  // --- Paquetages dorsaux & insignes de rôle ---
-  backpack_flamer: {
-    id: 'backpack_flamer',
-    name: 'Réservoir Prométhium',
-    shortName: 'Prométhium',
-    faction: 'imperium',
+  // --- Modules dorsaux & insignes de rôle ---
+  backpack_torch: {
+    id: 'backpack_torch',
+    name: 'Bonbonne Thermique',
+    shortName: 'Bonbonne',
+    faction: 'salvage',
     compatibleSlots: ['backpack'],
-    requiredBodyTags: ['imperium', 'terminator'],
+    requiredBodyTags: ['salvage', 'exo-heavy'],
     anchorPoint: { x: 0.5, y: 0.3 },
-    svgAsset: backpackFlamerSvg,
+    svgAsset: backpackTorchSvg,
     fallbackShape: 'pack',
     fallbackColor: '#ea580c',
     stats: {},
   },
-  backpack_assault_cannon: {
-    id: 'backpack_assault_cannon',
+  backpack_autocannon: {
+    id: 'backpack_autocannon',
     name: 'Tambour de Munitions',
     shortName: 'Tambour',
-    faction: 'imperium',
+    faction: 'salvage',
     compatibleSlots: ['backpack'],
-    requiredBodyTags: ['imperium', 'terminator'],
+    requiredBodyTags: ['salvage', 'exo-heavy'],
     anchorPoint: { x: 0.5, y: 0.3 },
-    svgAsset: backpackAssaultCannonSvg,
+    svgAsset: backpackAutocannonSvg,
     fallbackShape: 'pack',
     fallbackColor: '#0ea5e9',
     stats: {},
   },
-  overlay_sergeant: {
-    id: 'overlay_sergeant',
-    name: 'Cimier de Sergent',
-    shortName: 'Cimier',
-    faction: 'imperium',
+  overlay_foreman: {
+    id: 'overlay_foreman',
+    name: 'Balise de Coordination',
+    shortName: 'Balise Chef',
+    faction: 'salvage',
     compatibleSlots: ['overlay'],
-    requiredBodyTags: ['imperium', 'terminator'],
+    requiredBodyTags: ['salvage', 'exo-heavy'],
     anchorPoint: { x: 0.5, y: 0.45 },
-    svgAsset: roleSergeantSvg,
+    svgAsset: roleForemanSvg,
     fallbackShape: 'crest',
     fallbackColor: '#fbbf24',
     stats: {},
   },
-  overlay_librarian: {
-    id: 'overlay_librarian',
-    name: 'Coiffe Psychique',
-    shortName: 'Coiffe Psi',
-    faction: 'imperium',
+  overlay_cem_op: {
+    id: 'overlay_cem_op',
+    name: 'Antenne CEM',
+    shortName: 'Antenne CEM',
+    faction: 'salvage',
     compatibleSlots: ['overlay'],
-    requiredBodyTags: ['imperium', 'psi-capable'],
+    requiredBodyTags: ['salvage', 'cem-capable'],
     anchorPoint: { x: 0.5, y: 0.45 },
-    svgAsset: roleLibrarianSvg,
+    svgAsset: roleCemOperatorSvg,
     fallbackShape: 'crest',
-    fallbackColor: '#c084fc',
+    fallbackColor: '#22d3ee',
     stats: {},
   },
 
-  // --- Armes naturelles Xenos ---
-  rending_claws_right: {
-    id: 'rending_claws_right',
-    name: 'Serres Perforantes (droite)',
-    shortName: 'Serres D',
-    faction: 'xenos',
+  // --- Appendices fongiques ---
+  fungal_claws_right: {
+    id: 'fungal_claws_right',
+    name: 'Griffes Mycéliennes (droite)',
+    shortName: 'Griffes D',
+    faction: 'fungal',
     compatibleSlots: ['right'],
-    requiredBodyTags: ['xenos', 'purestrain'],
+    requiredBodyTags: ['fungal', 'spored'],
     anchorPoint: { x: 0.28, y: 0.68 },
     svgAsset: null,
     fallbackShape: 'claws',
-    fallbackColor: '#be185d',
+    fallbackColor: '#65a30d',
     stats: {
       dice: 3,
     },
   },
-  rending_claws_left: {
-    id: 'rending_claws_left',
-    name: 'Serres Perforantes (gauche)',
-    shortName: 'Serres G',
-    faction: 'xenos',
+  fungal_claws_left: {
+    id: 'fungal_claws_left',
+    name: 'Griffes Mycéliennes (gauche)',
+    shortName: 'Griffes G',
+    faction: 'fungal',
     compatibleSlots: ['left'],
-    requiredBodyTags: ['xenos', 'purestrain'],
+    requiredBodyTags: ['fungal', 'spored'],
     anchorPoint: { x: 0.72, y: 0.68 },
     svgAsset: null,
     fallbackShape: 'claws',
-    fallbackColor: '#be185d',
+    fallbackColor: '#65a30d',
     stats: {
       dice: 3,
     },
   },
-  scything_talons_right: {
-    id: 'scything_talons_right',
-    name: 'Griffes Tranchantes Alpha (droite)',
-    shortName: 'Griffes Alpha D',
-    faction: 'xenos',
+  fungal_scythes_right: {
+    id: 'fungal_scythes_right',
+    name: 'Faux Mycéliennes (droite)',
+    shortName: 'Faux Mère D',
+    faction: 'fungal',
     compatibleSlots: ['right'],
-    requiredBodyTags: ['xenos', 'alpha'],
+    requiredBodyTags: ['fungal', 'mother'],
     anchorPoint: { x: 0.24, y: 0.66 },
-    svgAsset: scythingTalonsRightSvg,
+    svgAsset: fungalScythesRightSvg,
     fallbackShape: 'claws',
-    fallbackColor: '#f43f5e',
+    fallbackColor: '#84cc16',
     stats: {
       dice: 3,
       meleeBonus: 1,
     },
   },
-  scything_talons_left: {
-    id: 'scything_talons_left',
-    name: 'Griffes Tranchantes Alpha (gauche)',
-    shortName: 'Griffes Alpha G',
-    faction: 'xenos',
+  fungal_scythes_left: {
+    id: 'fungal_scythes_left',
+    name: 'Faux Mycéliennes (gauche)',
+    shortName: 'Faux Mère G',
+    faction: 'fungal',
     compatibleSlots: ['left'],
-    requiredBodyTags: ['xenos', 'alpha'],
+    requiredBodyTags: ['fungal', 'mother'],
     anchorPoint: { x: 0.76, y: 0.66 },
-    svgAsset: scythingTalonsLeftSvg,
+    svgAsset: fungalScythesLeftSvg,
     fallbackShape: 'claws',
-    fallbackColor: '#f43f5e',
+    fallbackColor: '#84cc16',
     stats: {
       dice: 3,
       meleeBonus: 1,

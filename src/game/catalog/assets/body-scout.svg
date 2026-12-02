@@ -1,25 +1,25 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
   <style><![CDATA[
     svg {
-      --couleur-tronc: #b91212;
-      --couleur-casque: #b91212;
-      --couleur-epauliere-droite: #b91212;
-      --couleur-bordure-epauliere-droite: #590505;
-      --couleur-epauliere-gauche: #b91212;
-      --couleur-bordure-epauliere-gauche: #eab308;
-      --couleur-bras-droit: #b91212;
-      --couleur-bras-gauche: #b91212;
-      --couleur-jambe-droite: #9e0d0d;
-      --couleur-jambe-gauche: #b91212;
-      --couleur-arme-droite: #b91212;
+      --couleur-tronc: #9a4219;
+      --couleur-casque: #475569;
+      --couleur-epauliere-droite: #9a4219;
+      --couleur-bordure-epauliere-droite: #334155;
+      --couleur-epauliere-gauche: #7c3415;
+      --couleur-bordure-epauliere-gauche: #f59e0b;
+      --couleur-bras-droit: #9a4219;
+      --couleur-bras-gauche: #9a4219;
+      --couleur-jambe-droite: #7c3415;
+      --couleur-jambe-gauche: #9a4219;
+      --couleur-arme-droite: #52525b;
       --couleur-arme-droite-metal: #475569;
-      --couleur-arme-gauche: #b91212;
-      --couleur-arme-gauche-doigts: #dc2626;
-      --couleur-arme-gauche-energie: #38bdf8;
-      --couleur-yeux: #10b981;
-      --couleur-yeux-reflet: #a7f3d0;
-      --couleur-ornements: #eab308;
-      --couleur-contours: #240202;
+      --couleur-arme-gauche: #7c3415;
+      --couleur-arme-gauche-doigts: #d97706;
+      --couleur-arme-gauche-energie: #22d3ee;
+      --couleur-yeux: #22d3ee;
+      --couleur-yeux-reflet: #a5f3fc;
+      --couleur-ornements: #f59e0b;
+      --couleur-contours: #1c1410;
     }
   ]]></style>
   <defs>
@@ -65,7 +65,7 @@
     <path d="M 152 152 C 152 136, 248 136, 248 152 L 242 208 L 158 208 Z" fill="var(--couleur-tronc)" stroke="var(--couleur-contours)" stroke-width="2.4" />
     <path d="M 152 152 C 152 136, 248 136, 248 152 L 242 208 L 158 208 Z" fill="url(#ombrage-dome)" />
 
-    <!-- Tête / Visière Auspex -->
+    <!-- Tête / Visière Lidar -->
     <circle cx="200" cy="212" r="22" fill="var(--couleur-casque)" stroke="var(--couleur-contours)" stroke-width="2.2" />
     <circle cx="200" cy="212" r="22" fill="url(#ombrage-dome)" />
     <rect x="184" y="218" width="32" height="7" rx="3" fill="var(--couleur-yeux)" stroke="var(--couleur-contours)" stroke-width="1.2" />

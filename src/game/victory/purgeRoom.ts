@@ -1,18 +1,18 @@
 import type { EndRule } from './types';
 
-/** Case de la Salle de Contrôle à purger. */
-const CONTROL_ROOM_TILE = 3;
+/** Case de la Baie des Réacteurs à purger. */
+const REACTOR_BAY_TILE = 3;
 
-/** Victoire (Purge) : une flamme atteint la Salle de Contrôle. */
+/** Victoire (Purge) : un jet de Chalumeau atteint la Baie des Réacteurs. */
 export const purgeRoom: EndRule = {
   id: 'PURGE_ROOM',
-  on: ['FLAME'],
+  on: ['TORCH'],
   applies: (mission) => mission.winType === 'PURGE_ROOM',
   evaluate: (state, event) =>
-    event.type === 'FLAME' && event.tiles.some((t) => state.grid[t.y][t.x] === CONTROL_ROOM_TILE)
+    event.type === 'TORCH' && event.tiles.some((t) => state.grid[t.y][t.x] === REACTOR_BAY_TILE)
       ? {
           victory: true,
-          message: `La Salle de Contrôle a été entièrement purifiée par le prométhium sacré de ${event.marine.name} !`,
+          message: `La Baie des Réacteurs a été entièrement incinérée par le Chalumeau de ${event.salvager.name} !`,
         }
       : null,
 };

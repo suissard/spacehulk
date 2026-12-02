@@ -29,26 +29,26 @@ import type { LoadoutId } from '../game/types';
 export * from './kits';
 
 export const ECONOMY_LIMITS = {
-  /** Durée de validité d'un jeton de mission (tolère une coupure réseau en fin de partie). */
+  /** Durée de validité d'un jeton de contrat (tolère une coupure réseau en fin de partie). */
   runTtlMs: 3 * 60 * 60 * 1000,
-  /** Durée minimale plausible d'une victoire, par type de mission. */
+  /** Durée minimale plausible d'une victoire, par type de contrat. */
   minRunMs: {
-    /** Tutoriel court sans ennemi (Tuto I). */
+    /** Chantier court sans ennemi (Tuto I). */
     tutorialShort: 10_000,
-    /** Tutoriels de combat (Tuto II à IV). */
+    /** Modules de combat (Tuto II à IV). */
     tutorial: 20_000,
-    /** Missions classiques (I à IV). */
+    /** Contrats classiques (I à IV). */
     classic: 45_000,
-    /** Missions procédurales par palier (tier 1..5). */
+    /** Contrats procéduraux par palier (tier 1..5). */
     proceduralByTier: [35_000, 45_000, 55_000, 65_000, 75_000] as readonly number[],
   },
   /** Victoires récompensées max par heure glissante et par joueur. */
   maxRewardedRunsPerHour: 12,
-  /** Missions procédurales récompensées : jusqu'à max(base, plus haute validée + marge). */
+  /** Contrats procéduraux récompensés : jusqu'à max(base, plus haut validé + marge). */
   procBaseCount: 10,
   procSlack: 5,
   procMaxNumber: 100_000,
-  /** Bornes globales des valeurs de fin de partie (affinnées par mission dans `missionOutcomeBounds`). */
+  /** Bornes globales des valeurs de fin de partie (affinées par contrat dans `missionOutcomeBounds`). */
   maxKills: 60,
   maxSquad: 5,
   maxTurns: 150,
@@ -57,7 +57,7 @@ export const ECONOMY_LIMITS = {
 } as const;
 
 // ---------------------------------------------------------------------------
-// Missions
+// Contrats
 // ---------------------------------------------------------------------------
 
 export type MissionKind = 'tutorial' | 'procedural' | 'classic';
@@ -72,7 +72,7 @@ export interface ParsedMissionKey {
 const TUTORIAL_BY_ID = new Map(TUTORIAL_MISSION_META.map((m) => [m.id, m]));
 const CLASSIC_BY_ID = new Map(CLASSIC_MISSION_META.map((m) => [m.id, m]));
 
-/** Valide une clé de mission (`tuto:<id>`, `classic:<id>`, `proc:<n>`). */
+/** Valide une clé de contrat (`tuto:<id>`, `classic:<id>`, `proc:<n>`). */
 export function parseMissionKey(raw: unknown): ParsedMissionKey | null {
   if (typeof raw !== 'string' || raw.length > 64) return null;
   const sep = raw.indexOf(':');
@@ -99,7 +99,7 @@ export function parseMissionKey(raw: unknown): ParsedMissionKey | null {
   return null;
 }
 
-/** Progression minimale reconstruite à partir des clés de missions validées par le serveur. */
+/** Progression minimale reconstruite à partir des clés de contrats validés par le serveur. */
 export function progressionFromKeys(keys: readonly string[]): ProgressionData {
   const completed: ProgressionData['completed'] = {};
   for (const key of keys) {
@@ -107,7 +107,7 @@ export function progressionFromKeys(keys: readonly string[]): ProgressionData {
       missionKey: key,
       bestTurns: 1,
       bestKills: 0,
-      bestMarinesAlive: 0,
+      bestSalvagersAlive: 0,
       completions: 1,
       lastCompletedAt: '1970-01-01T00:00:00.000Z',
     };
@@ -121,8 +121,8 @@ export interface Eligibility {
 }
 
 /**
- * Une mission ne peut être récompensée que si elle est atteignable depuis la
- * progression validée par le serveur (empêche de « sauter » à la mission 5000).
+ * Un contrat ne peut être récompensé que s'il est atteignable depuis la
+ * progression validée par le serveur (empêche de « sauter » au contrat 5000).
  */
 export function checkMissionEligibility(
   mission: ParsedMissionKey,
@@ -151,7 +151,7 @@ export function minRunDurationMs(mission: ParsedMissionKey): number {
     const hasNoEnemies =
       def !== undefined &&
       def.initialBlipCount === 0 &&
-      def.maxActiveStealers === 0 &&
+      def.maxActiveSpored === 0 &&
       def.reinforcePerTurn === 0;
     return hasNoEnemies ? ECONOMY_LIMITS.minRunMs.tutorialShort : ECONOMY_LIMITS.minRunMs.tutorial;
   }
@@ -170,8 +170,8 @@ export interface MissionOutcomeBounds {
 }
 
 /**
- * Calcule les bornes plausibles de fin de partie pour une mission donnée
- * (nombre d'ennemis plausible + marge, taille d'escouade, nombre de tours).
+ * Calcule les bornes plausibles de fin de partie pour un contrat donné
+ * (nombre d'ennemis plausible + marge, taille d'équipe, nombre de tours).
  * Toute valeur client hors bornes est écrêtée dans `sanitizeOutcome`.
  */
 export function missionOutcomeBounds(mission: ParsedMissionKey): MissionOutcomeBounds {
@@ -184,9 +184,9 @@ export function missionOutcomeBounds(mission: ParsedMissionKey): MissionOutcomeB
         maxTurns: 60,
       };
     }
-    const maxSquad = Math.min(ECONOMY_LIMITS.maxSquad, Math.max(1, def.marineCount));
+    const maxSquad = Math.min(ECONOMY_LIMITS.maxSquad, Math.max(1, def.salvagerCount));
     const reinforce = def.reinforcePerTurn;
-    const maxActive = def.maxActiveStealers;
+    const maxActive = def.maxActiveSpored;
     const maxBlipSize = def.maxBlipSize;
     let maxKills: number;
     if (def.initialBlipCount === 0 && reinforce === 0 && maxActive === 0) {
@@ -212,12 +212,12 @@ export function missionOutcomeBounds(mission: ParsedMissionKey): MissionOutcomeB
         maxTurns: 120,
       };
     }
-    const maxSquad = Math.min(ECONOMY_LIMITS.maxSquad, Math.max(1, def.marineCount));
+    const maxSquad = Math.min(ECONOMY_LIMITS.maxSquad, Math.max(1, def.salvagerCount));
     let maxKills: number;
     if (def.winType === 'KILL_COUNT') {
       maxKills = def.winTarget + 5;
     } else if (def.winType === 'SURVIVE_TURNS') {
-      maxKills = def.initialBlipCount * 3 + def.winTarget * 4 + (def.broodlord ? 1 : 0) + 5;
+      maxKills = def.initialBlipCount * 3 + def.winTarget * 4 + (def.myceliumMother ? 1 : 0) + 5;
     } else {
       maxKills = def.initialBlipCount * 3 + 24;
     }
@@ -232,7 +232,7 @@ export function missionOutcomeBounds(mission: ParsedMissionKey): MissionOutcomeB
   const profile = computeDifficultyProfile(mission.missionNumber ?? 1);
   const plausibleEnemies =
     profile.initialBlipCount * profile.maxBlipSize +
-    profile.maxActiveStealers +
+    profile.maxActiveSpored +
     profile.reinforcePerTurn * 6 +
     4;
   return {
@@ -244,10 +244,10 @@ export function missionOutcomeBounds(mission: ParsedMissionKey): MissionOutcomeB
 
 export interface MissionOutcome {
   kills: number;
-  marinesAlive: number;
+  salvagersAlive: number;
   squadTotal: number;
   turns: number;
-  /** Dotations portées par les Terminators survivants (rendues au stock). */
+  /** Dotations portées par les Ferrailleurs survivants (rendues au stock). */
   survivingKits?: LoadoutId[];
 }
 
@@ -270,9 +270,10 @@ export function sanitizeOutcome(raw: unknown, mission?: ParsedMissionKey): Missi
         maxTurns: ECONOMY_LIMITS.maxTurns,
       };
   const squadTotal = clampInt(o.squadTotal, 1, bounds.maxSquad);
+  const aliveRaw = o.salvagersAlive;
   return {
     kills: clampInt(o.kills, 0, bounds.maxKills),
-    marinesAlive: clampInt(o.marinesAlive, 0, squadTotal),
+    salvagersAlive: clampInt(aliveRaw, 0, squadTotal),
     squadTotal,
     turns: clampInt(o.turns, 1, bounds.maxTurns),
   };
@@ -290,13 +291,13 @@ export function computeServerReward(
     tier: mission.tier,
     isFirstClear,
     kills: outcome.kills,
-    marinesAlive: outcome.marinesAlive,
+    salvagersAlive: outcome.salvagersAlive,
     squadTotal: outcome.squadTotal,
   });
 }
 
 // ---------------------------------------------------------------------------
-// Boutique
+// Comptoir
 // ---------------------------------------------------------------------------
 
 export interface PurchaseDecision {
@@ -307,7 +308,7 @@ export interface PurchaseDecision {
   message: string;
 }
 
-/** Décide d'un achat à partir de l'état serveur (solde, inventaire, missions validées). */
+/** Décide d'un achat à partir de l'état serveur (solde, inventaire, contrats validés). */
 export function evaluatePurchase(
   itemId: unknown,
   balance: number,
@@ -332,8 +333,8 @@ export function evaluatePurchase(
 }
 
 /**
- * Rôle utilisable pour les dotations : débloqué par les missions validées par le
- * serveur ou par une licence `role:*` achetée.
+ * Qualification utilisable pour les dotations : débloquée par les contrats validés
+ * par le serveur ou par une licence `role:*` acquise.
  */
 export function isRoleUnlockedForKits(
   loadoutId: LoadoutId,
@@ -349,7 +350,7 @@ export function isRoleUnlockedForKits(
 }
 
 // ---------------------------------------------------------------------------
-// Reliquaires (boosters)
+// Conteneurs scellés (boosters)
 // ---------------------------------------------------------------------------
 
 export interface BoosterDef {
@@ -360,7 +361,7 @@ export interface BoosterDef {
   price: number;
   /** Objets tirables. */
   pool: readonly string[];
-  /** Part du prix de l'objet remboursée en ⚜ si l'objet est déjà possédé. */
+  /** Part du prix de l'objet remboursée en ¤ si l'objet est déjà possédé. */
   duplicateRefundRate: number;
 }
 
@@ -368,11 +369,11 @@ const COSMETIC_POOL = SHOP_CATALOG_META.filter((i) => i.category !== 'roles').ma
 
 export const BOOSTERS: readonly BoosterDef[] = [
   {
-    id: 'reliquaire',
-    name: 'Reliquaire du Chapitre',
+    id: 'conteneur-scelle',
+    name: 'Conteneur Scellé du Consortium',
     description:
-      'Contient une finition d’arme ou une livrée de Chapitre au hasard. Les plus précieuses sont les plus rares ; un doublon est converti en Sceaux.',
-    icon: '🎁',
+      'Contient une finition d’outil ou une livrée de consortium au hasard. Les plus rares ont moins de chances de sortir ; un doublon est converti en Crédits.',
+    icon: '📦',
     price: 90,
     pool: COSMETIC_POOL,
     duplicateRefundRate: 0.5,
@@ -434,7 +435,7 @@ export interface BoosterRoll {
 /**
  * Tire un objet. `rng` doit renvoyer un flottant uniforme dans [0, 1).
  * Si `validatedKeys` est fourni (obligatoire côté serveur), respecte les prérequis
- * de mission et de rôle de chaque cosmétique.
+ * de contrat et de rôle de chaque cosmétique.
  */
 export function rollBooster(
   booster: BoosterDef,
@@ -534,8 +535,8 @@ export function evaluateLegacyImportAvailability(
 /**
  * Convertit l'ancienne économie locale (non vérifiable) en crédit plafonné :
  * - exclut toujours les rôles (`role:*`) ;
- * - n'importe que les cosmétiques dont les prérequis de mission sont satisfaits
- *   (mêmes règles que `/shop/buy`, à partir des missions validées par le serveur) ;
+ * - n'importe que les cosmétiques dont les prérequis de contrat sont satisfaits
+ *   (mêmes règles que `/shop/buy`, à partir des contrats validés par le serveur) ;
  * - objets les moins chers d'abord tant que leur valeur cumulée tient sous le
  *   plafond, puis le solde dans la marge restante.
  */

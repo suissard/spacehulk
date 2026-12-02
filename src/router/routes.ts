@@ -1,7 +1,10 @@
 export {
   PAGE_LAYOUT_MATRIX,
   ROUTES,
+  ADMIN_NAV_ITEMS,
+  isAdminRoutePath,
   isGameRoutePath,
+  withAdminNavItems,
   normalizeRouterBasename,
   resolveRouteMeta,
   type LayoutName,

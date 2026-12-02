@@ -1,7 +1,7 @@
 /// <reference path="../pb_data/types.d.ts" />
 
 /**
- * B4 — Métadonnées applicatives Space Hulk + valeur sûre par défaut pour trustedProxy.
+ * B4 — Métadonnées applicatives Terra Nullius + valeur sûre par défaut pour trustedProxy.
  *
  * - Remplace les valeurs par défaut PocketBase (« Acme » / `http://localhost:8090`).
  * - Laisse `trustedProxy.headers` vide par défaut (exposition directe sûre) ;
@@ -11,10 +11,10 @@
 migrate(
   (app) => {
     const settings = app.settings();
-    settings.meta.appName = 'Space Hulk';
-    settings.meta.appURL = 'http://127.0.0.1:5173/spacehulk';
-    settings.meta.senderName = 'Space Hulk';
-    settings.meta.senderAddress = 'noreply@spacehulk.local';
+    settings.meta.appName = 'Terra Nullius';
+    settings.meta.appURL = 'http://127.0.0.1:5173/terra-nullius';
+    settings.meta.senderName = 'Terra Nullius';
+    settings.meta.senderAddress = 'noreply@terranullius.local';
     settings.trustedProxy.headers = [];
     settings.trustedProxy.useLeftmostIP = false;
     app.save(settings);

@@ -29,7 +29,7 @@ export interface RootLayoutProps {
  */
 export function RootLayout({
   brandTo = '/',
-  brandCode = 'SH',
+  brandCode = 'TN',
   brandTitle,
   brandSubtitle,
   currencySlot,
@@ -43,7 +43,7 @@ export function RootLayout({
   return (
     <div
       data-layout="root"
-      className="flex flex-col h-[100dvh] w-full overflow-hidden bg-[radial-gradient(circle_at_top,#2a0910_0%,#0b1120_48%,#05080f_100%)] text-[var(--text-primary)]"
+      className="flex flex-col h-[100dvh] w-full overflow-hidden bg-[radial-gradient(circle_at_top,#1f140d_0%,#0c0e10_48%,#08090a_100%)] text-[var(--text-primary)]"
     >
       {/* En-tête sticky mobile-first */}
       <header className="shrink-0 z-20 bg-slate-950/85 backdrop-blur-md border-b border-[var(--border-default)] safe-top safe-x">
@@ -54,7 +54,7 @@ export function RootLayout({
           >
             <span
               aria-hidden="true"
-              className="w-10 h-10 rounded-xl bg-gradient-to-br from-red-700 to-red-950 border border-amber-400/70 flex items-center justify-center font-orbitron text-sm font-black text-amber-200 shadow-lg shrink-0 transition-transform group-hover:scale-105"
+              className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-700 to-stone-950 border border-amber-400/70 flex items-center justify-center font-orbitron text-sm font-black text-amber-200 shadow-lg shrink-0 transition-transform group-hover:scale-105"
             >
               {brandCode}
             </span>
@@ -83,7 +83,7 @@ export function RootLayout({
                 className={({ isActive }) =>
                   `sh-nav-link min-h-[44px] px-2.5 py-1.5 rounded-lg border text-xs font-orbitron font-bold inline-flex items-center gap-1.5 whitespace-nowrap ${
                     isActive
-                      ? 'sh-nav-link--active bg-red-950/90 border-amber-400/90 text-amber-200 shadow-sm'
+                      ? 'sh-nav-link--active bg-amber-950/85 border-amber-400/90 text-amber-200 shadow-sm'
                       : 'bg-slate-900/60 border-transparent text-[var(--text-secondary)] hover:bg-slate-800/80 hover:text-[var(--text-primary)] hover:border-[var(--border-default)]'
                   }`
                 }
@@ -132,7 +132,7 @@ export function RootLayout({
               className={({ isActive }) =>
                 `sh-mobile-tab relative min-h-[48px] px-1 py-1 rounded-lg border flex flex-col items-center justify-center gap-0.5 text-[10px] font-orbitron font-bold min-w-0 ${
                   isActive
-                    ? 'sh-mobile-tab--active bg-red-950/90 border-amber-400/90 text-amber-200'
+                    ? 'sh-mobile-tab--active bg-amber-950/85 border-amber-400/90 text-amber-200'
                     : 'bg-transparent border-transparent text-[var(--text-secondary)] hover:bg-slate-900/80'
                 }`
               }
