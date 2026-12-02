@@ -1,4 +1,4 @@
-import { DIR_DX, DIR_DY, getEdgeKey } from '../board';
+import { DIR_DX, DIR_DY, getEdgeKey, getWideDoorTwinEdge } from '../board';
 import { hasLineOfSight } from '../pathfinding';
 import { RULES } from '../rules';
 import type { Door, MissionDef, Point } from '../types';
@@ -67,10 +67,19 @@ export function validateGeneratedMission(
 
   const doorSet = new Set<string>();
   const doorMap: Record<string, Door> = {};
-  for (const [x1, y1, x2, y2] of mission.doors) {
+  /** Nombre de portes au sens du joueur : un sas de 2 cases compte pour une. */
+  let doorGroupCount = 0;
+  const checkDoorEdge = (
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    label: string,
+    rejectDuplicate = true,
+  ): boolean => {
     if (Math.abs(x1 - x2) + Math.abs(y1 - y2) !== 1) {
-      violations.push(`porte non adjacente (${x1},${y1})-(${x2},${y2})`);
-      continue;
+      violations.push(`${label} non adjacente (${x1},${y1})-(${x2},${y2})`);
+      return false;
     }
     if (
       x1 < 0 ||
@@ -84,12 +93,37 @@ export function validateGeneratedMission(
       grid[y1][x1] === 0 ||
       grid[y2][x2] === 0
     ) {
-      violations.push(`porte sur mur ou hors-grille (${x1},${y1})-(${x2},${y2})`);
-      continue;
+      violations.push(`${label} sur mur ou hors-grille (${x1},${y1})-(${x2},${y2})`);
+      return false;
     }
     const key = getEdgeKey(x1, y1, x2, y2);
+    if (rejectDuplicate && doorSet.has(key)) {
+      violations.push(`${label} en double (${x1},${y1})-(${x2},${y2})`);
+      return false;
+    }
+    return true;
+  };
+  for (const [x1, y1, x2, y2] of mission.doors) {
+    // Doublons tolérés dans `doors` (fusionnés, comme dans `buildBoardFromMission`).
+    if (!checkDoorEdge(x1, y1, x2, y2, 'porte', false)) continue;
+    const key = getEdgeKey(x1, y1, x2, y2);
+    if (doorSet.has(key)) continue;
     doorSet.add(key);
     doorMap[key] = { x1, y1, x2, y2, open: false };
+    doorGroupCount++;
+  }
+  // Sas de 2 cases : les deux battants doivent être des arêtes valides, sur cases praticables.
+  for (const [x1, y1, x2, y2] of mission.wideDoors ?? []) {
+    if (!checkDoorEdge(x1, y1, x2, y2, 'sas large')) continue;
+    const [tx1, ty1, tx2, ty2] = getWideDoorTwinEdge(x1, y1, x2, y2);
+    if (!checkDoorEdge(tx1, ty1, tx2, ty2, 'second battant de sas large')) continue;
+    const key = getEdgeKey(x1, y1, x2, y2);
+    const twinKey = getEdgeKey(tx1, ty1, tx2, ty2);
+    doorSet.add(key);
+    doorSet.add(twinKey);
+    doorMap[key] = { x1, y1, x2, y2, open: false, pair: twinKey };
+    doorMap[twinKey] = { x1: tx1, y1: ty1, x2: tx2, y2: ty2, open: false, pair: key };
+    doorGroupCount++;
   }
 
   // 2. Ferrailleurs et zone de déploiement sûre
@@ -260,8 +294,8 @@ export function validateGeneratedMission(
 
   // 6. Nombre de portes proportionnel
   const { minDoors, maxDoors } = getDoorBounds(walkableTiles);
-  if (doorSet.size < minDoors || doorSet.size > maxDoors) {
-    violations.push(`nombre de portes ${doorSet.size} hors bornes [${minDoors}..${maxDoors}]`);
+  if (doorGroupCount < minDoors || doorGroupCount > maxDoors) {
+    violations.push(`nombre de portes ${doorGroupCount} hors bornes [${minDoors}..${maxDoors}]`);
   }
 
   // 7. Cohérence de l'objectif
@@ -293,7 +327,7 @@ export function validateGeneratedMission(
       cols,
       rows,
       walkableTiles,
-      doorCount: doorSet.size,
+      doorCount: doorGroupCount,
       entryCount: entryPoints.length,
       initialBlipCount: mission.initialBlips.length,
       minEntryBfsDist,

@@ -5,6 +5,7 @@ import {
   DIR_DY,
   chebyshev,
   getActionableDoorsForSalvager,
+  groupDoorsForRender,
   getSectionTiles,
   getSelectedSalvager,
   inBounds,
@@ -332,18 +333,24 @@ function getCachedBoardDecals(state: GameState): BoardDecal[] {
   return generated;
 }
 
+/**
+ * Dessine une porte sur l'arête entre deux cases. `span` = largeur en cases : un sas de 2 cases
+ * (`groupDoorsForRender`) est dessiné comme un seul vantail large à partir de son battant principal.
+ */
 export function drawEdgeDoor(
   ctx: CanvasRenderingContext2D,
   door: Door,
   openProgress: number,
   tileSize: number,
   highlighted = false,
+  span: 1 | 2 = 1,
 ): void {
   const { x1, y1, x2, y2 } = door;
   const prog = openProgress;
   const isVertical = x1 !== x2;
   const thick = Math.max(5, Math.floor(tileSize * 0.18));
-  const closedLen = (tileSize - 4) * (1 - prog * 0.72);
+  const len = tileSize * span;
+  const closedLen = (len - 4) * (1 - prog * 0.72);
   const halfLeaf = Math.max(2, closedLen / 2);
 
   ctx.save();
@@ -354,13 +361,13 @@ export function drawEdgeDoor(
 
   if (isVertical) {
     const bx = Math.max(x1, x2) * tileSize;
-    const by = y1 * tileSize;
+    const by = Math.min(y1, y2) * tileSize;
     if (prog > 0.6) {
       ctx.strokeStyle = highlighted ? 'rgba(34, 211, 238, 0.9)' : 'rgba(56, 189, 248, 0.5)';
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
-      ctx.moveTo(bx, by + tileSize * 0.22);
-      ctx.lineTo(bx, by + tileSize * 0.78);
+      ctx.moveTo(bx, by + len * 0.22);
+      ctx.lineTo(bx, by + len * 0.78);
       ctx.stroke();
       ctx.setLineDash([]);
     }
@@ -369,17 +376,17 @@ export function drawEdgeDoor(
     ctx.lineWidth = highlighted ? 2 : 1.2;
     ctx.fillRect(bx - thick / 2, by + 2, thick, halfLeaf);
     ctx.strokeRect(bx - thick / 2, by + 2, thick, halfLeaf);
-    ctx.fillRect(bx - thick / 2, by + tileSize - 2 - halfLeaf, thick, halfLeaf);
-    ctx.strokeRect(bx - thick / 2, by + tileSize - 2 - halfLeaf, thick, halfLeaf);
+    ctx.fillRect(bx - thick / 2, by + len - 2 - halfLeaf, thick, halfLeaf);
+    ctx.strokeRect(bx - thick / 2, by + len - 2 - halfLeaf, thick, halfLeaf);
   } else {
-    const bx = x1 * tileSize;
+    const bx = Math.min(x1, x2) * tileSize;
     const by = Math.max(y1, y2) * tileSize;
     if (prog > 0.6) {
       ctx.strokeStyle = highlighted ? 'rgba(34, 211, 238, 0.9)' : 'rgba(56, 189, 248, 0.5)';
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
-      ctx.moveTo(bx + tileSize * 0.22, by);
-      ctx.lineTo(bx + tileSize * 0.78, by);
+      ctx.moveTo(bx + len * 0.22, by);
+      ctx.lineTo(bx + len * 0.78, by);
       ctx.stroke();
       ctx.setLineDash([]);
     }
@@ -388,8 +395,8 @@ export function drawEdgeDoor(
     ctx.lineWidth = highlighted ? 2 : 1.2;
     ctx.fillRect(bx + 2, by - thick / 2, halfLeaf, thick);
     ctx.strokeRect(bx + 2, by - thick / 2, halfLeaf, thick);
-    ctx.fillRect(bx + tileSize - 2 - halfLeaf, by - thick / 2, halfLeaf, thick);
-    ctx.strokeRect(bx + tileSize - 2 - halfLeaf, by - thick / 2, halfLeaf, thick);
+    ctx.fillRect(bx + len - 2 - halfLeaf, by - thick / 2, halfLeaf, thick);
+    ctx.strokeRect(bx + len - 2 - halfLeaf, by - thick / 2, halfLeaf, thick);
   }
   ctx.restore();
 }
@@ -689,12 +696,12 @@ export function drawBoardLayers(
     ctx.restore();
   }
 
-  // 2. Portes blindées sur les bordures entre deux cases
-  for (const key of Object.keys(state.doors)) {
-    const door = state.doors[key];
+  // 2. Portes blindées sur les bordures entre deux cases (un sas de 2 cases = un seul vantail,
+  // animé sur sa clé principale)
+  for (const { key, door, span } of groupDoorsForRender(state.doors)) {
     const prog = anim.doorProgress[key] ?? (door.open ? 1 : 0);
     const isActionableDoor = actionableDoorKeys.has(key);
-    drawEdgeDoor(ctx, door, prog, tileSize, isActionableDoor);
+    drawEdgeDoor(ctx, door, prog, tileSize, isActionableDoor, span);
   }
 
   // 2b. Repères numérotés sur les portes lorsque le choix explicite de porte est ouvert

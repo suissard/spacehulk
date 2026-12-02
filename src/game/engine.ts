@@ -35,6 +35,7 @@ import {
   isFireTile,
   isOccupied,
   isWalkableTile,
+  setDoorState,
 } from './board';
 import {
   appendLog,
@@ -533,11 +534,10 @@ export function salvagerToggleDoor(state: GameState, targetDoorKey?: string | nu
   if (isResult(b)) return b;
   const m = b.salvager;
   const doorKey = targetDoorKey ?? getFrontDoorForSalvager(state, m)!.key;
-  const door = state.doors[doorKey];
-  const toggledOpen = !door.open;
+  const toggledOpen = !state.doors[doorKey].open;
   let next: GameState = {
     ...b.state,
-    doors: { ...b.state.doors, [doorKey]: { ...door, open: toggledOpen } },
+    doors: setDoorState(b.state.doors, doorKey, { open: toggledOpen }),
   };
   next = appendLog(next, `${m.name} ${toggledOpen ? 'ouvre' : 'ferme'} un sas étanche.`, 'door');
   return finishAction(state, next, ['DOOR']);

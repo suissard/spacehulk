@@ -3,10 +3,11 @@ import {
   NEIGHBOR_OFFSETS,
   chebyshev,
   getEdgeKey,
-  isDoorAdjacentToFire,
+  isDoorGroupAdjacentToFire,
   isDoorClosedBetween,
   isOccupied,
   isWalkableTile,
+  setDoorState,
 } from './board';
 import { appendEffect, appendLog, fireRiveterAt, resolveCloseAssault, rollD6 } from './combat';
 import {
@@ -781,13 +782,13 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
       if (step.kind === 'DOOR') {
         const edgeKey = getEdgeKey(blip.x, blip.y, step.tx, step.ty);
         const doorObj = current.doors[edgeKey];
-        if (doorObj && !doorObj.open && isDoorAdjacentToFire(current, doorObj)) {
+        if (doorObj && !doorObj.open && isDoorGroupAdjacentToFire(current, edgeKey)) {
           finishBlip();
           continue;
         }
         current = {
           ...current,
-          doors: { ...current.doors, [edgeKey]: { ...current.doors[edgeKey], open: true } },
+          doors: setDoorState(current.doors, edgeKey, { open: true }),
           blips: current.blips.map((b) => (b.id === blip.id ? { ...b, dir: step.dir } : b)),
         };
         ai.activeBlipAp -= RULES.sporedCosts.door;
@@ -926,7 +927,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
           const edgeKey = getEdgeKey(st.x, st.y, target.x, target.y);
           current = {
             ...current,
-            doors: { ...current.doors, [edgeKey]: { ...current.doors[edgeKey], open: true } },
+            doors: setDoorState(current.doors, edgeKey, { open: true }),
           };
           updateSpored(st.id, { ap: st.ap - RULES.sporedCosts.door });
           return afterSporedAction(st.id, null, ['DOOR'], 220);
@@ -940,13 +941,13 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
       if (step.kind === 'DOOR') {
         const edgeKey = getEdgeKey(st.x, st.y, step.tx, step.ty);
         const doorObj = current.doors[edgeKey];
-        if (doorObj && !doorObj.open && isDoorAdjacentToFire(current, doorObj)) {
+        if (doorObj && !doorObj.open && isDoorGroupAdjacentToFire(current, edgeKey)) {
           finishSpored();
           continue;
         }
         current = {
           ...current,
-          doors: { ...current.doors, [edgeKey]: { ...current.doors[edgeKey], open: true } },
+          doors: setDoorState(current.doors, edgeKey, { open: true }),
         };
         updateSpored(st.id, { dir: step.dir, ap: st.ap - step.cost });
         return afterSporedAction(st.id, null, ['DOOR'], 220);

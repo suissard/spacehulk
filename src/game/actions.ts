@@ -4,7 +4,7 @@ import {
   getEdgeKey,
   getFrontDoorForSalvager,
   getSpendableAp,
-  isDoorAdjacentToFire,
+  isDoorGroupAdjacentToFire,
 } from './board';
 import { getRangedWeapon } from './combat';
 import {
@@ -182,12 +182,12 @@ export function checkSalvagerAction(
     case 'DOOR': {
       const found = ctx.doorKey
         ? state.doors[ctx.doorKey]
-          ? { door: state.doors[ctx.doorKey] }
+          ? { key: ctx.doorKey, door: state.doors[ctx.doorKey] }
           : null
         : getFrontDoorForSalvager(state, salvager);
       if (!found) return refuse(cost, 'Aucun sas blindé devant ce Ferrailleur.');
       if (found.door.destroyed) return refuse(cost, 'Ce sas a été cisaillé.');
-      if (!found.door.open && isDoorAdjacentToFire(state, found.door)) {
+      if (!found.door.open && isDoorGroupAdjacentToFire(state, found.key)) {
         return refuse(cost, "Impossible d'ouvrir un sas donnant sur une section en feu.");
       }
       return needAp(state, salvager, cost, 'actionner un sas');

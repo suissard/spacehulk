@@ -17,6 +17,11 @@ export interface Door {
   open: boolean;
   /** Sas cisaillé au corps-à-corps : ouvert définitivement, ne peut plus être refermé. */
   destroyed?: boolean;
+  /**
+   * Sas de 2 cases : clé (`getEdgeKey`) de l'arête jumelle. Les deux battants changent
+   * toujours d'état ensemble (voir `setDoorState`).
+   */
+  pair?: string;
 }
 
 export type SalvagerRole =
@@ -220,6 +225,12 @@ export interface MissionDef {
   extractionZone?: Point[];
   map: TileType[][];
   doors: [number, number, number, number][];
+  /**
+   * Sas de 2 cases : arête du premier battant. Le second est décalé d'une case le long de
+   * l'arête — arête verticale (x,y)-(x+1,y) → (x,y+1)-(x+1,y+1) ; arête horizontale
+   * (x,y)-(x,y+1) → (x+1,y)-(x+1,y+1).
+   */
+  wideDoors?: [number, number, number, number][];
   salvagers: MissionSalvagerSpawn[];
   initialBlips: Point[];
   /** Métadonnées optionnelles (renseignées sur les contrats procéduraux). */
