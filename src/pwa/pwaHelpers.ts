@@ -44,7 +44,7 @@ export interface ForceServerReloadDeps {
   /** Préfixe des caches appartenant à l'app (défaut : `APP_CACHE_PREFIX`). */
   cachePrefix?: string;
   /**
-   * Scope attendu pour les Service Workers de l'application (ex. `https://host/spacehulk/`).
+   * Scope attendu pour les Service Workers de l'application (ex. `https://host/terra-nullius/`).
    * Si renseigné, seuls les SW dont `reg.scope` commence par ce scope sont désinscrits.
    */
   appScope?: string;
@@ -78,7 +78,7 @@ export interface InstallAvailabilityInput {
 }
 
 /**
- * Détermine si un nom de cache dans `window.caches` appartient à l'application Space Hulk.
+ * Détermine si un nom de cache dans `window.caches` appartient à l'application Terra Nullius.
  * Ne correspond jamais aux caches d'autres applications partageant la même origine.
  */
 export function isAppCacheKey(cacheKey: string, cachePrefix: string = APP_CACHE_PREFIX): boolean {

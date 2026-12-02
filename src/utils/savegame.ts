@@ -1,7 +1,7 @@
 import type { GameState } from '../game/types';
 
 /** Clé localStorage de la partie en cours. Changer `SAVE_VERSION` invalide les anciennes sauvegardes. */
-export const SAVE_KEY = 'spacehulk_save_v2';
+export const SAVE_KEY = 'terranullius_save_v2';
 export const SAVE_VERSION = 2;
 
 interface SaveEnvelope {
@@ -12,7 +12,7 @@ interface SaveEnvelope {
 
 /** Une partie est sauvegardable tant qu'elle est en cours. */
 export function isResumableGame(game: GameState): boolean {
-  return game.started && (game.phase === 'MARINES' || game.phase === 'STEALERS');
+  return game.started && (game.phase === 'SALVAGERS' || game.phase === 'SPORED');
 }
 
 export function serializeGame(game: GameState, savedAt: number): string {
@@ -40,11 +40,11 @@ export function parseSavedGame(raw: string | null): GameState | null {
   const g = data.game;
   const valid =
     g.started === true &&
-    (g.phase === 'MARINES' || g.phase === 'STEALERS') &&
+    (g.phase === 'SALVAGERS' || g.phase === 'SPORED') &&
     Array.isArray(g.grid) &&
     g.grid.length > 0 &&
-    Array.isArray(g.marines) &&
-    Array.isArray(g.stealers) &&
+    Array.isArray(g.salvagers) &&
+    Array.isArray(g.spored) &&
     Array.isArray(g.blips) &&
     Array.isArray(g.logs) &&
     isObject(g.doors) &&

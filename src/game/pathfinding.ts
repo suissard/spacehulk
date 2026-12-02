@@ -1,3 +1,4 @@
+import { getRangedWeapon, weaponOverwatchRange, weaponRange } from './weapons';
 import {
   DIR_DX,
   DIR_DY,
@@ -19,10 +20,10 @@ import type {
   Direction,
   EnemyReach,
   GameState,
-  Marine,
   MoveOption,
   Point,
-  Stealer,
+  Salvager,
+  Spored,
 } from './types';
 
 export function canPassBetween(
@@ -52,7 +53,7 @@ export function canPassBetween(
 }
 
 export function canStepTo(
-  state: Pick<GameState, 'cols' | 'rows' | 'grid' | 'fireTiles' | 'doors' | 'marines' | 'stealers' | 'blips'>,
+  state: Pick<GameState, 'cols' | 'rows' | 'grid' | 'fireTiles' | 'doors' | 'salvagers' | 'spored' | 'blips'>,
   x: number,
   y: number,
   nx: number,
@@ -82,15 +83,15 @@ export function isInFrontArc(
 /** État minimal nécessaire au calcul de ligne de vue (barrières et échelles optionnelles). */
 export type LosState = Pick<
   GameState,
-  'cols' | 'rows' | 'grid' | 'fireTiles' | 'doors' | 'marines' | 'stealers' | 'blips'
+  'cols' | 'rows' | 'grid' | 'fireTiles' | 'doors' | 'salvagers' | 'spored' | 'blips'
 > &
   Partial<Pick<GameState, 'barrierTiles' | 'ladders'>>;
 
 /**
- * Ligne de vue d'une figurine en (ux, uy) orientée `dir` vers la case (tx, ty).
+ * Ligne de vue d'une unité en (ux, uy) orientée `dir` vers la case (tx, ty).
  *
  * Rayon tracé de centre à centre dans l'arc frontal (3, 5, 7… cases par rang). Bloquent :
- * murs, portes fermées, cases en feu, Barrières de Force et toute figurine ou Blip.
+ * cloisons, sas fermés, cases en feu, Barrières CEM et toute unité ou Écho.
  * Règle des coins : un rayon passant exactement par l'intersection de deux cases diagonales
  * n'est bloqué que si **les deux** cases sont obstruées. Deux cases reliées par une échelle
  * sont adjacentes et de face : elles se voient toujours.
@@ -157,7 +158,7 @@ export function hasLineOfSight(
       if (isCellOpaque(cx, cy)) return false;
     } else {
       // Le rayon passe exactement par un coin de grille : bloqué seulement si les deux
-      // cases latérales sont obstruées (mur, feu, barrière, figurine ou porte fermée).
+      // cases latérales sont obstruées (cloison, feu, barrière, unité ou sas fermé).
       const nx = cx + sx;
       const ny = cy + sy;
       if (
@@ -179,15 +180,15 @@ export function hasLineOfSight(
 }
 
 /**
- * Retourne l'ensemble des clés `"x,y"` visibles par au moins un Terminator vivant
- * (case occupée par le Terminator incluse).
+ * Retourne l'ensemble des clés `"x,y"` visibles par au moins un Ferrailleur vivant
+ * (case occupée par le Ferrailleur incluse).
  */
-export function getSquadVisibleTileKeys(state: GameState, maxRange: number = RULES.bolterRange): Set<string> {
+export function getSquadVisibleTileKeys(state: GameState, maxRange: number = RULES.riveterRange): Set<string> {
   const visible = new Set<string>();
-  const aliveMarines = state.marines.filter((m) => m.alive);
-  if (aliveMarines.length === 0) return visible;
+  const aliveSalvagers = state.salvagers.filter((m) => m.alive);
+  if (aliveSalvagers.length === 0) return visible;
 
-  for (const m of aliveMarines) {
+  for (const m of aliveSalvagers) {
     visible.add(`${m.x},${m.y}`);
   }
 
@@ -196,7 +197,7 @@ export function getSquadVisibleTileKeys(state: GameState, maxRange: number = RUL
       if (state.grid[y][x] === 0) continue;
       const key = `${x},${y}`;
       if (visible.has(key)) continue;
-      if (aliveMarines.some((m) => hasLineOfSight(state, m.x, m.y, m.dir, x, y, maxRange))) {
+      if (aliveSalvagers.some((m) => hasLineOfSight(state, m.x, m.y, m.dir, x, y, maxRange))) {
         visible.add(key);
       }
     }
@@ -205,7 +206,7 @@ export function getSquadVisibleTileKeys(state: GameState, maxRange: number = RUL
   return visible;
 }
 
-export function getMarineMoveOptions(state: GameState, m: Marine | null): MoveOption[] {
+export function getSalvagerMoveOptions(state: GameState, m: Salvager | null): MoveOption[] {
   if (!m || !m.alive) return [];
   const fdx = DIR_DX[m.dir];
   const fdy = DIR_DY[m.dir];
@@ -213,7 +214,7 @@ export function getMarineMoveOptions(state: GameState, m: Marine | null): MoveOp
   const ldy = DIR_DY[(m.dir + 3) % 4];
   const rdx = DIR_DX[(m.dir + 1) % 4];
   const rdy = DIR_DY[(m.dir + 1) % 4];
-  const c = RULES.marineCosts;
+  const c = RULES.salvagerCosts;
   const candidates: MoveOption[] = [
     { type: 'FWD', x: m.x + fdx, y: m.y + fdy, cost: c.forward },
     { type: 'DIAG_L', x: m.x + fdx + ldx, y: m.y + fdy + ldy, cost: c.diagonal },
@@ -238,7 +239,7 @@ export function getMarineMoveOptions(state: GameState, m: Marine | null): MoveOp
   return options;
 }
 
-/** Case « directement devant » la figurine (l'échelle compte comme devant). */
+/** Case « directement devant » l'unité (l'échelle compte comme devant). */
 export function getFrontTiles(
   state: Partial<Pick<GameState, 'ladders'>>,
   x: number,
@@ -251,7 +252,7 @@ export function getFrontTiles(
   return tiles;
 }
 
-/** La case (tx, ty) est directement devant une figurine en (x, y) orientée `dir`. */
+/** La case (tx, ty) est directement devant une unité en (x, y) orientée `dir`. */
 export function isDirectlyInFront(
   state: Partial<Pick<GameState, 'ladders'>>,
   x: number,
@@ -263,33 +264,33 @@ export function isDirectlyInFront(
   return getFrontTiles(state, x, y, dir).some((p) => p.x === tx && p.y === ty);
 }
 
-export function getMeleeTargetForMarine(state: GameState, m: Marine | null): Stealer | null {
+export function getMeleeTargetForSalvager(state: GameState, m: Salvager | null): Spored | null {
   if (!m || !m.alive) return null;
   for (const f of getFrontTiles(state, m.x, m.y, m.dir)) {
     if (isDoorClosedBetween(state, m.x, m.y, f.x, f.y)) continue;
-    const st = state.stealers.find((s) => s.alive && s.x === f.x && s.y === f.y);
+    const st = state.spored.find((s) => s.alive && s.x === f.x && s.y === f.y);
     if (st) return st;
   }
   return null;
 }
 
-export function getVisibleStealersForMarine(state: GameState, m: Marine | null): Stealer[] {
+export function getVisibleSporedForSalvager(state: GameState, m: Salvager | null): Spored[] {
   if (!m || !m.alive) return [];
-  return state.stealers
-    .filter((s) => s.alive && hasLineOfSight(state, m.x, m.y, m.dir, s.x, s.y, RULES.bolterRange))
+  return state.spored
+    .filter((s) => s.alive && hasLineOfSight(state, m.x, m.y, m.dir, s.x, s.y, weaponRange(getRangedWeapon(m))))
     .sort(
       (a, b) =>
         Math.abs(a.x - m.x) + Math.abs(a.y - m.y) - (Math.abs(b.x - m.x) + Math.abs(b.y - m.y)),
     );
 }
 
-export function getOverwatchTiles(state: GameState, m: Marine): Point[] {
+export function getOverwatchTiles(state: GameState, m: Salvager): Point[] {
   const tiles: Point[] = [];
   for (let y = 0; y < state.rows; y++) {
     for (let x = 0; x < state.cols; x++) {
       if (state.grid[y][x] === 0) continue;
       if (x === m.x && y === m.y) continue;
-      if (hasLineOfSight(state, m.x, m.y, m.dir, x, y, RULES.overwatchRange)) {
+      if (hasLineOfSight(state, m.x, m.y, m.dir, x, y, weaponOverwatchRange(getRangedWeapon(m)))) {
         tiles.push({ x, y });
       }
     }
@@ -297,14 +298,14 @@ export function getOverwatchTiles(state: GameState, m: Marine): Point[] {
   return tiles;
 }
 
-export function findNearestMarine(
-  state: Pick<GameState, 'marines'>,
+export function findNearestSalvager(
+  state: Pick<GameState, 'salvagers'>,
   x: number,
   y: number,
-): Marine | null {
-  let best: Marine | null = null;
+): Salvager | null {
+  let best: Salvager | null = null;
   let bestDist = Infinity;
-  for (const m of state.marines) {
+  for (const m of state.salvagers) {
     if (!m.alive) continue;
     const d = Math.abs(m.x - x) + Math.abs(m.y - y);
     if (d < bestDist) {
@@ -317,8 +318,8 @@ export function findNearestMarine(
 
 /**
  * Voisins atteignables en un pas depuis (x, y) : 8 directions (diagonale autorisée si l'un
- * des deux côtés est libre, sans porte fermée), plus la case liée par une échelle.
- * `withDoors` : les portes fermées sont franchissables (coût d'ouverture signalé).
+ * des deux côtés est libre, sans sas fermé), plus la case liée par une échelle.
+ * `withDoors` : les sas fermés sont franchissables (coût d'ouverture signalé).
  */
 export function getStepNeighbors(
   state: Pick<GameState, 'cols' | 'rows' | 'grid' | 'fireTiles' | 'doors'> &
@@ -352,7 +353,7 @@ export function getStepNeighbors(
 }
 
 export function bfsPath(
-  state: Pick<GameState, 'cols' | 'rows' | 'grid' | 'fireTiles' | 'doors' | 'marines' | 'stealers' | 'blips'>,
+  state: Pick<GameState, 'cols' | 'rows' | 'grid' | 'fireTiles' | 'doors' | 'salvagers' | 'spored' | 'blips'>,
   sx: number,
   sy: number,
   gx: number,
@@ -390,15 +391,15 @@ export function bfsPath(
 }
 
 /**
- * Calcule la portée d'action (6 PA) d'un Genestealer ou d'un Blip
- * en tenant compte des portes fermées (+1 PA d'ouverture) et des Terminators à portée d'attaque.
+ * Calcule la portée d'action (6 PA) d'un Sporulé ou d'un Écho
+ * en tenant compte des sas fermés (+1 PA d'ouverture) et des Ferrailleurs à portée d'attaque.
  */
 export function computeEnemyReach(
   state: GameState,
   sx: number,
   sy: number,
-  maxAP: number = RULES.stealerAp,
-  isStealer = true,
+  maxAP: number = RULES.sporedAp,
+  isSpored = true,
 ): EnemyReach {
   const dist: Record<string, number> = {};
   const startKey = `${sx},${sy}`;
@@ -410,7 +411,7 @@ export function computeEnemyReach(
   );
   buckets[0].push({ x: sx, y: sy, cost: 0 });
   const reachableTiles = new Set<string>();
-  const threatenedMarineIds = new Set<string>();
+  const threatenedSalvagerIds = new Set<string>();
 
   for (let c = 0; c <= maxAP; c++) {
     const bucket = buckets[c];
@@ -429,14 +430,14 @@ export function computeEnemyReach(
         true,
       )) {
         const nKey = `${nx},${ny}`;
-        const stepCost = RULES.stealerCosts.step + (doorClosed ? RULES.stealerCosts.door : 0);
+        const stepCost = RULES.sporedCosts.step + (doorClosed ? RULES.sporedCosts.door : 0);
         const newCost = curr.cost + stepCost;
         if (newCost > maxAP) continue;
 
         const occ = getUnitAt(state, nx, ny);
         if (occ) {
-          if (isStealer && occ.type === 'MARINE') {
-            threatenedMarineIds.add(occ.unit.id);
+          if (isSpored && occ.type === 'SALVAGER') {
+            threatenedSalvagerIds.add(occ.unit.id);
           }
           continue;
         }
@@ -449,26 +450,26 @@ export function computeEnemyReach(
     }
   }
 
-  return { reachableTiles, threatenedMarineIds };
+  return { reachableTiles, threatenedSalvagerIds };
 }
 
 export function computeAllEnemyThreats(state: GameState): AllEnemyThreats {
-  const stealerTiles = new Set<string>();
+  const sporedTiles = new Set<string>();
   const blipTiles = new Set<string>();
-  const threatenedMarineIds = new Set<string>();
+  const threatenedSalvagerIds = new Set<string>();
 
-  for (const s of state.stealers) {
+  for (const s of state.spored) {
     if (!s.alive) continue;
-    const res = computeEnemyReach(state, s.x, s.y, RULES.stealerAp, true);
-    res.reachableTiles.forEach((k) => stealerTiles.add(k));
-    res.threatenedMarineIds.forEach((id) => threatenedMarineIds.add(id));
+    const res = computeEnemyReach(state, s.x, s.y, RULES.sporedAp, true);
+    res.reachableTiles.forEach((k) => sporedTiles.add(k));
+    res.threatenedSalvagerIds.forEach((id) => threatenedSalvagerIds.add(id));
   }
 
   for (const b of state.blips) {
     if (!b.alive) continue;
-    const res = computeEnemyReach(state, b.x, b.y, RULES.stealerAp, false);
+    const res = computeEnemyReach(state, b.x, b.y, RULES.sporedAp, false);
     res.reachableTiles.forEach((k) => blipTiles.add(k));
   }
 
-  return { stealerTiles, blipTiles, threatenedMarineIds };
+  return { sporedTiles, blipTiles, threatenedSalvagerIds };
 }

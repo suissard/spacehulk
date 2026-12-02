@@ -1,6 +1,6 @@
 import type { EndRule } from './types';
 
-/** Victoire (Survie) : l'escouade a tenu le nombre de tours requis. */
+/** Victoire (Survie) : l'équipe a tenu le nombre de tours requis. */
 export const surviveTurns: EndRule = {
   id: 'SURVIVE_TURNS',
   on: ['TURN_END'],
@@ -9,7 +9,7 @@ export const surviveTurns: EndRule = {
     state.turn > state.mission.winTarget
       ? {
           victory: true,
-          message: `Votre escouade a tenu ${state.mission.winTarget} tours complets ! Téléportation d'extraction réussie.`,
+          message: `Votre équipe a tenu ${state.mission.winTarget} tours complets ! Extraction par treuil réussie.`,
         }
       : null,
 };

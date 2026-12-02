@@ -7,7 +7,7 @@ import type {
   Door,
   MissionBalanceConfig,
   MissionDef,
-  MissionMarineSpawn,
+  MissionSalvagerSpawn,
   Point,
   TileType,
 } from '../types';
@@ -63,16 +63,16 @@ export function synthesizeCandidate(
     grid[depY + dy][2] = 4;
   }
 
-  const marines: MissionMarineSpawn[] = [
-    { x: 2, y: yMid, dir: 1 }, // Lorenzo en tête face au sas
-    { x: 2, y: yMid - 1, dir: 1 }, // Zael flanc nord
-    { x: 2, y: yMid + 1, dir: 1 }, // Goriel flanc sud
-    { x: 1, y: yMid, dir: 1 }, // Deino soutien
-    { x: 1, y: yMid - 1, dir: 1 }, // Noctis arrière
+  const salvagers: MissionSalvagerSpawn[] = [
+    { x: 2, y: yMid, dir: 1 }, // Lask en tête face au sas
+    { x: 2, y: yMid - 1, dir: 1 }, // Zora flanc nord
+    { x: 2, y: yMid + 1, dir: 1 }, // Gordo flanc sud
+    { x: 1, y: yMid, dir: 1 }, // Dax soutien
+    { x: 1, y: yMid - 1, dir: 1 }, // Nori arrière
   ];
 
-  // 3. Salle d'objectif (3×3) dans la moitié Est (PURGE_ROOM ou CAT_RETRIEVAL)
-  // On réserve sa zone tampon avant de tracer le réseau de couloirs pour éviter toute fusion parasite.
+  // 3. Baie d'objectif (3×3) dans la moitié Est (PURGE_ROOM ou BOX_RETRIEVAL)
+  // On réserve sa zone tampon avant de tracer le réseau de coursives pour éviter toute fusion parasite.
   const reserved = new Set<string>();
   const markReserved = (x0: number, y0: number, w: number, h: number, pad = 1) => {
     for (let y = y0 - pad; y < y0 + h + pad; y++) {
@@ -81,16 +81,16 @@ export function synthesizeCandidate(
       }
     }
   };
-  // Réserver la baie de déploiement (sauf sa sortie Est unique en (3, yMid))
+  // Réserver le sas de déploiement (sauf sa sortie Est unique en (3, yMid))
   markReserved(1, depY, 2, 3, 1);
 
   let purgeRoomCenter: Point | null = null;
-  let catPos: Point | null = null;
+  let blackBoxPos: Point | null = null;
   let objRoomDoorway: { from: Point; to: Point } | null = null;
   let objRoomLatticeNode: { vi: number; hi: number } | null = null;
   const roomRects: { x: number; y: number; w: number; h: number; tile: TileType }[] = [];
 
-  if (winType === 'PURGE_ROOM' || winType === 'CAT_RETRIEVAL') {
+  if (winType === 'PURGE_ROOM' || winType === 'BOX_RETRIEVAL') {
     const placeNorth = rng.chance(0.5);
     const rx = cols - 4; // occupe cols-4 .. cols-2
     const ry = placeNorth ? 1 : rows - 4; // occupe 1..3 ou rows-4..rows-2
@@ -108,7 +108,7 @@ export function synthesizeCandidate(
     if (winType === 'PURGE_ROOM') {
       purgeRoomCenter = center;
     } else {
-      catPos = center;
+      blackBoxPos = center;
     }
 
     // Porte d'accès unique vers le réseau de couloirs (soit par le Sud/Nord vers yMid, soit par l'Ouest vers vLanes[last-1])
@@ -359,7 +359,7 @@ export function synthesizeCandidate(
     roomsPlaced++;
   }
 
-  // 6. Élaguer tout cul-de-sac inutile avant de placer les entrées Xenos
+  // 6. Élaguer tout cul-de-sac inutile avant de placer les brèches Sporulées
   // (conserve la sortie du sas, les salles et le cœur du réseau)
   let pruned = true;
   while (pruned) {
@@ -367,7 +367,7 @@ export function synthesizeCandidate(
     for (let y = 0; y < rows; y++) {
       for (let x = 0; x < cols; x++) {
         if (grid[y][x] !== 1) continue;
-        if (catPos && catPos.x === x && catPos.y === y) continue;
+        if (blackBoxPos && blackBoxPos.x === x && blackBoxPos.y === y) continue;
         if (objRoomDoorway && objRoomDoorway.from.x === x && objRoomDoorway.from.y === y) continue;
         const nbs = getWalkableNeighbors(grid, x, y);
         if (nbs.length <= 1) {
@@ -378,9 +378,9 @@ export function synthesizeCandidate(
     }
   }
 
-  // 7. Placement des Entrées Genestealers (tuile 5) en alcôves périphériques >= minSpawnDistance
-  const marinePositions = marines.map((m) => ({ x: m.x, y: m.y }));
-  const distFromMarines = computeBfsDistances(grid, marinePositions);
+  // 7. Placement des Brèches Sporulées (tuile 5) en alcôves périphériques >= minSpawnDistance
+  const salvagerPositions = salvagers.map((m) => ({ x: m.x, y: m.y }));
+  const distFromSalvagers = computeBfsDistances(grid, salvagerPositions);
 
   interface EntryCandidate {
     entry: Point;
@@ -405,7 +405,7 @@ export function synthesizeCandidate(
         // S'assurer que le point d'ancrage n'est pas directement dans une salle (préférer un couloir 1-case)
         // ou s'il est dans une salle, exiger au moins 1 case de pont intermédiaire pour une alcôve >= 2 cases
         if (isRoomTile(grid, ix, iy) && bridge.length === 0) return;
-        const baseDist = distFromMarines.get(`${ix},${iy}`);
+        const baseDist = distFromSalvagers.get(`${ix},${iy}`);
         if (baseDist === undefined) return;
         const totalDist = baseDist + bridge.length + 1;
         if (totalDist < profile.minSpawnDistance) return;
@@ -455,7 +455,7 @@ export function synthesizeCandidate(
   for (let y = 1; y < rows - 1; y++) {
     for (let x = 4; x < cols - 1; x++) {
       if (grid[y][x] !== 1 || isRoomTile(grid, x, y)) continue;
-      const baseDist = distFromMarines.get(`${x},${y}`);
+      const baseDist = distFromSalvagers.get(`${x},${y}`);
       if (baseDist === undefined || baseDist + 2 < profile.minSpawnDistance) continue;
       for (let d = 0; d < 4; d++) {
         const b1 = { x: x + DIR_DX[d], y: y + DIR_DY[d] };
@@ -494,7 +494,7 @@ export function synthesizeCandidate(
 
   const chosenEntries: Point[] = [];
   const shuffledEntries = rng.shuffle(entryCandidates);
-  // Favoriser légèrement les entrées sur la périphérie du hulk
+  // Favoriser légèrement les brèches sur la périphérie de l'épave
   shuffledEntries.sort((a, b) => {
     const aBorder = a.entry.y === 0 || a.entry.y === rows - 1 || a.entry.x === cols - 1 ? 0 : 1;
     const bBorder = b.entry.y === 0 || b.entry.y === rows - 1 || b.entry.x === cols - 1 ? 0 : 1;
@@ -683,8 +683,8 @@ export function synthesizeCandidate(
     }
   }
 
-  // 9. Placement des Blips initiaux (distance BFS >= minSpawnDistance, hors LdV tour 1)
-  const finalDist = computeBfsDistances(grid, marinePositions);
+  // 9. Placement des Échos initiaux (distance BFS >= minSpawnDistance, hors LdV tour 1)
+  const finalDist = computeBfsDistances(grid, salvagerPositions);
   const doorMap: Record<string, Door> = {};
   for (const [x1d, y1d, x2d, y2d] of doors) {
     doorMap[getEdgeKey(x1d, y1d, x2d, y2d)] = { x1: x1d, y1: y1d, x2: x2d, y2: y2d, open: false };
@@ -695,43 +695,43 @@ export function synthesizeCandidate(
     grid,
     fireTiles: {},
     doors: doorMap,
-    marines: marines.map((m, idx) => ({
+    salvagers: salvagers.map((m, idx) => ({
       id: `m${idx + 1}`,
       code: 'M',
       name: 'M',
-      role: 'MARINE' as const,
-      weapon: 'Fulgurant',
-      isFlamer: false,
+      role: 'SALVAGER' as const,
+      weapon: 'Rivetier Lourd',
+      isTorch: false,
       meleeBonus: 0,
       x: m.x,
       y: m.y,
       dir: m.dir,
-      ap: RULES.marineAp,
+      ap: RULES.salvagerAp,
       alive: true,
       overwatch: false,
       jammed: false,
       guard: false,
-      hasCat: false,
+      hasBlackBox: false,
       ammo: 99,
       sustainedTarget: null,
     })),
-    stealers: [],
+    spored: [],
     blips: [],
   };
 
   const isVisibleAtTurn1 = (pt: Point): boolean =>
-    losState.marines.some((m) => hasLineOfSight(losState, m.x, m.y, m.dir, pt.x, pt.y, RULES.bolterRange));
+    losState.salvagers.some((m) => hasLineOfSight(losState, m.x, m.y, m.dir, pt.x, pt.y, RULES.riveterRange));
 
   const blipCandidates: { pt: Point; priority: number }[] = [];
   for (let y = 0; y < rows; y++) {
     for (let x = 0; x < cols; x++) {
       const t = grid[y][x];
       if (t !== 1 && t !== 5) continue;
-      if (catPos && catPos.x === x && catPos.y === y) continue;
+      if (blackBoxPos && blackBoxPos.x === x && blackBoxPos.y === y) continue;
       const d = finalDist.get(`${x},${y}`);
       if (d === undefined || d < profile.minSpawnDistance) continue;
       if (isVisibleAtTurn1({ x, y })) continue;
-      // Priorité aux entrées Xenos (tuile 5) et aux couloirs proches d'une entrée
+      // Priorité aux brèches Sporulées (tuile 5) et aux coursives proches d'une brèche
       const nearEntry = chosenEntries.some((e) => Math.abs(e.x - x) + Math.abs(e.y - y) <= 2);
       const priority = t === 5 ? 0 : nearEntry ? 1 : 2;
       blipCandidates.push({ pt: { x, y }, priority });
@@ -785,16 +785,16 @@ export function synthesizeCandidate(
     return [p1.x, p1.y, p2.x, p2.y];
   });
 
-  const finalMarines: MissionMarineSpawn[] = marines.map((m) => {
+  const finalSalvagers: MissionSalvagerSpawn[] = salvagers.map((m) => {
     const p = transformPoint(m);
     return { x: p.x, y: p.y, dir: transformDir(m.dir) };
   });
 
   const finalBlips = initialBlips.map(transformPoint);
-  const finalCatPos = catPos ? transformPoint(catPos) : null;
+  const finalBlackBoxPos = blackBoxPos ? transformPoint(blackBoxPos) : null;
   const finalPurgeCenter = purgeRoomCenter ? transformPoint(purgeRoomCenter) : null;
   const extractionZone: Point[] | undefined =
-    winType === 'CAT_RETRIEVAL'
+    winType === 'BOX_RETRIEVAL'
       ? (() => {
           const pts: Point[] = [];
           for (let y = 0; y < rows; y++) {
@@ -820,13 +820,13 @@ export function synthesizeCandidate(
       ? null
       : winType === 'KILL_COUNT'
         ? Math.min(24, winTarget + 8)
-        : winType === 'CAT_RETRIEVAL'
+        : winType === 'BOX_RETRIEVAL'
           ? Math.round(18 + (cols - 13) * 0.85)
           : Math.round(16 + (cols - 13) * 0.75);
 
   const shortObj =
     winType === 'KILL_COUNT'
-      ? `Éliminer ${winTarget} Xenos`
+      ? `Abattre ${winTarget} Sporulés`
       : winType === 'SURVIVE_TURNS'
         ? `Survivre ${winTarget} tours`
         : textMeta.shortObj;
@@ -839,23 +839,23 @@ export function synthesizeCandidate(
     reinforcePerTurn: profile.reinforcePerTurn,
     reinforceRampTurn: profile.reinforceRampTurn,
     maxBlipSize: profile.maxBlipSize,
-    maxActiveStealers: profile.maxActiveStealers,
+    maxActiveSpored: profile.maxActiveSpored,
     minSpawnDistance: profile.minSpawnDistance,
   };
 
   return {
     id: `proc-${missionNumber}`,
-    code: `MISSION #${missionNumber}`,
+    code: `CONTRAT #${missionNumber}`,
     title: textMeta.title,
     shortObj,
     desc: textMeta.desc,
     winType,
     winTarget,
-    catPos: finalCatPos,
+    blackBoxPos: finalBlackBoxPos,
     ...(extractionZone ? { extractionZone } : {}),
     map: finalMap,
     doors: finalDoors,
-    marines: finalMarines,
+    salvagers: finalSalvagers,
     initialBlips: finalBlips,
     seed: missionNumber,
     missionNumber,

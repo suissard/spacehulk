@@ -2,13 +2,13 @@
  * Résolution du mode d'affichage du HUD supérieur selon la largeur du viewport.
  *
  * Trois paliers alignés sur les points de rupture du layout principal :
- * - `compact` (`< 640 px`) : deux lignes dédiées, libellé de phase court (`MARINES` / `XENOS`),
+ * - \`compact\` (\`< 640 px\`) : deux lignes dédiées, libellé de phase court (\`ÉQUIPE\` / \`VERDURE\`),
  *   outils secondaires (y compris vitesse IA) regroupés dans le menu « … ».
- * - `medium` (`640 px – 1023 px`) : libellé de phase complet (`VOTRE TOUR` / `TOUR XENOS`),
+ * - \`medium\` (\`640 px – 1023 px\`) : libellé de phase complet (\`VOTRE TOUR\` / \`PHASE SPORULÉE\`),
  *   compteurs complets, outils secondaires regroupés dans le menu « … », avec retour à la ligne
  *   souple (`flex-wrap`) si la largeur reste juste (ex. 640 px ou badge hors-ligne).
  * - `wide` (`>= 1024 px`) : barre complète sur une ligne avec tous les outils en accès direct
- *   (le bouton Journal est masqué car le panneau Auspex est visible dans la barre latérale).
+ *   (le bouton Journal est masqué car le panneau Télémétrie est visible dans la barre latérale).
  */
 
 export type HudLayoutMode = 'compact' | 'medium' | 'wide';
@@ -21,13 +21,13 @@ export const HUD_MEDIUM_MAX_WIDTH = 1023;
 
 export interface HudLayoutConfig {
   mode: HudLayoutMode;
-  /** Style du libellé de phase : court (`MARINES`) ou complet (`VOTRE TOUR`). */
+  /** Style du libellé de phase : court (`ÉQUIPE`) ou complet (`VOTRE TOUR`). */
   phaseLabelStyle: 'short' | 'full';
   /** Affiche le titre complet de la mission (en plus du code) quand l'espace xl le permet. */
   showMissionTitle: boolean;
   /** Affiche le bouton de vitesse IA directement dans la barre (sinon dans le menu « … »). */
   showInlineAiSpeed: boolean;
-  /** Affiche le bouton d'ouverture du Journal Auspex (masqué >= 1024 px car visible en sidebar). */
+  /** Affiche le bouton d'ouverture du Journal Télémétrie (masqué >= 1024 px car visible en sidebar). */
   showLogButton: boolean;
   /** Affiche tous les boutons secondaires directement dans la barre (sinon dans le menu « … »). */
   showInlineSecondaryTools: boolean;

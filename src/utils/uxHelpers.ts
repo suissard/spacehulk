@@ -3,39 +3,46 @@ import {
   DIR_DY,
   getActionableDoorsTouchingTile,
   getDoorBetween,
-  getSelectedMarine,
+  getSelectedSalvager,
   inBounds,
   sameSection,
   type ActionableDoor,
 } from '../game/board';
 import {
-  canMarineAct,
+  canSalvagerAct,
   checkFireButton,
-  checkMarineAction,
+  checkSalvagerAction,
   checkPhase,
   getActionCost,
   getFireMode,
   getFrontClosedDoor,
-  type MarineActionKind,
+  type SalvagerActionKind,
 } from '../game/actions';
 import { getRangedWeapon } from '../game/combat';
-import { checkPsychicPower, resolveClickIntent } from '../game/engine';
 import {
-  getMeleeTargetForMarine,
+  getWeaponDef,
+  isAreaWeapon,
+  weaponHasLimitedAmmo,
+  weaponRange,
+  weaponStartingAmmo,
+} from '../game/weapons';
+import { checkCemModule, resolveClickIntent } from '../game/engine';
+import {
+  getMeleeTargetForSalvager,
   hasLineOfSight,
   isInFrontArc,
 } from '../game/pathfinding';
 import { RULES } from '../game/rules';
-import type { GameState, LoadoutId, Marine, Point } from '../game/types';
+import type { GameState, LoadoutId, Point, Salvager } from '../game/types';
 
-export type MarineStatusTone = 'ready' | 'jammed' | 'overwatch' | 'guard' | 'cat' | 'spent';
+export type SalvagerStatusTone = 'ready' | 'jammed' | 'overwatch' | 'guard' | 'box' | 'spent';
 
-export interface MarineStatusInfo {
+export interface SalvagerStatusInfo {
   label: string;
   shortIcon: string;
   canvasSymbol: string;
   canvasColor: string | null;
-  tone: MarineStatusTone;
+  tone: SalvagerStatusTone;
 }
 
 export interface CanvasClickDiagnostic {
@@ -68,21 +75,22 @@ export type TacticalActionKind =
   | 'SPEND_CP'
   | 'END_TURN';
 
-export function formatMarineWeapon(
-  marine: Pick<Marine, 'weapon' | 'isFlamer' | 'ammo'> & Partial<Pick<Marine, 'ranged' | 'psi' | 'reloaded'>>,
+export function formatSalvagerWeapon(
+  salvager: Pick<Salvager, 'weapon' | 'isTorch' | 'ammo'> & Partial<Pick<Salvager, 'ranged' | 'cem' | 'reloaded'>>,
 ): string {
-  if (marine.isFlamer) {
-    return `Lance-Flammes (${marine.ammo}/${RULES.flamerAmmo})`;
+  const weapon = getRangedWeapon({ ranged: salvager.ranged, isTorch: salvager.isTorch });
+  const def = getWeaponDef(weapon);
+  if (def && def.ammo !== null) {
+    if (def.mode === 'AREA') return `${def.shortName} (${salvager.ammo}/${def.ammo})`;
+    const reload = def.reloadAmmo !== null && !salvager.reloaded ? ' · 1 recharge' : '';
+    return `${def.name} (${salvager.ammo} tirs${reload})`;
   }
-  if (marine.ranged === 'ASSAULT_CANNON') {
-    return `Canon d'Assaut (${marine.ammo} tirs${marine.reloaded ? '' : ' · 1 recharge'})`;
-  }
-  if (marine.psi !== undefined) return `${marine.weapon} · Psi ${marine.psi}`;
-  return marine.weapon;
+  if (salvager.cem !== undefined) return `${salvager.weapon} · CEM ${salvager.cem}`;
+  return salvager.weapon;
 }
 
-export function getMarineStatusInfo(marine: Marine | null): MarineStatusInfo {
-  if (!marine) {
+export function getSalvagerStatusInfo(salvager: Salvager | null): SalvagerStatusInfo {
+  if (!salvager) {
     return {
       label: 'PRÊT',
       shortIcon: '',
@@ -91,7 +99,7 @@ export function getMarineStatusInfo(marine: Marine | null): MarineStatusInfo {
       tone: 'ready',
     };
   }
-  if (marine.jammed) {
+  if (salvager.jammed) {
     return {
       label: 'ENRAYÉ',
       shortIcon: '!',
@@ -100,7 +108,7 @@ export function getMarineStatusInfo(marine: Marine | null): MarineStatusInfo {
       tone: 'jammed',
     };
   }
-  if (marine.overwatch) {
+  if (salvager.overwatch) {
     return {
       label: 'ALERTE',
       shortIcon: '👁',
@@ -109,25 +117,25 @@ export function getMarineStatusInfo(marine: Marine | null): MarineStatusInfo {
       tone: 'overwatch',
     };
   }
-  if (marine.guard) {
+  if (salvager.guard) {
     return {
       label: 'GARDE',
       shortIcon: '🛡',
       canvasSymbol: 'G',
-      canvasColor: '#4f46e5',
+      canvasColor: '#0e7490',
       tone: 'guard',
     };
   }
-  if (marine.hasCat) {
+  if (salvager.hasBlackBox) {
     return {
-      label: 'PORTE C.A.T.',
-      shortIcon: 'C',
-      canvasSymbol: 'C',
+      label: 'PORTE BALISE',
+      shortIcon: 'B',
+      canvasSymbol: 'B',
       canvasColor: '#06b6d4',
-      tone: 'cat',
+      tone: 'box',
     };
   }
-  if (marine.activation === 'DONE' && marine.ap <= 0) {
+  if (salvager.activation === 'DONE' && salvager.ap <= 0) {
     return {
       label: 'ACTIVÉ',
       shortIcon: '',
@@ -136,7 +144,7 @@ export function getMarineStatusInfo(marine: Marine | null): MarineStatusInfo {
       tone: 'spent',
     };
   }
-  if (marine.ap <= 0) {
+  if (salvager.ap <= 0) {
     return {
       label: '0 PA',
       shortIcon: '',
@@ -154,45 +162,45 @@ export function getMarineStatusInfo(marine: Marine | null): MarineStatusInfo {
   };
 }
 
-export function getSquadRemainingAp(state: Pick<GameState, 'marines'>): number {
+export function getSquadRemainingAp(state: Pick<GameState, 'salvagers'>): number {
   let total = 0;
-  for (const m of state.marines) {
+  for (const m of state.salvagers) {
     if (m.alive) total += Math.max(0, m.ap);
   }
   return total;
 }
 
-export type CatRetrievalFocus =
+export type BoxRetrievalFocus =
   | { kind: 'NONE' }
-  | { kind: 'PICKUP_CAT'; catPos: Point; extractionZone: readonly Point[] }
-  | { kind: 'DELIVER_CAT'; carrierId: string; carrierCode: string; extractionZone: readonly Point[] };
+  | { kind: 'PICKUP_BOX'; blackBoxPos: Point; extractionZone: readonly Point[] }
+  | { kind: 'DELIVER_BOX'; carrierId: string; carrierCode: string; extractionZone: readonly Point[] };
 
 /**
- * Détermine la cible visuelle prioritaire d'une mission `CAT_RETRIEVAL` :
- * - tant que le C.A.T. est au sol → `PICKUP_CAT` (mettre en avant le colis) ;
- * - une fois porté par un Terminator vivant → `DELIVER_CAT` (mettre en avant la zone de dépôt) ;
- * - pour tout autre type de mission → `NONE` (zone ignorée).
+ * Détermine la cible visuelle prioritaire d'un contrat `BOX_RETRIEVAL` :
+ * - tant que la Boîte Noire est au sol → `PICKUP_BOX` (mettre en avant la balise) ;
+ * - une fois portée par un Ferrailleur vivant → `DELIVER_BOX` (mettre en avant la zone d'extraction) ;
+ * - pour tout autre type de contrat → `NONE` (zone ignorée).
  */
-export function getCatRetrievalFocus(
-  state: Pick<GameState, 'mission' | 'catPos' | 'marines'>,
-): CatRetrievalFocus {
-  if (state.mission.winType !== 'CAT_RETRIEVAL') {
+export function getBoxRetrievalFocus(
+  state: Pick<GameState, 'mission' | 'blackBoxPos' | 'salvagers'>,
+): BoxRetrievalFocus {
+  if (state.mission.winType !== 'BOX_RETRIEVAL') {
     return { kind: 'NONE' };
   }
   const extractionZone = state.mission.extractionZone ?? [];
-  const carrier = state.marines.find((m) => m.alive && m.hasCat);
+  const carrier = state.salvagers.find((m) => m.alive && m.hasBlackBox);
   if (carrier) {
     return {
-      kind: 'DELIVER_CAT',
+      kind: 'DELIVER_BOX',
       carrierId: carrier.id,
       carrierCode: carrier.code,
       extractionZone,
     };
   }
-  if (state.catPos) {
+  if (state.blackBoxPos) {
     return {
-      kind: 'PICKUP_CAT',
-      catPos: state.catPos,
+      kind: 'PICKUP_BOX',
+      blackBoxPos: state.blackBoxPos,
       extractionZone,
     };
   }
@@ -200,36 +208,36 @@ export function getCatRetrievalFocus(
 }
 
 export function getObjectiveSummary(
-  state: Pick<GameState, 'mission' | 'kills' | 'turn' | 'marines'>,
+  state: Pick<GameState, 'mission' | 'kills' | 'turn' | 'salvagers'>,
 ): string {
   if (state.mission.winType === 'KILL_COUNT') {
-    return `Xenos : ${state.kills}/${state.mission.winTarget}`;
+    return `Sporulés : ${state.kills}/${state.mission.winTarget}`;
   }
   if (state.mission.winType === 'SURVIVE_TURNS') {
     return `Survivre : Tour ${state.turn}/${state.mission.winTarget}`;
   }
-  if (state.mission.winType === 'CAT_RETRIEVAL') {
-    const carrier = state.marines.find((m) => m.alive && m.hasCat);
+  if (state.mission.winType === 'BOX_RETRIEVAL') {
+    const carrier = state.salvagers.find((m) => m.alive && m.hasBlackBox);
     return carrier
-      ? `Extraire C.A.T. (${carrier.code}) — Porter le C.A.T. vers la zone`
+      ? `Extraire balise (${carrier.code}) — Porter la Boîte Noire vers le sas`
       : state.mission.shortObj;
   }
   return state.mission.shortObj;
 }
 
 /**
- * Calcule toutes les cases visibles dans l'arc frontal 90° du Marine sélectionné
+ * Calcule toutes les cases visibles dans l'arc frontal 90° du Ferrailleur sélectionné
  * (lecture seule, sans effet sur les règles).
  */
-export function getFiringArcTiles(state: GameState, marine: Marine | null): Point[] {
-  if (!marine || !marine.alive) return [];
-  const maxRange = marine.isFlamer ? RULES.flamerRange : RULES.bolterRange;
+export function getFiringArcTiles(state: GameState, salvager: Salvager | null): Point[] {
+  if (!salvager || !salvager.alive) return [];
+  const maxRange = weaponRange(getRangedWeapon(salvager));
   const tiles: Point[] = [];
   for (let y = 0; y < state.rows; y++) {
     for (let x = 0; x < state.cols; x++) {
       if (state.grid[y][x] === 0) continue;
-      if (x === marine.x && y === marine.y) continue;
-      if (hasLineOfSight(state, marine.x, marine.y, marine.dir, x, y, maxRange)) {
+      if (x === salvager.x && y === salvager.y) continue;
+      if (hasLineOfSight(state, salvager.x, salvager.y, salvager.dir, x, y, maxRange)) {
         tiles.push({ x, y });
       }
     }
@@ -249,48 +257,48 @@ export function explainCanvasClick(
   if (state.placement) {
     return resolveClickIntent(state, x, y).kind === 'PLACE'
       ? { accepted: true, reason: null }
-      : { accepted: false, reason: 'Placez les Genestealers sur une case en surbrillance, adjacente à l’écho.' };
+      : { accepted: false, reason: 'Placez les Sporulés sur une case en surbrillance, adjacente au signal.' };
   }
   const phaseReason = checkPhase(state);
   if (phaseReason && state.phase !== 'GAMEOVER') {
     return { accepted: false, reason: phaseReason };
   }
   if (state.phase === 'GAMEOVER') {
-    return { accepted: false, reason: 'Partie terminée — relancez ou changez de mission.' };
+    return { accepted: false, reason: 'Contrat terminé — relancez ou changez de secteur.' };
   }
   if (!inBounds(state, x, y)) {
     return { accepted: false, reason: null };
   }
 
-  const sel = getSelectedMarine(state);
+  const sel = getSelectedSalvager(state);
   if (!sel) {
-    return { accepted: false, reason: 'Aucun Terminator actif.' };
+    return { accepted: false, reason: 'Aucun Ferrailleur actif.' };
   }
 
   // Même décision que le moteur : si le clic déclenche une action, il est « accepté ».
   // Les refus déjà signalés par un toast moteur (PA manquants…) gardent `reason: null`.
   const intent = resolveClickIntent(state, x, y);
   switch (intent.kind) {
-    case 'FLAMER':
+    case 'TORCH':
       return {
         accepted:
           state.grid[y][x] !== 0 &&
           !sameSection(state, sel.x, sel.y, x, y) &&
-          hasLineOfSight(state, sel.x, sel.y, sel.dir, x, y, RULES.flamerRange),
+          hasLineOfSight(state, sel.x, sel.y, sel.dir, x, y, weaponRange(getRangedWeapon(sel))),
         reason: null,
       };
     case 'MELEE':
-      return { accepted: checkMarineAction(state, sel, 'MELEE').ok, reason: null };
+      return { accepted: checkSalvagerAction(state, sel, 'MELEE').ok, reason: null };
     case 'DOOR':
       return {
-        accepted: checkMarineAction(state, sel, 'DOOR', { doorKey: intent.doorKey }).ok,
+        accepted: checkSalvagerAction(state, sel, 'DOOR', { doorKey: intent.doorKey }).ok,
         reason: null,
       };
     case 'SELECT':
     case 'SHOOT':
     case 'MOVE':
     case 'PLACE':
-    case 'PSI':
+    case 'CEM':
       return { accepted: true, reason: null };
     case 'NONE':
       break;
@@ -306,8 +314,8 @@ export function explainCanvasClick(
   }
 
   // Aucun effet : on explique pourquoi.
-  const clickedStealer = state.stealers.find((s) => s.alive && s.x === x && s.y === y);
-  if (clickedStealer) {
+  const clickedSpored = state.spored.find((s) => s.alive && s.x === x && s.y === y);
+  if (clickedSpored) {
     const dist = Math.abs(sel.x - x) + Math.abs(sel.y - y);
     const isFrontAdj =
       dist === 1 &&
@@ -315,20 +323,21 @@ export function explainCanvasClick(
       sel.y + DIR_DY[sel.dir] === y;
 
     if (isFrontAdj) {
-      return { accepted: false, reason: `Porte fermée devant ce Genestealer (${getActionCost('DOOR')} PA pour ouvrir).` };
+      return { accepted: false, reason: `Sas fermé devant ce Sporulé (${getActionCost('DOOR')} PA pour ouvrir).` };
     }
 
     if (dist === 1) {
       return {
         accepted: false,
-        reason: `Pivotez face au Genestealer (${getActionCost('TURN')} PA) pour engager le corps-à-corps.`,
+        reason: `Pivotez face au Sporulé (${getActionCost('TURN')} PA) pour engager le corps-à-corps.`,
       };
     }
 
-    if (sel.isFlamer) {
+    const selWeapon = getRangedWeapon(sel);
+    if (isAreaWeapon(selWeapon)) {
       return {
         accepted: false,
-        reason: `${sel.name} utilise le Lance-Flammes : activez « Flamme » (${getActionCost('FLAMER')} PA) puis visez.`,
+        reason: `${sel.name} utilise une arme de zone : activez « Chalumeau » (${getActionCost('TORCH')} PA) puis visez.`,
       };
     }
     if (sel.ranged === null) {
@@ -340,30 +349,33 @@ export function explainCanvasClick(
     if (sel.jammed) {
       return {
         accepted: false,
-        reason: `Fulgurant enrayé ! Cliquez sur « Désenrayer » (${getActionCost('UNJAM')} PA) avant de tirer.`,
+        reason: `${getWeaponDef(selWeapon)?.shortName ?? 'Arme'} enrayé(e) ! Cliquez sur « Désenrayer » (${getActionCost('UNJAM')} PA) avant de tirer.`,
       };
     }
     if (sel.ap < getActionCost('SHOOT')) {
       return {
         accepted: false,
-        reason: `${sel.name} n'a plus de PA — utilisez +${RULES.apPerCommandPoint} PA (PC) ou changez de Marine.`,
+        reason: `${sel.name} n'a plus de PA — utilisez +${RULES.apPerCommandPoint} PA (PC) ou changez de Ferrailleur.`,
       };
     }
     if (!isInFrontArc(sel.x, sel.y, sel.dir, x, y)) {
       return {
         accepted: false,
-        reason: `Cible hors arc frontal 90° — pivotez votre Terminator (${getActionCost('TURN')} PA).`,
+        reason: `Cible hors arc frontal 90° — pivotez votre Ferrailleur (${getActionCost('TURN')} PA).`,
       };
     }
-    if (Math.max(Math.abs(x - sel.x), Math.abs(y - sel.y)) > RULES.bolterRange) {
+    if (weaponHasLimitedAmmo(selWeapon) && sel.ammo <= 0) {
+      return { accepted: false, reason: `${getWeaponDef(selWeapon)?.name ?? 'Arme'} à sec.` };
+    }
+    if (Math.max(Math.abs(x - sel.x), Math.abs(y - sel.y)) > weaponRange(selWeapon)) {
       return {
         accepted: false,
-        reason: `Genestealer hors portée (max ${RULES.bolterRange} cases).`,
+        reason: `Sporulé hors portée (max ${weaponRange(selWeapon)} cases).`,
       };
     }
     return {
       accepted: false,
-      reason: 'Ligne de vue bloquée (mur, porte fermée, flammes ou unité).',
+      reason: 'Ligne de vue bloquée (cloison, sas fermé, torchère ou unité).',
     };
   }
 
@@ -371,18 +383,18 @@ export function explainCanvasClick(
   if (clickedBlip) {
     return {
       accepted: false,
-      reason: 'Écho radar (Blip) : avancez en ligne de vue pour le révéler avant de tirer.',
+      reason: 'Écho spore (Blip) : avancez en ligne de vue pour le révéler avant de tirer.',
     };
   }
 
   const frontDoor = getDoorBetween(state, sel.x, sel.y, x, y);
 
   if (state.grid[y][x] === 0) {
-    return { accepted: false, reason: 'Cloison blindée : case impraticable.' };
+    return { accepted: false, reason: 'Cloison soudée : case impraticable.' };
   }
 
   if (frontDoor && !frontDoor.open) {
-    return { accepted: false, reason: `Pivotez face à la porte blindée pour l’ouvrir (${getActionCost('TURN')} PA).` };
+    return { accepted: false, reason: `Pivotez face au sas pressurisé pour l’ouvrir (${getActionCost('TURN')} PA).` };
   }
 
   const backX = sel.x - DIR_DX[sel.dir];
@@ -397,7 +409,7 @@ export function explainCanvasClick(
   if (sel.ap <= 0) {
     return {
       accepted: false,
-      reason: `${sel.name} n'a plus de PA — utilisez +${RULES.apPerCommandPoint} PA (PC) ou un autre Marine.`,
+      reason: `${sel.name} n'a plus de PA — utilisez +${RULES.apPerCommandPoint} PA (PC) ou un autre Ferrailleur.`,
     };
   }
 
@@ -411,15 +423,12 @@ export function explainCanvasClick(
 
   return {
     accepted: false,
-    reason: 'Case hors de portée immédiate — touchez une case surlignée en vert/ambre.',
+    reason: 'Case hors de portée immédiate — touchez une case surlignée en cyan/ambre.',
   };
 }
 
-/**
- * Retourne une raison concrète lorsqu'un joueur appuie sur un bouton tactique indisponible.
- */
 /** Action du pavé tactique → action vérifiée par `game/actions`. */
-const TACTICAL_TO_ACTION: Partial<Record<TacticalActionKind, MarineActionKind>> = {
+const TACTICAL_TO_ACTION: Partial<Record<TacticalActionKind, SalvagerActionKind>> = {
   FWD: 'FWD',
   DIAG_L: 'DIAG_L',
   DIAG_R: 'DIAG_R',
@@ -444,23 +453,23 @@ const TACTICAL_TO_ACTION: Partial<Record<TacticalActionKind, MarineActionKind>> 
 export function explainActionUnavailable(
   kind: TacticalActionKind,
   state: GameState,
-  marine: Marine | null,
+  salvager: Salvager | null,
 ): string {
   const phaseReason = checkPhase(state);
   if (phaseReason) return phaseReason;
-  if (!marine) return 'Aucun Terminator actif.';
+  if (!salvager) return 'Aucun Ferrailleur actif.';
 
   const check =
     kind === 'FIRE'
-      ? checkFireButton(state, marine)
+      ? checkFireButton(state, salvager)
       : TACTICAL_TO_ACTION[kind]
-        ? checkMarineAction(state, marine, TACTICAL_TO_ACTION[kind]!)
+        ? checkSalvagerAction(state, salvager, TACTICAL_TO_ACTION[kind]!)
         : null;
   if (check && !check.ok) return check.reason;
   return 'Action indisponible actuellement.';
 }
 
-/** Un bandeau tactique (placement, réaction, Commandement, ciblage psy) est affiché. */
+/** Un bandeau tactique (placement, réaction, Commandement, ciblage CEM) est affiché. */
 export function hasTacticalPrompt(
   state: Pick<
     GameState,
@@ -469,7 +478,7 @@ export function hasTacticalPrompt(
 ): boolean {
   if (!state.started || state.phase === 'GAMEOVER') return false;
   if (state.placement || state.reaction) return true;
-  return state.phase === 'MARINES' && state.targetMode !== null && state.targetMode !== 'FLAMER';
+  return state.phase === 'SALVAGERS' && state.targetMode !== null && state.targetMode !== 'TORCH';
 }
 
 export interface TooltipLayout {
@@ -523,10 +532,10 @@ export type VisibleControlId =
   | 'reload'
   | 'attack-door'
   | 'give'
-  | 'psi-prescience'
-  | 'psi-barrier'
-  | 'psi-storm'
-  | 'psi-storm-section'
+  | 'cem-analyze'
+  | 'cem-barrier'
+  | 'cem-surge'
+  | 'cem-surge-section'
   | 'spend-cp'
   | 'undo'
   | 'end-turn'
@@ -546,112 +555,112 @@ export function getVisibleControlIds(
     return visible;
   }
 
-  if (state.phase === 'STEALERS' && !state.reaction && !state.placement) {
+  if (state.phase === 'SPORED' && !state.reaction && !state.placement) {
     visible.add('skip-ai');
     return visible;
   }
 
-  const m = getSelectedMarine(state);
-  const canAct = canMarineAct(state) && m !== null;
+  const m = getSelectedSalvager(state);
+  const canAct = canSalvagerAct(state) && m !== null;
   const inReaction = state.reaction?.stage === 'CP';
 
   if (canAct && m) {
-    if (checkMarineAction(state, m, 'TURN').ok) {
+    if (checkSalvagerAction(state, m, 'TURN').ok) {
       visible.add('turn-left');
       visible.add('turn-right');
     }
-    if (checkMarineAction(state, m, 'LADDER').ok) {
+    if (checkSalvagerAction(state, m, 'LADDER').ok) {
       visible.add('ladder');
     }
 
     const fireMode = getFireMode(state, m);
-    const cancelFlamer = fireMode === 'FLAMER' && state.targetMode === 'FLAMER';
-    if (cancelFlamer || checkFireButton(state, m).ok) {
+    const cancelTorch = fireMode === 'TORCH' && state.targetMode === 'TORCH';
+    if (cancelTorch || checkFireButton(state, m).ok) {
       visible.add('fire');
     }
-    if (checkMarineAction(state, m, 'OVERWATCH').ok) {
+    if (checkSalvagerAction(state, m, 'OVERWATCH').ok) {
       visible.add('overwatch');
     }
-    if (checkMarineAction(state, m, 'DOOR').ok) {
+    if (checkSalvagerAction(state, m, 'DOOR').ok) {
       visible.add('door');
     }
-    if (checkMarineAction(state, m, 'GUARD').ok) {
+    if (checkSalvagerAction(state, m, 'GUARD').ok) {
       visible.add('guard');
     }
 
     if (
-      state.phase === 'MARINES' &&
+      state.phase === 'SALVAGERS' &&
       state.cpRerollAvailable &&
-      state.marines.some((u) => u.alive && u.role === 'SERGEANT')
+      state.salvagers.some((u) => u.alive && u.role === 'FOREMAN')
     ) {
       visible.add('reroll-cp');
     }
 
     const weapon = getRangedWeapon(m);
-    const meleeTarget = getMeleeTargetForMarine(state, m);
+    const meleeTarget = getMeleeTargetForSalvager(state, m);
     if (meleeTarget && weapon !== null) {
       if (fireMode === 'MELEE') {
         const ok =
-          weapon === 'HEAVY_FLAMER'
-            ? state.targetMode === 'FLAMER' || checkMarineAction(state, m, 'FLAMER').ok
-            : checkMarineAction(state, m, 'SHOOT').ok;
+          isAreaWeapon(weapon)
+            ? state.targetMode === 'TORCH' || checkSalvagerAction(state, m, 'TORCH').ok
+            : checkSalvagerAction(state, m, 'SHOOT').ok;
         if (ok) visible.add('shoot-melee');
-      } else if (fireMode === 'UNJAM' && checkMarineAction(state, m, 'MELEE').ok) {
+      } else if (fireMode === 'UNJAM' && checkSalvagerAction(state, m, 'MELEE').ok) {
         visible.add('melee-alt');
       }
     }
 
     if (
-      weapon === 'ASSAULT_CANNON' &&
-      m.ammo < RULES.cannonAmmo &&
-      checkMarineAction(state, m, 'RELOAD').ok
+      getWeaponDef(weapon)?.reloadAmmo != null &&
+      m.ammo < weaponStartingAmmo(weapon) &&
+      checkSalvagerAction(state, m, 'RELOAD').ok
     ) {
       visible.add('reload');
     }
     if (
       getFrontClosedDoor(state, m) &&
       fireMode !== 'ATTACK_DOOR' &&
-      checkMarineAction(state, m, 'ATTACK_DOOR').ok
+      checkSalvagerAction(state, m, 'ATTACK_DOOR').ok
     ) {
       visible.add('attack-door');
     }
-    if (m.hasCat && checkMarineAction(state, m, 'GIVE').ok) {
+    if (m.hasBlackBox && checkSalvagerAction(state, m, 'GIVE').ok) {
       visible.add('give');
     }
 
-    if (m.role === 'LIBRARIAN' && state.phase === 'MARINES') {
-      if (checkPsychicPower(state, RULES.psi.prescience) === null && state.cpSpent > 0) {
-        visible.add('psi-prescience');
+    if (m.role === 'CEM_OP' && state.phase === 'SALVAGERS') {
+      if (checkCemModule(state, RULES.cem.analyze) === null && state.cpSpent > 0) {
+        visible.add('cem-analyze');
       }
       if (
-        state.targetMode === 'PSI_BARRIER' ||
-        checkPsychicPower(state, RULES.psi.barrier) === null
+        state.targetMode === 'CEM_BARRIER' ||
+        checkCemModule(state, RULES.cem.barrier) === null
       ) {
-        visible.add('psi-barrier');
+        visible.add('cem-barrier');
       }
       if (
-        state.targetMode === 'PSI_STORM' ||
-        checkPsychicPower(state, RULES.psi.storm) === null
+        state.targetMode === 'CEM_SURGE' ||
+        checkCemModule(state, RULES.cem.surge) === null
       ) {
-        visible.add('psi-storm');
+        visible.add('cem-surge');
       }
       if (
-        state.targetMode === 'PSI_STORM_SECTION' ||
-        checkPsychicPower(state, RULES.psi.storm) === null
+        state.targetMode === 'CEM_SURGE_SECTION' ||
+        checkCemModule(state, RULES.cem.surge) === null
       ) {
-        visible.add('psi-storm-section');
+        visible.add('cem-surge-section');
       }
     }
 
-    if (checkMarineAction(state, m, 'SPEND_CP').ok) {
+    if (checkSalvagerAction(state, m, 'SPEND_CP').ok) {
       visible.add('spend-cp');
     }
   }
 
-  if (canUndo && state.phase === 'MARINES' && !state.placement) {
+  if (canUndo && state.phase === 'SALVAGERS' && !state.placement) {
     visible.add('undo');
   }
-  if (state.phase === 'MARINES' && !state.isAnimating && !state.placement) {
+  if (state.phase === 'SALVAGERS' && !state.isAnimating && !state.placement) {
     visible.add('end-turn');
   }
   if (inReaction) {
@@ -662,14 +671,24 @@ export function getVisibleControlIds(
 }
 
 export const ROLE_WEAPON_ACCENT: Readonly<Record<LoadoutId, string>> = {
-  SERGEANT_SWORD: 'text-amber-300',
-  HEAVY_FLAMER: 'text-orange-400',
-  ASSAULT_CANNON: 'text-sky-300',
-  STORM_BOLTER: 'text-slate-200',
-  CHAINFIST: 'text-cyan-300',
-  LIGHTNING_CLAWS: 'text-emerald-300',
-  THUNDER_HAMMER: 'text-indigo-300',
-  LIBRARIAN: 'text-purple-300',
+  FOREMAN_CUTTER: 'text-amber-300',
+  TORCH_PURGER: 'text-orange-400',
+  ROTARY_AUTOCANNON: 'text-sky-300',
+  HEAVY_RIVETER: 'text-slate-200',
+  BREACH_SAW: 'text-cyan-300',
+  DUAL_SHEARS: 'text-teal-300',
+  RAM_SHIELD: 'text-blue-300',
+  CEM_OPERATOR: 'text-cyan-200',
+  PULSE_CARBINE: 'text-teal-200',
+  ARC_PROJECTOR: 'text-sky-200',
+  CRYO_FLECHETTE: 'text-cyan-200',
+  COHERENT_BEAM: 'text-amber-200',
+  SONIC_CANNON: 'text-yellow-200',
+  HELIO_PLASMA: 'text-orange-300',
+  THERMAL_LANCE: 'text-amber-300',
+  SWARM_MISSILES: 'text-orange-300',
+  MAG_RAIL: 'text-sky-200',
+  GRAVITY_LANCE: 'text-indigo-200',
 };
 
 export interface RectLike {
@@ -688,10 +707,10 @@ export interface LocatorSegment {
 }
 
 /**
- * Calcule le segment écran reliant le bord le plus proche du bouton d'escouade (`chipRect`)
- * au centre exact de la case `(tileX, tileY)` du Terminator sur le `<canvas>` (`canvasRect`).
+ * Calcule le segment écran reliant le bord le plus proche du bouton d'équipe (`chipRect`)
+ * au centre exact de la case `(tileX, tileY)` du Ferrailleur sur le `<canvas>` (`canvasRect`).
  */
-export function computeTerminatorLocatorSegment(
+export function computeSalvagerLocatorSegment(
   chipRect: RectLike,
   canvasRect: RectLike,
   cols: number,

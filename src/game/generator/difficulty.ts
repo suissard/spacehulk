@@ -22,7 +22,7 @@ export const DIFFICULTY_BOUNDS = {
   MAX_BUDGET: 100,
   MAX_INITIAL_BLIPS: 5,
   MAX_ENTRY_POINTS: 6,
-  MAX_ACTIVE_STEALERS: 16,
+  MAX_ACTIVE_SPORED: 16,
   MAX_REINFORCE_PER_TURN: 2,
   MAX_KILL_TARGET: 18,
   MAX_SURVIVE_TURNS: 9,
@@ -136,17 +136,17 @@ export function computeDifficultyProfile(missionNumber: number): DifficultyProfi
   const initialBlipCount =
     difficultyBudget < 30 ? 2 : difficultyBudget < 55 ? 3 : difficultyBudget < 80 ? 4 : 5;
 
-  // Taille max d'un blip (2 aux premiers niveaux, 3 ensuite selon les règles Space Hulk)
+  // Taille max d'un écho (2 aux premiers niveaux, 3 ensuite selon les règles du secteur)
   const maxBlipSize = difficultyBudget < 28 ? 2 : 3;
 
-  // Renforts bornés (jamais plus de 2 blips/tour)
+  // Renforts bornés (jamais plus de 2 échos/tour)
   const reinforcePerTurn = difficultyBudget >= 85 ? 2 : 1;
   const reinforceRampTurn =
     difficultyBudget < 30 ? 4 : difficultyBudget < 55 ? 3 : difficultyBudget < 85 ? 2 : 1;
 
   // Plafond souple d'ennemis actifs pour empêcher l'impossibilité mathématique
-  const maxActiveStealers = Math.min(
-    DIFFICULTY_BOUNDS.MAX_ACTIVE_STEALERS,
+  const maxActiveSpored = Math.min(
+    DIFFICULTY_BOUNDS.MAX_ACTIVE_SPORED,
     Math.round(8 + ((difficultyBudget - 18) / 82) * 8),
   );
 
@@ -172,7 +172,7 @@ export function computeDifficultyProfile(missionNumber: number): DifficultyProfi
     reinforcePerTurn,
     reinforceRampTurn,
     maxBlipSize,
-    maxActiveStealers,
+    maxActiveSpored,
     minSpawnDistance,
     colsRange,
     rowsRange,

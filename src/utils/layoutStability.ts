@@ -1,4 +1,4 @@
-export const CURRENCY_GLYPH = '⚜';
+export const CURRENCY_GLYPH = '¤';
 
 /**
  * Formate un compteur numérique (ou un ratio `valeur/max`) de manière déterministe
@@ -14,7 +14,7 @@ export function formatTabularCounter(value: number, max?: number): string {
 }
 
 /**
- * Formate un solde ou un prix en Sceaux de Pureté avec espace insécable.
+ * Formate un solde ou un prix en Crédits de Salvage avec espace insécable.
  */
 export function formatCurrencyAmount(amount: number): string {
   const safe = Number.isFinite(amount) ? Math.max(0, Math.floor(amount)) : 0;

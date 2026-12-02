@@ -1,10 +1,10 @@
 import { RULES } from '../game/rules';
 
-/** Multiplicateur de vitesse d'animation du tour Genestealer. */
+/** Multiplicateur de vitesse d'animation de la phase Sporulée. */
 export type AiSpeed = 1 | 2 | 4;
 export const AI_SPEEDS: readonly AiSpeed[] = [1, 2, 4];
 
-/** Durées de sablier proposées (secondes). */
+/** Durées de chrono proposées (secondes). */
 export const TIMER_PRESETS: readonly number[] = [90, 180, 300, 600];
 
 /** Meilleur temps disponible par tour (secondes). */
@@ -18,10 +18,10 @@ export const CLEAN_MODE_VIEWPORT_MAX = 480;
 /** Seuil de taille de case (px) en dessous duquel le mode épuré s'active en mode `auto`. */
 export const CLEAN_MODE_TILE_MIN = 26;
 
-const AI_SPEED_KEY = 'spacehulk_ai_speed_v1';
-const TIMER_SECONDS_KEY = 'spacehulk_timer_seconds_v1';
-const TIMER_ENABLED_KEY = 'spacehulk_timer_enabled_v1';
-const CLEAN_MODE_KEY = 'spacehulk_clean_mode_v1';
+const AI_SPEED_KEY = 'terranullius_ai_speed_v1';
+const TIMER_SECONDS_KEY = 'terranullius_timer_seconds_v1';
+const TIMER_ENABLED_KEY = 'terranullius_timer_enabled_v1';
+const CLEAN_MODE_KEY = 'terranullius_clean_mode_v1';
 
 function read(key: string): string | null {
   try {

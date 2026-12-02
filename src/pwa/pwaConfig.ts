@@ -1,5 +1,5 @@
-/** Préfixe des caches Workbox appartenant à l'application Space Hulk. */
-export const APP_CACHE_PREFIX = 'spacehulk';
+/** Préfixe des caches Workbox appartenant à l'application Terra Nullius. */
+export const APP_CACHE_PREFIX = 'terranullius';
 
 function escapeRegExp(literal: string): string {
   return literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -18,7 +18,7 @@ function extractPathname(rawUrl: string): string {
 }
 
 /**
- * Construit la `navigateFallbackDenylist` Workbox à partir de `base` (ex. `/spacehulk/`)
+ * Construit la `navigateFallbackDenylist` Workbox à partir de `base` (ex. `/terra-nullius/`)
  * et de l'URL PocketBase optionnelle (`VITE_PB_URL`) afin qu'aucune route API ou admin
  * ne soit interceptée par `index.html`, y compris sous préfixe partagé.
  */

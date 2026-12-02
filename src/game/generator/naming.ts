@@ -5,39 +5,39 @@ export const SECTOR_PREFIXES = [
   'Pont',
   'Coursive',
   'Réacteur',
-  'Reliquaire',
+  'Module',
   'Soute',
   'Baie',
   'Conduit',
   'Secteur',
-  'Bastion',
-  'Nef',
+  'Quai',
+  'Dôme',
   'Sas',
-  'Forge',
+  'Fonderie',
 ] as const;
 
 export const SECTOR_SUFFIXES = [
-  'Omega',
-  'Sanguinius',
-  'Cramoisi',
-  'Sin of Damnation',
+  'Kestrel-7',
+  'Ferraille-4',
+  'Rouille-9',
+  'Dérive-Zéro',
   'Obsidienne',
-  'Calixis',
-  'Ténébreux',
-  'Nocturne',
-  'Auspex',
+  'Orbitale',
+  'Soudure',
+  'Carbone',
+  'Lidar-12',
   'Ferrovia',
-  'Mortis',
+  'Basse-Pression',
   'Vesper',
-  'Hyperion',
-  'Khorne-Bane',
+  'Hélios-B',
+  'Cargo-91',
   'Terminus',
-  'Valkyrie',
+  'Titan-III',
 ] as const;
 
 export function chooseWinType(missionNumber: number, rng: SeededRng): WinType {
-  const types: readonly WinType[] = ['PURGE_ROOM', 'KILL_COUNT', 'CAT_RETRIEVAL', 'SURVIVE_TURNS'];
-  // Garantit que les 4 types apparaissent dès les 4 premières missions tout en restant piloté par la seed
+  const types: readonly WinType[] = ['PURGE_ROOM', 'KILL_COUNT', 'BOX_RETRIEVAL', 'SURVIVE_TURNS'];
+  // Garantit que les 4 types apparaissent dès les 4 premiers contrats tout en restant piloté par la seed
   if (missionNumber <= 4) {
     return types[(missionNumber - 1) % types.length];
   }
@@ -60,27 +60,27 @@ export function makeMissionTitle(
   if (winType === 'PURGE_ROOM') {
     return {
       title,
-      shortObj: 'Purger la Salle (Flamme)',
-      desc: `Secteur #${missionNumber} (${title}) : escortez Frère Zael (Lance-Flammes Lourd) jusqu'à la Salle de Contrôle verrouillée et embrasez-la pour purifier le nid Xenos.`,
+      shortObj: 'Purger la Baie (Chalumeau)',
+      desc: `Secteur #${missionNumber} (${title}) : escortez Zora (Chalumeau Purgeur) jusqu'à la Baie des Réacteurs verrouillée et incinérez la souche fongique.`,
     };
   }
-  if (winType === 'CAT_RETRIEVAL') {
+  if (winType === 'BOX_RETRIEVAL') {
     return {
       title,
-      shortObj: 'Extraire le C.A.T.',
-      desc: `Secteur #${missionNumber} (${title}) : localisez et récupérez l'artefact robotique C.A.T. (icône cyan), puis ramenez-le dans votre sas de déploiement.`,
+      shortObj: 'Extraire la Boîte Noire',
+      desc: `Secteur #${missionNumber} (${title}) : localisez et récupérez la Boîte Noire B-09 (icône cyan), puis ramenez-la dans votre sas d'extraction.`,
     };
   }
   if (winType === 'SURVIVE_TURNS') {
     return {
       title,
       shortObj: 'Tenir le secteur',
-      desc: `Secteur #${missionNumber} (${title}) : verrouillez les coursives en État d'Alerte et tenez la position face aux vagues Genestealers jusqu'à la téléportation d'extraction.`,
+      desc: `Secteur #${missionNumber} (${title}) : verrouillez les coursives en État d'Alerte et tenez la position face aux vagues de Sporulés jusqu'au largage du treuil d'extraction.`,
     };
   }
   return {
     title,
-    shortObj: 'Purge Xenos',
-    desc: `Secteur #${missionNumber} (${title}) : sécurisez les carrefours du Space Hulk et éliminez le quota de Genestealers par tirs croisés.`,
+    shortObj: 'Nettoyage Fongique',
+    desc: `Secteur #${missionNumber} (${title}) : sécurisez les carrefours de l'épave et abattez le quota de Sporulés par tirs croisés.`,
   };
 }

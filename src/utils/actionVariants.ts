@@ -38,13 +38,13 @@ export type GameSemanticAction =
   | 'end-turn'
   | 'reaction-toggle'
   | 'pwa-update'
-  // Capacités spéciales / psy / lance-flammes (violet)
-  | 'fire-flamer'
-  | 'shoot-flamer'
-  | 'psi-prescience'
-  | 'psi-barrier'
-  | 'psi-storm'
-  | 'psi-storm-section'
+  // Capacités spéciales / CEM / chalumeau purgeur (cyan/ambre)
+  | 'fire-torch'
+  | 'shoot-torch'
+  | 'cem-analyze'
+  | 'cem-barrier'
+  | 'cem-surge'
+  | 'cem-surge-section'
   | 'skip-ai'
   | 'random-squad'
   // Validation / lancement / achat (vert)
@@ -107,13 +107,13 @@ export const ACTION_VARIANT_MAP: Readonly<Record<GameSemanticAction, ActionVaria
   'reaction-toggle': 'defense',
   'pwa-update': 'defense',
 
-  // Capacités spéciales / psy / lance-flammes (violet)
-  'fire-flamer': 'special',
-  'shoot-flamer': 'special',
-  'psi-prescience': 'special',
-  'psi-barrier': 'special',
-  'psi-storm': 'special',
-  'psi-storm-section': 'special',
+  // Capacités spéciales / CEM / chalumeau purgeur (cyan/ambre)
+  'fire-torch': 'special',
+  'shoot-torch': 'special',
+  'cem-analyze': 'special',
+  'cem-barrier': 'special',
+  'cem-surge': 'special',
+  'cem-surge-section': 'special',
   'skip-ai': 'special',
   'random-squad': 'special',
 
@@ -150,15 +150,15 @@ export function getActionVariant(action: GameSemanticAction): ActionVariant {
   return ACTION_VARIANT_MAP[action];
 }
 
-export function getFireActionKey(fireMode: FireMode, cancelFlamer = false): GameSemanticAction {
-  if (cancelFlamer) return 'cancel';
+export function getFireActionKey(fireMode: FireMode, cancelTorch = false): GameSemanticAction {
+  if (cancelTorch) return 'cancel';
   switch (fireMode) {
     case 'UNJAM':
       return 'fire-unjam';
     case 'MELEE':
       return 'fire-melee';
-    case 'FLAMER':
-      return 'fire-flamer';
+    case 'TORCH':
+      return 'fire-torch';
     case 'ATTACK_DOOR':
       return 'fire-attack-door';
     case 'SHOOT':
@@ -190,7 +190,7 @@ export const SEMANTIC_COLOR_TOKENS: readonly SemanticColorSpec[] = [
   {
     variant: 'deplacement',
     label: 'Bleu — Déplacement',
-    usage: 'Pivots 90°, échelle, ouvrir/fermer porte, transférer C.A.T., équiper cosmétique',
+    usage: 'Pivots 90°, échelle, ouvrir/fermer porte, transférer Boîte Noire, équiper cosmétique',
     borderHex: '#60a5fa',
     rest: { bg: '#1e40af', text: '#ffffff' },
     hover: { bg: '#1d4ed8', text: '#ffffff' },
@@ -208,7 +208,7 @@ export const SEMANTIC_COLOR_TOKENS: readonly SemanticColorSpec[] = [
   {
     variant: 'special',
     label: 'Violet — Spécial',
-    usage: 'Lance-Flammes Lourd, pouvoirs Psi, accélérer tour Xenos, escouade aléatoire',
+    usage: 'Chalumeau Purgeur, modules CEM, accélérer phase Sporulée, équipe aléatoire',
     borderHex: '#a78bfa',
     rest: { bg: '#6d28d9', text: '#ffffff' },
     hover: { bg: '#7c3aed', text: '#ffffff' },

@@ -4,9 +4,9 @@ import type {
   Door,
   GameState,
   LadderLink,
-  Marine,
   MissionDef,
   Point,
+  Salvager,
   TileType,
   UnitRef,
 } from './types';
@@ -29,21 +29,21 @@ export function inBounds(state: Pick<GameState, 'cols' | 'rows'>, x: number, y: 
 }
 
 export function getUnitAt(
-  state: Pick<GameState, 'marines' | 'stealers' | 'blips'>,
+  state: Pick<GameState, 'salvagers' | 'spored' | 'blips'>,
   x: number,
   y: number,
 ): UnitRef | null {
-  const m = state.marines.find((u) => u.alive && u.x === x && u.y === y);
-  if (m) return { type: 'MARINE', unit: m };
-  const s = state.stealers.find((u) => u.alive && u.x === x && u.y === y);
-  if (s) return { type: 'STEALER', unit: s };
+  const m = state.salvagers.find((u) => u.alive && u.x === x && u.y === y);
+  if (m) return { type: 'SALVAGER', unit: m };
+  const s = state.spored.find((u) => u.alive && u.x === x && u.y === y);
+  if (s) return { type: 'SPORED', unit: s };
   const b = state.blips.find((u) => u.alive && u.x === x && u.y === y);
   if (b) return { type: 'BLIP', unit: b };
   return null;
 }
 
 export function isOccupied(
-  state: Pick<GameState, 'marines' | 'stealers' | 'blips'>,
+  state: Pick<GameState, 'salvagers' | 'spored' | 'blips'>,
   x: number,
   y: number,
 ): boolean {
@@ -111,15 +111,12 @@ export function chebyshev(x1: number, y1: number, x2: number, y2: number): numbe
   return Math.max(Math.abs(x1 - x2), Math.abs(y1 - y2));
 }
 
-/** Longueur maximale d'une section de couloir droit (au-delà, le couloir est découpé). */
+/** Longueur maximale d'une section de couloir droit (au-delà, la coursive est découpée). */
 export const MAX_CORRIDOR_SECTION = 6;
 
 /**
- * Découpe la carte en Sections (salles, couloirs, intersections, coudes), comme les tuiles
- * d'un plateau assemblé. Une porte sépare toujours deux sections.
- *  - Salle : composante connexe de cases appartenant à un bloc 2×2 de sol ;
- *  - Intersection et coude : case de couloir isolée dans sa propre section ;
- *  - Couloir : alignement de cases droites (découpé au-delà de `MAX_CORRIDOR_SECTION`).
+ * Découpe la carte en Sections (baies, coursives, carrefours, coudes), comme les modules
+ * d'une épave. Un sas sépare toujours deux sections.
  */
 export function computeSections(
   grid: TileType[][],
@@ -172,14 +169,14 @@ export function computeSections(
     return { id, tiles };
   };
 
-  // 1. Salles
+  // 1. Baies
   for (let y = 0; y < rows; y++) {
     for (let x = 0; x < cols; x++) {
       if (room[y][x] && section[y][x] === -1) flood(x, y, (nx, ny) => room[ny][nx]);
     }
   }
 
-  // 2. Couloirs : intersections et coudes isolés, alignements droits regroupés
+  // 2. Coursives : carrefours et coudes isolés, alignements droits regroupés
   const shape = (x: number, y: number): 'JUNCTION' | 'CORNER' | 'H' | 'V' => {
     const n = floor(x, y - 1);
     const sDir = floor(x, y + 1);
@@ -274,15 +271,15 @@ export function isDoorClosedBetween(
 export interface ActionableDoor {
   key: string;
   door: Door;
-  /** Libellé directionnel lisible (ex. « Porte au nord », « Porte à l'est »). */
+  /** Libellé directionnel lisible (ex. « Sas au nord », « Sas à l'est »). */
   label: string;
-  /** Action qui sera appliquée à cette porte. */
+  /** Action qui sera appliquée à ce sas. */
   actionLabel: 'Ouvrir' | 'Fermer';
-  /** Centre géométrique de l'arête de la porte en unités de case. */
+  /** Centre géométrique de l'arête du sas en unités de case. */
   edgeCenter: { x: number; y: number };
 }
 
-/** Calcule le centre géométrique d'une porte (en unités de case, là où elle est dessinée). */
+/** Calcule le centre géométrique d'un sas (en unités de case, là où il est dessiné). */
 export function getDoorEdgeCenter(door: Pick<Door, 'x1' | 'y1' | 'x2' | 'y2'>): {
   x: number;
   y: number;
@@ -293,69 +290,69 @@ export function getDoorEdgeCenter(door: Pick<Door, 'x1' | 'y1' | 'x2' | 'y2'>): 
   };
 }
 
-/** Retourne un libellé directionnel français pour une porte par rapport au centre du Marine. */
+/** Retourne un libellé directionnel français pour un sas par rapport au centre du Ferrailleur. */
 export function formatDoorDirectionLabel(
-  marine: Pick<Marine, 'x' | 'y'>,
+  salvager: Pick<Salvager, 'x' | 'y'>,
   door: Pick<Door, 'x1' | 'y1' | 'x2' | 'y2'>,
 ): string {
   const center = getDoorEdgeCenter(door);
-  const dx = center.x - (marine.x + 0.5);
-  const dy = center.y - (marine.y + 0.5);
+  const dx = center.x - (salvager.x + 0.5);
+  const dy = center.y - (salvager.y + 0.5);
   const angle = Math.atan2(dy, dx); // 0 = Est, -PI/2 = Nord, PI/2 = Sud, ±PI = Ouest
   const octant = Math.round(angle / (Math.PI / 4));
   const normalized = ((octant % 8) + 8) % 8;
   switch (normalized) {
     case 0:
-      return "Porte à l'est";
+      return "Sas à l'est";
     case 1:
-      return 'Porte au sud-est';
+      return 'Sas au sud-est';
     case 2:
-      return 'Porte au sud';
+      return 'Sas au sud';
     case 3:
-      return 'Porte au sud-ouest';
+      return 'Sas au sud-ouest';
     case 4:
-      return "Porte à l'ouest";
+      return "Sas à l'ouest";
     case 5:
-      return 'Porte au nord-ouest';
+      return 'Sas au nord-ouest';
     case 6:
-      return 'Porte au nord';
+      return 'Sas au nord';
     case 7:
-      return 'Porte au nord-est';
+      return 'Sas au nord-est';
     default:
-      return 'Porte blindée';
+      return 'Sas étanche';
   }
 }
 
 /**
- * Retourne les 5 arêtes de l'arc frontal d'un Terminator (mêmes arêtes que `getFrontDoorForMarine`).
+ * Retourne les 5 arêtes de l'arc frontal d'un Ferrailleur.
  */
-function getFrontDoorEdgesForMarine(
-  m: Pick<Marine, 'x' | 'y' | 'dir'>,
+function getFrontDoorEdgesForSalvager(
+  s: Pick<Salvager, 'x' | 'y' | 'dir'>,
 ): [number, number, number, number][] {
-  const fdx = DIR_DX[m.dir];
-  const fdy = DIR_DY[m.dir];
-  const ldx = DIR_DX[(m.dir + 3) % 4];
-  const ldy = DIR_DY[(m.dir + 3) % 4];
-  const rdx = DIR_DX[(m.dir + 1) % 4];
-  const rdy = DIR_DY[(m.dir + 1) % 4];
-  const frontX = m.x + fdx;
-  const frontY = m.y + fdy;
+  const fdx = DIR_DX[s.dir];
+  const fdy = DIR_DY[s.dir];
+  const ldx = DIR_DX[(s.dir + 3) % 4];
+  const ldy = DIR_DY[(s.dir + 3) % 4];
+  const rdx = DIR_DX[(s.dir + 1) % 4];
+  const rdy = DIR_DY[(s.dir + 1) % 4];
+  const frontX = s.x + fdx;
+  const frontY = s.y + fdy;
 
   return [
-    [m.x, m.y, frontX, frontY],
+    [s.x, s.y, frontX, frontY],
     [frontX, frontY, frontX + ldx, frontY + ldy],
     [frontX, frontY, frontX + rdx, frontY + rdy],
-    [m.x + ldx, m.y + ldy, frontX + ldx, frontY + ldy],
-    [m.x + rdx, m.y + rdy, frontX + rdx, frontY + rdy],
+    [s.x + ldx, s.y + ldy, frontX + ldx, frontY + ldy],
+    [s.x + rdx, s.y + rdy, frontX + rdx, frontY + rdy],
   ];
 }
 
-export function getFrontDoorForMarine(
+export function getFrontDoorForSalvager(
   state: Pick<GameState, 'doors'>,
-  m: Marine | null,
+  s: Salvager | null,
 ): { key: string; door: Door } | null {
-  if (!m || !m.alive) return null;
-  for (const [x1, y1, x2, y2] of getFrontDoorEdgesForMarine(m)) {
+  if (!s || !s.alive) return null;
+  for (const [x1, y1, x2, y2] of getFrontDoorEdgesForSalvager(s)) {
     const key = getEdgeKey(x1, y1, x2, y2);
     const door = state.doors[key];
     if (door) return { key, door };
@@ -364,21 +361,21 @@ export function getFrontDoorForMarine(
 }
 
 /**
- * Renvoie la liste exhaustive des portes effectivement actionnables par `marine`
- * (position, orientation, PA/PC suffisants, porte non détruite et non bloquée par les flammes),
+ * Renvoie la liste exhaustive des sas effectivement actionnables par `salvager`
+ * (position, orientation, PA/PC suffisants, sas non cisaillé et non bloqué par les flammes),
  * enrichie de leurs libellés directionnels lisibles.
  */
-export function getActionableDoorsForMarine(
+export function getActionableDoorsForSalvager(
   state: Pick<GameState, 'doors' | 'fireTiles' | 'cp'> & Partial<Pick<GameState, 'reaction'>>,
-  marine: Marine | null,
+  salvager: Salvager | null,
 ): ActionableDoor[] {
-  if (!marine || !marine.alive) return [];
-  if (getSpendableAp(state, marine) < RULES.marineCosts.door) return [];
+  if (!salvager || !salvager.alive) return [];
+  if (getSpendableAp(state, salvager) < RULES.salvagerCosts.door) return [];
 
   const seen = new Set<string>();
   const result: ActionableDoor[] = [];
 
-  for (const [x1, y1, x2, y2] of getFrontDoorEdgesForMarine(marine)) {
+  for (const [x1, y1, x2, y2] of getFrontDoorEdgesForSalvager(salvager)) {
     const key = getEdgeKey(x1, y1, x2, y2);
     if (seen.has(key)) continue;
     seen.add(key);
@@ -390,7 +387,7 @@ export function getActionableDoorsForMarine(
     result.push({
       key,
       door,
-      label: formatDoorDirectionLabel(marine, door),
+      label: formatDoorDirectionLabel(salvager, door),
       actionLabel: door.open ? 'Fermer' : 'Ouvrir',
       edgeCenter: getDoorEdgeCenter(door),
     });
@@ -400,22 +397,22 @@ export function getActionableDoorsForMarine(
 }
 
 /**
- * Retourne les portes actionnables qui bordent directement la case `(x, y)`.
+ * Retourne les sas actionnables qui bordent directement la case `(x, y)`.
  */
 export function getActionableDoorsTouchingTile(
   state: Pick<GameState, 'doors' | 'fireTiles' | 'cp'> & Partial<Pick<GameState, 'reaction'>>,
-  marine: Marine | null,
+  salvager: Salvager | null,
   x: number,
   y: number,
 ): ActionableDoor[] {
-  return getActionableDoorsForMarine(state, marine).filter(
+  return getActionableDoorsForSalvager(state, salvager).filter(
     ({ door }) => (door.x1 === x && door.y1 === y) || (door.x2 === x && door.y2 === y),
   );
 }
 
 /**
- * Hit-test précis sur l'arête dessinée des portes actionnables (coordonnées flottantes en unités de case).
- * Renvoie les portes dont le centre d'arête est à distance <= `hitRadiusTiles`, triées par proximité.
+ * Hit-test précis sur l'arête dessinée des sas actionnables (coordonnées flottantes en unités de case).
+ * Renvoie les sas dont le centre d'arête est à distance <= `hitRadiusTiles`, triés par proximité.
  */
 export function findHitActionableDoors(
   tileFloatX: number,
@@ -435,14 +432,14 @@ export function findHitActionableDoors(
 }
 
 /**
- * PA utilisables par `marine` pour sa prochaine action : ses propres PA pendant le tour
- * Marine, les Points de Commandement pendant une fenêtre de réaction du tour Genestealer.
+ * PA utilisables par `salvager` pour sa prochaine action : ses propres PA pendant le tour
+ * de l'équipe, les Points de Commandement pendant une fenêtre de réaction de la phase Sporulée.
  */
 export function getSpendableAp(
   state: Pick<GameState, 'cp'> & Partial<Pick<GameState, 'reaction'>>,
-  marine: Pick<Marine, 'ap'>,
+  salvager: Pick<Salvager, 'ap'>,
 ): number {
-  return state.reaction ? state.cp : marine.ap;
+  return state.reaction ? state.cp : salvager.ap;
 }
 
 /** Les 8 voisins atteignables d'une case (pas diagonal possible si un côté est libre) et l'échelle. */
@@ -457,10 +454,12 @@ export const NEIGHBOR_OFFSETS: readonly [number, number][] = [
   [-1, -1],
 ];
 
-export function getSelectedMarine(state: Pick<GameState, 'marines' | 'selectedMarineId'>): Marine | null {
-  const m = state.marines.find((u) => u.id === state.selectedMarineId && u.alive);
+export function getSelectedSalvager(
+  state: Pick<GameState, 'salvagers' | 'selectedSalvagerId'>,
+): Salvager | null {
+  const m = state.salvagers.find((u) => u.id === state.selectedSalvagerId && u.alive);
   if (m) return m;
-  return state.marines.find((u) => u.alive) ?? null;
+  return state.salvagers.find((u) => u.alive) ?? null;
 }
 
 export function getDirBetween(x1: number, y1: number, x2: number, y2: number): Direction {
@@ -492,7 +491,7 @@ export function buildBoardFromMission(mission: MissionDef): {
   cols: number;
   doors: Record<string, Door>;
   entryPoints: Point[];
-  catPos: Point | null;
+  blackBoxPos: Point | null;
   sections: number[][];
   ladders: LadderLink[];
 } {
@@ -522,7 +521,7 @@ export function buildBoardFromMission(mission: MissionDef): {
     cols,
     doors,
     entryPoints,
-    catPos: mission.catPos ? { ...mission.catPos } : null,
+    blackBoxPos: mission.blackBoxPos ? { ...mission.blackBoxPos } : null,
     sections: computeSections(grid, doors),
     ladders,
   };

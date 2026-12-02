@@ -1,8 +1,9 @@
-import { getSelectedMarine, sameSection } from './board';
+import { getSelectedSalvager, sameSection } from './board';
+import { getRangedWeapon, weaponRange } from './weapons';
 import {
   computeAllEnemyThreats,
-  getMarineMoveOptions,
   getOverwatchTiles,
+  getSalvagerMoveOptions,
   getSquadVisibleTileKeys,
   hasLineOfSight,
 } from './pathfinding';
@@ -13,7 +14,7 @@ import type { AllEnemyThreats, GameState, MoveOption, Point } from './types';
  * Mémoïsation à une entrée, indexée par les références des sous-objets dont dépend le calcul.
  * L'état étant immuable, des références identiques garantissent un résultat identique ;
  * la boucle de rendu (60 FPS) ne recalcule donc qu'après un vrai changement de plateau,
- * pas à chaque frame ni à chaque tic du sablier.
+ * pas à chaque frame ni à chaque tic du chrono.
  */
 export function memoByRefs<R>(
   deps: (s: GameState) => readonly unknown[],
@@ -38,47 +39,47 @@ const boardDeps = (s: GameState): readonly unknown[] => [
   s.doors,
   s.fireTiles,
   s.barrierTiles,
-  s.marines,
-  s.stealers,
+  s.salvagers,
+  s.spored,
   s.blips,
 ];
 
-/** Cases visibles par l'escouade (brouillard tactique). */
+/** Cases visibles par l'équipe (brouillard tactique). */
 export const selectSquadVisibleTiles = memoByRefs(boardDeps, (s) =>
-  getSquadVisibleTileKeys(s, RULES.bolterRange),
+  getSquadVisibleTileKeys(s, RULES.riveterRange),
 );
 
-/** Portées de menace de tous les Xenos. */
+/** Portées de menace de tous les Sporulés et Échos. */
 export const selectEnemyThreats = memoByRefs<AllEnemyThreats>(boardDeps, (s) =>
   computeAllEnemyThreats(s),
 );
 
-/** Cases couvertes par chaque Terminator en État d'Alerte (non enrayé), par id. */
+/** Cases couvertes par chaque Ferrailleur en État d'Alerte (non enrayé), par id. */
 export const selectOverwatchTiles = memoByRefs<ReadonlyMap<string, Point[]>>(boardDeps, (s) => {
   const out = new Map<string, Point[]>();
-  for (const m of s.marines) {
+  for (const m of s.salvagers) {
     if (m.alive && m.overwatch && !m.jammed) out.set(m.id, getOverwatchTiles(s, m));
   }
   return out;
 });
 
-/** Options de déplacement du Terminator sélectionné. */
+/** Options de déplacement du Ferrailleur sélectionné. */
 export const selectSelectedMoveOptions = memoByRefs<MoveOption[]>(
-  (s) => [...boardDeps(s), s.selectedMarineId, s.cp, s.reaction],
-  (s) => getMarineMoveOptions(s, getSelectedMarine(s)),
+  (s) => [...boardDeps(s), s.selectedSalvagerId, s.cp, s.reaction],
+  (s) => getSalvagerMoveOptions(s, getSelectedSalvager(s)),
 );
 
-/** Cases ciblables au Lance-Flammes par le Terminator sélectionné (clés `"x,y"`). */
-export const selectFlamerTargetTiles = memoByRefs<ReadonlySet<string>>(
-  (s) => [...boardDeps(s), s.selectedMarineId],
+/** Cases ciblables au Chalumeau Purgeur par le Ferrailleur sélectionné (clés `"x,y"`). */
+export const selectTorchTargetTiles = memoByRefs<ReadonlySet<string>>(
+  (s) => [...boardDeps(s), s.selectedSalvagerId],
   (s) => {
     const out = new Set<string>();
-    const m = getSelectedMarine(s);
+    const m = getSelectedSalvager(s);
     if (!m) return out;
     for (let y = 0; y < s.rows; y++) {
       for (let x = 0; x < s.cols; x++) {
         if (
-          hasLineOfSight(s, m.x, m.y, m.dir, x, y, RULES.flamerRange) &&
+          hasLineOfSight(s, m.x, m.y, m.dir, x, y, weaponRange(getRangedWeapon(m))) &&
           !sameSection(s, m.x, m.y, x, y)
         ) {
           out.add(`${x},${y}`);

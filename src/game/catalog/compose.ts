@@ -15,7 +15,7 @@ import { getUnitPreset, LOADOUT_TO_UNIT_ID } from './units';
  * Vérifie qu'une pièce d'équipement est compatible avec un corps et un slot précis :
  * 1. Le corps autorise cet emplacement (`allowedSlots`).
  * 2. L'équipement est conçu pour cet emplacement (`compatibleSlots`).
- * 3. La faction correspond (`imperium` vs `xenos`).
+ * 3. La faction correspond (`salvage` vs `fungal`).
  * 4. Tous les `requiredBodyTags` de l'arme sont portés par `body.compatibilityTags`.
  */
 export function checkEquipmentCompatibility(
@@ -120,7 +120,7 @@ export function composeUnitSpec(spec: UnitSpec): ResolvedUnitComposition {
 }
 
 export function resolveLoadoutToUnitSpec(loadoutId: LoadoutId): UnitSpec {
-  const presetId = LOADOUT_TO_UNIT_ID[loadoutId] ?? LOADOUT_TO_UNIT_ID.STORM_BOLTER;
+  const presetId = LOADOUT_TO_UNIT_ID[loadoutId] ?? LOADOUT_TO_UNIT_ID.HEAVY_RIVETER;
   const preset = getUnitPreset(presetId)!;
   return {
     bodyId: preset.bodyId,

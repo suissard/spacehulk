@@ -100,7 +100,7 @@ export interface FlyCoinsOptions {
 }
 
 /**
- * Fait voler des pièces de `from` vers `to` (par défaut : le compteur de Sceaux).
+ * Fait voler des pièces de `from` vers `to` (par défaut : le compteur de Crédits).
  * Renvoie une promesse résolue à l'arrivée de la dernière pièce.
  */
 export function flyCoins(from: Anchor, to: Anchor = undefined, opts: FlyCoinsOptions = {}): Promise<void> {
@@ -108,7 +108,7 @@ export function flyCoins(from: Anchor, to: Anchor = undefined, opts: FlyCoinsOpt
     to === undefined && typeof document !== 'undefined'
       ? document.querySelector(CURRENCY_TARGET_SELECTOR)
       : to;
-  const { count = 7, glyph = '⚜', duration = 620, landClass = 'sh-juice-land' } = opts;
+  const { count = 7, glyph = '¤', duration = 620, landClass = 'sh-juice-land' } = opts;
   const landEl = typeof Element !== 'undefined' && target instanceof Element ? target : null;
 
   const a = rectOf(from);
@@ -169,7 +169,7 @@ export function flyCoins(from: Anchor, to: Anchor = undefined, opts: FlyCoinsOpt
 export interface BurstOptions {
   count?: number;
   colors?: readonly string[];
-  /** Glyphes au lieu de points (ex. ['⚜', '✦']). */
+  /** Glyphes au lieu de points (ex. ['¤', '✦']). */
   glyphs?: readonly string[];
   /** Rayon maximal en px. */
   spread?: number;
@@ -292,6 +292,6 @@ export function celebratePurchase(card: Element | null | undefined): void {
   // Les pièces partent du solde et « paient » la carte, puis la carte jaillit d'étincelles.
   void flyCoins(source, card ?? null, { count: 6, duration: 520, landClass: '' }).then(() => {
     flash(card);
-    sparkBurst(card, { count: 16, glyphs: ['✦', '⚜', '✧'], spread: 110 });
+    sparkBurst(card, { count: 16, glyphs: ['✦', '¤', '✧'], spread: 110 });
   });
 }

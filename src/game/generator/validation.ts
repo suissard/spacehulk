@@ -92,34 +92,34 @@ export function validateGeneratedMission(
     doorMap[key] = { x1, y1, x2, y2, open: false };
   }
 
-  // 2. Marines et zone de déploiement sûre
-  if (mission.marines.length !== 5) {
-    violations.push(`escouade invalide (${mission.marines.length} marines au lieu de 5)`);
+  // 2. Ferrailleurs et zone de déploiement sûre
+  if (mission.salvagers.length !== 5) {
+    violations.push(`équipe invalide (${mission.salvagers.length} ferrailleurs au lieu de 5)`);
   }
-  const marineKeySet = new Set<string>();
-  for (const m of mission.marines) {
+  const salvagerKeySet = new Set<string>();
+  for (const m of mission.salvagers) {
     const key = `${m.x},${m.y}`;
-    if (marineKeySet.has(key)) {
-      violations.push(`superposition de Marines en (${m.x},${m.y})`);
+    if (salvagerKeySet.has(key)) {
+      violations.push(`superposition de Ferrailleurs en (${m.x},${m.y})`);
     }
-    marineKeySet.add(key);
+    salvagerKeySet.add(key);
     if (m.y < 0 || m.y >= rows || m.x < 0 || m.x >= cols || grid[m.y][m.x] !== 4) {
-      violations.push(`Marine hors zone de déploiement en (${m.x},${m.y})`);
+      violations.push(`Ferrailleur hors zone de déploiement en (${m.x},${m.y})`);
       continue;
     }
-    // Vérifier qu'aucune porte ne donne sur un couloir ouvert dans le dos d'un Marine
+    // Vérifier qu'aucun sas ne donne sur une coursive ouverte dans le dos d'un Ferrailleur
     const bx = m.x - DIR_DX[m.dir];
     const by = m.y - DIR_DY[m.dir];
     if (bx >= 0 && bx < cols && by >= 0 && by < rows) {
       const backTile = grid[by][bx];
       if (backTile !== 0 && backTile !== 4) {
-        violations.push(`accès ouvert ou porte dans le dos du Marine en (${m.x},${m.y})`);
+        violations.push(`accès ouvert ou sas dans le dos du Ferrailleur en (${m.x},${m.y})`);
       }
     }
   }
 
-  // Vérifier que toute sortie de la zone de déploiement (4 -> non-4) est protégée par une porte
-  // et qu'aucune entrée Genestealer (5) n'est adjacente à la zone de déploiement.
+  // Vérifier que toute sortie de la zone de déploiement (4 -> non-4) est protégée par un sas
+  // et qu'aucune brèche Sporulée (5) n'est adjacente à la zone de déploiement.
   for (const dt of deployTiles) {
     for (let d = 0; d < 4; d++) {
       const nx = dt.x + DIR_DX[d];
@@ -127,44 +127,44 @@ export function validateGeneratedMission(
       if (nx < 0 || nx >= cols || ny < 0 || ny >= rows) continue;
       const nt = grid[ny][nx];
       if (nt === 5) {
-        violations.push(`entrée Genestealer adjacente au déploiement en (${nx},${ny})`);
+        violations.push(`brèche Sporulée adjacente au déploiement en (${nx},${ny})`);
       }
       if (nt !== 0 && nt !== 4 && !doorSet.has(getEdgeKey(dt.x, dt.y, nx, ny))) {
-        violations.push(`sortie de déploiement sans porte blindée (${dt.x},${dt.y})-(${nx},${ny})`);
+        violations.push(`sortie de déploiement sans sas blindé (${dt.x},${dt.y})-(${nx},${ny})`);
       }
     }
   }
 
-  // 3. Connectivité BFS complète depuis les Marines
-  const marineSources = mission.marines.map((m) => ({ x: m.x, y: m.y }));
-  const bfs = computeBfsDistances(grid, marineSources);
+  // 3. Connectivité BFS complète depuis les Ferrailleurs
+  const salvagerSources = mission.salvagers.map((m) => ({ x: m.x, y: m.y }));
+  const bfs = computeBfsDistances(grid, salvagerSources);
   if (bfs.size !== walkableTiles) {
     violations.push(
       `zones inaccessibles détectées (${bfs.size}/${walkableTiles} cases atteignables)`,
     );
   }
 
-  // 4. Distance BFS minimale des entrées Genestealers (tuile 5) et Blips initiaux
+  // 4. Distance BFS minimale des brèches Sporulées (tuile 5) et Échos initiaux
   if (entryPoints.length < 2) {
-    violations.push(`trop peu d'entrées Xenos (${entryPoints.length})`);
+    violations.push(`trop peu de brèches Sporulées (${entryPoints.length})`);
   }
   let minEntryBfsDist = Infinity;
   for (const ep of entryPoints) {
     const d = bfs.get(`${ep.x},${ep.y}`);
     if (d === undefined) {
-      violations.push(`entrée Xenos (${ep.x},${ep.y}) inaccessible`);
+      violations.push(`brèche Sporulée (${ep.x},${ep.y}) inaccessible`);
     } else {
       minEntryBfsDist = Math.min(minEntryBfsDist, d);
       if (d < profile.minSpawnDistance) {
         violations.push(
-          `entrée Xenos (${ep.x},${ep.y}) trop proche (BFS=${d} < min=${profile.minSpawnDistance})`,
+          `brèche Sporulée (${ep.x},${ep.y}) trop proche (BFS=${d} < min=${profile.minSpawnDistance})`,
         );
       }
     }
   }
 
   if (mission.initialBlips.length < 1) {
-    violations.push('aucun Blip initial');
+    violations.push('aucun Écho initial');
   }
   let minBlipBfsDist = Infinity;
   const losState = {
@@ -173,47 +173,47 @@ export function validateGeneratedMission(
     grid,
     fireTiles: {},
     doors: doorMap,
-    marines: mission.marines.map((m, idx) => ({
+    salvagers: mission.salvagers.map((m, idx) => ({
       id: `m${idx + 1}`,
       code: 'M',
       name: 'M',
-      role: 'MARINE' as const,
-      weapon: 'Fulgurant',
-      isFlamer: false,
+      role: 'SALVAGER' as const,
+      weapon: 'Rivetier Lourd',
+      isTorch: false,
       meleeBonus: 0,
       x: m.x,
       y: m.y,
       dir: m.dir,
-      ap: RULES.marineAp,
+      ap: RULES.salvagerAp,
       alive: true,
       overwatch: false,
       jammed: false,
       guard: false,
-      hasCat: false,
+      hasBlackBox: false,
       ammo: 99,
       sustainedTarget: null,
     })),
-    stealers: [],
+    spored: [],
     blips: [],
   };
 
   for (const bp of mission.initialBlips) {
     const d = bfs.get(`${bp.x},${bp.y}`);
     if (d === undefined) {
-      violations.push(`blip initial (${bp.x},${bp.y}) inaccessible`);
+      violations.push(`écho initial (${bp.x},${bp.y}) inaccessible`);
     } else {
       minBlipBfsDist = Math.min(minBlipBfsDist, d);
       if (d < profile.minSpawnDistance) {
         violations.push(
-          `blip initial (${bp.x},${bp.y}) trop proche (BFS=${d} < min=${profile.minSpawnDistance})`,
+          `écho initial (${bp.x},${bp.y}) trop proche (BFS=${d} < min=${profile.minSpawnDistance})`,
         );
       }
     }
-    const spotted = losState.marines.some((m) =>
-      hasLineOfSight(losState, m.x, m.y, m.dir, bp.x, bp.y, RULES.bolterRange),
+    const spotted = losState.salvagers.some((m) =>
+      hasLineOfSight(losState, m.x, m.y, m.dir, bp.x, bp.y, RULES.riveterRange),
     );
     if (spotted) {
-      violations.push(`blip initial (${bp.x},${bp.y}) visible au tour 1`);
+      violations.push(`écho initial (${bp.x},${bp.y}) visible au tour 1`);
     }
   }
 
@@ -267,22 +267,22 @@ export function validateGeneratedMission(
   // 7. Cohérence de l'objectif
   if (mission.winType === 'PURGE_ROOM') {
     if (controlRoomTiles.length < 4) {
-      violations.push('Salle de Contrôle (tuiles 3) absente ou trop petite');
+      violations.push('Baie des Réacteurs (tuiles 3) absente ou trop petite');
     } else if (!controlRoomTiles.every((p) => bfs.has(`${p.x},${p.y}`))) {
-      violations.push('Salle de Contrôle inaccessible');
+      violations.push('Baie des Réacteurs inaccessible');
     }
   }
-  if (mission.winType === 'CAT_RETRIEVAL') {
-    if (!mission.catPos) {
-      violations.push('position C.A.T. manquante');
+  if (mission.winType === 'BOX_RETRIEVAL') {
+    if (!mission.blackBoxPos) {
+      violations.push('position Boîte Noire manquante');
     } else {
-      const catDist = bfs.get(`${mission.catPos.x},${mission.catPos.y}`);
-      if (catDist === undefined || catDist < 7) {
-        violations.push(`C.A.T. inaccessible ou trop proche (BFS=${catDist ?? '∞'})`);
+      const boxDist = bfs.get(`${mission.blackBoxPos.x},${mission.blackBoxPos.y}`);
+      if (boxDist === undefined || boxDist < 7) {
+        violations.push(`Boîte Noire inaccessible ou trop proche (BFS=${boxDist ?? '∞'})`);
       }
     }
     if (!mission.extractionZone || mission.extractionZone.length === 0) {
-      violations.push("zone d'extraction C.A.T. manquante");
+      violations.push("zone d'extraction Boîte Noire manquante");
     }
   }
 

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <g id="arme-gauche">
+    <!-- Faux Mycéliennes gauches centrées sur (304, 264) -->
+    <path d="M 314 254 L 290 258 L 308 332 L 328 308 Z" fill="#65a30d" stroke="#071102" stroke-width="2" />
+    <path d="M 300 260 L 282 264 L 288 338 L 304 322 Z" fill="#a3e635" stroke="#071102" stroke-width="1.8" />
+  </g>
+</svg>

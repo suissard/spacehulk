@@ -1,24 +1,25 @@
 import { generateMission } from './generator';
+import { mapExperimental } from './weapons';
 import type {
   LoadoutId,
-  MarineRole,
-  MarineTemplate,
   MeleeWeapon,
   MissionDef,
   RangedWeapon,
+  SalvagerRole,
+  SalvagerTemplate,
 } from './types';
 
-// Tuiles : 0=Vide/Mur, 1=Couloir/Salle, 3=Salle de Contrôle, 4=Déploiement/Extraction, 5=Entrée Xenos
+// Tuiles : 0=Cloison/Vide, 1=Coursive/Baie, 3=Baie des Réacteurs, 4=Sas/Extraction, 5=Brèche Sporulée
 export const MISSIONS: MissionDef[] = [
   {
     id: 'mission1',
-    code: 'MISSION I',
-    title: 'Mission Suicide',
-    shortObj: 'Purger la Salle (Flamme)',
-    desc: "Carte officielle (Launch Control Room) : amenez Frère Zael (Lance-Flammes Lourd) jusqu'à la Salle de Contrôle au nord-est et embrasez-la pour purifier le nid Xenos.",
+    code: 'CONTRAT I',
+    title: 'Brèche Thermique',
+    shortObj: 'Purger la Baie (Chalumeau)',
+    desc: "Épave « Cargo-88 » : escortez Zora (Chalumeau Purgeur) jusqu'à la Baie des Réacteurs au nord-est et incinérez la colonie fongique.",
     winType: 'PURGE_ROOM',
     winTarget: 1,
-    catPos: null,
+    blackBoxPos: null,
     map: [
       [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 3, 3, 0, 0, 0],
       [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 3, 3, 0, 0, 0],
@@ -46,12 +47,12 @@ export const MISSIONS: MissionDef[] = [
       [11, 6, 12, 6],
       [15, 2, 15, 3],
     ],
-    marines: [
-      { x: 4, y: 8, dir: 1 }, // L : Lorenzo
-      { x: 3, y: 8, dir: 1 }, // Z : Zael
-      { x: 2, y: 8, dir: 1 }, // G : Goriel
-      { x: 1, y: 8, dir: 1 }, // D : Deino
-      { x: 0, y: 8, dir: 1 }, // N : Noctis
+    salvagers: [
+      { x: 4, y: 8, dir: 1 }, // L : Chef Lask
+      { x: 3, y: 8, dir: 1 }, // Z : Zora
+      { x: 2, y: 8, dir: 1 }, // G : Gordo
+      { x: 1, y: 8, dir: 1 }, // D : Dax
+      { x: 0, y: 8, dir: 1 }, // N : Nori
     ],
     initialBlips: [
       { x: 19, y: 5 },
@@ -60,14 +61,14 @@ export const MISSIONS: MissionDef[] = [
   },
   {
     id: 'mission2',
-    code: 'MISSION II',
-    title: 'Extermination',
-    shortObj: 'Éliminer 10 Xenos',
-    desc: "Progressez dans le complexe de couloirs en croix et abattez au moins 10 Genestealers grâce à vos tirs croisés en État d'Alerte.",
+    code: 'CONTRAT II',
+    title: 'Nettoyage de Coursive',
+    shortObj: 'Abattre 10 Sporulés',
+    desc: "Progressez dans le complexe de coursives en croix et abattez au moins 10 Sporulés grâce à vos tirs croisés en État d'Alerte.",
     winType: 'KILL_COUNT',
-    squad: { D: 'LIGHTNING_CLAWS', N: 'THUNDER_HAMMER' },
+    squad: { D: 'DUAL_SHEARS', N: 'RAM_SHIELD' },
     winTarget: 10,
-    catPos: null,
+    blackBoxPos: null,
     map: [
       [0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0],
       [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0],
@@ -92,7 +93,7 @@ export const MISSIONS: MissionDef[] = [
       [6, 8, 6, 9],
       [11, 8, 11, 9],
     ],
-    marines: [
+    salvagers: [
       { x: 2, y: 6, dir: 1 },
       { x: 2, y: 5, dir: 1 },
       { x: 2, y: 7, dir: 1 },
@@ -107,14 +108,14 @@ export const MISSIONS: MissionDef[] = [
   },
   {
     id: 'mission3',
-    code: 'MISSION III',
-    title: 'Sauvetage du C.A.T.',
-    shortObj: 'Extraire le C.A.T.',
-    desc: "Récupérez l'unité robotique C.A.T. (icône cyan) dans la salle est en marchant dessus, puis ramenez-la dans la zone de déploiement ouest.",
-    winType: 'CAT_RETRIEVAL',
-    squad: { N: 'LIBRARIAN' },
+    code: 'CONTRAT III',
+    title: 'Extraction Boîte Noire',
+    shortObj: 'Extraire la Boîte Noire',
+    desc: "Récupérez la Boîte Noire B-09 (icône cyan) dans la soute est en marchant dessus, puis ramenez-la dans le sas d'extraction ouest.",
+    winType: 'BOX_RETRIEVAL',
+    squad: { N: 'CEM_OPERATOR' },
     winTarget: 1,
-    catPos: { x: 14, y: 6 },
+    blackBoxPos: { x: 14, y: 6 },
     extractionZone: [
       { x: 1, y: 5 },
       { x: 2, y: 5 },
@@ -148,7 +149,7 @@ export const MISSIONS: MissionDef[] = [
       [8, 8, 8, 9],
       [14, 8, 14, 9],
     ],
-    marines: [
+    salvagers: [
       { x: 2, y: 6, dir: 1 },
       { x: 2, y: 5, dir: 1 },
       { x: 2, y: 7, dir: 1 },
@@ -163,15 +164,15 @@ export const MISSIONS: MissionDef[] = [
   },
   {
     id: 'mission4',
-    code: 'MISSION IV',
-    title: 'Le Piège (Défense)',
+    code: 'CONTRAT IV',
+    title: 'Sas Verrouillé (Défense)',
     shortObj: 'Survivre 6 tours',
-    desc: "Votre escouade est encerclée au centre d'un carrefour blindé ! Verrouillez les couloirs en Alerte et survivez 6 tours complets jusqu'à la téléportation.",
+    desc: "Votre équipe est cernée au cœur d'un carrefour pressurisé ! Verrouillez les coursives en Alerte et tenez 6 tours complets jusqu'au retour de la navette remorqueuse.",
     winType: 'SURVIVE_TURNS',
-    squad: { D: 'THUNDER_HAMMER', N: 'LIBRARIAN' },
-    broodlord: true,
+    squad: { D: 'RAM_SHIELD', N: 'CEM_OPERATOR' },
+    myceliumMother: true,
     winTarget: 6,
-    catPos: null,
+    blackBoxPos: null,
     map: [
       [0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0],
       [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -193,7 +194,7 @@ export const MISSIONS: MissionDef[] = [
       [6, 6, 7, 6],
       [9, 6, 10, 6],
     ],
-    marines: [
+    salvagers: [
       { x: 8, y: 5, dir: 0 },
       { x: 8, y: 6, dir: 1 },
       { x: 9, y: 6, dir: 1 },
@@ -213,7 +214,7 @@ export const CLASSIC_MISSIONS: readonly MissionDef[] = MISSIONS;
 const proceduralCache = new Map<number, MissionDef>();
 
 /**
- * Retourne la mission procédurale déterministe pour un numéro de mission (>= 1),
+ * Retourne le contrat procédural déterministe pour un numéro (>= 1),
  * avec mise en cache en mémoire pour éviter toute régénération répétée en UI.
  */
 export function getProceduralMission(missionNumber: number): MissionDef {
@@ -226,9 +227,9 @@ export function getProceduralMission(missionNumber: number): MissionDef {
 }
 
 /**
- * Résout une mission par index 0-based :
- * - 0..3 : les 4 missions historiques officielles (compatibilité stricte conservée)
- * - >= 4 : missions procédurales générées pour seed = index + 1
+ * Résout un contrat par index 0-based :
+ * - 0..3 : les 4 contrats historiques de la compagnie
+ * - >= 4 : contrats procéduraux générés pour seed = index + 1
  */
 export function getMissionByIndex(missionIndex: number): MissionDef {
   if (missionIndex >= 0 && missionIndex < MISSIONS.length) {
@@ -237,99 +238,106 @@ export function getMissionByIndex(missionIndex: number): MissionDef {
   return getProceduralMission(Math.max(1, missionIndex + 1));
 }
 
-/** Emplacements d'escouade : identité (nom, code de peinture) indépendante de l'équipement. */
+/** Emplacements d'équipe : identité (nom, code de livrée) indépendante de l'équipement. */
 export const SQUAD_SLOTS: readonly { id: string; code: string; name: string }[] = [
-  { id: 'm1', code: 'L', name: 'Sgt. Lorenzo' },
-  { id: 'm2', code: 'Z', name: 'Frère Zael' },
-  { id: 'm3', code: 'G', name: 'Frère Goriel' },
-  { id: 'm4', code: 'D', name: 'Frère Deino' },
-  { id: 'm5', code: 'N', name: 'Frère Noctis' },
+  { id: 'm1', code: 'L', name: 'Chef Lask' },
+  { id: 'm2', code: 'Z', name: 'Zora' },
+  { id: 'm3', code: 'G', name: 'Gordo' },
+  { id: 'm4', code: 'D', name: 'Dax' },
+  { id: 'm5', code: 'N', name: 'Nori' },
 ];
 
 export interface LoadoutDef {
-  role: MarineRole;
+  role: SalvagerRole;
   weapon: string;
   ranged: RangedWeapon;
   melee: MeleeWeapon;
-  /** Bonus de figurine (Sergent, vétéran) au corps-à-corps de face. */
+  /** Bonus d'exosquelette (Chef d'équipe, vétéran) au corps-à-corps de face. */
   meleeBonus: number;
-  psiMax?: number;
+  cemMax?: number;
 }
 
 /** Équipements disponibles (profils détaillés dans `combat.ts`). */
 export const LOADOUTS: Record<LoadoutId, LoadoutDef> = {
-  SERGEANT_SWORD: {
-    role: 'SERGEANT',
-    weapon: 'Fulgurant + Épée Énergétique',
-    ranged: 'STORM_BOLTER',
-    melee: 'POWER_SWORD',
+  FOREMAN_CUTTER: {
+    role: 'FOREMAN',
+    weapon: 'Rivetier + Découpeur Plasma',
+    ranged: 'HEAVY_RIVETER',
+    melee: 'PLASMA_CUTTER',
     meleeBonus: 1,
   },
-  HEAVY_FLAMER: {
-    role: 'FLAMER',
-    weapon: 'Lance-Flammes Lourd',
-    ranged: 'HEAVY_FLAMER',
-    melee: 'POWER_FIST',
+  TORCH_PURGER: {
+    role: 'TORCH',
+    weapon: 'Chalumeau Purgeur',
+    ranged: 'TORCH_PURGER',
+    melee: 'HYDRAULIC_CLAW',
     meleeBonus: 0,
   },
-  ASSAULT_CANNON: {
-    role: 'ASSAULT_CANNON',
-    weapon: "Canon d'Assaut",
-    ranged: 'ASSAULT_CANNON',
-    melee: 'POWER_FIST',
+  ROTARY_AUTOCANNON: {
+    role: 'AUTOCANNON',
+    weapon: 'Autocanon Rotatif',
+    ranged: 'ROTARY_AUTOCANNON',
+    melee: 'HYDRAULIC_CLAW',
     meleeBonus: 0,
   },
-  STORM_BOLTER: {
-    role: 'MARINE',
-    weapon: 'Fulgurant + Gantelet',
-    ranged: 'STORM_BOLTER',
-    melee: 'POWER_FIST',
+  HEAVY_RIVETER: {
+    role: 'SALVAGER',
+    weapon: 'Rivetier + Pince Hydraulique',
+    ranged: 'HEAVY_RIVETER',
+    melee: 'HYDRAULIC_CLAW',
     meleeBonus: 0,
   },
-  CHAINFIST: {
-    role: 'MARINE',
-    weapon: 'Fulgurant + Poing Tronçonneur',
-    ranged: 'STORM_BOLTER',
-    melee: 'CHAINFIST',
+  BREACH_SAW: {
+    role: 'SALVAGER',
+    weapon: 'Rivetier + Scie de Brèche',
+    ranged: 'HEAVY_RIVETER',
+    melee: 'BREACH_SAW',
     meleeBonus: 0,
   },
-  LIGHTNING_CLAWS: {
-    role: 'CLAWS',
-    weapon: 'Griffes Éclair',
+  DUAL_SHEARS: {
+    role: 'SHEARS',
+    weapon: 'Doubles Cisailles',
     ranged: null,
-    melee: 'LIGHTNING_CLAWS',
+    melee: 'DUAL_SHEARS',
     meleeBonus: 0,
   },
-  THUNDER_HAMMER: {
-    role: 'HAMMER',
-    weapon: 'Marteau Tonnerre + Bouclier Tempête',
+  RAM_SHIELD: {
+    role: 'RAM',
+    weapon: 'Bélier Pneumatique + Bouclier de Coque',
     ranged: null,
-    melee: 'THUNDER_HAMMER',
+    melee: 'PNEUMATIC_RAM',
     meleeBonus: 0,
   },
-  LIBRARIAN: {
-    role: 'LIBRARIAN',
-    weapon: 'Fulgurant + Hache de Force',
-    ranged: 'STORM_BOLTER',
-    melee: 'FORCE_AXE',
+  CEM_OPERATOR: {
+    role: 'CEM_OP',
+    weapon: 'Rivetier + Pique CEM',
+    ranged: 'HEAVY_RIVETER',
+    melee: 'CEM_PIKE',
     meleeBonus: 1,
-    psiMax: 20,
+    cemMax: 20,
   },
+  ...mapExperimental((id, def) => ({
+    role: 'SALVAGER' as const,
+    weapon: `${def.name} + Pince Hydraulique`,
+    ranged: id,
+    melee: 'HYDRAULIC_CLAW' as const,
+    meleeBonus: 0,
+  })),
 };
 
 /** Équipement par défaut des 5 emplacements. */
 export const DEFAULT_SQUAD_LOADOUT: Record<string, LoadoutId> = {
-  L: 'SERGEANT_SWORD',
-  Z: 'HEAVY_FLAMER',
-  G: 'ASSAULT_CANNON',
-  D: 'CHAINFIST',
-  N: 'STORM_BOLTER',
+  L: 'FOREMAN_CUTTER',
+  Z: 'TORCH_PURGER',
+  G: 'ROTARY_AUTOCANNON',
+  D: 'BREACH_SAW',
+  N: 'HEAVY_RIVETER',
 };
 
-export function buildMarineTemplate(
+export function buildSalvagerTemplate(
   slot: { id: string; code: string; name: string },
   loadoutId: LoadoutId,
-): MarineTemplate {
+): SalvagerTemplate {
   const l = LOADOUTS[loadoutId];
   return {
     id: slot.id,
@@ -337,21 +345,21 @@ export function buildMarineTemplate(
     name: slot.name,
     role: l.role,
     weapon: l.weapon,
-    isFlamer: l.ranged === 'HEAVY_FLAMER',
+    isTorch: l.ranged === 'TORCH_PURGER',
     meleeBonus: l.meleeBonus,
     loadout: loadoutId,
     ranged: l.ranged,
     melee: l.melee,
-    ...(l.psiMax ? { psiMax: l.psiMax } : {}),
+    ...(l.cemMax ? { cemMax: l.cemMax } : {}),
   };
 }
 
-/** Escouade d'une mission : emplacements fixes, équipement défini par la mission. */
-export function getSquadTemplates(mission?: Pick<MissionDef, 'squad'>): MarineTemplate[] {
+/** Équipe d'un contrat : emplacements fixes, équipement défini par le contrat. */
+export function getSquadTemplates(mission?: Pick<MissionDef, 'squad'>): SalvagerTemplate[] {
   return SQUAD_SLOTS.map((slot) =>
-    buildMarineTemplate(slot, mission?.squad?.[slot.code] ?? DEFAULT_SQUAD_LOADOUT[slot.code]),
+    buildSalvagerTemplate(slot, mission?.squad?.[slot.code] ?? DEFAULT_SQUAD_LOADOUT[slot.code]),
   );
 }
 
-/** Escouade par défaut (atelier de peinture, écrans hors mission). */
-export const SQUAD_TEMPLATES: MarineTemplate[] = getSquadTemplates();
+/** Équipe par défaut (atelier de livrée, écrans hors mission). */
+export const SQUAD_TEMPLATES: SalvagerTemplate[] = getSquadTemplates();

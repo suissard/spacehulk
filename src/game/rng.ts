@@ -93,7 +93,7 @@ export function hashString(input: string): number {
 }
 
 /**
- * Hash stable d'une mission générée (carte, portes, marines, blips, objectif, équilibrage)
+ * Hash stable d'un contrat généré (carte, sas, ferrailleurs, échos, objectif, équilibrage)
  * utilisé pour vérifier le déterminisme strict.
  */
 export function hashMission(mission: MissionDef): string {
@@ -104,15 +104,15 @@ export function hashMission(mission: MissionDef): string {
     winType: mission.winType,
     winTarget: mission.winTarget,
     maxTurns: mission.maxTurns ?? null,
-    catPos: mission.catPos,
+    blackBoxPos: mission.blackBoxPos,
     map: mission.map,
     doors: mission.doors,
-    marines: mission.marines,
+    salvagers: mission.salvagers,
     initialBlips: mission.initialBlips,
     balance: mission.balance ?? null,
   });
   const h1 = hashString(payload).toString(16).padStart(8, '0');
-  const h2 = hashString(`sh:${payload.length}:${payload}`).toString(16).padStart(8, '0');
+  const h2 = hashString(`tn:${payload.length}:${payload}`).toString(16).padStart(8, '0');
   return `${h1}${h2}`;
 }
 

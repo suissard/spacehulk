@@ -1,19 +1,39 @@
-import { getDirBetween, getEdgeKey, getSectionTiles, inBounds, isDoorClosedBetween, sameSection } from './board';
+import {
+  getDirBetween,
+  getEdgeKey,
+  getSectionTiles,
+  inBounds,
+  isDoorClosedBetween,
+  isOccupied,
+  isWalkableTile,
+  sameSection,
+} from './board';
 import { hasLineOfSight, isDirectlyInFront } from './pathfinding';
 import { createRng, mixSeed } from './rng';
 import { RULES } from './rules';
+import { resolveShotFx, shotDurationMs, toShotFxSpec, type ShotFxProfile } from './shotFx';
+import {
+  RANGED_WEAPONS,
+  getRangedWeapon,
+  getWeaponDef,
+  hitsNeeded,
+  isAreaWeapon,
+  isDirectWeapon,
+  isWeaponJamRoll,
+  weaponRange,
+} from './weapons';
 import { evaluateEndConditions } from './victory';
 import type {
-  BolterTracer,
   Direction,
   EngineDeps,
   GameState,
   LogTone,
-  Marine,
   Point,
   RangedWeapon,
+  Salvager,
+  ShotTracer,
   SoundId,
-  Stealer,
+  Spored,
   VisualEffectSpec,
 } from './types';
 
@@ -39,36 +59,33 @@ export interface RangedProfile {
   hit: number;
 }
 
-/** Arme de tir effective d'un Terminator (compatibilité : `isFlamer` sans `ranged`). */
-export function getRangedWeapon(marine: Pick<Marine, 'ranged' | 'isFlamer'>): RangedWeapon {
-  if (marine.ranged !== undefined) return marine.ranged;
-  return marine.isFlamer ? 'HEAVY_FLAMER' : 'STORM_BOLTER';
-}
+export { getRangedWeapon };
 
-/** Dés et seuil de touche d'une arme à tir direct (Fulgurant, Canon d'Assaut). */
+/** Dés et seuil de touche d'une arme à tir direct (voir `RANGED_WEAPONS`). */
 export function getRangedProfile(weapon: RangedWeapon, sustained: boolean): RangedProfile {
-  const d = RULES.dice;
-  if (weapon === 'ASSAULT_CANNON') {
-    return { dice: d.cannonDice, hit: sustained ? d.cannonSustainedHit : d.cannonHit };
-  }
-  return { dice: d.bolterDice, hit: sustained ? d.sustainedHit : d.bolterHit };
+  const def = getWeaponDef(weapon) ?? RANGED_WEAPONS.HEAVY_RIVETER;
+  return { dice: def.dice, hit: sustained ? def.sustainedHit : def.hit };
 }
 
-/** Seuil de touche du Fulgurant (Tir Soutenu = même cible sans autre action). */
-export function getBolterHitThreshold(sustained: boolean): number {
-  return getRangedProfile('STORM_BOLTER', sustained).hit;
+/** Seuil de touche du Rivetier Lourd (Tir Soutenu = même cible sans autre action). */
+export function getRiveterHitThreshold(sustained: boolean): number {
+  return getRangedProfile('HEAVY_RIVETER', sustained).hit;
 }
 
-/** Chance (%) qu'un tir touche au moins une fois (`minHits` : 2 contre le Genestealer Alpha). */
+/**
+ * Chance (%) qu'un tir touche au moins `minHits` fois (2 contre le Mycète-Mère,
+ * ramené à 1 pour une arme `ANTI_ALPHA`).
+ */
 export function getRangedHitChance(
   weapon: RangedWeapon,
   sustained: boolean,
   minHits = 1,
 ): number {
   const { dice, hit } = getRangedProfile(weapon, sustained);
+  const needed = minHits > 1 ? hitsNeeded(weapon, true) : minHits;
   const p = (7 - hit) / 6;
   let total = 0;
-  for (let k = minHits; k <= dice; k++) total += binomial(dice, k) * p ** k * (1 - p) ** (dice - k);
+  for (let k = needed; k <= dice; k++) total += binomial(dice, k) * p ** k * (1 - p) ** (dice - k);
   return toPercent(total);
 }
 
@@ -78,44 +95,43 @@ function binomial(n: number, k: number): number {
   return r;
 }
 
-/** Chance (%) qu'un tir de Fulgurant touche. */
-export function getBolterHitChance(sustained: boolean): number {
-  return getRangedHitChance('STORM_BOLTER', sustained);
+/** Chance (%) qu'un tir de Rivetier Lourd touche. */
+export function getRiveterHitChance(sustained: boolean): number {
+  return getRangedHitChance('HEAVY_RIVETER', sustained);
 }
 
-/** Un double (deux dés identiques) en État d'Alerte enraye le Fulgurant. */
+/** Un double (deux dés identiques) en État d'Alerte enraye le Rivetier Lourd. */
 export function isJamRoll(rolls: readonly number[]): boolean {
   return new Set(rolls).size < rolls.length;
 }
 
-/** Triple (trois dés identiques) : explosion d'un Canon d'Assaut déjà rechargé. */
+/** Triple (trois dés identiques) : explosion d'un Autocanon Rotatif déjà rechargé. */
 export function isTripleRoll(rolls: readonly number[]): boolean {
   return rolls.length >= 3 && rolls.every((r) => r === rolls[0]);
 }
 
-/** Chance (%) qu'un tir d'Alerte au Fulgurant touche sans s'enrayer. */
-export function getOverwatchHitChance(): number {
-  const n = RULES.dice.bolterDice;
-  const threshold = getBolterHitThreshold(false);
+/** Chance (%) qu'un tir d'Alerte touche sans s'enrayer (Rivetier Lourd par défaut). */
+export function getOverwatchHitChance(weapon: RangedWeapon = 'HEAVY_RIVETER'): number {
+  const { dice: n, hit: threshold } = getRangedProfile(weapon, false);
   let good = 0;
   for (let i = 0; i < 6 ** n; i++) {
     const rolls = Array.from({ length: n }, (_, d) => (Math.floor(i / 6 ** d) % 6) + 1);
-    if (rolls.some((r) => r >= threshold) && !isJamRoll(rolls)) good++;
+    if (rolls.some((r) => r >= threshold) && !isWeaponJamRoll(weapon, rolls, true)) good++;
   }
   return toPercent(good / 6 ** n);
 }
 
-/** Chance (%) de calciner une figurine dans la section du Lance-Flammes. */
-export function getFlamerKillChance(): number {
-  return toPercent((7 - RULES.dice.flamerKill) / 6);
+/** Chance (%) de calciner une unité dans la section d'une arme de zone. */
+export function getTorchKillChance(weapon: RangedWeapon = 'TORCH_PURGER'): number {
+  return toPercent((7 - (getWeaponDef(weapon)?.areaKill ?? RULES.dice.torchKill)) / 6);
 }
 
 /**
- * Cases embrasées par un tir de Lance-Flammes visant (tx, ty) : toute la section de la case
- * (une section est bornée par les portes, la flamme ne les traverse donc pas).
+ * Cases embrasées par un tir de Chalumeau Purgeur visant (tx, ty) : toute la section de la case
+ * (une section est bornée par les sas, la flamme ne les traverse donc pas).
  * Utilisée à la fois par le tir et par l'aperçu au survol.
  */
-export function getFlamerBlastTiles(
+export function getTorchBlastTiles(
   state: Pick<GameState, 'cols' | 'rows' | 'grid' | 'sections'>,
   tx: number,
   ty: number,
@@ -128,125 +144,125 @@ export function getFlamerBlastTiles(
 // Corps-à-corps
 // ---------------------------------------------------------------------------
 
-/** Données d'un Terminator utiles au corps-à-corps. */
-export type MeleeMarine = Pick<Marine, 'meleeBonus' | 'guard'> &
-  Partial<Pick<Marine, 'melee' | 'psi'>>;
+/** Données d'un Ferrailleur utiles au corps-à-corps. */
+export type MeleeSalvager = Pick<Salvager, 'meleeBonus' | 'guard'> &
+  Partial<Pick<Salvager, 'melee' | 'cem'>>;
 
 export interface MeleeContext {
-  marine: MeleeMarine;
-  /** Le Terminator est l'attaquant (sinon il se défend contre le Genestealer). */
-  marineAttacks: boolean;
-  /** Le Terminator fait face au Genestealer. */
-  marineFront: boolean;
-  /** Le Genestealer fait face au Terminator. */
-  stealerFront: boolean;
-  /** Le Genestealer est l'Alpha (Coup Puissant de face). */
-  broodlord: boolean;
+  salvager: MeleeSalvager;
+  /** Le Ferrailleur est l'attaquant (sinon il se défend contre le Sporulé). */
+  salvagerAttacks: boolean;
+  /** Le Ferrailleur fait face au Sporulé. */
+  salvagerFront: boolean;
+  /** Le Sporulé fait face au Ferrailleur. */
+  sporedFront: boolean;
+  /** Le Sporulé est le Mycète-Mère (choc violent de face). */
+  myceliumMother: boolean;
 }
 
-export type MeleeResult = 'MARINE_WINS' | 'STEALER_WINS' | 'DRAW' | 'DEFENDER_TURNS';
+export type MeleeResult = 'SALVAGER_WINS' | 'SPORED_WINS' | 'DRAW' | 'DEFENDER_TURNS';
 
 export interface MeleeResolution {
   result: MeleeResult;
-  marineRolls: number[];
-  stealerRolls: number[];
-  marineScore: number;
-  stealerScore: number;
+  salvagerRolls: number[];
+  sporedRolls: number[];
+  salvagerScore: number;
+  sporedScore: number;
   parried: boolean;
   guardReroll: boolean;
-  psiSpent: number;
+  cemSpent: number;
 }
 
-/** Nombre de dés et bonus du Terminator selon son arme et son orientation. */
-export function getMarineMeleeProfile(
-  marine: MeleeMarine,
+/** Nombre de dés et bonus du Ferrailleur selon son outil et son orientation. */
+export function getSalvagerMeleeProfile(
+  salvager: MeleeSalvager,
   front: boolean,
 ): { dice: number; bonus: number } {
   if (!front) return { dice: 1, bonus: 0 };
-  const w = marine.melee;
-  const weaponBonus = w === 'LIGHTNING_CLAWS' || w === 'THUNDER_HAMMER' ? 1 : 0;
+  const w = salvager.melee;
+  const weaponBonus = w === 'DUAL_SHEARS' || w === 'PNEUMATIC_RAM' ? 1 : 0;
   return {
-    dice: w === 'LIGHTNING_CLAWS' ? 2 : 1,
-    bonus: (marine.meleeBonus || 0) + weaponBonus,
+    dice: w === 'DUAL_SHEARS' ? 2 : 1,
+    bonus: (salvager.meleeBonus || 0) + weaponBonus,
   };
 }
 
-function scoreStealer(rolls: readonly number[], broodlord: boolean, front: boolean): number {
+function scoreSpored(rolls: readonly number[], myceliumMother: boolean, front: boolean): number {
   const best = Math.max(...rolls);
-  return broodlord && front ? best + Math.min(...rolls) : best;
+  return myceliumMother && front ? best + Math.min(...rolls) : best;
 }
 
 function meleeOutcome(ctx: MeleeContext, m: number, s: number): MeleeResult {
-  if (ctx.marineAttacks) {
-    if (m > s) return 'MARINE_WINS';
-    if (!ctx.stealerFront) return 'DEFENDER_TURNS';
-    return s > m ? 'STEALER_WINS' : 'DRAW';
+  if (ctx.salvagerAttacks) {
+    if (m > s) return 'SALVAGER_WINS';
+    if (!ctx.sporedFront) return 'DEFENDER_TURNS';
+    return s > m ? 'SPORED_WINS' : 'DRAW';
   }
-  if (s > m) return 'STEALER_WINS';
-  if (!ctx.marineFront) return 'DEFENDER_TURNS';
-  return m > s ? 'MARINE_WINS' : 'DRAW';
+  if (s > m) return 'SPORED_WINS';
+  if (!ctx.salvagerFront) return 'DEFENDER_TURNS';
+  return m > s ? 'SALVAGER_WINS' : 'DRAW';
 }
 
 /**
  * Résout un corps-à-corps à partir des dés fournis (jets opposés, meilleur dé conservé).
- *  1. Épée Énergétique (de face) : force le Genestealer à relancer son meilleur dé ;
- *  2. Garde : relance du plus faible dé du Terminator s'il allait mourir (résultat définitif) ;
- *  3. Hache de Force (de face) : Points Psi ajoutés au score, au plus juste, pour l'emporter.
+ *  1. Découpeur Plasma (de face) : force le Sporulé à relancer son meilleur dé ;
+ *  2. Garde : relance du plus faible dé du Ferrailleur s'il allait tomber (résultat définitif) ;
+ *  3. Pique CEM (de face) : charges CEM ajoutées au score, au plus juste, pour l'emporter.
  * `draw` fournit les dés de relance à la demande (l'ordre de consommation fait partie de la règle).
  */
 export function computeMelee(
   ctx: MeleeContext,
-  marineRolls: number[],
-  stealerRolls: number[],
+  salvagerRolls: number[],
+  sporedRolls: number[],
   draw: () => number,
 ): MeleeResolution {
-  const { bonus } = getMarineMeleeProfile(ctx.marine, ctx.marineFront);
-  const mRolls = [...marineRolls];
-  const sRolls = [...stealerRolls];
+  const { bonus } = getSalvagerMeleeProfile(ctx.salvager, ctx.salvagerFront);
+  const mRolls = [...salvagerRolls];
+  const sRolls = [...sporedRolls];
   let m = Math.max(...mRolls) + bonus;
-  let s = scoreStealer(sRolls, ctx.broodlord, ctx.stealerFront);
+  let s = scoreSpored(sRolls, ctx.myceliumMother, ctx.sporedFront);
 
   let parried = false;
-  if (ctx.marine.melee === 'POWER_SWORD' && ctx.marineFront && meleeOutcome(ctx, m, s) !== 'MARINE_WINS') {
+  if (ctx.salvager.melee === 'PLASMA_CUTTER' && ctx.salvagerFront && meleeOutcome(ctx, m, s) !== 'SALVAGER_WINS') {
     const idx = sRolls.indexOf(Math.max(...sRolls));
     sRolls[idx] = draw();
-    s = scoreStealer(sRolls, ctx.broodlord, ctx.stealerFront);
+    s = scoreSpored(sRolls, ctx.myceliumMother, ctx.sporedFront);
     parried = true;
   }
 
   let guardReroll = false;
-  if (ctx.marine.guard && meleeOutcome(ctx, m, s) === 'STEALER_WINS') {
+  if (ctx.salvager.guard && meleeOutcome(ctx, m, s) === 'SPORED_WINS') {
     const idx = mRolls.indexOf(Math.min(...mRolls));
     mRolls[idx] = draw();
     m = Math.max(...mRolls) + bonus;
     guardReroll = true;
   }
 
-  let psiSpent = 0;
-  if (ctx.marine.melee === 'FORCE_AXE' && ctx.marineFront && meleeOutcome(ctx, m, s) !== 'MARINE_WINS') {
+  let cemSpent = 0;
+  if (ctx.salvager.melee === 'CEM_PIKE' && ctx.salvagerFront && meleeOutcome(ctx, m, s) !== 'SALVAGER_WINS') {
     const need = s - m + 1;
-    if (need <= Math.min(ctx.marine.psi ?? 0, RULES.forceAxeAutoMax)) {
+    if (need <= Math.min(ctx.salvager.cem ?? 0, RULES.cemPikeAutoMax)) {
       m += need;
-      psiSpent = need;
+      cemSpent = need;
     }
   }
 
   return {
     result: meleeOutcome(ctx, m, s),
-    marineRolls: mRolls,
-    stealerRolls: sRolls,
-    marineScore: m,
-    stealerScore: s,
+    salvagerRolls: mRolls,
+    sporedRolls: sRolls,
+    salvagerScore: m,
+    sporedScore: s,
     parried,
     guardReroll,
-    psiSpent,
+    cemSpent,
   };
 }
 
-/** Nombre de dés lancés par le Genestealer (Bouclier Tempête : un dé de moins de face). */
-export function getStealerMeleeDice(ctx: Pick<MeleeContext, 'marine' | 'marineAttacks' | 'marineFront'>): number {
-  const shield = ctx.marine.melee === 'THUNDER_HAMMER' && ctx.marineFront && !ctx.marineAttacks;
-  return RULES.dice.stealerMeleeDice - (shield ? 1 : 0);
+/** Nombre de dés lancés par le Sporulé (Bouclier de Coque : un dé de moins de face). */
+export function getSporedMeleeDice(ctx: Pick<MeleeContext, 'salvager' | 'salvagerAttacks' | 'salvagerFront'>): number {
+  const shield = ctx.salvager.melee === 'PNEUMATIC_RAM' && ctx.salvagerFront && !ctx.salvagerAttacks;
+  return RULES.dice.sporedMeleeDice - (shield ? 1 : 0);
 }
 
 const meleeChanceMemo = new Map<string, { win: number; lose: number }>();
@@ -256,22 +272,22 @@ const meleeChanceMemo = new Map<string, { win: number; lose: number }>();
  */
 export function getMeleeOdds(ctx: MeleeContext): { win: number; lose: number } {
   const key = JSON.stringify([
-    ctx.marine.meleeBonus,
-    ctx.marine.guard,
-    ctx.marine.melee ?? null,
-    Math.min(ctx.marine.psi ?? 0, RULES.forceAxeAutoMax),
-    ctx.marineAttacks,
-    ctx.marineFront,
-    ctx.stealerFront,
-    ctx.broodlord,
+    ctx.salvager.meleeBonus,
+    ctx.salvager.guard,
+    ctx.salvager.melee ?? null,
+    Math.min(ctx.salvager.cem ?? 0, RULES.cemPikeAutoMax),
+    ctx.salvagerAttacks,
+    ctx.salvagerFront,
+    ctx.sporedFront,
+    ctx.myceliumMother,
   ]);
   const cached = meleeChanceMemo.get(key);
   if (cached) return cached;
-  const mDice = getMarineMeleeProfile(ctx.marine, ctx.marineFront).dice;
-  const sDice = getStealerMeleeDice(ctx);
+  const mDice = getSalvagerMeleeProfile(ctx.salvager, ctx.salvagerFront).dice;
+  const sDice = getSporedMeleeDice(ctx);
   // Dés de relance réellement possibles (parade, Garde) : énumération au plus juste.
   const extraDraws =
-    (ctx.marine.melee === 'POWER_SWORD' && ctx.marineFront ? 1 : 0) + (ctx.marine.guard ? 1 : 0);
+    (ctx.salvager.melee === 'PLASMA_CUTTER' && ctx.salvagerFront ? 1 : 0) + (ctx.salvager.guard ? 1 : 0);
   const n = mDice + sDice + extraDraws;
   const total = 6 ** n;
   let win = 0;
@@ -285,8 +301,8 @@ export function getMeleeOdds(ctx: MeleeContext): { win: number; lose: number } {
     }
     let extra = mDice + sDice;
     const res = computeMelee(ctx, dice.slice(0, mDice), dice.slice(mDice, mDice + sDice), () => dice[extra++]);
-    if (res.result === 'MARINE_WINS') win++;
-    else if (res.result === 'STEALER_WINS') lose++;
+    if (res.result === 'SALVAGER_WINS') win++;
+    else if (res.result === 'SPORED_WINS') lose++;
   }
   const odds = { win: toPercent(win / total), lose: toPercent(lose / total) };
   meleeChanceMemo.set(key, odds);
@@ -294,29 +310,29 @@ export function getMeleeOdds(ctx: MeleeContext): { win: number; lose: number } {
 }
 
 /**
- * Chance (%) qu'un Terminator remporte un assaut frontal contre un Genestealer qui lui fait face
+ * Chance (%) qu'un Ferrailleur remporte un assaut frontal contre un Sporulé qui lui fait face
  * (égalité = combat indécis). `forceGuard` : aperçu de la Position de Garde.
  */
-export function getMeleeWinChance(marine: MeleeMarine, forceGuard = false): number {
+export function getMeleeWinChance(salvager: MeleeSalvager, forceGuard = false): number {
   return getMeleeOdds({
-    marine: { ...marine, guard: forceGuard || marine.guard },
-    marineAttacks: true,
-    marineFront: true,
-    stealerFront: true,
-    broodlord: false,
+    salvager: { ...salvager, guard: forceGuard || salvager.guard },
+    salvagerAttacks: true,
+    salvagerFront: true,
+    sporedFront: true,
+    myceliumMother: false,
   }).win;
 }
 
-/** Chance (%) qu'un Terminator survive à une attaque de face d'un Genestealer. */
-export function getMeleeSurvivalChance(marine: MeleeMarine, forceGuard = false): number {
+/** Chance (%) qu'un Ferrailleur survive à une attaque de face d'un Sporulé. */
+export function getMeleeSurvivalChance(salvager: MeleeSalvager, forceGuard = false): number {
   return (
     100 -
     getMeleeOdds({
-      marine: { ...marine, guard: forceGuard || marine.guard },
-      marineAttacks: false,
-      marineFront: true,
-      stealerFront: true,
-      broodlord: false,
+      salvager: { ...salvager, guard: forceGuard || salvager.guard },
+      salvagerAttacks: false,
+      salvagerFront: true,
+      sporedFront: true,
+      myceliumMother: false,
     }).lose
   );
 }
@@ -364,46 +380,46 @@ export function withShake(state: GameState, intensity = 4, durationMs = 220): Ga
 /** Conservé ici pour compatibilité : la fin de partie vit dans `victory/`. */
 export { triggerGameOver } from './victory';
 
-export function killMarine(
+export function killSalvager(
   state: GameState,
-  marineId: string,
+  salvagerId: string,
   reason: string,
 ): { state: GameState; sounds: SoundId[] } {
-  const marine = state.marines.find((u) => u.id === marineId);
-  if (!marine || !marine.alive) return { state, sounds: [] };
+  const salvager = state.salvagers.find((u) => u.id === salvagerId);
+  if (!salvager || !salvager.alive) return { state, sounds: [] };
 
   const sounds: SoundId[] = ['SCREECH'];
-  const droppedCat = marine.hasCat;
-  const marines = state.marines.map((u) =>
-    u.id === marineId ? { ...u, alive: false, hasCat: false } : u,
+  const droppedBox = salvager.hasBlackBox;
+  const salvagers = state.salvagers.map((u) =>
+    u.id === salvagerId ? { ...u, alive: false, hasBlackBox: false } : u,
   );
 
   let next: GameState = {
     ...state,
-    marines,
-    catPos: droppedCat ? { x: marine.x, y: marine.y } : state.catPos,
+    salvagers,
+    blackBoxPos: droppedBox ? { x: salvager.x, y: salvager.y } : state.blackBoxPos,
   };
 
-  next = appendLog(next, `☠️ ${marine.name} est ${reason}`, 'death');
-  next = appendFloatingText(next, marine.x, marine.y, '☠️ MORT', '#ef4444');
+  next = appendLog(next, `☠️ ${salvager.name} est ${reason}`, 'death');
+  next = appendFloatingText(next, salvager.x, salvager.y, '☠️ HORS COMBAT', '#ef4444');
 
-  if (droppedCat) {
+  if (droppedBox) {
     next = appendLog(
       next,
-      `⚠️ Le C.A.T. est tombé au sol en (${marine.x},${marine.y}) !`,
+      `⚠️ La Boîte Noire B-09 est tombée au sol en (${salvager.x},${salvager.y}) !`,
       'objective',
     );
   }
 
-  next = evaluateEndConditions(next, { type: 'MARINE_DEATH', marine });
+  next = evaluateEndConditions(next, { type: 'SALVAGER_DEATH', salvager });
   if (next.phase === 'GAMEOVER') return { state: next, sounds };
 
-  const aliveMarines = next.marines.filter((u) => u.alive);
+  const aliveSalvagers = next.salvagers.filter((u) => u.alive);
 
-  if (next.selectedMarineId === marineId) {
+  if (next.selectedSalvagerId === salvagerId) {
     next = {
       ...next,
-      selectedMarineId: aliveMarines[0].id,
+      selectedSalvagerId: aliveSalvagers[0].id,
     };
   }
 
@@ -411,15 +427,15 @@ export function killMarine(
 }
 
 /**
- * Trace une balle perdue depuis `(sx, sy)` selon l'angle `angle` jusqu'au premier mur,
- * bord de carte ou porte fermée (ou `maxDist` en couloir ouvert).
+ * Trace un projectile perdu depuis `(sx, sy)` selon l'angle `angle` jusqu'à la première cloison,
+ * bord de carte ou sas fermé (ou `maxDist` en coursive ouverte).
  */
 function traceBulletRay(
   state: Pick<GameState, 'cols' | 'rows' | 'grid' | 'doors'>,
   sx: number,
   sy: number,
   angle: number,
-  maxDist = RULES.bolterRange,
+  maxDist: number = RULES.riveterRange,
 ): { ex: number; ey: number; hitWall: boolean } {
   const stepSize = 0.08;
   const dx = Math.cos(angle);
@@ -471,29 +487,31 @@ function traceBulletRay(
  */
 function createCosmeticBurstRng(
   state: Pick<GameState, 'nextLogId'>,
-  marine: Pick<Marine, 'x' | 'y'>,
-  target: Pick<Stealer, 'x' | 'y'>,
+  salvager: Pick<Salvager, 'x' | 'y'>,
+  target: Pick<Spored, 'x' | 'y'>,
   hit: boolean,
 ): () => number {
-  const s1 = mixSeed(marine.x * 97 + marine.y * 389, target.x * 193 + target.y * 769);
+  const s1 = mixSeed(salvager.x * 97 + salvager.y * 389, target.x * 193 + target.y * 769);
   const s2 = mixSeed(s1, (state.nextLogId << 1) | (hit ? 1 : 0));
   const localRng = createRng(s2);
   return () => localRng.next();
 }
 
 /**
- * Construit une rafale jaune de 5 balles de Fulgurant avec dispersion.
- * Si le tir échoue, les balles passent au-dessus/à côté du Genestealer jusqu'au mur.
+ * Construit la salve visuelle d'un tir selon le profil de l'arme : `count` projectiles,
+ * dispersés d'au plus `spread` cases autour du point visé, partant tous les `cadenceMs`.
+ * Si le tir échoue, les projectiles passent à côté du Sporulé jusqu'à la cloison.
  */
-function buildBolterBurst(
+function buildShotBurst(
   state: Pick<GameState, 'cols' | 'rows' | 'grid' | 'doors' | 'nextLogId'>,
-  marine: Pick<Marine, 'x' | 'y'>,
-  target: Pick<Stealer, 'x' | 'y'>,
+  salvager: Pick<Salvager, 'x' | 'y'>,
+  target: Pick<Spored, 'x' | 'y'>,
   hit: boolean,
-): BolterTracer[] {
-  const fxRng = createCosmeticBurstRng(state, marine, target, hit);
-  const sx = marine.x + 0.5;
-  const sy = marine.y + 0.5;
+  profile: ShotFxProfile,
+): ShotTracer[] {
+  const fxRng = createCosmeticBurstRng(state, salvager, target, hit);
+  const sx = salvager.x + 0.5;
+  const sy = salvager.y + 0.5;
   const tx = target.x + 0.5;
   const ty = target.y + 0.5;
   const dx = tx - sx;
@@ -505,14 +523,19 @@ function buildBolterBurst(
   const px = -uy;
   const py = ux;
 
-  const count = 5;
-  const burst: BolterTracer[] = [];
+  const count = Math.max(1, Math.round(profile.count));
+  const spread = Math.max(0, profile.spread);
+  const total = shotDurationMs(profile);
+  const burst: ShotTracer[] = [];
 
   for (let i = 0; i < count; i++) {
-    const delay = i * 0.08;
-    const baseJitter = (i - (count - 1) / 2) * 0.075 + (fxRng() - 0.5) * 0.14;
+    const delay = (i * profile.cadenceMs) / total;
+    // Répartition régulière sur [-spread, +spread] + bruit, pour une gerbe lisible.
+    const fan = count > 1 ? (i / (count - 1)) * 2 - 1 : 0;
+    const baseJitter = (fan * 0.55 + (fxRng() - 0.5) * 0.9) * spread;
 
     if (hit) {
+      // Une touche reste groupée sur la silhouette de la cible.
       const lateral = Math.max(-0.18, Math.min(0.18, baseJitter * 0.55));
       const depth = (fxRng() - 0.5) * 0.18;
       burst.push({
@@ -524,12 +547,13 @@ function buildBolterBurst(
       });
     } else {
       // Échec : décalage latéral au niveau de la cible pour passer par-dessus/à côté sans la toucher,
-      // puis poursuite du trajet jusqu'au premier mur ou porte fermée.
-      const lateral = Math.max(-0.34, Math.min(0.34, baseJitter));
+      // puis poursuite du trajet jusqu'à la première cloison ou sas fermé.
+      const side = baseJitter === 0 ? (i % 2 === 0 ? 1 : -1) : Math.sign(baseJitter);
+      const lateral = side * Math.max(0.3, Math.min(Math.max(0.34, spread), Math.abs(baseJitter)));
       const passX = tx + px * lateral;
       const passY = ty + py * lateral;
       const angle = Math.atan2(passY - sy, passX - sx);
-      const traced = traceBulletRay(state, sx, sy, angle, RULES.bolterRange);
+      const traced = traceBulletRay(state, sx, sy, angle, RULES.riveterRange);
       burst.push({
         ex: traced.ex,
         ey: traced.ey,
@@ -543,16 +567,16 @@ function buildBolterBurst(
   return burst;
 }
 
-/** Retire un Genestealer du plateau et incrémente le compteur d'éliminations. */
-function removeStealer(state: GameState, stealerId: string): GameState {
+/** Retire un Sporulé du plateau et incrémente le compteur d'éliminations. */
+function removeSpored(state: GameState, sporedId: string): GameState {
   return {
     ...state,
-    stealers: state.stealers.map((s) => (s.id === stealerId ? { ...s, alive: false } : s)),
+    spored: state.spored.map((s) => (s.id === sporedId ? { ...s, alive: false } : s)),
     kills: state.kills + 1,
   };
 }
 
-/** Détruit un Blip (sa valeur cachée compte dans les éliminations). */
+/** Détruit un Écho (sa valeur cachée compte dans les éliminations). */
 function removeBlip(state: GameState, blipId: string): GameState {
   const blip = state.blips.find((b) => b.id === blipId);
   return {
@@ -562,145 +586,336 @@ function removeBlip(state: GameState, blipId: string): GameState {
   };
 }
 
-function stealerLabel(st: Pick<Stealer, 'broodlord'>): string {
-  return st.broodlord ? "le Genestealer Alpha" : 'un Xenos';
+function sporedLabel(st: Pick<Spored, 'myceliumMother'>): string {
+  return st.myceliumMother ? 'le Mycète-Mère' : 'un Sporulé';
+}
+
+/** Effet visuel d'un tir secondaire (arc en chaîne, perforation) entre deux cases. */
+function appendSecondaryShot(
+  state: GameState,
+  profile: ShotFxProfile,
+  from: Point,
+  to: Point,
+  hit: boolean,
+): GameState {
+  const fx = { ...profile, count: 1, cadenceMs: 0 };
+  return appendEffect(
+    state,
+    {
+      type: 'LASER',
+      x1: from.x,
+      y1: from.y,
+      x2: to.x,
+      y2: to.y,
+      color: profile.color,
+      hit,
+      burst: [{ ex: to.x + 0.5, ey: to.y + 0.5, delay: 0, hitWall: !hit, hitTarget: hit }],
+      fx: toShotFxSpec(fx),
+    },
+    shotDurationMs(fx),
+  );
+}
+
+/** Sporulés vivants sur les 8 cases autour de (x, y), dans la même section, ordre stable. */
+function adjacentSpored(state: GameState, x: number, y: number, excludeId: string): Spored[] {
+  return state.spored
+    .filter(
+      (s) =>
+        s.alive &&
+        s.id !== excludeId &&
+        Math.max(Math.abs(s.x - x), Math.abs(s.y - y)) === 1 &&
+        sameSection(state, x, y, s.x, s.y),
+    )
+    .sort((a, b) => a.y - b.y || a.x - b.x || a.id.localeCompare(b.id));
+}
+
+/** Premier Sporulé derrière la cible, sur l'axe tireur → cible, avant une cloison ou un sas. */
+function findSporedBehind(state: GameState, salvager: Point, target: Point, maxDist: number): Spored | null {
+  const sx = salvager.x + 0.5;
+  const sy = salvager.y + 0.5;
+  const angle = Math.atan2(target.y - salvager.y, target.x - salvager.x);
+  const traced = traceBulletRay(state, sx, sy, angle, maxDist);
+  const len = Math.hypot(traced.ex - sx, traced.ey - sy);
+  const start = Math.hypot(target.x - salvager.x, target.y - salvager.y) + 0.5;
+  for (let d = start; d <= len; d += 0.25) {
+    const cx = Math.floor(sx + Math.cos(angle) * d);
+    const cy = Math.floor(sy + Math.sin(angle) * d);
+    if (cx === target.x && cy === target.y) continue;
+    const st = state.spored.find((u) => u.alive && u.x === cx && u.y === cy);
+    if (st) return st;
+  }
+  return null;
+}
+
+/** Case où la cible est repoussée (à l'opposé du tireur), ou null si bloquée. */
+function getRepelTile(state: GameState, salvager: Point, target: Point): Point | null {
+  const dx = Math.sign(target.x - salvager.x);
+  const dy = Math.sign(target.y - salvager.y);
+  const step = Math.abs(target.x - salvager.x) >= Math.abs(target.y - salvager.y) ? { x: dx, y: 0 } : { x: 0, y: dy };
+  const nx = target.x + step.x;
+  const ny = target.y + step.y;
+  if (!isWalkableTile(state, nx, ny) || isOccupied(state, nx, ny)) return null;
+  if (isDoorClosedBetween(state, target.x, target.y, nx, ny)) return null;
+  return { x: nx, y: ny };
 }
 
 /**
- * Tir direct d'un Terminator (Fulgurant ou Canon d'Assaut) sur un Genestealer.
- * Les PA sont payés par l'appelant ; ce module ne gère que la résolution.
- *  - une touche par dé atteignant le seuil, deux touches simultanées contre l'Alpha ;
- *  - Tir Soutenu : bonus si la cible est celle du tir précédent (aussi en Alerte) ;
- *  - Fulgurant en Alerte : un double enraye l'arme après résolution (un double 6 tue puis enraye) ;
- *  - Canon d'Assaut rechargé : un triple fait exploser l'arme.
+ * Capacité spéciale résolue après la cible principale (voir `WeaponSpecial`).
+ * Les dés supplémentaires sont lancés après ceux du tir principal, dans un ordre stable.
  */
-export function fireBolterAt(
+function resolveWeaponSpecial(
   state: GameState,
-  marineId: string,
+  salvager: Salvager,
+  target: Spored,
+  killed: boolean,
+  profile: ShotFxProfile,
+  rng: () => number,
+): { state: GameState; sounds: SoundId[]; kills: number } {
+  const weapon = getRangedWeapon(salvager);
+  const def = getWeaponDef(weapon);
+  let next = state;
+  const sounds: SoundId[] = [];
+  let kills = 0;
+  if (!def?.special) return { state, sounds, kills };
+
+  switch (def.special) {
+    case 'CHAIN': {
+      if (!killed) break;
+      const jump = adjacentSpored(next, target.x, target.y, target.id)[0];
+      if (!jump) break;
+      const roll = rollD6(rng);
+      const success = roll >= (def.specialHit ?? 4) && hitsNeeded(weapon, Boolean(jump.myceliumMother)) <= 1;
+      next = appendSecondaryShot(next, profile, target, jump, success);
+      if (success) {
+        next = removeSpored(next, jump.id);
+        next = appendEffect(next, { type: 'KILL_BURST', x: jump.x, y: jump.y, color: '#84cc16' }, 620);
+        next = appendFloatingText(next, jump.x, jump.y, 'ARC !', profile.color);
+        next = appendLog(next, `⚡ L'arc rebondit et foudroie ${sporedLabel(jump)} [${roll}] !`, 'kill');
+        kills++;
+      } else {
+        next = appendLog(next, `• L'arc rebondit sur ${sporedLabel(jump)} sans l'abattre [${roll}].`, 'muted');
+      }
+      break;
+    }
+    case 'PIERCE': {
+      const behind = findSporedBehind(next, salvager, target, weaponRange(weapon));
+      if (!behind) break;
+      const roll = rollD6(rng);
+      const success = roll >= def.hit && hitsNeeded(weapon, Boolean(behind.myceliumMother)) <= 1;
+      next = appendSecondaryShot(next, profile, target, behind, success);
+      if (success) {
+        next = removeSpored(next, behind.id);
+        next = appendEffect(next, { type: 'KILL_BURST', x: behind.x, y: behind.y, color: '#a3e635' }, 620);
+        next = appendFloatingText(next, behind.x, behind.y, 'TRANSPERCÉ !', '#84cc16');
+        next = appendLog(next, `🎯 Le projectile traverse et abat ${sporedLabel(behind)} [${roll}] !`, 'kill');
+        kills++;
+      } else {
+        next = appendLog(next, `• Le projectile traverse mais manque ${sporedLabel(behind)} [${roll}].`, 'muted');
+      }
+      break;
+    }
+    case 'REPEL': {
+      if (killed) break;
+      const dest = getRepelTile(next, salvager, target);
+      if (!dest) break;
+      next = {
+        ...next,
+        spored: next.spored.map((s) => (s.id === target.id ? { ...s, x: dest.x, y: dest.y } : s)),
+      };
+      next = appendFloatingText(next, dest.x, dest.y, 'REPOUSSÉ', profile.color);
+      next = appendLog(next, `• L'onde sonique repousse ${sporedLabel(target)} d'une case.`, 'muted');
+      break;
+    }
+    case 'BLAST': {
+      const threshold = def.specialHit ?? 4;
+      next = appendEffect(next, { type: 'KILL_BURST', x: target.x, y: target.y, color: profile.color }, 620);
+      for (const st of adjacentSpored(next, target.x, target.y, target.id)) {
+        if (st.myceliumMother) continue;
+        if (rollD6(rng) >= threshold) {
+          next = removeSpored(next, st.id);
+          next = appendEffect(next, { type: 'KILL_BURST', x: st.x, y: st.y, color: '#fb923c' }, 620);
+          kills++;
+        }
+      }
+      const near = (x: number, y: number) =>
+        Math.max(Math.abs(x - target.x), Math.abs(y - target.y)) === 1 && sameSection(next, target.x, target.y, x, y);
+      for (const b of state.blips) {
+        if (!b.alive || !near(b.x, b.y)) continue;
+        if (rollD6(rng) >= threshold) {
+          kills += b.count;
+          next = removeBlip(next, b.id);
+        }
+      }
+      for (const ally of state.salvagers) {
+        if (!ally.alive || ally.id === salvager.id || !near(ally.x, ally.y)) continue;
+        if (rollD6(rng) >= threshold && next.phase !== 'GAMEOVER') {
+          const res = killSalvager(next, ally.id, 'pris dans le souffle des micro-missiles !');
+          next = res.state;
+          sounds.push(...res.sounds);
+        }
+      }
+      sounds.push('EXPLOSION');
+      if (kills > 0) next = appendLog(next, `💥 L'explosion emporte ${kills} Sporulé(s) de plus !`, 'kill');
+      break;
+    }
+    case 'ANTI_ALPHA':
+      break;
+  }
+  return { state: next, sounds, kills };
+}
+
+/**
+ * Tir direct d'un Ferrailleur sur un Sporulé, selon les règles de son arme (`RANGED_WEAPONS`).
+ * Les PA sont payés par l'appelant ; ce module ne gère que la résolution.
+ *  - une touche par dé atteignant le seuil, deux touches simultanées contre le Mycète-Mère
+ *    (une seule pour une arme `ANTI_ALPHA`) ;
+ *  - Tir Soutenu : bonus si la cible est celle du tir précédent (aussi en Alerte) ;
+ *  - enrayage selon `jam` (Rivetier : double en Alerte, Plasma : tout double) ;
+ *  - Autocanon Rotatif rechargé : un triple fait exploser l'arme ;
+ *  - capacité spéciale résolue ensuite (arc, perforation, recul, explosion).
+ */
+export function fireRiveterAt(
+  state: GameState,
+  salvagerId: string,
   targetId: string,
   isOverwatch: boolean,
   deps: EngineDeps = {},
 ): { state: GameState; sounds: SoundId[] } {
   const rng = deps.rng ?? Math.random;
-  const marine = state.marines.find((u) => u.id === marineId && u.alive);
-  const target = state.stealers.find((s) => s.id === targetId && s.alive);
-  if (!marine || !target) return { state, sounds: [] };
-  const weapon = getRangedWeapon(marine);
-  if (weapon !== 'STORM_BOLTER' && weapon !== 'ASSAULT_CANNON') return { state, sounds: [] };
-  const cannon = weapon === 'ASSAULT_CANNON';
+  const salvager = state.salvagers.find((u) => u.id === salvagerId && u.alive);
+  const target = state.spored.find((s) => s.id === targetId && s.alive);
+  if (!salvager || !target) return { state, sounds: [] };
+  const weapon = getRangedWeapon(salvager);
+  const def = getWeaponDef(weapon);
+  if (!def || !isDirectWeapon(weapon)) return { state, sounds: [] };
+  const limitedAmmo = def.ammo !== null;
 
-  const sustained = marine.sustainedTarget === target.id;
+  const sustained = salvager.sustainedTarget === target.id;
   const { dice, hit } = getRangedProfile(weapon, sustained);
   const rolls = rollDice(dice, rng);
   const shown = rolls.join(',');
 
-  if (cannon && marine.reloaded && isTripleRoll(rolls)) {
+  if (def.explodesOnReloadedTriple && salvager.reloaded && isTripleRoll(rolls)) {
     const spent: GameState = {
       ...state,
-      marines: state.marines.map((u) =>
-        u.id === marineId ? { ...u, ammo: Math.max(0, u.ammo - 1) } : u,
+      salvagers: state.salvagers.map((u) =>
+        u.id === salvagerId ? { ...u, ammo: Math.max(0, u.ammo - 1) } : u,
       ),
     };
     const logged = appendLog(
       spent,
-      `💥 ${marine.name} : [${shown}] TRIPLE — le Canon d'Assaut surchauffe et explose !`,
+      `💥 ${salvager.name} : [${shown}] TRIPLE — le ${def.name} surchauffe et explose !`,
       'danger',
     );
-    return explodeAssaultCannon(logged, marineId, deps);
+    return explodeAutocannon(logged, salvagerId, deps);
   }
 
   const hits = rolls.filter((r) => r >= hit).length;
-  const needed = target.broodlord ? 2 : 1;
+  const needed = hitsNeeded(weapon, Boolean(target.myceliumMother));
   const killed = hits >= needed;
-  const jammed = !cannon && isOverwatch && isJamRoll(rolls);
+  const jammed = isWeaponJamRoll(weapon, rolls, isOverwatch);
 
-  const sounds: SoundId[] = [cannon ? 'CANNON' : 'BOLTER'];
+  const sounds: SoundId[] = [def.sound];
   let next: GameState = {
     ...state,
-    marines: state.marines.map((u) => {
-      if (u.id !== marineId) return u;
+    salvagers: state.salvagers.map((u) => {
+      if (u.id !== salvagerId) return u;
       return {
         ...u,
         sustainedTarget: killed ? null : target.id,
         jammed: jammed ? true : u.jammed,
-        ammo: cannon ? Math.max(0, u.ammo - 1) : u.ammo,
+        ammo: limitedAmmo ? Math.max(0, u.ammo - 1) : u.ammo,
       };
     }),
   };
 
-  const burst = buildBolterBurst(state, marine, target, killed);
+  const profile = resolveShotFx(salvager);
+  const burst = buildShotBurst(state, salvager, target, killed, profile);
   next = appendEffect(
     next,
     {
       type: 'LASER',
-      x1: marine.x,
-      y1: marine.y,
+      x1: salvager.x,
+      y1: salvager.y,
       x2: target.x,
       y2: target.y,
-      color: cannon ? '#38bdf8' : '#facc15',
+      color: profile.color,
       hit: killed,
       burst,
+      fx: toShotFxSpec(profile),
     },
-    340,
+    shotDurationMs(profile),
   );
+  if (profile.shake > 0) next = withShake(next, profile.shake, Math.min(260, shotDurationMs(profile)));
   if (!killed && burst.some((b) => b.hitWall)) sounds.push('RICOCHET');
 
   const tag = isOverwatch ? ' (Alerte)' : sustained ? ' (Tir Soutenu)' : '';
   if (killed) {
     sounds.push('SCREECH');
-    next = removeStealer(next, target.id);
+    next = removeSpored(next, target.id);
     next = withShake(next, 5, 220);
-    next = appendLog(next, `🎯 ${marine.name}${tag} abat ${stealerLabel(target)} [${shown}] !`, 'kill');
+    next = appendLog(next, `🎯 ${salvager.name}${tag} abat ${sporedLabel(target)} [${shown}] !`, 'kill');
     next = appendEffect(next, { type: 'KILL_BURST', x: target.x, y: target.y, color: '#a3e635' }, 620);
-    next = appendFloatingText(next, target.x, target.y, 'ÉLIMINÉ !', '#22c55e');
+    next = appendFloatingText(next, target.x, target.y, 'ABATTU !', '#84cc16');
   } else if (hits > 0) {
     next = appendLog(
       next,
-      `• ${marine.name}${tag} touche l'Alpha une seule fois [${shown}] — il faut 2 touches simultanées.`,
+      `• ${salvager.name}${tag} touche le Mycète-Mère une seule fois [${shown}] — il faut 2 touches simultanées.`,
       'muted',
     );
     next = appendFloatingText(next, target.x, target.y, '1 TOUCHE', '#fbbf24');
   } else {
     next = appendLog(
       next,
-      `• ${marine.name}${tag} manque sa cible [${shown}] (${hit}+ requis).`,
+      `• ${salvager.name}${tag} manque sa cible [${shown}] (${hit}+ requis).`,
       'muted',
     );
     next = appendFloatingText(next, target.x, target.y, 'MANQUÉ', '#94a3b8');
   }
 
+  const special = resolveWeaponSpecial(next, salvager, target, killed, profile, rng);
+  next = special.state;
+  sounds.push(...special.sounds);
+
   if (jammed) {
+    const overheat = def.jam === 'ANY_DOUBLE';
     sounds.push('JAM');
     next = withShake(next, 3, 180);
-    next = appendLog(next, `⚠️ ${marine.name} (Alerte) : [${shown}] DOUBLE — ENRAYEMENT !`, 'alert');
-    next = appendFloatingText(next, marine.x, marine.y, 'ENRAYÉ !', '#f59e0b');
+    next = appendLog(
+      next,
+      overheat
+        ? `⚠️ ${salvager.name}${tag} : [${shown}] DOUBLE — SURCHAUFFE ! Purgez l'outil avant de tirer.`
+        : `⚠️ ${salvager.name}${tag} : [${shown}] ${def.jam === 'OVERWATCH_TRIPLE' ? 'TRIPLE' : 'DOUBLE'} — ENRAYEMENT !`,
+      'alert',
+    );
+    next = appendFloatingText(next, salvager.x, salvager.y, overheat ? 'SURCHAUFFE !' : 'ENRAYÉ !', '#f59e0b');
   }
 
-  if (killed) next = evaluateEndConditions(next, { type: 'KILL' });
+  if (killed || special.kills > 0) next = evaluateEndConditions(next, { type: 'KILL' });
   return { state: next, sounds };
 }
 
 /**
- * Explosion du Canon d'Assaut : le porteur est tué, puis chaque figurine, Blip et porte de
- * sa section est détruit sur 4+ (un D6 par élément, dans l'ordre Terminators, Genestealers,
- * Blips, portes).
+ * Explosion de l'Autocanon Rotatif : le porteur est mis hors combat, puis chaque unité, Écho et sas
+ * de sa section est détruit sur 4+ (un D6 par élément, dans l'ordre Ferrailleurs, Sporulés,
+ * Échos, sas).
  */
-export function explodeAssaultCannon(
+export function explodeAutocannon(
   state: GameState,
-  marineId: string,
+  salvagerId: string,
   deps: EngineDeps = {},
 ): { state: GameState; sounds: SoundId[] } {
   const rng = deps.rng ?? Math.random;
-  const marine = state.marines.find((u) => u.id === marineId && u.alive);
-  if (!marine) return { state, sounds: [] };
+  const salvager = state.salvagers.find((u) => u.id === salvagerId && u.alive);
+  if (!salvager) return { state, sounds: [] };
   const sounds: SoundId[] = ['EXPLOSION'];
   let next = withShake(state, 9, 420);
-  next = appendEffect(next, { type: 'FLAME_BURST', x1: marine.x, y1: marine.y, x2: marine.x, y2: marine.y }, 520);
-  const inSection = (x: number, y: number) => sameSection(next, marine.x, marine.y, x, y);
+  next = appendEffect(next, { type: 'TORCH_BURST', x1: salvager.x, y1: salvager.y, x2: salvager.x, y2: salvager.y }, 520);
+  const inSection = (x: number, y: number) => sameSection(next, salvager.x, salvager.y, x, y);
   const threshold = RULES.dice.cannonExplosion;
 
-  const victims = state.marines.filter((u) => u.alive && u.id !== marineId && inSection(u.x, u.y));
-  const stealers = state.stealers.filter((s) => s.alive && inSection(s.x, s.y));
+  const victims = state.salvagers.filter((u) => u.alive && u.id !== salvagerId && inSection(u.x, u.y));
+  const spored = state.spored.filter((s) => s.alive && inSection(s.x, s.y));
   const blips = state.blips.filter((b) => b.alive && inSection(b.x, b.y));
   const doorKeys = Object.keys(state.doors)
     .filter((k) => {
@@ -709,19 +924,19 @@ export function explodeAssaultCannon(
     })
     .sort();
 
-  const killed = killMarine(next, marineId, 'pulvérisé par l’explosion de son Canon d’Assaut !');
+  const killed = killSalvager(next, salvagerId, 'fauché par l’explosion de son Autocanon Rotatif !');
   next = killed.state;
   sounds.push(...killed.sounds);
 
   for (const v of victims) {
     if (rollD6(rng) >= threshold && next.phase !== 'GAMEOVER') {
-      const res = killMarine(next, v.id, "emporté par l'explosion !");
+      const res = killSalvager(next, v.id, "emporté par l'explosion !");
       next = res.state;
       sounds.push(...res.sounds);
     }
   }
-  for (const st of stealers) {
-    if (rollD6(rng) >= threshold) next = removeStealer(next, st.id);
+  for (const st of spored) {
+    if (rollD6(rng) >= threshold) next = removeSpored(next, st.id);
   }
   for (const b of blips) {
     if (rollD6(rng) >= threshold) next = removeBlip(next, b.id);
@@ -736,79 +951,92 @@ export function explodeAssaultCannon(
 }
 
 /**
- * Tir de Lance-Flammes Lourd visant la case (tx, ty), en ligne de vue à 12 cases au plus :
- * toute la section s'embrase jusqu'à la fin du tour. Chaque figurine ou Blip de la section
- * (Terminators compris) est détruit sur 2+ ; l'Alpha, qui ne subit qu'une touche, est épargné.
+ * Tir de Chalumeau Purgeur visant la case (tx, ty), en ligne de vue à 12 cases au plus :
+ * toute la section s'embrase jusqu'à la fin du tour. Chaque unité ou Écho de la section
+ * (Ferrailleurs compris) est détruit sur 2+ ; le Mycète-Mère, qui ne subit qu'une touche, est épargné.
  */
-export function fireFlamerAt(
+export function fireTorchAt(
   state: GameState,
-  marineId: string,
+  salvagerId: string,
   tx: number,
   ty: number,
   deps: EngineDeps = {},
 ): { state: GameState; sounds: SoundId[]; toast: string | null } {
   const rng = deps.rng ?? Math.random;
-  const marine = state.marines.find((u) => u.id === marineId && u.alive);
-  if (!marine) return { state, sounds: [], toast: null };
+  const salvager = state.salvagers.find((u) => u.id === salvagerId && u.alive);
+  if (!salvager) return { state, sounds: [], toast: null };
 
-  const check = checkFlamerTarget(state, marine, tx, ty);
+  const check = checkTorchTarget(state, salvager, tx, ty);
   if (check) return { state, sounds: [], toast: check };
 
-  const blastTiles = getFlamerBlastTiles(state, tx, ty);
+  const def = getWeaponDef(getRangedWeapon(salvager)) ?? RANGED_WEAPONS.TORCH_PURGER;
+  const killOn = def.areaKill ?? RULES.dice.torchKill;
+  const blastTiles = getTorchBlastTiles(state, tx, ty);
   const inBlast = (x: number, y: number) => blastTiles.some((t) => t.x === x && t.y === y);
-  const sounds: SoundId[] = ['FLAMER'];
+  const sounds: SoundId[] = [def.sound];
   const fireTiles = { ...state.fireTiles };
-  for (const t of blastTiles) fireTiles[`${t.x},${t.y}`] = true;
+  if (def.persistentFire !== false) for (const t of blastTiles) fireTiles[`${t.x},${t.y}`] = true;
 
   let next: GameState = {
     ...state,
-    marines: state.marines.map((u) => (u.id === marineId ? { ...u, ammo: u.ammo - 1 } : u)),
+    salvagers: state.salvagers.map((u) => (u.id === salvagerId ? { ...u, ammo: u.ammo - 1 } : u)),
     targetMode: null,
     fireTiles,
   };
 
   let burned = 0;
   let spared = 0;
-  for (const st of state.stealers) {
+  for (const st of state.spored) {
     if (!st.alive || !inBlast(st.x, st.y)) continue;
-    if (st.broodlord) {
+    if (st.myceliumMother) {
       spared++;
       continue;
     }
-    if (rollD6(rng) >= RULES.dice.flamerKill) {
-      next = removeStealer(next, st.id);
+    if (rollD6(rng) >= killOn) {
+      next = removeSpored(next, st.id);
       next = appendEffect(next, { type: 'KILL_BURST', x: st.x, y: st.y, color: '#fb923c' }, 620);
       burned++;
     }
   }
   for (const b of state.blips) {
     if (!b.alive || !inBlast(b.x, b.y)) continue;
-    if (rollD6(rng) >= RULES.dice.flamerKill) {
+    if (rollD6(rng) >= killOn) {
       burned += b.count;
       next = removeBlip(next, b.id);
     }
   }
-  for (const ally of state.marines) {
-    if (!ally.alive || ally.id === marineId || !inBlast(ally.x, ally.y)) continue;
-    if (rollD6(rng) >= RULES.dice.flamerKill && next.phase !== 'GAMEOVER') {
-      const res = killMarine(next, ally.id, 'calciné par le prométhium de son frère !');
+  for (const ally of state.salvagers) {
+    if (!ally.alive || ally.id === salvagerId || !inBlast(ally.x, ally.y)) continue;
+    if (rollD6(rng) >= killOn && next.phase !== 'GAMEOVER') {
+      const res = killSalvager(
+        next,
+        ally.id,
+        def.id === 'TORCH_PURGER'
+          ? 'calciné par le jet thermique de son équipier !'
+          : `consumé par le ${def.name} de son équipier !`,
+      );
       next = res.state;
       sounds.push(...res.sounds);
     }
   }
 
   next = withShake(next, 7, 360);
-  next = appendEffect(next, { type: 'FLAME_BURST', x1: marine.x, y1: marine.y, x2: tx, y2: ty }, 520);
+  const flameFx = resolveShotFx(salvager);
+  next = appendEffect(
+    next,
+    { type: 'TORCH_BURST', x1: salvager.x, y1: salvager.y, x2: tx, y2: ty, fx: toShotFxSpec(flameFx) },
+    shotDurationMs(flameFx),
+  );
   next = appendLog(
     next,
-    `🔥 ${marine.name} embrase la section (${blastTiles.length} cases) ! ${burned} Xenos calciné(s).${
-      spared ? " L'Alpha traverse les flammes." : ''
+    `🔥 ${salvager.name} sature la section (${blastTiles.length} cases) ! ${burned} Sporulé(s) incinéré(s).${
+      spared ? ' Le Mycète-Mère traverse les flammes.' : ''
     }`,
     'fire',
   );
-  next = appendFloatingText(next, tx, ty, '🔥 PURGE !', '#fb923c');
+  next = appendFloatingText(next, tx, ty, '🔥 PURGE !', resolveShotFx(salvager).color);
 
-  next = evaluateEndConditions(next, { type: 'FLAME', marine, tiles: blastTiles });
+  next = evaluateEndConditions(next, { type: 'TORCH', salvager, tiles: blastTiles });
   if (burned > 0) next = evaluateEndConditions(next, { type: 'KILL' });
   if (next.phase === 'GAMEOVER' && next.gameOver?.victory && !sounds.includes('SCREECH')) {
     sounds.push('SCREECH');
@@ -816,64 +1044,67 @@ export function fireFlamerAt(
   return { state: next, sounds, toast: null };
 }
 
-/** Raison pour laquelle (tx, ty) n'est pas une cible valide du Lance-Flammes, sinon null. */
-export function checkFlamerTarget(
+/** Raison pour laquelle (tx, ty) n'est pas une cible valide du Chalumeau Purgeur, sinon null. */
+export function checkTorchTarget(
   state: GameState,
-  marine: Marine,
+  salvager: Salvager,
   tx: number,
   ty: number,
 ): string | null {
-  if (!hasLineOfSight(state, marine.x, marine.y, marine.dir, tx, ty, RULES.flamerRange)) {
-    return `Cible hors ligne de vue ou trop lointaine (max ${RULES.flamerRange} cases).`;
+  const weapon = getRangedWeapon(salvager);
+  if (!isAreaWeapon(weapon)) return "Ce Ferrailleur n'a pas d'arme de zone.";
+  const range = weaponRange(weapon);
+  if (!hasLineOfSight(state, salvager.x, salvager.y, salvager.dir, tx, ty, range)) {
+    return `Cible hors ligne de vue ou trop lointaine (max ${range} cases).`;
   }
-  if (sameSection(state, marine.x, marine.y, tx, ty)) {
-    return 'Impossible d’embraser la section où se trouve le Lance-Flammes.';
+  if (sameSection(state, salvager.x, salvager.y, tx, ty)) {
+    return `Impossible d’embraser la section où se trouve le ${getWeaponDef(weapon)?.name ?? 'tireur'}.`;
   }
   return null;
 }
 
 /**
- * Corps-à-corps entre un Terminator et un Genestealer (jets opposés, voir `computeMelee`).
- * Attaquant > défenseur : défenseur tué. Défenseur de face > attaquant : attaquant tué.
- * Défenseur de flanc/dos qui tient (≥) : personne ne meurt, il pivote face à l'attaquant.
+ * Corps-à-corps entre un Ferrailleur et un Sporulé (jets opposés, voir `computeMelee`).
+ * Attaquant > défenseur : défenseur éliminé. Défenseur de face > attaquant : attaquant éliminé.
+ * Défenseur de flanc/dos qui tient (≥) : personne ne tombe, il pivote face à l'attaquant.
  */
 export function resolveCloseAssault(
   state: GameState,
-  marineId: string,
-  stealerId: string,
-  marineAttacked: boolean,
+  salvagerId: string,
+  sporedId: string,
+  salvagerAttacked: boolean,
   deps: EngineDeps = {},
 ): { state: GameState; sounds: SoundId[] } {
   const rng = deps.rng ?? Math.random;
-  const marine = state.marines.find((u) => u.id === marineId && u.alive);
-  const stealer = state.stealers.find((s) => s.id === stealerId && s.alive);
-  if (!marine || !stealer) return { state, sounds: [] };
+  const salvager = state.salvagers.find((u) => u.id === salvagerId && u.alive);
+  const spored = state.spored.find((s) => s.id === sporedId && s.alive);
+  if (!salvager || !spored) return { state, sounds: [] };
 
   const ctx: MeleeContext = {
-    marine,
-    marineAttacks: marineAttacked,
-    marineFront: isDirectlyInFront(state, marine.x, marine.y, marine.dir, stealer.x, stealer.y),
-    stealerFront: isDirectlyInFront(state, stealer.x, stealer.y, stealer.dir, marine.x, marine.y),
-    broodlord: Boolean(stealer.broodlord),
+    salvager,
+    salvagerAttacks: salvagerAttacked,
+    salvagerFront: isDirectlyInFront(state, salvager.x, salvager.y, salvager.dir, spored.x, spored.y),
+    sporedFront: isDirectlyInFront(state, spored.x, spored.y, spored.dir, salvager.x, salvager.y),
+    myceliumMother: Boolean(spored.myceliumMother),
   };
 
-  const mDice = getMarineMeleeProfile(marine, ctx.marineFront).dice;
+  const mDice = getSalvagerMeleeProfile(salvager, ctx.salvagerFront).dice;
   const mRolls = rollDice(mDice, rng);
-  const sRolls = rollDice(getStealerMeleeDice(ctx), rng);
+  const sRolls = rollDice(getSporedMeleeDice(ctx), rng);
   const res = computeMelee(ctx, mRolls, sRolls, () => rollD6(rng));
 
   const sounds: SoundId[] = ['MELEE'];
   let next = withShake(state, 5, 240);
   next = appendEffect(
     next,
-    { type: 'MELEE_SLASH', x: (marine.x + stealer.x) / 2, y: (marine.y + stealer.y) / 2 },
+    { type: 'MELEE_SLASH', x: (salvager.x + spored.x) / 2, y: (salvager.y + spored.y) / 2 },
     360,
   );
-  if (res.psiSpent > 0) {
+  if (res.cemSpent > 0) {
     next = {
       ...next,
-      marines: next.marines.map((u) =>
-        u.id === marine.id ? { ...u, psi: Math.max(0, (u.psi ?? 0) - res.psiSpent) } : u,
+      salvagers: next.salvagers.map((u) =>
+        u.id === salvager.id ? { ...u, cem: Math.max(0, (u.cem ?? 0) - res.cemSpent) } : u,
       ),
     };
   }
@@ -881,74 +1112,74 @@ export function resolveCloseAssault(
   const details = [
     res.parried ? 'parade' : '',
     res.guardReroll ? 'relance de Garde' : '',
-    res.psiSpent ? `Hache de Force +${res.psiSpent}` : '',
+    res.cemSpent ? `Pique CEM +${res.cemSpent}` : '',
   ]
     .filter(Boolean)
     .join(', ');
-  const score = `${res.marineScore} vs ${res.stealerScore} [${res.stealerRolls.join(',')}]${
+  const score = `${res.salvagerScore} vs ${res.sporedScore} [${res.sporedRolls.join(',')}]${
     details ? ` (${details})` : ''
   }`;
-  const foe = stealer.broodlord ? "l'Alpha" : 'le Genestealer';
+  const foe = spored.myceliumMother ? 'le Mycète-Mère' : 'le Sporulé';
 
   switch (res.result) {
-    case 'MARINE_WINS':
+    case 'SALVAGER_WINS':
       sounds.push('SCREECH');
-      next = removeStealer(next, stealer.id);
-      next = appendLog(next, `⚔️ CàC : ${marine.name} pulvérise ${foe} — ${score}.`, 'kill');
-      next = appendEffect(next, { type: 'KILL_BURST', x: stealer.x, y: stealer.y, color: '#a3e635' }, 620);
-      next = appendFloatingText(next, stealer.x, stealer.y, 'TUÉ !', '#22c55e');
+      next = removeSpored(next, spored.id);
+      next = appendLog(next, `⚔️ CàC : ${salvager.name} neutralise ${foe} — ${score}.`, 'kill');
+      next = appendEffect(next, { type: 'KILL_BURST', x: spored.x, y: spored.y, color: '#a3e635' }, 620);
+      next = appendFloatingText(next, spored.x, spored.y, 'ABATTU !', '#84cc16');
       next = evaluateEndConditions(next, { type: 'KILL' });
       return { state: next, sounds };
-    case 'STEALER_WINS': {
-      const killed = killMarine(next, marine.id, `déchiqueté au CàC — ${score} !`);
+    case 'SPORED_WINS': {
+      const killed = killSalvager(next, salvager.id, `submergé au CàC — ${score} !`);
       return { state: killed.state, sounds: [...sounds, ...killed.sounds] };
     }
     case 'DRAW':
-      next = appendLog(next, `⚔️ CàC : égalité — ${score}, combat indécis.`, 'warning');
-      next = appendFloatingText(next, marine.x, marine.y, 'ÉGALITÉ', '#f59e0b');
+      next = appendLog(next, `⚔️ CàC : égalité — ${score}, duel indécis.`, 'warning');
+      next = appendFloatingText(next, salvager.x, salvager.y, 'ÉGALITÉ', '#f59e0b');
       return { state: next, sounds };
     case 'DEFENDER_TURNS': {
-      if (marineAttacked) {
-        const dir = getDirBetween(stealer.x, stealer.y, marine.x, marine.y);
+      if (salvagerAttacked) {
+        const dir = getDirBetween(spored.x, spored.y, salvager.x, salvager.y);
         next = {
           ...next,
-          stealers: next.stealers.map((s) => (s.id === stealer.id ? { ...s, dir } : s)),
+          spored: next.spored.map((s) => (s.id === spored.id ? { ...s, dir } : s)),
         };
         next = appendLog(next, `⚔️ CàC : ${foe} encaisse de flanc et se retourne — ${score}.`, 'warning');
       } else {
-        const dir = getDirBetween(marine.x, marine.y, stealer.x, stealer.y);
+        const dir = getDirBetween(salvager.x, salvager.y, spored.x, spored.y);
         next = {
           ...next,
-          marines: next.marines.map((u) => (u.id === marine.id ? { ...u, dir } : u)),
+          salvagers: next.salvagers.map((u) => (u.id === salvager.id ? { ...u, dir } : u)),
         };
         next = appendLog(
           next,
-          `⚔️ CàC : ${marine.name} tient bon de flanc et pivote face à l'ennemi — ${score}.`,
+          `⚔️ CàC : ${salvager.name} tient bon de flanc et pivote face à la menace — ${score}.`,
           'warning',
         );
       }
-      next = appendFloatingText(next, marine.x, marine.y, 'TIENT BON', '#f59e0b');
+      next = appendFloatingText(next, salvager.x, salvager.y, 'TIENT BON', '#f59e0b');
       return { state: next, sounds };
     }
   }
 }
 
 /**
- * Attaque d'une porte fermée devant le Terminator : détruite sur un 6 naturel,
- * automatiquement avec un Poing Tronçonneur.
+ * Attaque d'un sas fermé devant le Ferrailleur : forcé sur un 6 naturel,
+ * automatiquement avec une Scie de Brèche.
  */
 export function attackDoor(
   state: GameState,
-  marineId: string,
+  salvagerId: string,
   doorKey: string,
   deps: EngineDeps = {},
 ): { state: GameState; sounds: SoundId[] } {
   const rng = deps.rng ?? Math.random;
-  const marine = state.marines.find((u) => u.id === marineId && u.alive);
+  const salvager = state.salvagers.find((u) => u.id === salvagerId && u.alive);
   const door = state.doors[doorKey];
-  if (!marine || !door) return { state, sounds: [] };
-  const chainfist = marine.melee === 'CHAINFIST';
-  const roll = chainfist ? RULES.dice.doorAttack : rollD6(rng);
+  if (!salvager || !door) return { state, sounds: [] };
+  const breachSaw = salvager.melee === 'BREACH_SAW';
+  const roll = breachSaw ? RULES.dice.doorAttack : rollD6(rng);
   const destroyed = roll >= RULES.dice.doorAttack;
   let next: GameState = destroyed
     ? { ...state, doors: { ...state.doors, [doorKey]: { ...door, open: true, destroyed: true } } }
@@ -956,44 +1187,44 @@ export function attackDoor(
   next = appendLog(
     next,
     destroyed
-      ? `🪓 ${marine.name} ${chainfist ? 'découpe' : 'enfonce'} la porte blindée${chainfist ? '' : ` [${roll}]`} !`
-      : `• ${marine.name} frappe la porte sans l'enfoncer [${roll}] (6 requis).`,
+      ? `🪓 ${salvager.name} ${breachSaw ? 'découpe' : 'enfonce'} le sas blindé${breachSaw ? '' : ` [${roll}]`} !`
+      : `• ${salvager.name} frappe le sas sans l'ouvrir [${roll}] (6 requis).`,
     destroyed ? 'door' : 'muted',
   );
   return { state: withShake(next, destroyed ? 4 : 2, 200), sounds: ['MELEE'] };
 }
 
 /**
- * Tempête Psychique de l'Archiviste (Points Psi payés par l'appelant) : cible unique
- * (Genestealer ou Blip, détruit sur 2+) ou section entière (chacun détruit sur 4+).
- * L'Alpha y est totalement immunisé (Résistance Mentale).
+ * Décharge CEM de l'Opérateur CEM (Énergie CEM payée par l'appelant) : cible unique
+ * (Sporulé ou Écho, neutralisé sur 2+) ou section entière (chacun détruit sur 4+).
+ * Le Mycète-Mère y est totalement immunisé (isolation synaptique).
  */
-export function resolvePsychicStorm(
+export function resolveCemSurge(
   state: GameState,
-  marineId: string,
+  salvagerId: string,
   tx: number,
   ty: number,
   wholeSection: boolean,
   deps: EngineDeps = {},
 ): { state: GameState; sounds: SoundId[] } {
   const rng = deps.rng ?? Math.random;
-  const marine = state.marines.find((u) => u.id === marineId && u.alive);
-  if (!marine) return { state, sounds: [] };
-  const threshold = wholeSection ? RULES.dice.stormSection : RULES.dice.stormSingle;
+  const salvager = state.salvagers.find((u) => u.id === salvagerId && u.alive);
+  if (!salvager) return { state, sounds: [] };
+  const threshold = wholeSection ? RULES.dice.surgeSection : RULES.dice.surgeSingle;
   const inZone = (x: number, y: number) =>
     wholeSection ? sameSection(state, tx, ty, x, y) : x === tx && y === ty;
 
   let next = state;
   let destroyed = 0;
   let resisted = false;
-  for (const st of state.stealers) {
+  for (const st of state.spored) {
     if (!st.alive || !inZone(st.x, st.y)) continue;
-    if (st.broodlord) {
+    if (st.myceliumMother) {
       resisted = true;
       continue;
     }
     if (rollD6(rng) >= threshold) {
-      next = removeStealer(next, st.id);
+      next = removeSpored(next, st.id);
       destroyed++;
     }
   }
@@ -1004,20 +1235,20 @@ export function resolvePsychicStorm(
       next = removeBlip(next, b.id);
     }
   }
-  next = appendEffect(next, { type: 'RADAR_PING', x: tx, y: ty, color: '#a78bfa' }, 700);
+  next = appendEffect(next, { type: 'RADAR_PING', x: tx, y: ty, color: '#22d3ee' }, 700);
   next = withShake(next, 4, 260);
   next = appendLog(
     next,
-    `🌀 ${marine.name} déchaîne une Tempête Psychique${wholeSection ? ' sur la section' : ''} : ${destroyed} Xenos détruit(s).${
-      resisted ? " L'Alpha y résiste." : ''
+    `⚡ ${salvager.name} déclenche une Décharge CEM${wholeSection ? ' sur la section' : ''} : ${destroyed} Sporulé(s) neutralisé(s).${
+      resisted ? ' Le Mycète-Mère résiste.' : ''
     }`,
     'tactic',
   );
   if (destroyed > 0) next = evaluateEndConditions(next, { type: 'KILL' });
-  return { state: next, sounds: destroyed > 0 ? ['PSI', 'SCREECH'] : ['PSI'] };
+  return { state: next, sounds: destroyed > 0 ? ['CEM', 'SCREECH'] : ['CEM'] };
 }
 
-/** Toutes les clés de porte ayant une extrémité dans la section de (x, y). */
+/** Toutes les clés de sas ayant une extrémité dans la section de (x, y). */
 export function getSectionDoorKeys(state: GameState, x: number, y: number): string[] {
   return Object.values(state.doors)
     .filter((d) => sameSection(state, x, y, d.x1, d.y1) || sameSection(state, x, y, d.x2, d.y2))

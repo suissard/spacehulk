@@ -1,22 +1,22 @@
 import {
-  canMarineAct,
-  checkMarineAction,
+  canSalvagerAct,
+  checkSalvagerAction,
   getActionCost,
   getFireMode,
   getFrontAlly,
   getFrontClosedDoor,
-  type MarineActionKind,
+  type SalvagerActionKind,
 } from './actions';
 import {
-  autoPlaceStealers,
-  beginMarineTurnCore,
-  checkMarineRevealBlips,
+  autoPlaceSpored,
+  beginSalvagerTurnCore,
+  checkSalvagerRevealBlips,
   confirmOverwatchShooters,
   createBlipDeck,
   drawBlipValue,
   endCpReaction,
   initAiTurn,
-  placePendingStealer,
+  placePendingSpored,
   rerollCommandPoints,
   stepAiTurn,
   toggleOverwatchShooter,
@@ -27,8 +27,8 @@ import {
   chebyshev,
   getDoorBetween,
   getEdgeKey,
-  getFrontDoorForMarine,
-  getSelectedMarine,
+  getFrontDoorForSalvager,
+  getSelectedSalvager,
   getSpendableAp,
   inBounds,
   isDoorClosedBetween,
@@ -39,23 +39,32 @@ import {
 import {
   appendLog,
   attackDoor,
-  checkFlamerTarget,
-  fireBolterAt,
-  fireFlamerAt,
-  getFlamerKillChance,
+  checkTorchTarget,
+  fireRiveterAt,
+  fireTorchAt,
   getRangedWeapon,
-  killMarine,
+  getTorchKillChance,
+  killSalvager,
+  resolveCemSurge,
   resolveCloseAssault,
-  resolvePsychicStorm,
   rollD6,
 } from './combat';
+import {
+  RANGED_WEAPONS,
+  getWeaponDef,
+  isAreaWeapon,
+  isDirectWeapon,
+  weaponHasLimitedAmmo,
+  weaponRange,
+  weaponStartingAmmo,
+} from './weapons';
 import { getMissionByIndex, SQUAD_TEMPLATES } from './missions';
 import { resolveSquadTemplates } from './squad';
-import { sanitizeTerminatorName } from '../domain/naming';
+import { sanitizeSalvagerName } from '../domain/naming';
 import {
-  getMarineMoveOptions,
-  getMeleeTargetForMarine,
-  getVisibleStealersForMarine,
+  getMeleeTargetForSalvager,
+  getSalvagerMoveOptions,
+  getVisibleSporedForSalvager,
   hasLineOfSight,
   isDirectlyInFront,
 } from './pathfinding';
@@ -64,15 +73,15 @@ import { evaluateEndConditions, triggerGameOver } from './victory';
 import type {
   ActionResult,
   AiStepResult,
-  FxEvent,
   Direction,
   EngineDeps,
+  FxEvent,
   GameAction,
   GameState,
   LoadoutId,
-  Marine,
   MissionDef,
   MoveType,
+  Salvager,
   SoundId,
   ToastTone,
 } from './types';
@@ -90,10 +99,10 @@ function ok(
   return toast ? { state, sounds, toast, toastTone } : { state, sounds, toast };
 }
 
-/** Coût en PA d'un pivot de 90° d'un Terminator. */
-export const TURN_COST = RULES.marineCosts.turn;
+/** Coût en PA d'un pivot de 90° d'un Ferrailleur. */
+export const TURN_COST = RULES.salvagerCosts.turn;
 
-/** Bornes du sablier configurable (secondes). */
+/** Bornes du chrono configurable (secondes). */
 export const TIMER_MIN_SECONDS = 30;
 export const TIMER_MAX_SECONDS = 900;
 
@@ -102,7 +111,7 @@ export function clampTimerSeconds(seconds: number | undefined): number {
   return Math.min(TIMER_MAX_SECONDS, Math.max(TIMER_MIN_SECONDS, Math.round(seconds)));
 }
 
-/** Champs d'état communs à une partie neuve (hors plateau et escouade). */
+/** Champs d'état communs à une partie neuve (hors plateau et équipe). */
 function freshTurnFields(): Pick<
   GameState,
   | 'blipDeck'
@@ -112,8 +121,8 @@ function freshTurnFields(): Pick<
   | 'cpRerollAvailable'
   | 'cpDrawn'
   | 'cpSpent'
-  | 'psychicUsed'
-  | 'broodlordDeployed'
+  | 'cemUsed'
+  | 'motherDeployed'
   | 'reaction'
   | 'placement'
 > {
@@ -125,8 +134,8 @@ function freshTurnFields(): Pick<
     cpRerollAvailable: false,
     cpDrawn: 0,
     cpSpent: 0,
-    psychicUsed: false,
-    broodlordDeployed: false,
+    cemUsed: false,
+    motherDeployed: false,
     reaction: null,
     placement: null,
   };
@@ -153,7 +162,7 @@ export function createInitialState(
     kills: 0,
     isAnimating: false,
     targetMode: null,
-    selectedMarineId: SQUAD_TEMPLATES[0].id,
+    selectedSalvagerId: SQUAD_TEMPLATES[0].id,
     cols: board.cols,
     rows: board.rows,
     grid: board.grid,
@@ -162,9 +171,9 @@ export function createInitialState(
     sections: board.sections,
     ladders: board.ladders,
     fireTiles: {},
-    catPos: board.catPos,
-    marines: [],
-    stealers: [],
+    blackBoxPos: board.blackBoxPos,
+    salvagers: [],
+    spored: [],
     blips: [],
     ...freshTurnFields(),
     reactionsEnabled: true,
@@ -197,7 +206,7 @@ export function previewMission(
     entryPoints: board.entryPoints,
     sections: board.sections,
     ladders: board.ladders,
-    catPos: board.catPos,
+    blackBoxPos: board.blackBoxPos,
   };
 }
 
@@ -218,41 +227,37 @@ export function startMission(
   const board = buildBoardFromMission(mission);
   const maxBlipSize = mission.balance?.maxBlipSize ?? RULES.maxBlipSize;
 
-  const marines: Marine[] = resolveSquadTemplates(mission, customLoadouts, unlockedLoadouts).map(
+  const salvagers: Salvager[] = resolveSquadTemplates(mission, customLoadouts, unlockedLoadouts).map(
     (tpl, i) => {
-    const pos = mission.marines[i] ?? mission.marines[0];
-    const weapon = tpl.ranged ?? null;
-    return {
-      ...tpl,
-      name: customNames ? sanitizeTerminatorName(customNames[tpl.code], tpl.name) : tpl.name,
-      x: pos.x,
-      y: pos.y,
-      dir: pos.dir,
-      ap: RULES.marineAp,
-      alive: true,
-      overwatch: false,
-      jammed: false,
-      guard: false,
-      hasCat: false,
-      ammo:
-        weapon === 'HEAVY_FLAMER'
-          ? RULES.flamerAmmo
-          : weapon === 'ASSAULT_CANNON'
-            ? RULES.cannonAmmo
-            : RULES.bolterAmmo,
-      sustainedTarget: null,
-      activation: 'FRESH',
-      reloaded: false,
-      ...(tpl.psiMax ? { psi: tpl.psiMax } : {}),
-    };
-  });
+      const pos = mission.salvagers[i] ?? mission.salvagers[0];
+      const weapon = tpl.ranged ?? null;
+      return {
+        ...tpl,
+        name: customNames ? sanitizeSalvagerName(customNames[tpl.code], tpl.name) : tpl.name,
+        x: pos.x,
+        y: pos.y,
+        dir: pos.dir,
+        ap: RULES.salvagerAp,
+        alive: true,
+        overwatch: false,
+        jammed: false,
+        guard: false,
+        hasBlackBox: false,
+        ammo: weaponStartingAmmo(weapon),
+        sustainedTarget: null,
+        activation: 'FRESH',
+        reloaded: false,
+        ...(tpl.cemMax ? { cem: tpl.cemMax } : {}),
+      };
+    },
+  );
 
   let next: GameState = {
     ...state,
     started: true,
     missionIndex,
     mission,
-    phase: 'MARINES',
+    phase: 'SALVAGERS',
     turn: 1,
     cp: 0,
     timerEnabled,
@@ -261,7 +266,7 @@ export function startMission(
     kills: 0,
     isAnimating: false,
     targetMode: null,
-    selectedMarineId: marines[0].id,
+    selectedSalvagerId: salvagers[0].id,
     cols: board.cols,
     rows: board.rows,
     grid: board.grid,
@@ -270,9 +275,9 @@ export function startMission(
     sections: board.sections,
     ladders: board.ladders,
     fireTiles: {},
-    catPos: board.catPos,
-    marines,
-    stealers: [],
+    blackBoxPos: board.blackBoxPos,
+    salvagers,
+    spored: [],
     blips: [],
     ...freshTurnFields(),
     blipDeck: createBlipDeck(rng, maxBlipSize),
@@ -299,33 +304,33 @@ export function startMission(
   }
 
   next = appendLog(next, `=== ${mission.code} : ${mission.title} ===`, 'title');
-  const turnRes = beginMarineTurnCore(next, { rng });
+  const turnRes = beginSalvagerTurnCore(next, { rng });
   return ok(turnRes.state, ['PING', ...turnRes.sounds]);
 }
 
-export function applyTerminatorNames(
+export function applySalvagerNames(
   state: GameState,
   namesByCode: Record<string, string>,
 ): ActionResult {
-  if (state.marines.length === 0) return ok(state);
+  if (state.salvagers.length === 0) return ok(state);
   return ok({
     ...state,
-    marines: state.marines.map((u) => {
+    salvagers: state.salvagers.map((u) => {
       const fallback = SQUAD_TEMPLATES.find((t) => t.code === u.code)?.name ?? u.name;
       return {
         ...u,
-        name: sanitizeTerminatorName(namesByCode[u.code], fallback),
+        name: sanitizeSalvagerName(namesByCode[u.code], fallback),
       };
     }),
   });
 }
 
-export function selectMarine(state: GameState, marineId: string): ActionResult {
-  const target = state.marines.find((u) => u.id === marineId && u.alive);
+export function selectSalvager(state: GameState, salvagerId: string): ActionResult {
+  const target = state.salvagers.find((u) => u.id === salvagerId && u.alive);
   if (!target) return ok(state);
   return ok({
     ...state,
-    selectedMarineId: target.id,
+    selectedSalvagerId: target.id,
     targetMode: null,
   });
 }
@@ -335,25 +340,25 @@ export function selectMarine(state: GameState, marineId: string): ActionResult {
 // ---------------------------------------------------------------------------
 
 /** Actions qui ne font pas perdre l'État d'Alerte ni la Position de Garde. */
-const STANCE_SAFE: readonly MarineActionKind[] = ['OVERWATCH', 'GUARD', 'UNJAM', 'SPEND_CP'];
+const STANCE_SAFE: readonly SalvagerActionKind[] = ['OVERWATCH', 'GUARD', 'UNJAM', 'SPEND_CP'];
 
 /**
- * Paie `cost` pour l'action `kind` de `marineId` et applique les règles d'activation :
- *  - en réaction (tour Genestealer), l'action est payée en Points de Commandement ;
- *  - sinon, agir avec un Terminator pas encore activé clôt l'activation du Terminator
- *    précédent (ses PA restants sont perdus) ; un Terminator déjà clos peut encore agir
+ * Paie `cost` pour l'action `kind` de `salvagerId` et applique les règles d'activation :
+ *  - en réaction (phase Sporulée), l'action est payée en Points de Commandement ;
+ *  - sinon, agir avec un Ferrailleur pas encore activé clôt l'activation du Ferrailleur
+ *    précédent (ses PA restants sont perdus) ; un Ferrailleur déjà clos peut encore agir
  *    avec des PA achetés en PC ;
  *  - toute autre action fait perdre l'Alerte, la Garde et le Tir Soutenu.
- * Valide aussi implicitement les PC (fin de la Phase de Commandement, le sablier démarre).
+ * Valide aussi implicitement les PC (fin de la Phase de Coordination, le chrono démarre).
  */
 function payAction(
   state: GameState,
-  marineId: string,
-  kind: MarineActionKind,
+  salvagerId: string,
+  kind: SalvagerActionKind,
   cost: number,
 ): GameState {
   let next: GameState = { ...state, commandPhase: false, cpRerollAvailable: false };
-  const target = state.marines.find((u) => u.id === marineId)!;
+  const target = state.salvagers.find((u) => u.id === salvagerId)!;
   const breaksStance = !STANCE_SAFE.includes(kind);
   const keepsSustained = kind === 'SHOOT';
 
@@ -362,11 +367,11 @@ function payAction(
   } else {
     const starting = target.activation !== 'ACTIVE' && target.activation !== 'DONE';
     if (starting) {
-      const previous = state.marines.find((u) => u.alive && u.activation === 'ACTIVE' && u.id !== marineId);
+      const previous = state.salvagers.find((u) => u.alive && u.activation === 'ACTIVE' && u.id !== salvagerId);
       if (previous) {
         next = {
           ...next,
-          marines: next.marines.map((u) =>
+          salvagers: next.salvagers.map((u) =>
             u.id === previous.id ? { ...u, activation: 'DONE' as const, ap: 0 } : u,
           ),
         };
@@ -381,8 +386,8 @@ function payAction(
     }
     next = {
       ...next,
-      marines: next.marines.map((u) =>
-        u.id === marineId
+      salvagers: next.salvagers.map((u) =>
+        u.id === salvagerId
           ? { ...u, ap: u.ap - cost, activation: starting ? ('ACTIVE' as const) : u.activation }
           : u,
       ),
@@ -391,8 +396,8 @@ function payAction(
 
   return {
     ...next,
-    marines: next.marines.map((u) =>
-      u.id === marineId
+    salvagers: next.salvagers.map((u) =>
+      u.id === salvagerId
         ? {
             ...u,
             overwatch: breaksStance ? false : u.overwatch,
@@ -405,7 +410,7 @@ function payAction(
 }
 
 /**
- * Fin commune d'une action Marine : conversions involontaires des Blips devenus visibles,
+ * Fin commune d'une action Ferrailleur : conversions involontaires des Échos devenus visibles,
  * puis clôture de la fenêtre de réaction (une seule action à PC par réaction).
  */
 function finishAction(
@@ -416,7 +421,7 @@ function finishAction(
   toastTone: ToastTone = 'info',
 ): ActionResult {
   if (next.phase === 'GAMEOVER') return ok(next, sounds, toast, toastTone);
-  const reveal = checkMarineRevealBlips(next);
+  const reveal = checkSalvagerRevealBlips(next);
   let after = reveal.state;
   if (before.reaction?.stage === 'CP' && after.reaction) after = endCpReaction(after);
   return ok(after, [...sounds, ...reveal.sounds], toast, toastTone);
@@ -424,71 +429,71 @@ function finishAction(
 
 /** Refus silencieux hors phase, message explicite si un placement attend le joueur. */
 function phaseBlock(state: GameState): ActionResult | null {
-  if (canMarineAct(state)) return null;
-  if (state.placement) return ok(state, [], 'Placez d’abord les Genestealers révélés.');
+  if (canSalvagerAct(state)) return null;
+  if (state.placement) return ok(state, [], 'Placez d’abord les Sporulés révélés.');
   return ok(state);
 }
 
-/** Vérifie et paie l'action `kind` du Terminator sélectionné. */
+/** Vérifie et paie l'action `kind` du Ferrailleur sélectionné. */
 function begin(
   state: GameState,
-  kind: MarineActionKind,
+  kind: SalvagerActionKind,
   doorKey?: string | null,
-): { marine: Marine; state: GameState } | ActionResult {
+): { salvager: Salvager; state: GameState } | ActionResult {
   const blocked = phaseBlock(state);
   if (blocked) return blocked;
-  const m = getSelectedMarine(state);
+  const m = getSelectedSalvager(state);
   if (!m) return ok(state);
-  const check = checkMarineAction(state, m, kind, { doorKey });
+  const check = checkSalvagerAction(state, m, kind, { doorKey });
   if (!check.ok) return ok(state, [], check.reason);
-  return { marine: m, state: payAction({ ...state, targetMode: null }, m.id, kind, check.cost) };
+  return { salvager: m, state: payAction({ ...state, targetMode: null }, m.id, kind, check.cost) };
 }
 
-function isResult(v: { marine: Marine; state: GameState } | ActionResult): v is ActionResult {
+function isResult(v: { salvager: Salvager; state: GameState } | ActionResult): v is ActionResult {
   return 'sounds' in v;
 }
 
 // ---------------------------------------------------------------------------
-// Actions des Terminators
+// Actions des Ferrailleurs
 // ---------------------------------------------------------------------------
 
-export function marineMove(
+export function salvagerMove(
   state: GameState,
   moveType: MoveType,
   deps: EngineDeps = {},
 ): ActionResult {
   const b = begin(state, moveType);
   if (isResult(b)) return b;
-  const m = b.marine;
-  const opt = getMarineMoveOptions(state, m).find((o) => o.type === moveType)!;
+  const m = b.salvager;
+  const opt = getSalvagerMoveOptions(state, m).find((o) => o.type === moveType)!;
 
   const sounds: SoundId[] = ['STEP'];
   let toast: string | null = null;
   let toastTone: ToastTone = 'info';
-  let pickedCat = false;
-  let catPos = b.state.catPos;
+  let pickedBox = false;
+  let blackBoxPos = b.state.blackBoxPos;
 
-  if (catPos && opt.x === catPos.x && opt.y === catPos.y) {
-    pickedCat = true;
-    catPos = null;
+  if (blackBoxPos && opt.x === blackBoxPos.x && opt.y === blackBoxPos.y) {
+    pickedBox = true;
+    blackBoxPos = null;
     sounds.push('PING');
-    toast = '🤖 C.A.T. récupéré ! Ramenez-le à la zone d’extraction.';
+    toast = '📦 Boîte Noire B-09 récupérée ! Ramenez-la au sas d’extraction.';
     toastTone = 'success';
   }
 
   let next: GameState = {
     ...b.state,
-    catPos,
-    marines: b.state.marines.map((u) =>
-      u.id === m.id ? { ...u, x: opt.x, y: opt.y, hasCat: u.hasCat || pickedCat } : u,
+    blackBoxPos,
+    salvagers: b.state.salvagers.map((u) =>
+      u.id === m.id ? { ...u, x: opt.x, y: opt.y, hasBlackBox: u.hasBlackBox || pickedBox } : u,
     ),
   };
-  if (pickedCat) next = appendLog(next, `${m.name} récupère l'unité C.A.T. !`, 'objective');
+  if (pickedBox) next = appendLog(next, `${m.name} récupère la Boîte Noire B-09 !`, 'objective');
 
   if (isFireTile(next, opt.x, opt.y)) {
     const roll = rollD6(deps.rng ?? Math.random);
-    if (roll >= RULES.dice.flamerKill) {
-      const burned = killMarine(next, m.id, 'calciné en traversant une section en feu !');
+    if (roll >= RULES.dice.torchKill) {
+      const burned = killSalvager(next, m.id, 'calciné en traversant une section en feu !');
       next = burned.state;
       sounds.push(...burned.sounds);
       toast = `🔥 ${m.name} succombe aux flammes [${roll}] !`;
@@ -504,40 +509,40 @@ export function marineMove(
   return finishAction(state, next, sounds, toast, toastTone);
 }
 
-export function marineTurn(state: GameState, deltaDir: -1 | 1): ActionResult {
+export function salvagerTurn(state: GameState, deltaDir: -1 | 1): ActionResult {
   const b = begin(state, 'TURN');
   if (isResult(b)) return b;
-  const m = b.marine;
+  const m = b.salvager;
   const newDir = ((m.dir + deltaDir + 4) % 4) as Direction;
   const next: GameState = {
     ...b.state,
-    marines: b.state.marines.map((u) => (u.id === m.id ? { ...u, dir: newDir } : u)),
+    salvagers: b.state.salvagers.map((u) => (u.id === m.id ? { ...u, dir: newDir } : u)),
   };
   return finishAction(state, next, ['STEP']);
 }
 
-export function marineToggleDoor(state: GameState, targetDoorKey?: string | null): ActionResult {
+export function salvagerToggleDoor(state: GameState, targetDoorKey?: string | null): ActionResult {
   const b = begin(state, 'DOOR', targetDoorKey);
   if (isResult(b)) return b;
-  const m = b.marine;
-  const doorKey = targetDoorKey ?? getFrontDoorForMarine(state, m)!.key;
+  const m = b.salvager;
+  const doorKey = targetDoorKey ?? getFrontDoorForSalvager(state, m)!.key;
   const door = state.doors[doorKey];
   const toggledOpen = !door.open;
   let next: GameState = {
     ...b.state,
     doors: { ...b.state.doors, [doorKey]: { ...door, open: toggledOpen } },
   };
-  next = appendLog(next, `${m.name} ${toggledOpen ? 'ouvre' : 'ferme'} une porte blindée.`, 'door');
+  next = appendLog(next, `${m.name} ${toggledOpen ? 'ouvre' : 'ferme'} un sas étanche.`, 'door');
   return finishAction(state, next, ['DOOR']);
 }
 
-export function marineOverwatch(state: GameState): ActionResult {
+export function salvagerOverwatch(state: GameState): ActionResult {
   const b = begin(state, 'OVERWATCH');
   if (isResult(b)) return b;
-  const m = b.marine;
+  const m = b.salvager;
   let next: GameState = {
     ...b.state,
-    marines: b.state.marines.map((u) =>
+    salvagers: b.state.salvagers.map((u) =>
       u.id === m.id ? { ...u, overwatch: true, guard: false } : u,
     ),
   };
@@ -545,13 +550,13 @@ export function marineOverwatch(state: GameState): ActionResult {
   return finishAction(state, next, ['PING']);
 }
 
-export function marineGuard(state: GameState): ActionResult {
+export function salvagerGuard(state: GameState): ActionResult {
   const b = begin(state, 'GUARD');
   if (isResult(b)) return b;
-  const m = b.marine;
+  const m = b.salvager;
   let next: GameState = {
     ...b.state,
-    marines: b.state.marines.map((u) =>
+    salvagers: b.state.salvagers.map((u) =>
       u.id === m.id ? { ...u, guard: true, overwatch: false } : u,
     ),
   };
@@ -560,52 +565,56 @@ export function marineGuard(state: GameState): ActionResult {
 }
 
 /** Désenrayer : restaure l'État d'Alerte s'il était actif avant l'enrayement. */
-export function marineUnjam(state: GameState): ActionResult {
+export function salvagerUnjam(state: GameState): ActionResult {
   const b = begin(state, 'UNJAM');
   if (isResult(b)) return b;
-  const m = b.marine;
+  const m = b.salvager;
   let next: GameState = {
     ...b.state,
-    marines: b.state.marines.map((u) => (u.id === m.id ? { ...u, jammed: false } : u)),
+    salvagers: b.state.salvagers.map((u) => (u.id === m.id ? { ...u, jammed: false } : u)),
   };
   next = appendLog(
     next,
-    `${m.name} désenraye son Fulgurant${m.overwatch ? ' — Alerte rétablie' : ''}.`,
+    `${m.name} débloque son Rivetier${m.overwatch ? ' — Alerte rétablie' : ''}.`,
     'repair',
   );
   return finishAction(state, next, ['DOOR']);
 }
 
-export function marineReload(state: GameState): ActionResult {
+export function salvagerReload(state: GameState): ActionResult {
   const b = begin(state, 'RELOAD');
   if (isResult(b)) return b;
-  const m = b.marine;
+  const m = b.salvager;
+  const reloadDef = getWeaponDef(getRangedWeapon(m)) ?? RANGED_WEAPONS.ROTARY_AUTOCANNON;
+  const reloadAmmo = reloadDef.reloadAmmo ?? 0;
   let next: GameState = {
     ...b.state,
-    marines: b.state.marines.map((u) =>
-      u.id === m.id ? { ...u, ammo: u.ammo + RULES.cannonReloadAmmo, reloaded: true } : u,
+    salvagers: b.state.salvagers.map((u) =>
+      u.id === m.id ? { ...u, ammo: u.ammo + reloadAmmo, reloaded: true } : u,
     ),
   };
   next = appendLog(
     next,
-    `${m.name} recharge son Canon d'Assaut (+${RULES.cannonReloadAmmo} tirs). Attention : un triple le fera exploser !`,
+    `${m.name} recharge son ${reloadDef.name} (+${reloadAmmo} tirs).${
+      reloadDef.explodesOnReloadedTriple ? ' Attention : un triple le fera exploser !' : ''
+    }`,
     'repair',
   );
   return finishAction(state, next, ['DOOR']);
 }
 
-export function marineGiveItem(state: GameState): ActionResult {
+export function salvagerGiveItem(state: GameState): ActionResult {
   const b = begin(state, 'GIVE');
   if (isResult(b)) return b;
-  const m = b.marine;
+  const m = b.salvager;
   const ally = getFrontAlly(state, m)!;
   let next: GameState = {
     ...b.state,
-    marines: b.state.marines.map((u) =>
-      u.id === m.id ? { ...u, hasCat: false } : u.id === ally.id ? { ...u, hasCat: true } : u,
+    salvagers: b.state.salvagers.map((u) =>
+      u.id === m.id ? { ...u, hasBlackBox: false } : u.id === ally.id ? { ...u, hasBlackBox: true } : u,
     ),
   };
-  next = appendLog(next, `${m.name} confie le C.A.T. à ${ally.name}.`, 'objective');
+  next = appendLog(next, `${m.name} confie la Boîte Noire B-09 à ${ally.name}.`, 'objective');
   next = evaluateEndConditions(next, { type: 'MOVE' });
   return finishAction(state, next, ['PING']);
 }
@@ -613,9 +622,9 @@ export function marineGiveItem(state: GameState): ActionResult {
 export function spendCommandPoint(state: GameState): ActionResult {
   const blocked = phaseBlock(state);
   if (blocked) return blocked;
-  const m = getSelectedMarine(state);
+  const m = getSelectedSalvager(state);
   if (!m) return ok(state);
-  const check = checkMarineAction(state, m, 'SPEND_CP');
+  const check = checkSalvagerAction(state, m, 'SPEND_CP');
   if (!check.ok) return ok(state, [], check.reason);
 
   let next: GameState = {
@@ -624,7 +633,7 @@ export function spendCommandPoint(state: GameState): ActionResult {
     cpRerollAvailable: false,
     cp: state.cp - 1,
     cpSpent: state.cpSpent + 1,
-    marines: state.marines.map((u) =>
+    salvagers: state.salvagers.map((u) =>
       u.id === m.id ? { ...u, ap: u.ap + RULES.apPerCommandPoint } : u,
     ),
   };
@@ -632,202 +641,202 @@ export function spendCommandPoint(state: GameState): ActionResult {
   return ok(next, ['PING']);
 }
 
-function marineMelee(state: GameState, stealerId: string, deps: EngineDeps): ActionResult {
+function salvagerMelee(state: GameState, sporedId: string, deps: EngineDeps): ActionResult {
   const b = begin(state, 'MELEE');
   if (isResult(b)) return b;
-  const res = resolveCloseAssault(b.state, b.marine.id, stealerId, true, deps);
+  const res = resolveCloseAssault(b.state, b.salvager.id, sporedId, true, deps);
   return finishAction(state, res.state, res.sounds);
 }
 
-function marineShoot(state: GameState, stealerId: string, deps: EngineDeps): ActionResult {
+function salvagerShoot(state: GameState, sporedId: string, deps: EngineDeps): ActionResult {
   const b = begin(state, 'SHOOT');
   if (isResult(b)) return b;
-  const res = fireBolterAt(b.state, b.marine.id, stealerId, false, deps);
+  const res = fireRiveterAt(b.state, b.salvager.id, sporedId, false, deps);
   return finishAction(state, res.state, res.sounds);
 }
 
-export function marineAttackDoor(state: GameState, deps: EngineDeps = {}): ActionResult {
-  const m = getSelectedMarine(state);
+export function salvagerAttackDoor(state: GameState, deps: EngineDeps = {}): ActionResult {
+  const m = getSelectedSalvager(state);
   const front = m ? getFrontClosedDoor(state, m) : null;
   const b = begin(state, 'ATTACK_DOOR');
   if (isResult(b)) return b;
-  const res = attackDoor(b.state, b.marine.id, front!.key, deps);
+  const res = attackDoor(b.state, b.salvager.id, front!.key, deps);
   return finishAction(state, res.state, res.sounds);
 }
 
-function marineFlamer(state: GameState, tx: number, ty: number, deps: EngineDeps): ActionResult {
-  const m = getSelectedMarine(state);
+function salvagerTorch(state: GameState, tx: number, ty: number, deps: EngineDeps): ActionResult {
+  const m = getSelectedSalvager(state);
   if (!m) return ok(state);
-  const invalid = checkFlamerTarget(state, m, tx, ty);
+  const invalid = checkTorchTarget(state, m, tx, ty);
   if (invalid) return ok(state, [], invalid);
-  const b = begin(state, 'FLAMER');
+  const b = begin(state, 'TORCH');
   if (isResult(b)) return b;
-  const res = fireFlamerAt(b.state, b.marine.id, tx, ty, deps);
+  const res = fireTorchAt(b.state, b.salvager.id, tx, ty, deps);
   return finishAction(state, res.state, res.sounds, res.toast);
 }
 
-function toggleFlamerTargetMode(state: GameState, m: Marine): ActionResult {
-  if (state.targetMode === 'FLAMER') return ok({ ...state, targetMode: null });
-  const check = checkMarineAction(state, m, 'FLAMER');
+function toggleTorchTargetMode(state: GameState, m: Salvager): ActionResult {
+  if (state.targetMode === 'TORCH') return ok({ ...state, targetMode: null });
+  const check = checkSalvagerAction(state, m, 'TORCH');
   if (!check.ok) return ok(state, [], check.reason);
   return ok(
-    { ...state, targetMode: 'FLAMER' },
+    { ...state, targetMode: 'TORCH' },
     [],
-    `🔥 Touchez une case en ligne de vue : toute sa section s'embrase (${getFlamerKillChance()}% par cible).`,
+    `🔥 Touchez une case en ligne de vue (${weaponRange(getRangedWeapon(m))} cases max) : toute sa section est saturée (${getTorchKillChance(getRangedWeapon(m))}% par cible).`,
     'info',
   );
 }
 
-export function marineFireButton(state: GameState, deps: EngineDeps = {}): ActionResult {
+export function salvagerFireButton(state: GameState, deps: EngineDeps = {}): ActionResult {
   const blocked = phaseBlock(state);
   if (blocked) return blocked;
-  const m = getSelectedMarine(state);
+  const m = getSelectedSalvager(state);
   if (!m) return ok(state);
 
   const mode = getFireMode(state, m);
   switch (mode) {
     case 'UNJAM':
-      return marineUnjam(state);
+      return salvagerUnjam(state);
     case 'MELEE':
-      return marineMelee(state, getMeleeTargetForMarine(state, m)!.id, deps);
+      return salvagerMelee(state, getMeleeTargetForSalvager(state, m)!.id, deps);
     case 'ATTACK_DOOR':
-      return marineAttackDoor(state, deps);
+      return salvagerAttackDoor(state, deps);
     case 'NONE':
       return ok(state, [], 'Aucune arme de tir — attaquez au corps-à-corps.');
-    case 'FLAMER':
-      return toggleFlamerTargetMode(state, m);
+    case 'TORCH':
+      return toggleTorchTargetMode(state, m);
     case 'SHOOT': {
-      const check = checkMarineAction(state, m, 'SHOOT');
+      const check = checkSalvagerAction(state, m, 'SHOOT');
       if (!check.ok) return ok(state, [], check.reason);
-      return marineShoot(state, getVisibleStealersForMarine(state, m)[0].id, deps);
+      return salvagerShoot(state, getVisibleSporedForSalvager(state, m)[0].id, deps);
     }
   }
 }
 
 /** Tir explicite à l'arme de tir (y compris à bout portant au corps-à-corps). */
-export function marineShootButton(state: GameState, deps: EngineDeps = {}): ActionResult {
+export function salvagerShootButton(state: GameState, deps: EngineDeps = {}): ActionResult {
   const blocked = phaseBlock(state);
   if (blocked) return blocked;
-  const m = getSelectedMarine(state);
+  const m = getSelectedSalvager(state);
   if (!m) return ok(state);
 
   const weapon = getRangedWeapon(m);
-  if (m.jammed && weapon === 'STORM_BOLTER') {
-    return marineUnjam(state);
+  if (m.jammed && weapon !== null) {
+    return salvagerUnjam(state);
   }
-  if (weapon === 'HEAVY_FLAMER') {
-    return toggleFlamerTargetMode(state, m);
+  if (isAreaWeapon(weapon)) {
+    return toggleTorchTargetMode(state, m);
   }
-  const check = checkMarineAction(state, m, 'SHOOT');
+  const check = checkSalvagerAction(state, m, 'SHOOT');
   if (!check.ok) return ok(state, [], check.reason);
-  return marineShoot(state, getVisibleStealersForMarine(state, m)[0].id, deps);
+  return salvagerShoot(state, getVisibleSporedForSalvager(state, m)[0].id, deps);
 }
 
 /** Assaut explicite au corps-à-corps (même si une arme de tir est enrayée ou prête). */
-export function marineMeleeButton(state: GameState, deps: EngineDeps = {}): ActionResult {
+export function salvagerMeleeButton(state: GameState, deps: EngineDeps = {}): ActionResult {
   const blocked = phaseBlock(state);
   if (blocked) return blocked;
-  const m = getSelectedMarine(state);
+  const m = getSelectedSalvager(state);
   if (!m) return ok(state);
 
-  const check = checkMarineAction(state, m, 'MELEE');
+  const check = checkSalvagerAction(state, m, 'MELEE');
   if (!check.ok) return ok(state, [], check.reason);
-  return marineMelee(state, getMeleeTargetForMarine(state, m)!.id, deps);
+  return salvagerMelee(state, getMeleeTargetForSalvager(state, m)!.id, deps);
 }
 
 // ---------------------------------------------------------------------------
-// Archiviste : pouvoirs psychiques (0 PA, un par tour Marine)
+// Opérateur CEM : modules électromagnétiques (0 PA, un par tour d'équipe)
 // ---------------------------------------------------------------------------
 
-export function getLibrarian(state: GameState): Marine | null {
-  return state.marines.find((u) => u.alive && u.role === 'LIBRARIAN') ?? null;
+export function getCemOperator(state: GameState): Salvager | null {
+  return state.salvagers.find((u) => u.alive && u.role === 'CEM_OP') ?? null;
 }
 
-/** Raison pour laquelle aucun pouvoir de coût `cost` n'est utilisable, sinon null. */
-export function checkPsychicPower(state: GameState, cost: number): string | null {
-  if (state.phase !== 'MARINES' || state.isAnimating || state.placement) {
-    return 'Les pouvoirs psychiques se lancent pendant le tour Marine.';
+/** Raison pour laquelle aucun module CEM de coût `cost` n'est utilisable, sinon null. */
+export function checkCemModule(state: GameState, cost: number): string | null {
+  if (state.phase !== 'SALVAGERS' || state.isAnimating || state.placement) {
+    return "Les modules CEM s'activent pendant le tour de l'équipe.";
   }
-  const lib = getLibrarian(state);
-  if (!lib) return "Aucun Archiviste en vie dans l'escouade.";
-  if (state.psychicUsed) return 'Un seul pouvoir psychique par tour.';
-  if ((lib.psi ?? 0) < cost) return `${cost} Points Psi requis (${lib.psi ?? 0} restants).`;
+  const op = getCemOperator(state);
+  if (!op) return "Aucun Opérateur CEM opérationnel dans l'équipe.";
+  if (state.cemUsed) return 'Un seul module CEM par tour.';
+  if ((op.cem ?? 0) < cost) return `${cost} Énergie CEM requise (${op.cem ?? 0} restante).`;
   return null;
 }
 
-function spendPsi(state: GameState, cost: number): GameState {
-  const lib = getLibrarian(state)!;
+function spendCem(state: GameState, cost: number): GameState {
+  const op = getCemOperator(state)!;
   return {
     ...state,
     commandPhase: false,
     cpRerollAvailable: false,
-    psychicUsed: true,
+    cemUsed: true,
     targetMode: null,
-    marines: state.marines.map((u) => (u.id === lib.id ? { ...u, psi: (u.psi ?? 0) - cost } : u)),
+    salvagers: state.salvagers.map((u) => (u.id === op.id ? { ...u, cem: (u.cem ?? 0) - cost } : u)),
   };
 }
 
-export function psiPrescience(state: GameState): ActionResult {
-  const reason = checkPsychicPower(state, RULES.psi.prescience);
+export function cemAnalyze(state: GameState): ActionResult {
+  const reason = checkCemModule(state, RULES.cem.analyze);
   if (reason) return ok(state, [], reason);
   if (state.cpSpent <= 0) return ok(state, [], 'Aucun Point de Commandement dépensé à récupérer.');
-  let next = spendPsi(state, RULES.psi.prescience);
+  let next = spendCem(state, RULES.cem.analyze);
   next = { ...next, cp: next.cp + 1, cpSpent: next.cpSpent - 1 };
-  next = appendLog(next, `🔮 ${getLibrarian(state)!.name} : Prescience — 1 PC récupéré.`, 'tactic');
-  return ok(next, ['PSI']);
+  next = appendLog(next, `📡 ${getCemOperator(state)!.name} : Analyse Lidar — 1 PC récupéré.`, 'tactic');
+  return ok(next, ['CEM']);
 }
 
-const PSI_COST = {
-  PSI_BARRIER: RULES.psi.barrier,
-  PSI_STORM: RULES.psi.storm,
-  PSI_STORM_SECTION: RULES.psi.storm,
+const CEM_COST = {
+  CEM_BARRIER: RULES.cem.barrier,
+  CEM_SURGE: RULES.cem.surge,
+  CEM_SURGE_SECTION: RULES.cem.surge,
 } as const;
 
-export function psiSelectTarget(
+export function cemSelectTarget(
   state: GameState,
-  mode: 'PSI_BARRIER' | 'PSI_STORM' | 'PSI_STORM_SECTION',
+  mode: 'CEM_BARRIER' | 'CEM_SURGE' | 'CEM_SURGE_SECTION',
 ): ActionResult {
   if (state.targetMode === mode) return ok({ ...state, targetMode: null });
-  const reason = checkPsychicPower(state, PSI_COST[mode]);
+  const reason = checkCemModule(state, CEM_COST[mode]);
   if (reason) return ok(state, [], reason);
   const hint =
-    mode === 'PSI_BARRIER'
-      ? `🛡 Touchez une case vide à ${RULES.psi.barrierRange} cases au plus de l'Archiviste.`
-      : mode === 'PSI_STORM'
-        ? `🌀 Touchez un Genestealer ou un Blip à ${RULES.psi.stormRange} cases au plus (2+).`
-        : `🌀 Touchez une case à ${RULES.psi.stormRange} cases au plus : toute sa section est frappée (4+).`;
+    mode === 'CEM_BARRIER'
+      ? `🛡 Touchez une case vide à ${RULES.cem.barrierRange} cases au plus de l'Opérateur CEM.`
+      : mode === 'CEM_SURGE'
+        ? `⚡ Touchez un Sporulé ou un Écho à ${RULES.cem.surgeRange} cases au plus (2+).`
+        : `⚡ Touchez une case à ${RULES.cem.surgeRange} cases au plus : toute sa section est électrisée (4+).`;
   return ok({ ...state, targetMode: mode }, [], hint, 'info');
 }
 
-function psiApply(state: GameState, x: number, y: number, deps: EngineDeps): ActionResult {
-  const mode = state.targetMode as 'PSI_BARRIER' | 'PSI_STORM' | 'PSI_STORM_SECTION';
-  const reason = checkPsychicPower(state, PSI_COST[mode]);
+function cemApply(state: GameState, x: number, y: number, deps: EngineDeps): ActionResult {
+  const mode = state.targetMode as 'CEM_BARRIER' | 'CEM_SURGE' | 'CEM_SURGE_SECTION';
+  const reason = checkCemModule(state, CEM_COST[mode]);
   if (reason) return ok({ ...state, targetMode: null }, [], reason);
-  const lib = getLibrarian(state)!;
-  const dist = chebyshev(lib.x, lib.y, x, y);
+  const op = getCemOperator(state)!;
+  const dist = chebyshev(op.x, op.y, x, y);
 
-  if (mode === 'PSI_BARRIER') {
-    if (dist > RULES.psi.barrierRange) return ok(state, [], `Hors de portée (max ${RULES.psi.barrierRange} cases).`);
+  if (mode === 'CEM_BARRIER') {
+    if (dist > RULES.cem.barrierRange) return ok(state, [], `Hors de portée (max ${RULES.cem.barrierRange} cases).`);
     if (!isWalkableTile(state, x, y) || isOccupied(state, x, y)) {
-      return ok(state, [], 'La Barrière de Force doit être dressée sur une case vide.');
+      return ok(state, [], 'La Barrière CEM doit être déployée sur une case vide.');
     }
-    let next = spendPsi(state, RULES.psi.barrier);
+    let next = spendCem(state, RULES.cem.barrier);
     next = { ...next, barrierTiles: { ...next.barrierTiles, [`${x},${y}`]: true } };
-    next = appendLog(next, `🛡 ${lib.name} dresse une Barrière de Force jusqu'à la fin du tour.`, 'tactic');
-    return finishAction(state, next, ['PSI']);
+    next = appendLog(next, `🛡 ${op.name} érige une Barrière CEM jusqu'à la fin du tour.`, 'tactic');
+    return finishAction(state, next, ['CEM']);
   }
 
-  if (dist > RULES.psi.stormRange) return ok(state, [], `Hors de portée (max ${RULES.psi.stormRange} cases).`);
-  const whole = mode === 'PSI_STORM_SECTION';
+  if (dist > RULES.cem.surgeRange) return ok(state, [], `Hors de portée (max ${RULES.cem.surgeRange} cases).`);
+  const whole = mode === 'CEM_SURGE_SECTION';
   if (!whole) {
     const hasTarget =
-      state.stealers.some((s) => s.alive && s.x === x && s.y === y) ||
+      state.spored.some((s) => s.alive && s.x === x && s.y === y) ||
       state.blips.some((b) => b.alive && b.x === x && b.y === y);
-    if (!hasTarget) return ok(state, [], 'Choisissez un Genestealer ou un Blip.');
+    if (!hasTarget) return ok(state, [], 'Choisissez un Sporulé ou un Écho.');
   } else if (state.grid[y]?.[x] === 0 || state.grid[y]?.[x] === undefined) {
     return ok(state, [], 'Choisissez une case de la section visée.');
   }
-  const res = resolvePsychicStorm(spendPsi(state, RULES.psi.storm), lib.id, x, y, whole, deps);
+  const res = resolveCemSurge(spendCem(state, RULES.cem.surge), op.id, x, y, whole, deps);
   return finishAction(state, res.state, res.sounds);
 }
 
@@ -842,11 +851,11 @@ function psiApply(state: GameState, x: number, y: number, deps: EngineDeps): Act
 export type ClickIntent =
   | { kind: 'NONE' }
   | { kind: 'PLACE' }
-  | { kind: 'PSI' }
-  | { kind: 'FLAMER'; marineId: string }
-  | { kind: 'SELECT'; marineId: string }
-  | { kind: 'MELEE'; marineId: string; stealerId: string }
-  | { kind: 'SHOOT'; marineId: string; stealerId: string }
+  | { kind: 'CEM' }
+  | { kind: 'TORCH'; salvagerId: string }
+  | { kind: 'SELECT'; salvagerId: string }
+  | { kind: 'MELEE'; salvagerId: string; sporedId: string }
+  | { kind: 'SHOOT'; salvagerId: string; sporedId: string }
   | { kind: 'DOOR'; doorKey: string }
   | { kind: 'MOVE'; moveType: MoveType };
 
@@ -857,34 +866,35 @@ export function resolveClickIntent(state: GameState, x: number, y: number): Clic
       ? { kind: 'PLACE' }
       : { kind: 'NONE' };
   }
-  if (state.targetMode && state.targetMode !== 'FLAMER' && state.phase === 'MARINES') {
-    return { kind: 'PSI' };
+  if (state.targetMode && state.targetMode !== 'TORCH' && state.phase === 'SALVAGERS') {
+    return { kind: 'CEM' };
   }
-  if (!canMarineAct(state)) return { kind: 'NONE' };
+  if (!canSalvagerAct(state)) return { kind: 'NONE' };
 
-  const sel = getSelectedMarine(state);
+  const sel = getSelectedSalvager(state);
   if (!sel) return { kind: 'NONE' };
 
-  if (state.targetMode === 'FLAMER') return { kind: 'FLAMER', marineId: sel.id };
+  if (state.targetMode === 'TORCH') return { kind: 'TORCH', salvagerId: sel.id };
 
-  const clickedMarine = state.marines.find((u) => u.alive && u.x === x && u.y === y);
-  if (clickedMarine) return { kind: 'SELECT', marineId: clickedMarine.id };
+  const clickedSalvager = state.salvagers.find((u) => u.alive && u.x === x && u.y === y);
+  if (clickedSalvager) return { kind: 'SELECT', salvagerId: clickedSalvager.id };
 
   const isFront = isDirectlyInFront(state, sel.x, sel.y, sel.dir, x, y);
 
-  const clickedStealer = state.stealers.find((s) => s.alive && s.x === x && s.y === y);
-  if (clickedStealer) {
+  const clickedSpored = state.spored.find((s) => s.alive && s.x === x && s.y === y);
+  if (clickedSpored) {
     if (isFront && !isDoorClosedBetween(state, sel.x, sel.y, x, y)) {
-      return { kind: 'MELEE', marineId: sel.id, stealerId: clickedStealer.id };
+      return { kind: 'MELEE', salvagerId: sel.id, sporedId: clickedSpored.id };
     }
     const weapon = getRangedWeapon(sel);
     if (
-      (weapon === 'STORM_BOLTER' || weapon === 'ASSAULT_CANNON') &&
+      isDirectWeapon(weapon) &&
       !sel.jammed &&
+      !(weaponHasLimitedAmmo(weapon) && sel.ammo <= 0) &&
       getSpendableAp(state, sel) >= getActionCost('SHOOT') &&
-      hasLineOfSight(state, sel.x, sel.y, sel.dir, x, y, RULES.bolterRange)
+      hasLineOfSight(state, sel.x, sel.y, sel.dir, x, y, weaponRange(weapon))
     ) {
-      return { kind: 'SHOOT', marineId: sel.id, stealerId: clickedStealer.id };
+      return { kind: 'SHOOT', salvagerId: sel.id, sporedId: clickedSpored.id };
     }
   }
 
@@ -893,7 +903,7 @@ export function resolveClickIntent(state: GameState, x: number, y: number): Clic
     return { kind: 'DOOR', doorKey: getEdgeKey(sel.x, sel.y, x, y) };
   }
 
-  const moveOpt = getMarineMoveOptions(state, sel).find((o) => o.x === x && o.y === y);
+  const moveOpt = getSalvagerMoveOptions(state, sel).find((o) => o.x === x && o.y === y);
   if (moveOpt) return { kind: 'MOVE', moveType: moveOpt.type };
 
   return { kind: 'NONE' };
@@ -910,21 +920,21 @@ export function handleCanvasClick(
     case 'NONE':
       return ok(state);
     case 'PLACE':
-      return placeStealer(state, x, y);
-    case 'PSI':
-      return psiApply(state, x, y, deps);
-    case 'FLAMER':
-      return marineFlamer(state, x, y, deps);
+      return placeSpored(state, x, y);
+    case 'CEM':
+      return cemApply(state, x, y, deps);
+    case 'TORCH':
+      return salvagerTorch(state, x, y, deps);
     case 'SELECT':
-      return ok({ ...state, selectedMarineId: intent.marineId });
+      return ok({ ...state, selectedSalvagerId: intent.salvagerId });
     case 'MELEE':
-      return marineMelee({ ...state, selectedMarineId: intent.marineId }, intent.stealerId, deps);
+      return salvagerMelee({ ...state, selectedSalvagerId: intent.salvagerId }, intent.sporedId, deps);
     case 'SHOOT':
-      return marineShoot({ ...state, selectedMarineId: intent.marineId }, intent.stealerId, deps);
+      return salvagerShoot({ ...state, selectedSalvagerId: intent.salvagerId }, intent.sporedId, deps);
     case 'DOOR':
-      return marineToggleDoor(state, intent.doorKey);
+      return salvagerToggleDoor(state, intent.doorKey);
     case 'MOVE':
-      return marineMove(state, intent.moveType, deps);
+      return salvagerMove(state, intent.moveType, deps);
   }
 }
 
@@ -933,22 +943,22 @@ export function handleCanvasClick(
 // ---------------------------------------------------------------------------
 
 export function confirmCommandPoints(state: GameState): ActionResult {
-  if (state.phase !== 'MARINES' || !state.commandPhase) return ok(state);
+  if (state.phase !== 'SALVAGERS' || !state.commandPhase) return ok(state);
   return ok({ ...state, commandPhase: false, timeLeft: state.turnTimeLimit });
 }
 
 export function rerollCp(state: GameState, deps: EngineDeps): ActionResult {
-  if (!state.marines.some((m) => m.alive && m.role === 'SERGEANT')) {
-    return ok(state, [], 'Seul un Sergent en vie peut faire retirer les PC.');
+  if (!state.salvagers.some((m) => m.alive && m.role === 'FOREMAN')) {
+    return ok(state, [], "Seul un Chef d'équipe en vie peut relancer les PC.");
   }
-  if (state.phase !== 'MARINES' || !state.cpRerollAvailable) {
-    return ok(state, [], 'Le retirage se décide avant la première action du tour.');
+  if (state.phase !== 'SALVAGERS' || !state.cpRerollAvailable) {
+    return ok(state, [], 'La relance se décide avant la première action du tour.');
   }
   return ok(rerollCommandPoints(state, deps), ['PING']);
 }
 
-export function placeStealer(state: GameState, x: number, y: number): ActionResult {
-  const placed = placePendingStealer(state, x, y);
+export function placeSpored(state: GameState, x: number, y: number): ActionResult {
+  const placed = placePendingSpored(state, x, y);
   if (!placed) return ok(state, [], 'Choisissez une case en surbrillance, adjacente à l’écho.');
   if (placed.placement) return ok(placed, ['STEP']);
   return finishAction(state, placed, ['STEP']);
@@ -956,36 +966,36 @@ export function placeStealer(state: GameState, x: number, y: number): ActionResu
 
 export function autoPlace(state: GameState): ActionResult {
   if (!state.placement) return ok(state);
-  return finishAction(state, autoPlaceStealers(state), ['STEP']);
+  return finishAction(state, autoPlaceSpored(state), ['STEP']);
 }
 
-export function endMarineTurn(state: GameState): ActionResult {
-  if (state.phase !== 'MARINES' || state.isAnimating) return ok(state);
-  if (state.placement) return ok(state, [], 'Placez d’abord les Genestealers révélés.');
+export function endSalvagerTurn(state: GameState): ActionResult {
+  if (state.phase !== 'SALVAGERS' || state.isAnimating) return ok(state);
+  if (state.placement) return ok(state, [], 'Placez d’abord les Sporulés révélés.');
   return ok(initAiTurn(state));
 }
 
 export function tickTimer(state: GameState): ActionResult {
-  if (state.phase !== 'MARINES' || !state.timerEnabled || state.placement) {
+  if (state.phase !== 'SALVAGERS' || !state.timerEnabled || state.placement) {
     return ok(state);
   }
   const timeLeft = state.timeLeft - 1;
   if (timeLeft <= 0) {
-    let next = appendLog({ ...state, timeLeft: 0 }, '⏱ Temps écoulé — Phase Genestealer !', 'danger');
+    let next = appendLog({ ...state, timeLeft: 0 }, '⏱ Temps écoulé — Phase Sporulée !', 'danger');
     next = initAiTurn(next);
-    return ok(next, [], '⏱ Sablier écoulé ! Fin automatique du tour Marine.', 'info');
+    return ok(next, [], '⏱ Chrono écoulé ! Fin automatique du tour de l’équipe.', 'info');
   }
   return ok({ ...state, timeLeft });
 }
 
 export function abandonMission(state: GameState): ActionResult {
   if (!state.started || state.phase === 'GAMEOVER' || state.phase === 'MENU') return ok(state);
-  const logged = appendLog(state, '🏳️ Mission abandonnée sur ordre du commandement.', 'danger');
+  const logged = appendLog(state, '🏳️ Contrat rompu sur ordre de l’équipe.', 'danger');
   return ok(
     triggerGameOver(
       logged,
       false,
-      "Mission abandonnée : l'escouade a été téléportée hors du Space Hulk.",
+      "Contrat rompu : l'équipe de salvage a évacué l'épave en urgence.",
     ),
   );
 }
@@ -1010,55 +1020,55 @@ export function dispatchGameAction(
         action.customLoadouts,
         action.unlockedLoadouts,
       );
-    case 'APPLY_TERMINATOR_NAMES':
-      return applyTerminatorNames(state, action.namesByCode);
-    case 'SELECT_MARINE':
-      return selectMarine(state, action.marineId);
-    case 'MOVE_MARINE':
-      return marineMove(state, action.moveType, deps);
-    case 'TURN_MARINE':
-      return marineTurn(state, action.deltaDir);
+    case 'APPLY_SALVAGER_NAMES':
+      return applySalvagerNames(state, action.namesByCode);
+    case 'SELECT_SALVAGER':
+      return selectSalvager(state, action.salvagerId);
+    case 'MOVE_SALVAGER':
+      return salvagerMove(state, action.moveType, deps);
+    case 'TURN_SALVAGER':
+      return salvagerTurn(state, action.deltaDir);
     case 'TOGGLE_DOOR':
-      return marineToggleDoor(state, action.doorKey);
+      return salvagerToggleDoor(state, action.doorKey);
     case 'OVERWATCH':
-      return marineOverwatch(state);
+      return salvagerOverwatch(state);
     case 'GUARD':
-      return marineGuard(state);
+      return salvagerGuard(state);
     case 'UNJAM':
-      return marineUnjam(state);
+      return salvagerUnjam(state);
     case 'RELOAD':
-      return marineReload(state);
+      return salvagerReload(state);
     case 'ATTACK_DOOR':
-      return marineAttackDoor(state, deps);
+      return salvagerAttackDoor(state, deps);
     case 'GIVE_ITEM':
-      return marineGiveItem(state);
+      return salvagerGiveItem(state);
     case 'SPEND_CP':
       return spendCommandPoint(state);
     case 'FIRE_BUTTON':
-      return marineFireButton(state, deps);
+      return salvagerFireButton(state, deps);
     case 'SHOOT_BUTTON':
-      return marineShootButton(state, deps);
+      return salvagerShootButton(state, deps);
     case 'MELEE_BUTTON':
-      return marineMeleeButton(state, deps);
+      return salvagerMeleeButton(state, deps);
     case 'CANVAS_CLICK':
       return handleCanvasClick(state, action.x, action.y, deps);
-    case 'END_MARINE_TURN':
-      return endMarineTurn(state);
+    case 'END_SALVAGER_TURN':
+      return endSalvagerTurn(state);
     case 'TICK_TIMER':
       return tickTimer(state);
     case 'CONFIRM_CP':
       return confirmCommandPoints(state);
     case 'REROLL_CP':
       return rerollCp(state, deps);
-    case 'PSI_PRESCIENCE':
-      return psiPrescience(state);
-    case 'PSI_TARGET':
-      return psiSelectTarget(state, action.mode);
+    case 'CEM_ANALYZE':
+      return cemAnalyze(state);
+    case 'CEM_TARGET':
+      return cemSelectTarget(state, action.mode);
     case 'REACTION_PASS':
       if (!state.reaction) return ok(state);
       return ok(state.reaction.stage === 'CP' ? endCpReaction(state) : confirmOverwatchShooters(state));
     case 'REACTION_TOGGLE_SHOOTER':
-      return ok(toggleOverwatchShooter(state, action.marineId));
+      return ok(toggleOverwatchShooter(state, action.salvagerId));
     case 'REACTION_CONFIRM_SHOOTERS':
       return ok(confirmOverwatchShooters(state));
     case 'SET_REACTIONS_ENABLED':
@@ -1068,16 +1078,16 @@ export function dispatchGameAction(
         action.enabled ? '⚡ Fenêtres de réaction activées.' : '⚡ Réactions automatiques (aucune pause).',
         'info',
       );
-    case 'PLACE_STEALER':
-      return placeStealer(state, action.x, action.y);
-    case 'AUTO_PLACE_STEALERS':
+    case 'PLACE_SPORED':
+      return placeSpored(state, action.x, action.y);
+    case 'AUTO_PLACE_SPORED':
       return autoPlace(state);
     case 'TOGGLE_ENEMY_RANGE': {
       const showEnemyRange = !state.showEnemyRange;
       return ok(
         { ...state, showEnemyRange },
         [],
-        showEnemyRange ? '📡 Portées Xenos affichées.' : '📡 Portées Xenos masquées.',
+        showEnemyRange ? '📡 Portées fongiques affichées.' : '📡 Portées fongiques masquées.',
         'info',
       );
     }
@@ -1132,7 +1142,7 @@ function withGameRng<R extends { state: GameState; sounds?: SoundId[] }>(
 /**
  * Point d'entrée pur pour la couche UI : aucun appel à `Math.random` ni `Date.now`.
  * Les dés viennent de `state.rngState` (réensemencé par `action.seed` au lancement
- * d'une mission) ; les effets visuels sont renvoyés à part, à horodater par l'appelant.
+ * d'un contrat) ; les effets visuels sont renvoyés à part, à horodater par l'appelant.
  */
 export function applyGameAction(state: GameState, action: GameAction): AppliedActionResult {
   const base =

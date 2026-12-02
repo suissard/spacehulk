@@ -1,17 +1,18 @@
+import { getWeaponDef, weaponHasLimitedAmmo, weaponOverwatchRange, weaponRange } from './weapons';
 /**
- * Planification tactique de l'IA Genestealer (fonctions pures, sans effet de bord).
+ * Planification tactique de l'IA Sporulée (fonctions pures, sans effet de bord).
  *
  * L'IA repose sur trois briques :
- *  1. un **champ de distance** (coût en PA jusqu'au Terminator le plus proche, portes
- *     fermées comprises, figurines ignorées) qui donne une direction globale fiable même
- *     quand un couloir est momentanément encombré ;
+ *  1. un **champ de distance** (coût en PA jusqu'au Ferrailleur le plus proche, sas
+ *     fermés compris, unités ignorées) qui donne une direction globale fiable même
+ *     quand une coursive est momentanément encombrée ;
  *  2. une **portée d'activation** (programmation dynamique sur `(case, orientation, PA
  *     dépensés)`) qui respecte la matrice des coûts : avancer ou pas de côté 1 PA, reculer
- *     2 PA, pivot de 90° gratuit après un pas, pivot sur place 1 PA, porte devant 1 PA ;
+ *     2 PA, pivot de 90° gratuit après un pas, pivot sur place 1 PA, sas devant 1 PA ;
  *  3. une **évaluation** de chaque destination : attaque (probabilités exactes de mêlée),
  *     approche, embuscade hors ligne de vue.
  *
- * Le moteur (`ai.ts`) replanifie à chaque pas : l'IA réagit donc aux portes ouvertes,
+ * Le moteur (`ai.ts`) replanifie à chaque pas : l'IA réagit donc aux sas ouverts,
  * aux enrayages et aux pertes subies pendant l'activation.
  */
 import {
@@ -30,25 +31,25 @@ import {
 import { getMeleeOdds, getRangedWeapon } from './combat';
 import { getStepNeighbors, hasLineOfSight, isDirectlyInFront } from './pathfinding';
 import { RULES } from './rules';
-import type { Direction, GameState, Marine, Point } from './types';
+import type { Direction, GameState, Point, Salvager } from './types';
 
 export const UNREACHABLE = Number.POSITIVE_INFINITY;
 
-/** Nombre de tours d'attente au-delà duquel une unité xenos passe en mode « assaut ». */
+/** Nombre de tours d'attente au-delà duquel une unité sporulée passe en mode « assaut ». */
 export const AI_PATIENCE_TURNS = 2;
 
 /** Poids de l'évaluation tactique (voir `docs/ai-strategies.md`). */
 export const AI_WEIGHTS = {
-  /** Valeur d'un Terminator tué (pondérée par la probabilité exacte de victoire). */
+  /** Valeur d'un Ferrailleur neutralisé (pondérée par la probabilité exacte de victoire). */
   kill: 1000,
-  /** Coût de la perte du Genestealer (pondéré par sa probabilité de mourir). */
+  /** Coût de la perte du Sporulé (pondéré par sa probabilité de tomber). */
   death: 300,
-  /** Coût d'un PA de distance restant jusqu'aux Terminators. */
+  /** Coût d'un PA de distance restant jusqu'aux Ferrailleurs. */
   distance: 12,
   /** Coût d'un tir d'Alerte encaissé pendant le trajet (mode prudent / mode assaut). */
   exposureCautious: 30,
   exposureAggressive: 6,
-  /** Coût de finir son tour dans la ligne de vue d'un Terminator (prudent / assaut). */
+  /** Coût de finir son tour dans la ligne de vue d'un Ferrailleur (prudent / assaut). */
   endWatchedCautious: 18,
   endWatchedAggressive: 4,
   /** Bonus d'embuscade : hors de vue et à portée de charge au tour suivant. */
@@ -59,14 +60,14 @@ export const AI_WEIGHTS = {
 
 type BoardState = Pick<
   GameState,
-  'cols' | 'rows' | 'grid' | 'fireTiles' | 'doors' | 'marines' | 'stealers' | 'blips'
+  'cols' | 'rows' | 'grid' | 'fireTiles' | 'doors' | 'salvagers' | 'spored' | 'blips'
 > &
   Partial<Pick<GameState, 'barrierTiles' | 'ladders'>>;
 
 export interface DistanceField {
   cols: number;
   rows: number;
-  /** Coût en PA pour atteindre la case d'un Terminator vivant (`UNREACHABLE` sinon). */
+  /** Coût en PA pour atteindre la case d'un Ferrailleur vivant (`UNREACHABLE` sinon). */
   cost: Float64Array;
 }
 
@@ -76,11 +77,11 @@ export function fieldAt(field: DistanceField, x: number, y: number): number {
 }
 
 /**
- * Dijkstra multi-sources depuis tous les Terminators vivants (8 directions et échelles).
- * Les figurines sont ignorées (elles bougent), flammes et barrières bloquent, une porte
- * fermée coûte 1 PA supplémentaire.
+ * Dijkstra multi-sources depuis tous les Ferrailleurs vivants (8 directions et échelles).
+ * Les unités sont ignorées (elles bougent), flammes et barrières bloquent, un sas
+ * fermé coûte 1 PA supplémentaire.
  */
-export function computeMarineDistanceField(state: BoardState): DistanceField {
+export function computeSalvagerDistanceField(state: BoardState): DistanceField {
   const { cols, rows } = state;
   const cost = new Float64Array(cols * rows).fill(UNREACHABLE);
   const maxCost = cols * rows * 2 + 2;
@@ -89,7 +90,7 @@ export function computeMarineDistanceField(state: BoardState): DistanceField {
     (buckets[c] ??= []).push(idx);
   };
 
-  for (const m of state.marines) {
+  for (const m of state.salvagers) {
     if (!m.alive || !inBounds(state, m.x, m.y)) continue;
     const idx = m.y * cols + m.x;
     cost[idx] = 0;
@@ -105,7 +106,7 @@ export function computeMarineDistanceField(state: BoardState): DistanceField {
       const x = idx % cols;
       const y = (idx - x) / cols;
       for (const n of getStepNeighbors(state, x, y, true)) {
-        const nc = c + RULES.stealerCosts.step + (n.door ? RULES.stealerCosts.door : 0);
+        const nc = c + RULES.sporedCosts.step + (n.door ? RULES.sporedCosts.door : 0);
         const nIdx = n.y * cols + n.x;
         if (nc < cost[nIdx]) {
           cost[nIdx] = nc;
@@ -118,7 +119,7 @@ export function computeMarineDistanceField(state: BoardState): DistanceField {
   return { cols, rows, cost };
 }
 
-/** Terminators vivants ayant la case en ligne de vue (Alerte : portée 12, arme prête). */
+/** Ferrailleurs vivants ayant la case en ligne de vue (Alerte : portée 12, outil prêt). */
 export function countWatchers(
   state: BoardState,
   x: number,
@@ -126,19 +127,20 @@ export function countWatchers(
   overwatchOnly: boolean,
 ): number {
   let n = 0;
-  for (const m of state.marines) {
+  for (const m of state.salvagers) {
     if (!m.alive) continue;
     if (overwatchOnly && (!m.overwatch || m.jammed)) continue;
-    const range = overwatchOnly ? RULES.overwatchRange : RULES.bolterRange;
+    const weapon = getRangedWeapon(m);
+    const range = overwatchOnly ? weaponOverwatchRange(weapon) : weaponRange(weapon);
     if (hasLineOfSight(state, m.x, m.y, m.dir, x, y, range)) n++;
   }
   return n;
 }
 
-/** Une case est adjacente (diagonales comprises, ou par échelle) à un Terminator vivant. */
-export function isAdjacentToMarine(state: BoardState, x: number, y: number): boolean {
+/** Une case est adjacente (diagonales comprises, ou par échelle) à un Ferrailleur vivant. */
+export function isAdjacentToSalvager(state: BoardState, x: number, y: number): boolean {
   const ladder = getLadderPartner(state, x, y);
-  return state.marines.some(
+  return state.salvagers.some(
     (m) =>
       m.alive &&
       (chebyshev(m.x, m.y, x, y) <= 1 || (ladder !== null && ladder.x === m.x && ladder.y === m.y)),
@@ -154,22 +156,22 @@ export type AiStep =
 export interface ReachNode {
   x: number;
   y: number;
-  /** Orientation à l'arrivée (sans objet pour un Blip). */
+  /** Orientation à l'arrivée (sans objet pour un Écho). */
   dir: Direction;
-  /** PA dépensés pour atteindre la case (ouvertures de portes et pivots compris). */
+  /** PA dépensés pour atteindre la case (ouvertures de sas et pivots compris). */
   ap: number;
   /** Nombre cumulé de tirs d'Alerte encaissés sur le trajet. */
   exposure: number;
-  /** Nombre de cases en flammes traversées sur le trajet (risque 2+ par case hors Alpha). */
+  /** Nombre de cases en flammes traversées sur le trajet (risque 2+ par case hors Mycète-Mère). */
   fireSteps?: number;
   /** Première action du trajet (null pour la position de départ). */
   firstStep: AiStep | null;
 }
 
-/** Coût d'un pas de `(dx, dy)` pour une figurine orientée `dir` : avant/côté 1 PA, arrière 2 PA. */
-export function stealerStepCost(dir: Direction, dx: number, dy: number): number {
+/** Coût d'un pas de `(dx, dy)` pour une unité orientée `dir` : avant/côté 1 PA, arrière 2 PA. */
+export function sporedStepCost(dir: Direction, dx: number, dy: number): number {
   const dot = DIR_DX[dir] * dx + DIR_DY[dir] * dy;
-  return dot < 0 ? RULES.stealerCosts.back : RULES.stealerCosts.step;
+  return dot < 0 ? RULES.sporedCosts.back : RULES.sporedCosts.step;
 }
 
 function exposureCounter(state: BoardState, enabled: boolean) {
@@ -187,10 +189,10 @@ function exposureCounter(state: BoardState, enabled: boolean) {
 }
 
 /**
- * Énumère toutes les positions `(case, orientation)` atteignables par un Genestealer avec
+ * Énumère toutes les positions `(case, orientation)` atteignables par un Sporulé avec
  * `apBudget` PA, en conservant pour chacune le chemin le moins exposé aux tirs d'Alerte.
  */
-export function computeStealerReach(
+export function computeSporedReach(
   state: BoardState,
   start: Point & { dir: Direction },
   apBudget: number,
@@ -223,7 +225,7 @@ export function computeStealerReach(
       // Pivots sur place (90° ou 180°) : 1 PA, déclenche l'Alerte comme toute action.
       for (const delta of [1, 2, 3] as const) {
         const nd = ((node.dir + delta) % 4) as Direction;
-        const cost = RULES.stealerCosts.turn;
+        const cost = RULES.sporedCosts.turn;
         offer({
           x: node.x,
           y: node.y,
@@ -241,16 +243,16 @@ export function computeStealerReach(
         const dx = n.x - node.x;
         const dy = n.y - node.y;
         const ladder = Math.abs(dx) > 1 || Math.abs(dy) > 1;
-        let cost = ladder ? RULES.stealerCosts.step : stealerStepCost(node.dir, dx, dy);
+        let cost = ladder ? RULES.sporedCosts.step : sporedStepCost(node.dir, dx, dy);
         let exposure = node.exposure + exposureAt(n.x, n.y);
         const fireSteps = (node.fireSteps ?? 0) + (state.fireTiles[`${n.x},${n.y}`] ? 1 : 0);
         let first: AiStep | null = node.firstStep;
         if (n.door) {
-          // Une porte s'ouvre seulement si elle est devant le Genestealer.
+          // Un sas s'ouvre seulement s'il est devant le Sporulé.
           if (getDirBetween(node.x, node.y, n.x, n.y) !== node.dir) continue;
-          cost = RULES.stealerCosts.door + RULES.stealerCosts.step;
+          cost = RULES.sporedCosts.door + RULES.sporedCosts.step;
           exposure += exposureAt(node.x, node.y);
-          first ??= { kind: 'DOOR', tx: n.x, ty: n.y, dir: node.dir, cost: RULES.stealerCosts.door };
+          first ??= { kind: 'DOOR', tx: n.x, ty: n.y, dir: node.dir, cost: RULES.sporedCosts.door };
         }
         // Pivot gratuit de 90° pendant le déplacement.
         for (const delta of [0, 1, 3] as const) {
@@ -275,8 +277,8 @@ export function computeStealerReach(
 }
 
 /**
- * Portée d'un Blip : déplacement omnidirectionnel à 1 PA par case (porte 1 PA), sans jamais
- * entrer dans la ligne de vue d'un Terminator ni sur une case qui lui est adjacente.
+ * Portée d'un Écho : déplacement omnidirectionnel à 1 PA par case (sas 1 PA), sans jamais
+ * entrer dans la ligne de vue d'un Ferrailleur ni sur une case qui lui est adjacente.
  */
 export function computeBlipReach(state: BoardState, start: Point, apBudget: number): ReachNode[] {
   const { cols } = state;
@@ -287,7 +289,7 @@ export function computeBlipReach(state: BoardState, start: Point, apBudget: numb
     if (v === undefined) {
       v =
         Boolean(state.fireTiles[`${x},${y}`]) ||
-        isAdjacentToMarine(state, x, y) ||
+        isAdjacentToSalvager(state, x, y) ||
         countWatchers(state, x, y, false) > 0;
       visibleMemo.set(idx, v);
     }
@@ -305,7 +307,7 @@ export function computeBlipReach(state: BoardState, start: Point, apBudget: numb
       if (dist.get(node.y * cols + node.x) !== node) continue;
       for (const n of getStepNeighbors(state, node.x, node.y, true)) {
         if (isOccupied(state, n.x, n.y) || forbidden(n.x, n.y)) continue;
-        const cost = RULES.stealerCosts.step + (n.door ? RULES.stealerCosts.door : 0);
+        const cost = RULES.sporedCosts.step + (n.door ? RULES.sporedCosts.door : 0);
         const na = a + cost;
         if (na > apBudget) continue;
         const idx = n.y * cols + n.x;
@@ -315,8 +317,8 @@ export function computeBlipReach(state: BoardState, start: Point, apBudget: numb
         const first: AiStep =
           node.firstStep ??
           (n.door
-            ? { kind: 'DOOR', tx: n.x, ty: n.y, dir, cost: RULES.stealerCosts.door }
-            : { kind: 'MOVE', x: n.x, y: n.y, dir, cost: RULES.stealerCosts.step });
+            ? { kind: 'DOOR', tx: n.x, ty: n.y, dir, cost: RULES.sporedCosts.door }
+            : { kind: 'MOVE', x: n.x, y: n.y, dir, cost: RULES.sporedCosts.step });
         const next: ReachNode = { x: n.x, y: n.y, dir, ap: na, exposure: 0, firstStep: first };
         dist.set(idx, next);
         buckets[na].push(next);
@@ -326,8 +328,8 @@ export function computeBlipReach(state: BoardState, start: Point, apBudget: numb
   return [...dist.values()];
 }
 
-export type StealerPlan =
-  | { kind: 'ATTACK'; marineId: string; node: ReachNode; score: number }
+export type SporedPlan =
+  | { kind: 'ATTACK'; salvagerId: string; node: ReachNode; score: number }
   | { kind: 'MOVE'; node: ReachNode; score: number }
   | { kind: 'WAIT'; score: number };
 
@@ -337,27 +339,27 @@ export interface PlanContext {
   previousTarget?: Point | null;
   /** Mode assaut : l'unité accepte de traverser les lignes de tir. */
   aggressive?: boolean;
-  /** L'unité est le Genestealer Alpha. */
-  broodlord?: boolean;
+  /** L'unité est le Mycète-Mère. */
+  myceliumMother?: boolean;
 }
 
 /**
- * Valeur espérée d'une suite de `attacks` assauts contre `marine` depuis `from` (orientation
- * `dir`, le Terminator directement devant) : chaque assaut peut tuer, échouer ou coûter la vie.
+ * Valeur espérée d'une suite de `attacks` assauts contre `salvager` depuis `from` (orientation
+ * `dir`, le Ferrailleur directement devant) : chaque assaut peut neutraliser, échouer ou coûter la vie.
  */
 export function attackValue(
   state: BoardState,
   from: Point & { dir: Direction },
-  marine: Marine,
+  salvager: Salvager,
   attacks: number,
-  broodlord: boolean,
+  myceliumMother: boolean,
 ): number {
   const odds = getMeleeOdds({
-    marine,
-    marineAttacks: false,
-    marineFront: isDirectlyInFront(state, marine.x, marine.y, marine.dir, from.x, from.y),
-    stealerFront: true,
-    broodlord,
+    salvager,
+    salvagerAttacks: false,
+    salvagerFront: isDirectlyInFront(state, salvager.x, salvager.y, salvager.dir, from.x, from.y),
+    sporedFront: true,
+    myceliumMother,
   });
   const pKill = odds.lose / 100;
   const pDie = odds.win / 100;
@@ -372,45 +374,45 @@ export function attackValue(
   return AI_WEIGHTS.kill * kill - AI_WEIGHTS.death * death;
 }
 
-/** Attaque possible depuis le nœud : Terminator directement devant, coût (porte comprise). */
+/** Attaque possible depuis le nœud : Ferrailleur directement devant, coût (sas compris). */
 function attackFromNode(
   state: BoardState,
   node: ReachNode,
-): { marine: Marine; cost: number } | null {
+): { salvager: Salvager; cost: number } | null {
   const tiles: Point[] = [{ x: node.x + DIR_DX[node.dir], y: node.y + DIR_DY[node.dir] }];
   const ladder = getLadderPartner(state, node.x, node.y);
   if (ladder) tiles.push(ladder);
   for (const t of tiles) {
-    const marine = state.marines.find((m) => m.alive && m.x === t.x && m.y === t.y);
-    if (!marine) continue;
+    const salvager = state.salvagers.find((m) => m.alive && m.x === t.x && m.y === t.y);
+    if (!salvager) continue;
     const door = isDoorClosedBetween(state, node.x, node.y, t.x, t.y);
     if (door) {
       const doorObj = state.doors[getEdgeKey(node.x, node.y, t.x, t.y)];
       if (doorObj && isDoorAdjacentToFire(state, doorObj)) continue;
     }
-    return { marine, cost: RULES.stealerCosts.attack + (door ? RULES.stealerCosts.door : 0) };
+    return { salvager, cost: RULES.sporedCosts.attack + (door ? RULES.sporedCosts.door : 0) };
   }
   return null;
 }
 
 /**
- * Choisit la meilleure action d'un Genestealer disposant de `ap` PA depuis `from`.
+ * Choisit la meilleure action d'un Sporulé disposant de `ap` PA depuis `from`.
  * Retourne l'attaque à mener (éventuellement après déplacement), le déplacement
  * d'approche/embuscade, ou l'attente sur place.
  */
-export function planStealer(
+export function planSpored(
   state: BoardState,
   from: Point & { dir?: Direction },
   ap: number,
   ctx: PlanContext,
-): StealerPlan {
+): SporedPlan {
   const aggressive = Boolean(ctx.aggressive);
   const expW = aggressive ? AI_WEIGHTS.exposureAggressive : AI_WEIGHTS.exposureCautious;
   const endW = aggressive ? AI_WEIGHTS.endWatchedAggressive : AI_WEIGHTS.endWatchedCautious;
-  const startDir = from.dir ?? facingTowardMarines(state, from, ctx.field) ?? 2;
-  const nodes = computeStealerReach(state, { x: from.x, y: from.y, dir: startDir }, ap);
+  const startDir = from.dir ?? facingTowardSalvagers(state, from, ctx.field) ?? 2;
+  const nodes = computeSporedReach(state, { x: from.x, y: from.y, dir: startDir }, ap);
 
-  let bestAttack: Extract<StealerPlan, { kind: 'ATTACK' }> | null = null;
+  let bestAttack: Extract<SporedPlan, { kind: 'ATTACK' }> | null = null;
   let bestMove: { node: ReachNode; score: number } | null = null;
   const prev = ctx.previousTarget;
   const watchersMemo = new Map<number, number>();
@@ -427,28 +429,28 @@ export function planStealer(
   for (const node of nodes) {
     const remaining = ap - node.ap;
     const keep = prev && prev.x === node.x && prev.y === node.y ? AI_WEIGHTS.keepTarget : 0;
-    const fireSteps = ctx.broodlord ? 0 : (node.fireSteps ?? 0);
+    const fireSteps = ctx.myceliumMother ? 0 : (node.fireSteps ?? 0);
     const fireSurvival = fireSteps > 0 ? (1 / 6) ** fireSteps : 1;
     const firePenalty = fireSteps > 0 ? AI_WEIGHTS.death * (1 - fireSurvival) : 0;
 
     const atk = attackFromNode(state, node);
     if (atk && remaining >= atk.cost) {
-      const attacks = 1 + Math.floor((remaining - atk.cost) / RULES.stealerCosts.attack);
+      const attacks = 1 + Math.floor((remaining - atk.cost) / RULES.sporedCosts.attack);
       const score =
-        attackValue(state, node, atk.marine, attacks, Boolean(ctx.broodlord)) * fireSurvival -
+        attackValue(state, node, atk.salvager, attacks, Boolean(ctx.myceliumMother)) * fireSurvival -
         firePenalty -
         node.exposure * expW -
         node.ap * 0.5 +
         keep;
       if (!bestAttack || score > bestAttack.score) {
-        bestAttack = { kind: 'ATTACK', marineId: atk.marine.id, node, score };
+        bestAttack = { kind: 'ATTACK', salvagerId: atk.salvager.id, node, score };
       }
     }
 
     const dist = fieldAt(ctx.field, node.x, node.y);
     if (dist === UNREACHABLE) continue;
     const watchers = watchersAt(node.x, node.y);
-    const ambush = watchers === 0 && dist <= RULES.stealerAp + 1 ? AI_WEIGHTS.ambush : 0;
+    const ambush = watchers === 0 && dist <= RULES.sporedAp + 1 ? AI_WEIGHTS.ambush : 0;
     const score =
       -AI_WEIGHTS.distance * dist -
       firePenalty -
@@ -468,7 +470,7 @@ export function planStealer(
 export type BlipPlan = { kind: 'MOVE'; node: ReachNode } | { kind: 'WAIT' };
 
 /**
- * Déplacement d'un Blip : il progresse vers les Terminators sans jamais entrer dans leur
+ * Déplacement d'un Écho : il progresse vers les Ferrailleurs sans jamais entrer dans leur
  * ligne de vue ni sur une case adjacente, et s'arrête au plus près (embuscade) quand la
  * route est surveillée.
  */
@@ -492,25 +494,25 @@ export function planBlipMove(
   return { kind: 'MOVE', node: best.node };
 }
 
-/** Une case est interdite à un Blip (feu, ligne de vue ou contact d'un Terminator). */
+/** Une case est interdite à un Écho (feu, ligne de vue ou contact d'un Ferrailleur). */
 export function isBlipForbiddenTile(state: BoardState, x: number, y: number): boolean {
   return (
     Boolean(state.fireTiles[`${x},${y}`]) ||
-    isAdjacentToMarine(state, x, y) ||
+    isAdjacentToSalvager(state, x, y) ||
     countWatchers(state, x, y, false) > 0
   );
 }
 
 /**
- * Orientation d'une unité xenos « vers l'ennemi » : direction du pas qui fait le plus
- * baisser le champ de distance, à défaut direction géométrique du Terminator le plus proche.
+ * Orientation d'une unité sporulée « vers l'équipe » : direction du pas qui fait le plus
+ * baisser le champ de distance, à défaut direction géométrique du Ferrailleur le plus proche.
  */
-export function facingTowardMarines(
+export function facingTowardSalvagers(
   state: BoardState,
   from: Point,
   field?: DistanceField,
 ): Direction | null {
-  const f = field ?? computeMarineDistanceField(state);
+  const f = field ?? computeSalvagerDistanceField(state);
   let bestDir: Direction | null = null;
   let bestCost = fieldAt(f, from.x, from.y);
   for (let d = 0; d < 4; d++) {
@@ -519,23 +521,23 @@ export function facingTowardMarines(
     if (!isWalkableTile(state, nx, ny)) continue;
     const c =
       fieldAt(f, nx, ny) +
-      (isDoorClosedBetween(state, from.x, from.y, nx, ny) ? RULES.stealerCosts.door : 0);
+      (isDoorClosedBetween(state, from.x, from.y, nx, ny) ? RULES.sporedCosts.door : 0);
     if (c < bestCost) {
       bestCost = c;
       bestDir = d as Direction;
     }
   }
-  // Un Terminator au contact : lui faire face directement.
-  for (const m of state.marines) {
+  // Un Ferrailleur au contact : lui faire face directement.
+  for (const m of state.salvagers) {
     if (m.alive && Math.abs(m.x - from.x) + Math.abs(m.y - from.y) === 1) {
       return getDirBetween(from.x, from.y, m.x, m.y);
     }
   }
   if (bestDir !== null) return bestDir;
 
-  let nearest: Marine | null = null;
+  let nearest: Salvager | null = null;
   let nd = Infinity;
-  for (const m of state.marines) {
+  for (const m of state.salvagers) {
     if (!m.alive) continue;
     const dd = Math.abs(m.x - from.x) + Math.abs(m.y - from.y);
     if (dd < nd) {
@@ -546,8 +548,11 @@ export function facingTowardMarines(
   return nearest ? getDirBetween(from.x, from.y, nearest.x, nearest.y) : null;
 }
 
-/** Le Terminator a une arme capable de tirer en Alerte (pour l'IA et l'UI). */
-export function canOverwatchShoot(m: Marine): boolean {
+/** Le Ferrailleur a une arme capable de tirer en Alerte (pour l'IA et l'UI). */
+export function canOverwatchShoot(m: Salvager): boolean {
   const w = getRangedWeapon(m);
-  return (w === 'STORM_BOLTER' || (w === 'ASSAULT_CANNON' && m.ammo > 0)) && m.overwatch && !m.jammed;
+  const def = getWeaponDef(w);
+  if (!def || !def.overwatch || def.mode !== 'DIRECT') return false;
+  if (weaponHasLimitedAmmo(w) && m.ammo <= 0) return false;
+  return m.overwatch && !m.jammed;
 }

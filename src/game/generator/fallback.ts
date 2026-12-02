@@ -1,5 +1,5 @@
 import { createRng, deriveSeed } from '../rng';
-import type { MissionDef, MissionMarineSpawn, Point, TileType } from '../types';
+import type { MissionDef, MissionSalvagerSpawn, Point, TileType } from '../types';
 import type { DifficultyProfile } from './difficulty';
 import { chooseWinType, makeMissionTitle } from './naming';
 
@@ -32,7 +32,7 @@ export function buildGuaranteedFallbackMission(
     grid[yMid + dy][1] = 4;
     grid[yMid + dy][2] = 4;
   }
-  const marines: MissionMarineSpawn[] = [
+  const salvagers: MissionSalvagerSpawn[] = [
     { x: 2, y: yMid, dir: 1 },
     { x: 2, y: yMid - 1, dir: 1 },
     { x: 2, y: yMid + 1, dir: 1 },
@@ -53,7 +53,7 @@ export function buildGuaranteedFallbackMission(
   }
 
   let purgeRoomCenter: Point | null = null;
-  let catPos: Point | null = null;
+  let blackBoxPos: Point | null = null;
   const doors: [number, number, number, number][] = [
     [2, yMid, 3, yMid],
     [x1, yMid, x1 + 1, yMid],
@@ -77,8 +77,8 @@ export function buildGuaranteedFallbackMission(
     for (let y = 4; y <= yMid; y++) grid[y][cols - 3] = 1;
     doors.push([cols - 3, 3, cols - 3, 4]);
     purgeRoomCenter = { x: cols - 3, y: 2 };
-  } else if (winType === 'CAT_RETRIEVAL') {
-    catPos = { x: x3, y: yTop };
+  } else if (winType === 'BOX_RETRIEVAL') {
+    blackBoxPos = { x: x3, y: yTop };
   }
 
   // Entrées périphériques éloignées
@@ -109,13 +109,13 @@ export function buildGuaranteedFallbackMission(
   const maxTurns = winType === 'SURVIVE_TURNS' ? null : 18;
   const shortObj =
     winType === 'KILL_COUNT'
-      ? `Éliminer ${winTarget} Xenos`
+      ? `Abattre ${winTarget} Sporulés`
       : winType === 'SURVIVE_TURNS'
         ? `Survivre ${winTarget} tours`
         : textMeta.shortObj;
 
   const extractionZone: Point[] | undefined =
-    winType === 'CAT_RETRIEVAL'
+    winType === 'BOX_RETRIEVAL'
       ? (() => {
           const pts: Point[] = [];
           for (let y = 0; y < rows; y++) {
@@ -129,17 +129,17 @@ export function buildGuaranteedFallbackMission(
 
   return {
     id: `proc-${missionNumber}`,
-    code: `MISSION #${missionNumber}`,
+    code: `CONTRAT #${missionNumber}`,
     title: textMeta.title,
     shortObj,
     desc: textMeta.desc,
     winType,
     winTarget,
-    catPos,
+    blackBoxPos,
     ...(extractionZone ? { extractionZone } : {}),
     map: grid,
     doors,
-    marines,
+    salvagers,
     initialBlips,
     seed: missionNumber,
     missionNumber,
@@ -153,7 +153,7 @@ export function buildGuaranteedFallbackMission(
       reinforcePerTurn: profile.reinforcePerTurn,
       reinforceRampTurn: profile.reinforceRampTurn,
       maxBlipSize: profile.maxBlipSize,
-      maxActiveStealers: profile.maxActiveStealers,
+      maxActiveSpored: profile.maxActiveSpored,
       minSpawnDistance: profile.minSpawnDistance,
     },
     purgeRoomCenter,

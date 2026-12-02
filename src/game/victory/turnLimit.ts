@@ -1,6 +1,6 @@
 import type { EndRule } from './types';
 
-/** Défaite (missions à durée limitée, hors survie) : délai de tours dépassé. */
+/** Défaite (contrats à durée limitée, hors survie) : délai de tours dépassé. */
 export const turnLimit: EndRule = {
   id: 'TURN_LIMIT',
   on: ['TURN_END'],
@@ -10,7 +10,7 @@ export const turnLimit: EndRule = {
     return typeof maxTurns === 'number' && state.turn > maxTurns
       ? {
           victory: false,
-          message: `Délai tactique dépassé (${maxTurns} tours) : le secteur s'effondre avant l'accomplissement de la mission.`,
+          message: `Délai du contrat dépassé (${maxTurns} tours) : l'épave dérive hors fenêtre d'extraction.`,
         }
       : null;
   },

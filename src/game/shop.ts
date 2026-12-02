@@ -1,6 +1,6 @@
 import {
   mergePaletteWithDefaults,
-  type ChapterPreset,
+  type ConsortiumPreset,
   type PaintPalette,
 } from '../domain/paintPalette';
 import {
@@ -13,10 +13,10 @@ import { LOADOUT_CATALOG } from './squad';
 import type { LoadoutId, MissionDef } from './types';
 import { isLoadoutUnlocked } from './unlocks';
 
-export const ECONOMY_STORAGE_KEY = 'spacehulk_economy_v1';
+export const ECONOMY_STORAGE_KEY = 'terranullius_economy_v1';
 export const ECONOMY_SCHEMA_VERSION = 1 as const;
-export const CURRENCY_NAME = 'Sceaux de Pureté';
-export const CURRENCY_SYMBOL = '⚜';
+export const CURRENCY_NAME = 'Crédits de Salvage';
+export const CURRENCY_SYMBOL = '¤';
 
 export type ShopCategory = 'roles' | 'armes' | 'apparences';
 
@@ -43,7 +43,7 @@ export interface ShopItemDef {
   requiredLevels?: number;
   requiredLoadout?: LoadoutId;
   loadoutId?: LoadoutId;
-  chapterPreset?: ChapterPreset;
+  consortiumPreset?: ConsortiumPreset;
   weaponFinish?: WeaponFinishDef;
 }
 
@@ -60,7 +60,7 @@ export interface MissionRewardParams {
   tier?: number;
   isFirstClear: boolean;
   kills: number;
-  marinesAlive: number;
+  salvagersAlive: number;
   squadTotal: number;
 }
 
@@ -95,11 +95,11 @@ export interface PurchaseResult {
   message: string;
 }
 
-export const SHOP_CHAPTER_PRESETS: readonly ChapterPreset[] = [
+export const SHOP_CONSORTIUM_PRESETS: readonly ConsortiumPreset[] = [
   {
-    id: 'sanguinary-gold',
-    name: 'Garde Sanguinienne',
-    subtitle: 'Armure d’or d’élite',
+    id: 'laiton-lourd',
+    name: 'Directoire Laiton',
+    subtitle: 'Exosquelette laiton brossé',
     swatch: '#d97706',
     accent: '#fef08a',
     palette: Object.freeze(
@@ -107,59 +107,59 @@ export const SHOP_CHAPTER_PRESETS: readonly ChapterPreset[] = [
         tronc: '#d97706',
         casque: '#f59e0b',
         epauliereDroite: '#d97706',
-        bordureEpauliereDroite: '#7f1d1d',
+        bordureEpauliereDroite: '#7c2d12',
         epauliereGauche: '#d97706',
         bordureEpauliereGauche: '#fef08a',
         brasDroit: '#d97706',
         brasGauche: '#b45309',
         jambeDroite: '#b45309',
         jambeGauche: '#d97706',
-        armeDroite: '#7f1d1d',
+        armeDroite: '#475569',
         armeDroiteMetal: '#94a3b8',
         armeGauche: '#d97706',
         armeGaucheDoigts: '#fbbf24',
-        armeGaucheEnergie: '#60a5fa',
-        yeux: '#ef4444',
-        yeuxReflet: '#fecaca',
+        armeGaucheEnergie: '#22d3ee',
+        yeux: '#22d3ee',
+        yeuxReflet: '#cffafe',
         ornements: '#fef08a',
         contours: '#2a1804',
       }),
     ),
   },
   {
-    id: 'death-company',
-    name: 'Compagnie de la Mort',
-    subtitle: 'Noir & croix écarlates',
+    id: 'noir-carbone',
+    name: 'Équipe Nuit-Zéro',
+    subtitle: 'Carbone mat & bandes danger',
     swatch: '#111827',
-    accent: '#dc2626',
+    accent: '#f59e0b',
     palette: Object.freeze(
       mergePaletteWithDefaults({
         tronc: '#111827',
         casque: '#1f2937',
         epauliereDroite: '#111827',
-        bordureEpauliereDroite: '#dc2626',
+        bordureEpauliereDroite: '#f59e0b',
         epauliereGauche: '#111827',
-        bordureEpauliereGauche: '#dc2626',
+        bordureEpauliereGauche: '#f59e0b',
         brasDroit: '#111827',
         brasGauche: '#111827',
         jambeDroite: '#090d16',
         jambeGauche: '#111827',
-        armeDroite: '#991b1b',
+        armeDroite: '#9a4219',
         armeDroiteMetal: '#64748b',
         armeGauche: '#111827',
-        armeGaucheDoigts: '#dc2626',
-        armeGaucheEnergie: '#f87171',
-        yeux: '#ef4444',
-        yeuxReflet: '#fee2e2',
+        armeGaucheDoigts: '#f59e0b',
+        armeGaucheEnergie: '#fbbf24',
+        yeux: '#22d3ee',
+        yeuxReflet: '#ecfeff',
         ornements: '#e2e8f0',
         contours: '#020617',
       }),
     ),
   },
   {
-    id: 'legion-damned',
-    name: 'Légion des Damnés',
-    subtitle: 'Spectre d’obsidienne & feu',
+    id: 'braise-soudure',
+    name: 'Syndicat Pyro-Soudure',
+    subtitle: 'Obsidienne & casque titane',
     swatch: '#0f172a',
     accent: '#f97316',
     palette: Object.freeze(
@@ -187,28 +187,28 @@ export const SHOP_CHAPTER_PRESETS: readonly ChapterPreset[] = [
     ),
   },
   {
-    id: 'custodes-auramite',
-    name: 'Auramite Impériale',
-    subtitle: 'Or impérial & pourpre',
+    id: 'chrome-directoire',
+    name: 'Corps Inspecteur',
+    subtitle: 'Laiton chromé & garniture cyan',
     swatch: '#ca8a04',
-    accent: '#9333ea',
+    accent: '#06b6d4',
     palette: Object.freeze(
       mergePaletteWithDefaults({
         tronc: '#ca8a04',
         casque: '#eab308',
         epauliereDroite: '#ca8a04',
-        bordureEpauliereDroite: '#7e22ce',
+        bordureEpauliereDroite: '#0e7490',
         epauliereGauche: '#ca8a04',
         bordureEpauliereGauche: '#f8fafc',
         brasDroit: '#ca8a04',
         brasGauche: '#ca8a04',
         jambeDroite: '#a16207',
         jambeGauche: '#ca8a04',
-        armeDroite: '#6b21a8',
+        armeDroite: '#164e63',
         armeDroiteMetal: '#cbd5e1',
         armeGauche: '#ca8a04',
         armeGaucheDoigts: '#fde047',
-        armeGaucheEnergie: '#38bdf8',
+        armeGaucheEnergie: '#22d3ee',
         yeux: '#22d3ee',
         yeuxReflet: '#cffafe',
         ornements: '#f8fafc',
@@ -220,9 +220,9 @@ export const SHOP_CHAPTER_PRESETS: readonly ChapterPreset[] = [
 
 export const WEAPON_FINISHES: readonly WeaponFinishDef[] = [
   {
-    id: 'bolter-or',
-    name: 'Dorure Relique',
-    subtitle: 'Capot doré & acier poli',
+    id: 'cuivre-usine',
+    name: 'Cuivre Usiné',
+    subtitle: 'Capot cuivré & acier poli',
     swatch: '#eab308',
     accent: '#fde68a',
     weaponSlots: {
@@ -230,27 +230,27 @@ export const WEAPON_FINISHES: readonly WeaponFinishDef[] = [
       armeDroiteMetal: '#94a3b8',
       armeGauche: '#ca8a04',
       armeGaucheDoigts: '#facc15',
-      armeGaucheEnergie: '#38bdf8',
+      armeGaucheEnergie: '#22d3ee',
     },
   },
   {
-    id: 'plasma-emeraude',
-    name: 'Champ Émeraude',
-    subtitle: 'Arc énergétique vert auspex',
-    swatch: '#10b981',
-    accent: '#a7f3d0',
+    id: 'neon-cyan',
+    name: 'Arc Lidar Cyan',
+    subtitle: 'Lame & condensateur cyan néon',
+    swatch: '#06b6d4',
+    accent: '#a5f3fc',
     weaponSlots: {
       armeDroite: '#1e293b',
       armeDroiteMetal: '#64748b',
-      armeGauche: '#065f46',
-      armeGaucheDoigts: '#10b981',
-      armeGaucheEnergie: '#34d399',
+      armeGauche: '#155e75',
+      armeGaucheDoigts: '#06b6d4',
+      armeGaucheEnergie: '#22d3ee',
     },
   },
   {
-    id: 'pyro-forge',
-    name: 'Forge Pyroclaste',
-    subtitle: 'Bronze volcanique & braises',
+    id: 'chalumeau-forge',
+    name: 'Forge Industrielle',
+    subtitle: 'Bronze thermique & braises',
     swatch: '#ea580c',
     accent: '#fed7aa',
     weaponSlots: {
@@ -262,17 +262,17 @@ export const WEAPON_FINISHES: readonly WeaponFinishDef[] = [
     },
   },
   {
-    id: 'warp-amethyste',
-    name: 'Relique Warp',
-    subtitle: 'Énergie psychique améthyste',
-    swatch: '#9333ea',
-    accent: '#e9d5ff',
+    id: 'bobine-cem',
+    name: 'Bobinage CEM',
+    subtitle: 'Acier trempé & bobine cobalt',
+    swatch: '#3b82f6',
+    accent: '#bfdbfe',
     weaponSlots: {
-      armeDroite: '#3b0764',
+      armeDroite: '#172554',
       armeDroiteMetal: '#94a3b8',
-      armeGauche: '#581c87',
-      armeGaucheDoigts: '#a855f7',
-      armeGaucheEnergie: '#e879f9',
+      armeGauche: '#1e3a8a',
+      armeGaucheDoigts: '#60a5fa',
+      armeGaucheEnergie: '#38bdf8',
     },
   },
 ] as const;
@@ -281,8 +281,8 @@ const WEAPON_FINISH_BY_ID: Readonly<Record<string, WeaponFinishDef>> = Object.fr
   WEAPON_FINISHES.map((w) => [w.id, w]),
 );
 
-const SHOP_CHAPTER_BY_ID: Readonly<Record<string, ChapterPreset>> = Object.fromEntries(
-  SHOP_CHAPTER_PRESETS.map((c) => [c.id, c]),
+const SHOP_CONSORTIUM_BY_ID: Readonly<Record<string, ConsortiumPreset>> = Object.fromEntries(
+  SHOP_CONSORTIUM_PRESETS.map((c) => [c.id, c]),
 );
 
 export function applyWeaponFinishToPalette(
@@ -296,164 +296,274 @@ export function applyWeaponFinishToPalette(
 }
 
 export const SHOP_CATALOG: readonly ShopItemDef[] = [
-  // Rôles (déblocage anticipé cohérent avec unlocks.ts — aucun avantage pay-to-win)
+  // Rôles (certification anticipée cohérente avec unlocks.ts — aucun avantage pay-to-win)
   {
-    id: 'role:HEAVY_FLAMER',
+    id: 'role:TORCH_PURGER',
     category: 'roles',
-    name: LOADOUT_CATALOG.HEAVY_FLAMER.roleLabel,
-    subtitle: LOADOUT_CATALOG.HEAVY_FLAMER.weaponLabel,
-    description: 'Purge de zone à courte portée (6 charges, tue sur 2+). Déblocable aussi au Tuto IV ou après 1 niveau.',
+    name: LOADOUT_CATALOG.TORCH_PURGER.roleLabel,
+    subtitle: LOADOUT_CATALOG.TORCH_PURGER.weaponLabel,
+    description: 'Purge de zone à courte portée (6 cartouches, tue sur 2+). Déblocable aussi au Chantier IV ou après 1 contrat.',
     price: 75,
-    icon: LOADOUT_CATALOG.HEAVY_FLAMER.icon,
+    icon: LOADOUT_CATALOG.TORCH_PURGER.icon,
     requiredLevels: 0,
-    loadoutId: 'HEAVY_FLAMER',
+    loadoutId: 'TORCH_PURGER',
   },
   {
-    id: 'role:CHAINFIST',
+    id: 'role:BREACH_SAW',
     category: 'roles',
-    name: LOADOUT_CATALOG.CHAINFIST.roleLabel,
-    subtitle: LOADOUT_CATALOG.CHAINFIST.weaponLabel,
-    description: 'Brèche automatique des portes blindées en 1 PA tout en conservant le Fulgurant.',
+    name: LOADOUT_CATALOG.BREACH_SAW.roleLabel,
+    subtitle: LOADOUT_CATALOG.BREACH_SAW.weaponLabel,
+    description: 'Découpe automatique des sas blindés en 1 PA tout en conservant le Rivetier Lourd.',
     price: 110,
-    icon: LOADOUT_CATALOG.CHAINFIST.icon,
+    icon: LOADOUT_CATALOG.BREACH_SAW.icon,
     requiredLevels: 0,
-    loadoutId: 'CHAINFIST',
+    loadoutId: 'BREACH_SAW',
   },
   {
-    id: 'role:ASSAULT_CANNON',
+    id: 'role:ROTARY_AUTOCANNON',
     category: 'roles',
-    name: LOADOUT_CATALOG.ASSAULT_CANNON.roleLabel,
-    subtitle: LOADOUT_CATALOG.ASSAULT_CANNON.weaponLabel,
+    name: LOADOUT_CATALOG.ROTARY_AUTOCANNON.roleLabel,
+    subtitle: LOADOUT_CATALOG.ROTARY_AUTOCANNON.weaponLabel,
     description: 'Rafale 3D6 sur 5+ avec Alerte sans enrayage et 1 rechargement tactique.',
     price: 150,
-    icon: LOADOUT_CATALOG.ASSAULT_CANNON.icon,
+    icon: LOADOUT_CATALOG.ROTARY_AUTOCANNON.icon,
     requiredLevels: 1,
-    loadoutId: 'ASSAULT_CANNON',
+    loadoutId: 'ROTARY_AUTOCANNON',
   },
   {
-    id: 'role:LIGHTNING_CLAWS',
+    id: 'role:DUAL_SHEARS',
     category: 'roles',
-    name: LOADOUT_CATALOG.LIGHTNING_CLAWS.roleLabel,
-    subtitle: LOADOUT_CATALOG.LIGHTNING_CLAWS.weaponLabel,
-    description: 'Duelliste pur : 2D6 au corps-à-corps de face (+1) pour verrouiller les goulets.',
+    name: LOADOUT_CATALOG.DUAL_SHEARS.roleLabel,
+    subtitle: LOADOUT_CATALOG.DUAL_SHEARS.weaponLabel,
+    description: 'Spécialiste contact : 2D6 au corps-à-corps de face (+1) pour verrouiller les goulets.',
     price: 200,
-    icon: LOADOUT_CATALOG.LIGHTNING_CLAWS.icon,
+    icon: LOADOUT_CATALOG.DUAL_SHEARS.icon,
     requiredLevels: 2,
-    loadoutId: 'LIGHTNING_CLAWS',
+    loadoutId: 'DUAL_SHEARS',
   },
   {
-    id: 'role:THUNDER_HAMMER',
+    id: 'role:RAM_SHIELD',
     category: 'roles',
-    name: LOADOUT_CATALOG.THUNDER_HAMMER.roleLabel,
-    subtitle: LOADOUT_CATALOG.THUNDER_HAMMER.weaponLabel,
-    description: '+1 en mêlée de face et Bouclier Tempête (-1 dé ennemi en défense).',
+    name: LOADOUT_CATALOG.RAM_SHIELD.roleLabel,
+    subtitle: LOADOUT_CATALOG.RAM_SHIELD.weaponLabel,
+    description: '+1 en mêlée de face et Bouclier de Coque (-1 dé ennemi en défense).',
     price: 260,
-    icon: LOADOUT_CATALOG.THUNDER_HAMMER.icon,
+    icon: LOADOUT_CATALOG.RAM_SHIELD.icon,
     requiredLevels: 3,
-    loadoutId: 'THUNDER_HAMMER',
+    loadoutId: 'RAM_SHIELD',
   },
   {
-    id: 'role:LIBRARIAN',
+    id: 'role:CEM_OPERATOR',
     category: 'roles',
-    name: LOADOUT_CATALOG.LIBRARIAN.roleLabel,
-    subtitle: LOADOUT_CATALOG.LIBRARIAN.weaponLabel,
-    description: 'Maîtrise des pouvoirs Psi (Prescience, Barrière, Tempête) et Hache de Force.',
+    name: LOADOUT_CATALOG.CEM_OPERATOR.roleLabel,
+    subtitle: LOADOUT_CATALOG.CEM_OPERATOR.weaponLabel,
+    description: 'Maîtrise des modules CEM (Analyse, Barrière, Décharge) et Pique CEM.',
     price: 340,
-    icon: LOADOUT_CATALOG.LIBRARIAN.icon,
+    icon: LOADOUT_CATALOG.CEM_OPERATOR.icon,
     requiredLevels: 4,
-    loadoutId: 'LIBRARIAN',
+    loadoutId: 'CEM_OPERATOR',
+  },
+  {
+    id: 'role:PULSE_CARBINE',
+    category: 'roles',
+    name: LOADOUT_CATALOG.PULSE_CARBINE.roleLabel,
+    subtitle: LOADOUT_CATALOG.PULSE_CARBINE.weaponLabel,
+    description: 'Mise à niveau du Rivetier : 3D6, Alerte qui ne s’enraye que sur un triple.',
+    price: 100,
+    icon: LOADOUT_CATALOG.PULSE_CARBINE.icon,
+    requiredLevels: 0,
+    loadoutId: 'PULSE_CARBINE',
+  },
+  {
+    id: 'role:ARC_PROJECTOR',
+    category: 'roles',
+    name: LOADOUT_CATALOG.ARC_PROJECTOR.roleLabel,
+    subtitle: LOADOUT_CATALOG.ARC_PROJECTOR.weaponLabel,
+    description: 'Arc électrique à courte portée qui rebondit sur un Sporulé adjacent.',
+    price: 160,
+    icon: LOADOUT_CATALOG.ARC_PROJECTOR.icon,
+    requiredLevels: 1,
+    loadoutId: 'ARC_PROJECTOR',
+  },
+  {
+    id: 'role:CRYO_FLECHETTE',
+    category: 'roles',
+    name: LOADOUT_CATALOG.CRYO_FLECHETTE.roleLabel,
+    subtitle: LOADOUT_CATALOG.CRYO_FLECHETTE.weaponLabel,
+    description: 'Nuée de 4D6 à très courte portée, Alerte sans enrayage.',
+    price: 150,
+    icon: LOADOUT_CATALOG.CRYO_FLECHETTE.icon,
+    requiredLevels: 1,
+    loadoutId: 'CRYO_FLECHETTE',
+  },
+  {
+    id: 'role:COHERENT_BEAM',
+    category: 'roles',
+    name: LOADOUT_CATALOG.COHERENT_BEAM.roleLabel,
+    subtitle: LOADOUT_CATALOG.COHERENT_BEAM.weaponLabel,
+    description: 'Tir de précision (1D6 sur 3+) à toute distance, sans Alerte.',
+    price: 200,
+    icon: LOADOUT_CATALOG.COHERENT_BEAM.icon,
+    requiredLevels: 2,
+    loadoutId: 'COHERENT_BEAM',
+  },
+  {
+    id: 'role:SONIC_CANNON',
+    category: 'roles',
+    name: LOADOUT_CATALOG.SONIC_CANNON.roleLabel,
+    subtitle: LOADOUT_CATALOG.SONIC_CANNON.weaponLabel,
+    description: 'Onde de choc qui repousse les Sporulés survivants.',
+    price: 210,
+    icon: LOADOUT_CATALOG.SONIC_CANNON.icon,
+    requiredLevels: 2,
+    loadoutId: 'SONIC_CANNON',
+  },
+  {
+    id: 'role:HELIO_PLASMA',
+    category: 'roles',
+    name: LOADOUT_CATALOG.HELIO_PLASMA.roleLabel,
+    subtitle: LOADOUT_CATALOG.HELIO_PLASMA.weaponLabel,
+    description: '2D6 sur 4+, 8 charges, surchauffe sur tout double.',
+    price: 260,
+    icon: LOADOUT_CATALOG.HELIO_PLASMA.icon,
+    requiredLevels: 3,
+    loadoutId: 'HELIO_PLASMA',
+  },
+  {
+    id: 'role:THERMAL_LANCE',
+    category: 'roles',
+    name: LOADOUT_CATALOG.THERMAL_LANCE.roleLabel,
+    subtitle: LOADOUT_CATALOG.THERMAL_LANCE.weaponLabel,
+    description: 'Purge de section sans feu persistant (4 charges, portée 8).',
+    price: 240,
+    icon: LOADOUT_CATALOG.THERMAL_LANCE.icon,
+    requiredLevels: 3,
+    loadoutId: 'THERMAL_LANCE',
+  },
+  {
+    id: 'role:SWARM_MISSILES',
+    category: 'roles',
+    name: LOADOUT_CATALOG.SWARM_MISSILES.roleLabel,
+    subtitle: LOADOUT_CATALOG.SWARM_MISSILES.weaponLabel,
+    description: 'Explosion sur la cible et les 8 cases voisines (alliés compris).',
+    price: 300,
+    icon: LOADOUT_CATALOG.SWARM_MISSILES.icon,
+    requiredLevels: 4,
+    loadoutId: 'SWARM_MISSILES',
+  },
+  {
+    id: 'role:MAG_RAIL',
+    category: 'roles',
+    name: LOADOUT_CATALOG.MAG_RAIL.roleLabel,
+    subtitle: LOADOUT_CATALOG.MAG_RAIL.weaponLabel,
+    description: 'Projectile perforant qui frappe aussi le Sporulé suivant.',
+    price: 320,
+    icon: LOADOUT_CATALOG.MAG_RAIL.icon,
+    requiredLevels: 4,
+    loadoutId: 'MAG_RAIL',
+  },
+  {
+    id: 'role:GRAVITY_LANCE',
+    category: 'roles',
+    name: LOADOUT_CATALOG.GRAVITY_LANCE.roleLabel,
+    subtitle: LOADOUT_CATALOG.GRAVITY_LANCE.weaponLabel,
+    description: 'Une seule touche abat le Mycète-Mère. 3 charges.',
+    price: 380,
+    icon: LOADOUT_CATALOG.GRAVITY_LANCE.icon,
+    requiredLevels: 5,
+    loadoutId: 'GRAVITY_LANCE',
   },
 
   // Armes (finitions cosmétiques SVG, zéro bonus statistique)
   {
-    id: 'weapon:bolter-or',
+    id: 'weapon:cuivre-usine',
     category: 'armes',
-    name: WEAPON_FINISH_BY_ID['bolter-or'].name,
-    subtitle: WEAPON_FINISH_BY_ID['bolter-or'].subtitle,
-    description: 'Finition cosmétique or & acier poli appliquée aux armes droite et gauche.',
+    name: WEAPON_FINISH_BY_ID['cuivre-usine'].name,
+    subtitle: WEAPON_FINISH_BY_ID['cuivre-usine'].subtitle,
+    description: 'Finition cosmétique cuivre usiné & acier poli appliquée aux outils droit et gauche.',
     price: 60,
     icon: '✨',
     requiredLevels: 0,
-    weaponFinish: WEAPON_FINISH_BY_ID['bolter-or'],
+    weaponFinish: WEAPON_FINISH_BY_ID['cuivre-usine'],
   },
   {
-    id: 'weapon:plasma-emeraude',
+    id: 'weapon:neon-cyan',
     category: 'armes',
-    name: WEAPON_FINISH_BY_ID['plasma-emeraude'].name,
-    subtitle: WEAPON_FINISH_BY_ID['plasma-emeraude'].subtitle,
-    description: 'Lame et champ énergétique teintés vert auspex sur vos Terminators.',
+    name: WEAPON_FINISH_BY_ID['neon-cyan'].name,
+    subtitle: WEAPON_FINISH_BY_ID['neon-cyan'].subtitle,
+    description: 'Lame et condensateur teintés cyan Lidar sur vos Ferrailleurs.',
     price: 90,
-    icon: '💚',
+    icon: '💠',
     requiredLevels: 1,
-    weaponFinish: WEAPON_FINISH_BY_ID['plasma-emeraude'],
+    weaponFinish: WEAPON_FINISH_BY_ID['neon-cyan'],
   },
   {
-    id: 'weapon:pyro-forge',
+    id: 'weapon:chalumeau-forge',
     category: 'armes',
-    name: WEAPON_FINISH_BY_ID['pyro-forge'].name,
-    subtitle: WEAPON_FINISH_BY_ID['pyro-forge'].subtitle,
-    description: 'Patine bronze volcanique et champ incandescent (cosmétique uniquement).',
+    name: WEAPON_FINISH_BY_ID['chalumeau-forge'].name,
+    subtitle: WEAPON_FINISH_BY_ID['chalumeau-forge'].subtitle,
+    description: 'Patine bronze thermique et champ incandescent (cosmétique uniquement).',
     price: 120,
     icon: '🔥',
-    requiredLoadout: 'HEAVY_FLAMER',
-    weaponFinish: WEAPON_FINISH_BY_ID['pyro-forge'],
+    requiredLoadout: 'TORCH_PURGER',
+    weaponFinish: WEAPON_FINISH_BY_ID['chalumeau-forge'],
   },
   {
-    id: 'weapon:warp-amethyste',
+    id: 'weapon:bobine-cem',
     category: 'armes',
-    name: WEAPON_FINISH_BY_ID['warp-amethyste'].name,
-    subtitle: WEAPON_FINISH_BY_ID['warp-amethyste'].subtitle,
-    description: 'Gravures améthyste & champ psychique violet pour vos reliques (cosmétique).',
+    name: WEAPON_FINISH_BY_ID['bobine-cem'].name,
+    subtitle: WEAPON_FINISH_BY_ID['bobine-cem'].subtitle,
+    description: 'Bobinage cobalt et champ électromagnétique bleu pour vos outils CEM (cosmétique).',
     price: 160,
-    icon: '🔮',
-    requiredLoadout: 'LIBRARIAN',
-    weaponFinish: WEAPON_FINISH_BY_ID['warp-amethyste'],
+    icon: '📡',
+    requiredLoadout: 'CEM_OPERATOR',
+    weaponFinish: WEAPON_FINISH_BY_ID['bobine-cem'],
   },
 
-  // Apparences (4 Chapitres exclusifs en plus des 10 Chapitres gratuits)
+  // Apparences (4 livrées exclusives en plus des 10 consortiums gratuits)
   {
-    id: 'skin:sanguinary-gold',
+    id: 'skin:laiton-lourd',
     category: 'apparences',
-    name: SHOP_CHAPTER_BY_ID['sanguinary-gold'].name,
-    subtitle: SHOP_CHAPTER_BY_ID['sanguinary-gold'].subtitle,
-    description: 'Livrée d’or des vétérans d’élite Blood Angels utilisable dans l’éditeur.',
+    name: SHOP_CONSORTIUM_BY_ID['laiton-lourd'].name,
+    subtitle: SHOP_CONSORTIUM_BY_ID['laiton-lourd'].subtitle,
+    description: 'Livrée laiton brossé du Directoire utilisable dans l’atelier d’équipage.',
     price: 80,
     icon: '🛡️',
     requiredLevels: 0,
-    chapterPreset: SHOP_CHAPTER_BY_ID['sanguinary-gold'],
+    consortiumPreset: SHOP_CONSORTIUM_BY_ID['laiton-lourd'],
   },
   {
-    id: 'skin:death-company',
+    id: 'skin:noir-carbone',
     category: 'apparences',
-    name: SHOP_CHAPTER_BY_ID['death-company'].name,
-    subtitle: SHOP_CHAPTER_BY_ID['death-company'].subtitle,
-    description: 'Armure noire cérémonielle marquée de rouge sang pour l’assaut.',
+    name: SHOP_CONSORTIUM_BY_ID['noir-carbone'].name,
+    subtitle: SHOP_CONSORTIUM_BY_ID['noir-carbone'].subtitle,
+    description: 'Coque noir carbone mat et bandes d’alerte ambre pour intervention de nuit.',
     price: 110,
     icon: '⚔️',
     requiredLevels: 1,
-    chapterPreset: SHOP_CHAPTER_BY_ID['death-company'],
+    consortiumPreset: SHOP_CONSORTIUM_BY_ID['noir-carbone'],
   },
   {
-    id: 'skin:legion-damned',
+    id: 'skin:braise-soudure',
     category: 'apparences',
-    name: SHOP_CHAPTER_BY_ID['legion-damned'].name,
-    subtitle: SHOP_CHAPTER_BY_ID['legion-damned'].subtitle,
-    description: 'Armure noire spectrale, casque osseux et ornements incandescents.',
+    name: SHOP_CONSORTIUM_BY_ID['braise-soudure'].name,
+    subtitle: SHOP_CONSORTIUM_BY_ID['braise-soudure'].subtitle,
+    description: 'Exosquelette obsidienne, casque titane et liseré orange de soudure.',
     price: 150,
-    icon: '💀',
+    icon: '🔥',
     requiredLevels: 3,
-    chapterPreset: SHOP_CHAPTER_BY_ID['legion-damned'],
+    consortiumPreset: SHOP_CONSORTIUM_BY_ID['braise-soudure'],
   },
   {
-    id: 'skin:custodes-auramite',
+    id: 'skin:chrome-directoire',
     category: 'apparences',
-    name: SHOP_CHAPTER_BY_ID['custodes-auramite'].name,
-    subtitle: SHOP_CHAPTER_BY_ID['custodes-auramite'].subtitle,
-    description: 'Livrée d’auramite impériale réservée aux capitaines aguerris.',
+    name: SHOP_CONSORTIUM_BY_ID['chrome-directoire'].name,
+    subtitle: SHOP_CONSORTIUM_BY_ID['chrome-directoire'].subtitle,
+    description: 'Livrée laiton chromé et capteurs cyan réservée aux chefs de pont chevronnés.',
     price: 220,
     icon: '👑',
     requiredLevels: 5,
-    chapterPreset: SHOP_CHAPTER_BY_ID['custodes-auramite'],
+    consortiumPreset: SHOP_CONSORTIUM_BY_ID['chrome-directoire'],
   },
 ] as const;
 
@@ -523,7 +633,7 @@ export function parseEconomy(raw: string | null): EconomyData {
 }
 
 /**
- * Calcule la récompense en Sceaux de Pureté pour une victoire.
+ * Calcule la récompense en Crédits de Salvage pour un contrat rempli.
  */
 export function calculateMissionReward(params: MissionRewardParams): MissionRewardBreakdown {
   if (params.isTutorial) {
@@ -545,8 +655,8 @@ export function calculateMissionReward(params: MissionRewardParams): MissionRewa
 
   const base = params.isFirstClear ? firstBase : Math.round(firstBase * 0.35);
   const squadTotal = Math.max(1, Math.floor(params.squadTotal));
-  const marinesAlive = Math.max(0, Math.min(squadTotal, Math.floor(params.marinesAlive)));
-  const intactBonus = marinesAlive === squadTotal ? 15 : 0;
+  const salvagersAlive = Math.max(0, Math.min(squadTotal, Math.floor(params.salvagersAlive)));
+  const intactBonus = salvagersAlive === squadTotal ? 15 : 0;
   const kills = Math.max(0, Math.floor(params.kills));
   const killsBonus = Math.min(30, kills * 2);
 
@@ -580,12 +690,12 @@ export function getPurchasedLoadoutIds(economy: EconomyData): LoadoutId[] {
   return result;
 }
 
-export function getPurchasedChapterPresets(economy: EconomyData): ChapterPreset[] {
-  const result: ChapterPreset[] = [];
+export function getPurchasedConsortiumPresets(economy: EconomyData): ConsortiumPreset[] {
+  const result: ConsortiumPreset[] = [];
   for (const id of economy.purchasedIds) {
     const item = ITEM_BY_ID[id];
-    if (item?.chapterPreset) {
-      result.push(item.chapterPreset);
+    if (item?.consortiumPreset) {
+      result.push(item.consortiumPreset);
     }
   }
   return result;
@@ -615,7 +725,7 @@ export function getShopItemState(
       status: 'owned',
       ownedViaProgression: false,
       canBuy: false,
-      reason: 'Déjà possédé dans votre arsenal.',
+      reason: 'Déjà acquis dans votre inventaire.',
     };
   }
 
@@ -624,7 +734,7 @@ export function getShopItemState(
       status: 'owned',
       ownedViaProgression: true,
       canBuy: false,
-      reason: 'Déjà débloqué grâce à vos victoires en mission.',
+      reason: 'Déjà certifié grâce à vos contrats remplis.',
     };
   }
 
@@ -634,7 +744,7 @@ export function getShopItemState(
       status: 'locked',
       ownedViaProgression: false,
       canBuy: false,
-      reason: `Prérequis : ${item.requiredLevels} mission${item.requiredLevels > 1 ? 's' : ''} réussie${item.requiredLevels > 1 ? 's' : ''} (${completedLevels}/${item.requiredLevels}).`,
+      reason: `Prérequis : ${item.requiredLevels} contrat${item.requiredLevels > 1 ? 's' : ''} rempli${item.requiredLevels > 1 ? 's' : ''} (${completedLevels}/${item.requiredLevels}).`,
     };
   }
 
@@ -647,7 +757,7 @@ export function getShopItemState(
       status: 'locked',
       ownedViaProgression: false,
       canBuy: false,
-      reason: `Prérequis : débloquer le rôle ${reqMeta.roleLabel} (${reqMeta.weaponLabel}).`,
+      reason: `Prérequis : débloquer la qualification ${reqMeta.roleLabel} (${reqMeta.weaponLabel}).`,
     };
   }
 
@@ -729,7 +839,7 @@ export function purchaseShopItem(
 }
 
 /**
- * Estime la récompense de base d'une mission avant son lancement (pour l'accueil et le briefing).
+ * Estime la récompense de base d'un contrat avant son lancement (pour l'accueil et le briefing).
  */
 export function estimateNextMissionReward(
   mission: Pick<MissionDef, 'id' | 'isProcedural' | 'isTutorial' | 'missionNumber'>,
@@ -747,13 +857,13 @@ export function estimateNextMissionReward(
     tier,
     isFirstClear,
     kills: 0,
-    marinesAlive: 0,
+    salvagersAlive: 0,
     squadTotal: 5,
   }).base;
 }
 
 /**
- * Compte unique des articles actuellement achetables dans la boutique (badge Accueil & Nav).
+ * Compte unique des articles actuellement achetables au comptoir (badge Accueil & Nav).
  * Retourne toujours 0 quand les transactions sont bloquées (`guest` ou `offline`).
  */
 export function selectBuyableCount(

@@ -1,11 +1,11 @@
 /**
- * Générateur procédural de missions, découpé en modules :
+ * Générateur procédural de contrats, découpé en modules :
  * - `difficulty` : bornes et profil de difficulté ;
- * - `naming` : objectif et titre de mission ;
- * - `gridAnalysis` : analyses de grille (BFS, lignes droites, portes) ;
+ * - `naming` : objectif et titre de contrat ;
+ * - `gridAnalysis` : analyses de grille (BFS, lignes droites, sas) ;
  * - `synthesis` : construction d'une carte candidate ;
  * - `validation` : invariants de jouabilité ;
- * - `fallback` : mission de secours garantie.
+ * - `fallback` : contrat de secours garanti.
  */
 import { createRng, deriveSeed } from '../rng';
 import type { LoadoutId, MissionDef } from '../types';
@@ -15,7 +15,7 @@ import { synthesizeCandidate } from './synthesis';
 import { validateGeneratedMission } from './validation';
 
 /**
- * Génère une mission complète, déterministe et validée pour `seed = missionNumber` (>= 1).
+ * Génère un contrat complet, déterministe et validé pour `seed = missionNumber` (>= 1).
  * Rejette et régénère avec une graine dérivée (jusqu'à MAX_GEN_ATTEMPTS) si une
  * invariante est violée.
  */
@@ -35,24 +35,24 @@ export function generateMission(missionNumber: number): MissionDef {
   return withProceduralSquad(buildGuaranteedFallbackMission(n, profile), n, profile.tier);
 }
 
-/** Variantes d'équipement tournantes des emplacements G, D et N (déterministes par mission). */
+/** Variantes d'équipement tournantes des emplacements G, D et N (déterministes par contrat). */
 const PROCEDURAL_SQUADS: readonly Partial<Record<string, LoadoutId>>[] = [
   {},
-  { D: 'LIGHTNING_CLAWS' },
-  { N: 'LIBRARIAN' },
-  { D: 'THUNDER_HAMMER', N: 'LIBRARIAN' },
-  { G: 'STORM_BOLTER', D: 'LIGHTNING_CLAWS', N: 'THUNDER_HAMMER' },
+  { D: 'DUAL_SHEARS' },
+  { N: 'CEM_OPERATOR' },
+  { D: 'RAM_SHIELD', N: 'CEM_OPERATOR' },
+  { G: 'HEAVY_RIVETER', D: 'DUAL_SHEARS', N: 'RAM_SHIELD' },
 ];
 
 /**
- * Équipe la mission procédurale (rotation des variantes) et active le Genestealer Alpha
- * à partir du palier 3. Le Lance-Flammes (emplacement Z) n'est jamais remplacé.
+ * Équipe le contrat procédural (rotation des variantes) et active le Mycète-Mère
+ * à partir du palier 3. Le Chalumeau Purgeur (emplacement Z) n'est jamais remplacé.
  */
 export function withProceduralSquad(mission: MissionDef, n: number, tier: number): MissionDef {
   return {
     ...mission,
     squad: PROCEDURAL_SQUADS[(n - 1) % PROCEDURAL_SQUADS.length],
-    broodlord: tier >= 3,
+    myceliumMother: tier >= 3,
   };
 }
 

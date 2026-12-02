@@ -52,23 +52,23 @@ export interface SyncMeta {
   docs: Record<SyncKind, LocalDocMeta>;
 }
 
-export const SYNC_META_STORAGE_KEY = 'spacehulk_sync_meta_v1';
-export const SERVER_ECONOMY_CACHE_KEY = 'spacehulk_economy_server_v1';
-export const MISSION_RUN_STORAGE_KEY = 'spacehulk_mission_run_v1';
-export const PENDING_COMPLETIONS_STORAGE_KEY = 'spacehulk_pending_completions_v1';
-export const ECONOMY_IDEMPOTENCY_STORAGE_KEY = 'spacehulk_economy_idem_v1';
+export const SYNC_META_STORAGE_KEY = 'terranullius_sync_meta_v1';
+export const SERVER_ECONOMY_CACHE_KEY = 'terranullius_economy_server_v1';
+export const MISSION_RUN_STORAGE_KEY = 'terranullius_mission_run_v1';
+export const PENDING_COMPLETIONS_STORAGE_KEY = 'terranullius_pending_completions_v1';
+export const ECONOMY_IDEMPOTENCY_STORAGE_KEY = 'terranullius_economy_idem_v1';
 
 /**
  * Clés `localStorage` liées à la session d'un compte, purgées à la déconnexion (`logout`)
  * pour empêcher toute fuite inter-comptes sur un appareil partagé :
- * - progression, dotations d'escouade, peinture ;
- * - cache économie serveur et jeton de mission actif ;
+ * - progression, dotations d'équipe, peinture ;
+ * - cache économie serveur et jeton de contrat actif ;
  * - partie en cours et métadonnées de synchronisation.
  *
  * Clés volontairement conservées (propres à l'appareil, indépendantes du compte) :
- * - préférences UI (`spacehulk_ai_speed_v1`, `spacehulk_timer_seconds_v1`,
- *   `spacehulk_timer_enabled_v1`, `spacehulk_clean_mode_v1`) ;
- * - indicateur d'onboarding vu (`spacehulk_onboarding_seen_v1`).
+ * - préférences UI (`terranullius_ai_speed_v1`, `terranullius_timer_seconds_v1`,
+ *   `terranullius_timer_enabled_v1`, `terranullius_clean_mode_v1`) ;
+ * - indicateur d'onboarding vu (`terranullius_onboarding_seen_v1`).
  */
 export const SESSION_STORAGE_KEYS: readonly string[] = [
   PROGRESSION_STORAGE_KEY,
@@ -176,7 +176,7 @@ function mergeRecord(
     missionNumber: a.missionNumber ?? b.missionNumber,
     bestTurns: Math.min(a.bestTurns, b.bestTurns),
     bestKills: Math.max(a.bestKills, b.bestKills),
-    bestMarinesAlive: Math.max(a.bestMarinesAlive, b.bestMarinesAlive),
+    bestSalvagersAlive: Math.max(a.bestSalvagersAlive, b.bestSalvagersAlive),
     // Max et non somme : une même victoire peut être vue des deux côtés à chaque synchro.
     completions: Math.max(a.completions, b.completions),
     lastCompletedAt: laterIso(a.lastCompletedAt, b.lastCompletedAt),
