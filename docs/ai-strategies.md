@@ -29,3 +29,16 @@ Ce document décrit les mécaniques décisionnelles de la contamination fongique
 
 ### Mycète-Mère
 - Privilégie les cibles isolées ou dépourvues de bonus défensif de face (`Bouclier de Coque`, `Découpeur Plasma`, `Pique CEM`), tout en évitant d'exposer gratuitement son profil à `2` touches face à un **Autocanon Rotatif** à portée courte.
+
+## 3. IA des Ferrailleurs (`salvagerAi.ts`)
+
+Politique gloutonne, pure et déterministe, utilisée pour la simulation IA contre IA.
+
+- **API** : `chooseSalvagerAction(state, policy)` renvoie la prochaine action du tour de l'équipe (dont `SELECT_SALVAGER`, `SPEND_CP`, `REROLL_CP` et `END_SALVAGER_TURN`) ; `chooseReaction(state, policy)` répond aux fenêtres de la phase Sporulée (placement, PC, tireurs en Alerte) ; `playSalvagerTurn` et `playSporedPhase` enchaînent les actions via `applyGameAction` / `applyAiStep` avec garde-fou.
+- **Validation** : chaque action est vérifiée par `checkSalvagerAction` avant d'être émise — l'IA ne provoque aucun refus du moteur.
+- **Activation séquentielle** : le Ferrailleur actif continue tant qu'il a une action utile ; ensuite les attaques passent d'abord, puis les déplacements du plus proche de l'objectif au plus éloigné (le Chalumeau d'une purge ferme la marche), puis les postures.
+- **Déplacement** : Dijkstra sur (case, orientation) avec les vrais coûts en PA (pivots, reculs, sas), surcoût des cases couvertes par la Verdure et des cases occupées (on attend qu'un équipier libère la voie plutôt que de faire des allers-retours).
+- **Prudence** : un pas vers une case couverte (portée des Sporulés, des Échos + 1 case, des brèches avec renforts) n'est fait que s'il reste `stanceApReserve` PA pour l'Alerte, sauf victoire immédiate ou délai pressant. Sans objectif (contrat de survie), l'équipe tient sa position.
+- **Postures** : orientation vers l'arc qui couvre le plus de cases menacées, puis Alerte (ou Garde, ou fermeture du sas pour un Ferrailleur sans tir).
+- **PC** : relance du Chef si le tirage est faible, PC dépensés pour une victoire immédiate ou un tir sur une menace au contact (au-delà de `cpReserve`), et en réaction pour tirer sur le Sporulé qui vient d'agir.
+- **Profils** (`SALVAGER_AI_PROFILES`) : `prudent` et `offensif`, poids exposés (`kill`, `death`, `objective`, `danger`, `allyBlock`) et seuils (`minAttackScore`, `stanceApReserve`, `cpReserve`, `torchMinTargets`, `reactionRange`…).
