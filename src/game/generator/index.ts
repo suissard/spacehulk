@@ -66,4 +66,5 @@ export {
   type MissionValidationResult,
 } from './difficulty';
 export { computeBfsDistances, findLongestUnbrokenRun, getDoorBounds } from './gridAnalysis';
-export { validateGeneratedMission } from './validation';
+export { validateGeneratedMission, type MissionValidationOptions } from './validation';
+export * from './segments';

@@ -1,0 +1,645 @@
+/**
+ * Générateur de cartes par tronçons, piloté par une graine (même graine ⇒ même carte).
+ *
+ * 1. Grille de macro-cellules ; baie de déploiement à l'Ouest, reliée vers l'Est.
+ * 2. Arbre couvrant aléatoire (Prim) + boucles tactiques.
+ * 3. Chaque raccord reçoit sa prise (1 case, ou 2 cases aux offsets 2-3 / 3-4) AVANT le
+ *    creusement : les deux tronçons voisins s'alignent donc par construction.
+ * 4. Rôle de chaque cellule : objectif au plus loin, brèches dans les impasses éloignées,
+ *    salles / couloirs / tronçons dessinés ailleurs.
+ * 5. Sas aux raccords (sas de 2 cases sur les prises larges), découpage des lignes droites,
+ *    Échos initiaux hors de vue, orientation finale (miroirs), validation et nouvelles
+ *    tentatives sur graine dérivée.
+ */
+import { buildBoardFromMission, getEdgeKey, getWideDoorTwinEdge } from '../../board';
+import { hasLineOfSight } from '../../pathfinding';
+import { createRng, mixSeed, type SeededRng } from '../../rng';
+import { RULES } from '../../rules';
+import type {
+  Direction,
+  MissionBalanceConfig,
+  MissionDef,
+  Point,
+  TileType,
+  WinType,
+} from '../../types';
+import {
+  computeDifficultyProfile,
+  CORRIDOR_BOUNDS,
+  MAX_GEN_ATTEMPTS,
+  type DifficultyProfile,
+} from '../difficulty';
+import { buildGuaranteedFallbackMission } from '../fallback';
+import { computeBfsDistances, findLongestUnbrokenRun, getDoorBounds } from '../gridAnalysis';
+import { makeMissionTitle } from '../naming';
+import { validateGeneratedMission } from '../validation';
+import {
+  buildBreach,
+  buildCorridor,
+  buildDeploy,
+  buildRoom,
+  fitSegmentDef,
+  oppositeSide,
+} from './carve';
+import {
+  BLACK_BOX_ROOM_TEMPLATES,
+  PURGE_ROOM_TEMPLATES,
+  ROOM_TEMPLATES,
+  SEGMENT_LIBRARY,
+} from './library';
+import {
+  NARROW_LANE,
+  SEGMENT_SIZE,
+  type PlacedSegment,
+  type SegmentDef,
+  type SegmentKind,
+  type SegmentSockets,
+  type Side,
+  type SocketLanes,
+} from './types';
+
+/** Bornes de taille des cartes à tronçons (en cases). */
+export const SEGMENT_MAP_BOUNDS = {
+  MIN_COLS: 14,
+  MAX_COLS: 42,
+  MIN_ROWS: 14,
+  MAX_ROWS: 35,
+} as const;
+
+/** Bornes de la grille de macro-cellules. */
+export const SEGMENT_GRID_BOUNDS = { MIN_COLS: 2, MAX_COLS: 6, MIN_ROWS: 2, MAX_ROWS: 5 } as const;
+
+export interface SegmentMapOptions {
+  /** Graine (entier 32 bits) : même graine et mêmes options ⇒ même carte. */
+  seed: number;
+  /** Niveau de difficulté, équivalent au numéro de contrat de campagne (défaut 6). */
+  level?: number;
+  /** Type de contrat imposé (sinon tiré par la graine). */
+  winType?: Exclude<WinType, 'REACH_EXIT'>;
+  /** Taille de la grille en tronçons (défaut selon le palier). */
+  cells?: { cols: number; rows: number };
+  /** Probabilité qu'un raccord soit large (2 cases), défaut 0,35. */
+  wideChance?: number;
+  /** Probabilité qu'une cellule traversante soit une salle, défaut 0,3. */
+  roomChance?: number;
+  /** Probabilité d'essayer un tronçon dessiné (bibliothèque + éditeur), défaut 0,45. */
+  customChance?: number;
+  /** Tronçons supplémentaires (éditeur), ajoutés à la bibliothèque intégrée. */
+  customSegments?: readonly SegmentDef[];
+}
+
+export interface SegmentLayoutCell {
+  cx: number;
+  cy: number;
+  kind: SegmentKind;
+  sourceId: string;
+}
+
+export interface SegmentMapResult {
+  mission: MissionDef;
+  /** Tronçon retenu par cellule (avant l'orientation finale de la carte). */
+  layout: SegmentLayoutCell[];
+  /** Tentatives effectuées (1 = carte valide du premier coup). */
+  attempts: number;
+  /** Vrai si aucune tentative n'a passé la validation (contrat de secours). */
+  fallback: boolean;
+  /** Violations de la dernière tentative rejetée (diagnostic). */
+  lastViolations: string[];
+}
+
+const WIN_TYPES: readonly Exclude<WinType, 'REACH_EXIT'>[] = [
+  'PURGE_ROOM',
+  'KILL_COUNT',
+  'BOX_RETRIEVAL',
+  'SURVIVE_TURNS',
+];
+
+/** Taille de grille par défaut selon le palier de difficulté. */
+export function defaultSegmentGrid(tier: number): { cols: number; rows: number } {
+  if (tier <= 1) return { cols: 3, rows: 2 };
+  if (tier === 2) return { cols: 4, rows: 2 };
+  if (tier === 3) return { cols: 3, rows: 3 };
+  return { cols: 4, rows: 3 };
+}
+
+interface MacroEdge {
+  a: number;
+  b: number;
+  /** Côté de `a` vers `b`. */
+  side: Side;
+  lanes: SocketLanes;
+}
+
+const DX = [0, 1, 0, -1];
+const DY = [-1, 0, 1, 0];
+
+function clampInt(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, Math.round(v)));
+}
+
+/** Génère une carte à tronçons (mission complète et validée, ou contrat de secours). */
+export function generateSegmentMap(options: SegmentMapOptions): SegmentMapResult {
+  const seed = Math.trunc(options.seed) >>> 0;
+  const level = Math.max(1, Math.floor(options.level ?? 6));
+  const profile = computeDifficultyProfile(level);
+  const grid = options.cells ?? defaultSegmentGrid(profile.tier);
+  const cells = {
+    cols: clampInt(grid.cols, SEGMENT_GRID_BOUNDS.MIN_COLS, SEGMENT_GRID_BOUNDS.MAX_COLS),
+    rows: clampInt(grid.rows, SEGMENT_GRID_BOUNDS.MIN_ROWS, SEGMENT_GRID_BOUNDS.MAX_ROWS),
+  };
+  const winType = options.winType ?? createRng(mixSeed(seed, 0x77a1)).pick(WIN_TYPES);
+  let lastViolations: string[] = [];
+
+  for (let attempt = 0; attempt < MAX_GEN_ATTEMPTS; attempt++) {
+    const rng = createRng(mixSeed(seed, attempt * 0x9e37 + 1));
+    const built = buildCandidate(seed, level, profile, cells, winType, options, rng);
+    if (!built) {
+      lastViolations = ['topologie sans assez d’impasses pour les brèches'];
+      continue;
+    }
+    const W = built.mission.map[0].length;
+    const H = built.mission.map.length;
+    const check = validateGeneratedMission(
+      built.mission,
+      { ...profile, colsRange: [W, W], rowsRange: [H, H] },
+      { mapBounds: SEGMENT_MAP_BOUNDS },
+    );
+    if (check.valid) {
+      return {
+        mission: built.mission,
+        layout: built.layout,
+        attempts: attempt + 1,
+        fallback: false,
+        lastViolations,
+      };
+    }
+    lastViolations = check.violations;
+  }
+
+  const fallback = buildGuaranteedFallbackMission(level, profile);
+  return {
+    mission: { ...fallback, id: `seg-${seed}-${level}`, seed, generator: 'segments' },
+    layout: [],
+    attempts: MAX_GEN_ATTEMPTS,
+    fallback: true,
+    lastViolations,
+  };
+}
+
+/** Raccourci : la mission seule. */
+export function generateSegmentMission(options: SegmentMapOptions): MissionDef {
+  return generateSegmentMap(options).mission;
+}
+
+function buildCandidate(
+  seed: number,
+  level: number,
+  profile: DifficultyProfile,
+  cells: { cols: number; rows: number },
+  winType: Exclude<WinType, 'REACH_EXIT'>,
+  options: SegmentMapOptions,
+  rng: SeededRng,
+): { mission: MissionDef; layout: SegmentLayoutCell[] } | null {
+  const { cols: CW, rows: CH } = cells;
+  const total = CW * CH;
+  const idx = (cx: number, cy: number) => cy * CW + cx;
+  const cxOf = (i: number) => i % CW;
+  const cyOf = (i: number) => Math.floor(i / CW);
+  const wideChance = options.wideChance ?? 0.35;
+  const roomChance = options.roomChance ?? 0.3;
+  const customChance = options.customChance ?? 0.45;
+
+  // 1. Déploiement à l'Ouest.
+  const deployRow = rng.int(0, CH - 1);
+  const deploy = idx(0, deployRow);
+  const start = idx(1, deployRow);
+
+  // 2. Arbre couvrant (Prim aléatoire) sur toutes les cellules hors déploiement.
+  const edges = new Map<string, MacroEdge>();
+  const edgeKey = (a: number, b: number) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+  const neighbors = (i: number): { j: number; side: Side }[] => {
+    const out: { j: number; side: Side }[] = [];
+    for (let s = 0; s < 4; s++) {
+      const nx = cxOf(i) + DX[s];
+      const ny = cyOf(i) + DY[s];
+      if (nx < 0 || ny < 0 || nx >= CW || ny >= CH) continue;
+      out.push({ j: idx(nx, ny), side: s as Side });
+    }
+    return out;
+  };
+  const pickLanes = (): SocketLanes =>
+    rng.chance(wideChance)
+      ? rng.chance(0.5)
+        ? [NARROW_LANE - 1, NARROW_LANE]
+        : [NARROW_LANE, NARROW_LANE + 1]
+      : [NARROW_LANE];
+  const addEdge = (a: number, b: number, side: Side) => {
+    edges.set(edgeKey(a, b), { a, b, side, lanes: pickLanes() });
+  };
+
+  addEdge(deploy, start, 1);
+  const inTree = new Set<number>([deploy, start]);
+  const frontier: { a: number; b: number; side: Side }[] = [];
+  const pushFrontier = (i: number) => {
+    for (const { j, side } of neighbors(i)) if (!inTree.has(j)) frontier.push({ a: i, b: j, side });
+  };
+  pushFrontier(start);
+  while (inTree.size < total && frontier.length) {
+    const k = rng.int(0, frontier.length - 1);
+    const e = frontier.splice(k, 1)[0];
+    if (inTree.has(e.b)) continue;
+    addEdge(e.a, e.b, e.side);
+    inTree.add(e.b);
+    pushFrontier(e.b);
+  }
+  if (inTree.size < total) return null;
+
+  // Boucles tactiques (jamais vers le déploiement, de préférence entre cellules non-impasses).
+  const degree = (i: number) => [...edges.values()].filter((e) => e.a === i || e.b === i).length;
+  const loopCandidates: { a: number; b: number; side: Side }[] = [];
+  for (let i = 0; i < total; i++) {
+    if (i === deploy) continue;
+    for (const { j, side } of neighbors(i)) {
+      if (j === deploy || j < i || edges.has(edgeKey(i, j))) continue;
+      loopCandidates.push({ a: i, b: j, side });
+    }
+  }
+  let loops = 0;
+  for (const c of rng.shuffle(loopCandidates)) {
+    if (loops >= profile.extraLoops) break;
+    if (degree(c.a) < 2 || degree(c.b) < 2) continue;
+    addEdge(c.a, c.b, c.side);
+    loops++;
+  }
+
+  // Prises par cellule.
+  const socketsOf = (i: number): SegmentSockets => {
+    const s: SegmentSockets = {};
+    for (const e of edges.values()) {
+      if (e.a === i) s[e.side] = e.lanes;
+      else if (e.b === i) s[oppositeSide(e.side)] = e.lanes;
+    }
+    return s;
+  };
+
+  // 3. Rôles : objectif au plus loin, brèches dans les impasses éloignées.
+  const macroDist = new Map<number, number>([[deploy, 0]]);
+  const queue = [deploy];
+  while (queue.length) {
+    const i = queue.shift()!;
+    for (const e of edges.values()) {
+      const j = e.a === i ? e.b : e.b === i ? e.a : -1;
+      if (j >= 0 && !macroDist.has(j)) {
+        macroDist.set(j, macroDist.get(i)! + 1);
+        queue.push(j);
+      }
+    }
+  }
+  const leaves = [...Array(total).keys()].filter((i) => i !== deploy && degree(i) === 1);
+  const needsObjectiveRoom = winType === 'PURGE_ROOM' || winType === 'BOX_RETRIEVAL';
+  const breachPool = rng.shuffle(leaves.filter((i) => (macroDist.get(i) ?? 0) >= 2));
+  // On réserve d'abord les brèches (au moins 2), l'objectif prend la cellule la plus lointaine restante.
+  const breachCount = Math.min(profile.entryPointCount, breachPool.length);
+  if (breachCount < 2) return null;
+  const breaches = new Set(
+    breachPool
+      .sort((x, y) => (macroDist.get(y) ?? 0) - (macroDist.get(x) ?? 0))
+      .slice(0, breachCount),
+  );
+  let objective = -1;
+  if (needsObjectiveRoom) {
+    const candidates = [...Array(total).keys()].filter(
+      (i) => i !== deploy && !breaches.has(i) && i !== start,
+    );
+    if (candidates.length === 0) return null;
+    const far = Math.max(...candidates.map((i) => macroDist.get(i) ?? 0));
+    objective = rng.pick(candidates.filter((i) => (macroDist.get(i) ?? 0) === far));
+  }
+
+  // 4. Instanciation des tronçons.
+  const library = [...SEGMENT_LIBRARY, ...(options.customSegments ?? [])];
+  const placed: PlacedSegment[] = [];
+  for (let i = 0; i < total; i++) {
+    const sockets = socketsOf(i);
+    let seg: PlacedSegment;
+    if (i === deploy) {
+      seg = buildDeploy(1, sockets[1] ?? [NARROW_LANE]);
+    } else if (i === objective) {
+      const tpl = rng.pick(
+        winType === 'PURGE_ROOM' ? PURGE_ROOM_TEMPLATES : BLACK_BOX_ROOM_TEMPLATES,
+      );
+      seg = buildRoom(tpl, sockets, 'objectif');
+    } else if (breaches.has(i)) {
+      const drawn = rng.chance(customChance)
+        ? fitFromLibrary(library, ['breche'], sockets, rng)
+        : null;
+      seg = drawn ?? buildBreach(sockets, rng.pick([0, 0, -1, 1] as const));
+    } else if (degree(i) === 1) {
+      const tpl = rng.pick(ROOM_TEMPLATES);
+      seg = buildRoom(tpl, sockets, 'impasse');
+    } else {
+      const drawn = rng.chance(customChance)
+        ? fitFromLibrary(library, ['couloir', 'coude', 'te', 'carrefour', 'baie'], sockets, rng)
+        : null;
+      if (drawn) seg = drawn;
+      else if (rng.chance(roomChance))
+        seg = buildRoom(rng.pick(ROOM_TEMPLATES.filter((t) => !t.deadEnd)), sockets);
+      else seg = buildCorridor(sockets);
+    }
+    placed.push(seg);
+  }
+
+  // 5. Assemblage de la grille.
+  const S = SEGMENT_SIZE;
+  const W = CW * S;
+  const H = CH * S;
+  const map: TileType[][] = Array.from({ length: H }, () =>
+    Array.from({ length: W }, (): TileType => 0),
+  );
+  const doorList: [number, number, number, number][] = [];
+  const wideList: [number, number, number, number][] = [];
+  let spawns: { x: number; y: number; dir: Direction }[] = [];
+  let blackBoxPos: Point | null = null;
+  let purgeRoomCenter: Point | null = null;
+  placed.forEach((seg, i) => {
+    const ox = cxOf(i) * S;
+    const oy = cyOf(i) * S;
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) map[oy + y][ox + x] = seg.tiles[y][x];
+    for (const [x1, y1, x2, y2] of seg.doors ?? [])
+      doorList.push([ox + x1, oy + y1, ox + x2, oy + y2]);
+    for (const [x1, y1, x2, y2] of seg.wideDoors ?? [])
+      wideList.push([ox + x1, oy + y1, ox + x2, oy + y2]);
+    if (seg.spawns) spawns = seg.spawns.map((p) => ({ x: ox + p.x, y: oy + p.y, dir: p.dir }));
+    if (i === objective && seg.blackBox)
+      blackBoxPos = { x: ox + seg.blackBox.x, y: oy + seg.blackBox.y };
+    if (i === objective && seg.purgeCenter)
+      purgeRoomCenter = { x: ox + seg.purgeCenter.x, y: oy + seg.purgeCenter.y };
+  });
+  if (spawns.length !== 5) return null;
+
+  // 6. Sas aux raccords.
+  interface Joint {
+    edge: MacroEdge;
+    first: [number, number, number, number];
+    wide: boolean;
+    cells: Point[];
+  }
+  // Le raccord du déploiement n'a pas de sas par défaut (le sas est à la sortie de la baie),
+  // mais il peut en recevoir un pour couper une ligne droite trop longue.
+  const joints: Joint[] = [...edges.values()].map((e) => {
+    // Orienter : `lo` = cellule à gauche / en haut.
+    const horizontal = e.side === 1 || e.side === 3;
+    const lo = e.side === 1 || e.side === 2 ? e.a : e.b;
+    const lx = cxOf(lo) * S;
+    const ly = cyOf(lo) * S;
+    const o = e.lanes[0];
+    const first: [number, number, number, number] = horizontal
+      ? [lx + S - 1, ly + o, lx + S, ly + o]
+      : [lx + o, ly + S - 1, lx + o, ly + S];
+    const cellsTouched = e.lanes.flatMap((l) =>
+      horizontal
+        ? [
+            { x: lx + S - 1, y: ly + l },
+            { x: lx + S, y: ly + l },
+          ]
+        : [
+            { x: lx + l, y: ly + S - 1 },
+            { x: lx + l, y: ly + S },
+          ],
+    );
+    return { edge: e, first, wide: e.lanes.length === 2, cells: cellsTouched };
+  });
+  const chosen = new Set<number>();
+  joints.forEach((j, k) => {
+    if (j.edge.a === deploy || j.edge.b === deploy) return;
+    const touchesObjective = j.edge.a === objective || j.edge.b === objective;
+    if (touchesObjective || rng.chance(0.55)) chosen.add(k);
+  });
+
+  const doorSetFor = (): Set<string> => {
+    const set = new Set<string>();
+    const add = (e: [number, number, number, number]) => set.add(getEdgeKey(...e));
+    for (const d of doorList) add(d);
+    for (const d of wideList) {
+      add(d);
+      add(getWideDoorTwinEdge(...d));
+    }
+    for (const k of chosen) {
+      add(joints[k].first);
+      if (joints[k].wide) add(getWideDoorTwinEdge(...joints[k].first));
+    }
+    return set;
+  };
+
+  // Découpe des lignes droites trop longues : sas au raccord traversé par la ligne.
+  for (let guard = 0; guard < joints.length; guard++) {
+    const run = findLongestUnbrokenRun(map, doorSetFor());
+    if (run.length <= CORRIDOR_BOUNDS.MAX_UNBROKEN_STRAIGHT) break;
+    const runKeys = new Set(run.cells.map((c) => `${c.x},${c.y}`));
+    const k = joints.findIndex(
+      (j, jk) => !chosen.has(jk) && j.cells.filter((c) => runKeys.has(`${c.x},${c.y}`)).length >= 2,
+    );
+    if (k < 0) break;
+    chosen.add(k);
+  }
+  // Nombre minimal de sas.
+  let walkable = 0;
+  for (const row of map) for (const t of row) if (t !== 0) walkable++;
+  const { minDoors, maxDoors } = getDoorBounds(walkable);
+  const doorGroups = () => doorList.length + wideList.length + chosen.size;
+  for (const k of rng.shuffle([...joints.keys()])) {
+    if (doorGroups() >= minDoors) break;
+    chosen.add(k);
+  }
+  if (doorGroups() > maxDoors) return null;
+  for (const k of chosen) (joints[k].wide ? wideList : doorList).push(joints[k].first);
+
+  // 7. Échos initiaux : loin du déploiement, hors de vue au tour 1.
+  const proto: MissionDef = {
+    id: 'proto',
+    code: '',
+    title: '',
+    shortObj: '',
+    desc: '',
+    winType,
+    winTarget: 1,
+    blackBoxPos,
+    map,
+    doors: doorList,
+    wideDoors: wideList,
+    salvagers: spawns,
+    initialBlips: [],
+  };
+  const board = buildBoardFromMission(proto);
+  const losState = {
+    cols: W,
+    rows: H,
+    grid: map,
+    fireTiles: {},
+    doors: board.doors,
+    salvagers: spawns.map((m, k) => ({
+      id: `m${k + 1}`,
+      code: 'M',
+      name: 'M',
+      role: 'SALVAGER' as const,
+      weapon: '',
+      isTorch: false,
+      meleeBonus: 0,
+      x: m.x,
+      y: m.y,
+      dir: m.dir,
+      ap: RULES.salvagerAp,
+      alive: true,
+      overwatch: false,
+      jammed: false,
+      guard: false,
+      hasBlackBox: false,
+      ammo: 99,
+      sustainedTarget: null,
+    })),
+    spored: [],
+    blips: [],
+  };
+  const dist = computeBfsDistances(map, spawns);
+  const entries = board.entryPoints;
+  const blipCandidates: { pt: Point; priority: number }[] = [];
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const t = map[y][x];
+      if (t !== 1 && t !== 5) continue;
+      const bb = blackBoxPos as Point | null;
+      if (bb && bb.x === x && bb.y === y) continue;
+      const d = dist.get(`${x},${y}`);
+      if (d === undefined || d < profile.minSpawnDistance) continue;
+      if (
+        losState.salvagers.some((m) =>
+          hasLineOfSight(losState, m.x, m.y, m.dir, x, y, RULES.riveterRange),
+        )
+      )
+        continue;
+      const nearEntry = entries.some((e) => Math.abs(e.x - x) + Math.abs(e.y - y) <= 2);
+      blipCandidates.push({ pt: { x, y }, priority: t === 5 ? 0 : nearEntry ? 1 : 2 });
+    }
+  }
+  const ordered = rng.shuffle(blipCandidates).sort((a, b) => a.priority - b.priority);
+  const initialBlips: Point[] = [];
+  for (const spacing of [3, 1]) {
+    for (const c of ordered) {
+      if (initialBlips.length >= profile.initialBlipCount) break;
+      if (initialBlips.some((b) => Math.abs(b.x - c.pt.x) + Math.abs(b.y - c.pt.y) < spacing))
+        continue;
+      initialBlips.push(c.pt);
+    }
+  }
+
+  // 8. Orientation finale (miroirs), objectif et textes.
+  const flipX = rng.chance(0.5);
+  const flipY = rng.chance(0.5);
+  const tp = (p: Point): Point => ({ x: flipX ? W - 1 - p.x : p.x, y: flipY ? H - 1 - p.y : p.y });
+  const td = (d: Direction): Direction => {
+    let r = d;
+    if (flipX && (r === 1 || r === 3)) r = r === 1 ? 3 : 1;
+    if (flipY && (r === 0 || r === 2)) r = r === 0 ? 2 : 0;
+    return r;
+  };
+  const te = ([x1, y1, x2, y2]: [number, number, number, number]): [
+    number,
+    number,
+    number,
+    number,
+  ] => {
+    const a = tp({ x: x1, y: y1 });
+    const b = tp({ x: x2, y: y2 });
+    return [a.x, a.y, b.x, b.y];
+  };
+  const finalMap: TileType[][] = Array.from({ length: H }, (_, y) =>
+    Array.from({ length: W }, (__, x) => map[flipY ? H - 1 - y : y][flipX ? W - 1 - x : x]),
+  );
+  const finalWide = wideList.map((d) => {
+    const a = te(d);
+    const b = te(getWideDoorTwinEdge(...d));
+    const rank = (e: number[]) => Math.min(e[0], e[2]) + Math.min(e[1], e[3]);
+    return rank(a) <= rank(b) ? a : b;
+  });
+  const extractionZone: Point[] = [];
+  if (winType === 'BOX_RETRIEVAL') {
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) if (finalMap[y][x] === 4) extractionZone.push({ x, y });
+  }
+
+  const meta = makeMissionTitle(level, winType, rng);
+  const winTarget =
+    winType === 'KILL_COUNT'
+      ? profile.killTarget
+      : winType === 'SURVIVE_TURNS'
+        ? profile.surviveTarget
+        : 1;
+  const maxTurns =
+    winType === 'SURVIVE_TURNS'
+      ? null
+      : winType === 'KILL_COUNT'
+        ? Math.min(28, winTarget + 10)
+        : winType === 'BOX_RETRIEVAL'
+          ? Math.round(16 + total * 1.8)
+          : Math.round(14 + total * 1.5);
+  const balance: MissionBalanceConfig = {
+    difficultyBudget: profile.difficultyBudget,
+    tier: profile.tier,
+    maxTurns,
+    cpBonus: profile.cpBonus,
+    reinforcePerTurn: profile.reinforcePerTurn,
+    reinforceRampTurn: profile.reinforceRampTurn,
+    maxBlipSize: profile.maxBlipSize,
+    maxActiveSpored: profile.maxActiveSpored,
+    minSpawnDistance: profile.minSpawnDistance,
+  };
+  const shortObj =
+    winType === 'KILL_COUNT'
+      ? `Abattre ${winTarget} Sporulés`
+      : winType === 'SURVIVE_TURNS'
+        ? `Survivre ${winTarget} tours`
+        : meta.shortObj;
+
+  const mission: MissionDef = {
+    id: `seg-${seed}-${level}`,
+    code: `ÉPAVE ${seed.toString(36).toUpperCase()}`,
+    title: meta.title,
+    shortObj,
+    desc: meta.desc,
+    winType,
+    winTarget,
+    blackBoxPos: blackBoxPos ? tp(blackBoxPos) : null,
+    ...(extractionZone.length ? { extractionZone } : {}),
+    map: finalMap,
+    doors: doorList.map(te),
+    wideDoors: finalWide,
+    salvagers: spawns.map((s) => ({ ...tp(s), dir: td(s.dir) })),
+    initialBlips: initialBlips.map(tp),
+    seed,
+    generator: 'segments',
+    maxTurns,
+    balance,
+    purgeRoomCenter: purgeRoomCenter ? tp(purgeRoomCenter) : null,
+    myceliumMother: profile.tier >= 3,
+  };
+  const layout = placed.map((seg, i) => ({
+    cx: cxOf(i),
+    cy: cyOf(i),
+    kind: seg.kind,
+    sourceId: seg.sourceId,
+  }));
+  return { mission, layout };
+}
+
+function fitFromLibrary(
+  library: readonly SegmentDef[],
+  kinds: readonly SegmentKind[],
+  sockets: SegmentSockets,
+  rng: SeededRng,
+): PlacedSegment | null {
+  for (const def of rng.shuffle(library.filter((d) => kinds.includes(d.kind)))) {
+    const fit = fitSegmentDef(def, sockets);
+    if (fit) return fit;
+  }
+  return null;
+}

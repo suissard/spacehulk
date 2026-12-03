@@ -22,21 +22,28 @@ import {
  * bornes de taille, zone de déploiement sûre, connectivité BFS totale, distance
  * minimale BFS des spawns/blips initiaux, géométrie des couloirs et portes, objectif.
  */
+export interface MissionValidationOptions {
+  /** Bornes de taille (défaut `MAP_BOUNDS`, plafond des contrats de campagne). */
+  mapBounds?: { MIN_COLS: number; MAX_COLS: number; MIN_ROWS: number; MAX_ROWS: number };
+}
+
 export function validateGeneratedMission(
   mission: MissionDef,
   profile: DifficultyProfile = computeDifficultyProfile(mission.missionNumber ?? 1),
+  options: MissionValidationOptions = {},
 ): MissionValidationResult {
   const violations: string[] = [];
   const grid = mission.map;
   const rows = grid.length;
   const cols = grid[0]?.length ?? 0;
+  const bounds = options.mapBounds ?? MAP_BOUNDS;
 
   // 1. Bornes de dimensions
-  if (cols < MAP_BOUNDS.MIN_COLS || cols > MAP_BOUNDS.MAX_COLS) {
-    violations.push(`cols=${cols} hors bornes [${MAP_BOUNDS.MIN_COLS}..${MAP_BOUNDS.MAX_COLS}]`);
+  if (cols < bounds.MIN_COLS || cols > bounds.MAX_COLS) {
+    violations.push(`cols=${cols} hors bornes [${bounds.MIN_COLS}..${bounds.MAX_COLS}]`);
   }
-  if (rows < MAP_BOUNDS.MIN_ROWS || rows > MAP_BOUNDS.MAX_ROWS) {
-    violations.push(`rows=${rows} hors bornes [${MAP_BOUNDS.MIN_ROWS}..${MAP_BOUNDS.MAX_ROWS}]`);
+  if (rows < bounds.MIN_ROWS || rows > bounds.MAX_ROWS) {
+    violations.push(`rows=${rows} hors bornes [${bounds.MIN_ROWS}..${bounds.MAX_ROWS}]`);
   }
   if (cols < profile.colsRange[0] || cols > profile.colsRange[1]) {
     violations.push(`cols=${cols} hors palier [${profile.colsRange[0]}..${profile.colsRange[1]}]`);

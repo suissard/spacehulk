@@ -237,6 +237,8 @@ export interface MissionDef {
   seed?: number;
   missionNumber?: number;
   isProcedural?: boolean;
+  /** Origine d'une carte des outils admin (générateur à tronçons, éditeur) : jamais récompensée. */
+  generator?: 'segments' | 'editor';
   maxTurns?: number | null;
   balance?: MissionBalanceConfig;
   purgeRoomCenter?: Point | null;
