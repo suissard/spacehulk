@@ -99,7 +99,7 @@ export const LOADOUT_CATALOG: Record<LoadoutId, LoadoutMetadata> = {
     ],
     advantages: [
       'Meilleure puissance de feu directe pour percer des coursives saturées.',
-      'Capable d’abattre un Mycète-Mère en une seule salve (2 touches requises).',
+      'Capable d’abattre un Mycète-Mère ou une Souche en une seule salve (2 touches requises).',
     ],
   },
   HEAVY_RIVETER: {
@@ -166,7 +166,7 @@ export const LOADOUT_CATALOG: Record<LoadoutId, LoadoutMetadata> = {
     mechanicSummary: '+1 mêlée de face · Bouclier (-1 dé ennemi en défense) · Sans tir',
     mechanics: [
       `Bélier Pneumatique : +1 au résultat de mêlée lorsqu'il combat de face.`,
-      `Bouclier de Coque : en défense de face contre un assaut fongique, le Sporulé lance ${RULES.dice.sporedMeleeDice - 1}D6 au lieu de ${RULES.dice.sporedMeleeDice}D6.`,
+      `Bouclier de Coque : en défense de face contre un assaut fongique, l’assaillant lance un dé de moins (un Sporulé : ${RULES.dice.sporedMeleeDice - 1}D6 au lieu de ${RULES.dice.sporedMeleeDice}D6).`,
       `Spécialisation pure : aucune arme de tir ni État d'Alerte.`,
     ],
     advantages: [
@@ -328,7 +328,7 @@ export const LOADOUT_CATALOG: Record<LoadoutId, LoadoutMetadata> = {
     mechanicSummary: describeWeaponSummary(RANGED_WEAPONS.GRAVITY_LANCE),
     mechanics: [...describeWeaponRules(RANGED_WEAPONS.GRAVITY_LANCE), 'Corps-à-corps : Pince Hydraulique standard (1D6).'],
     advantages: [
-      'L’arme anti-Mycète-Mère par excellence : une seule touche le détruit.',
+      'L’arme anti-Mycète-Mère par excellence : une seule touche le détruit (une Souche aussi).',
       'Seulement 3 charges : gardez-les pour les hôtes majeurs.',
     ],
   },

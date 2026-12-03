@@ -11,6 +11,7 @@ import {
   getRangedWeapon,
 } from '../game/combat';
 import { getVisibleSporedForSalvager } from '../game/pathfinding';
+import { getEnemyProfile } from '../game/enemyProfile';
 import {
   getWeaponDef,
   isAreaWeapon,
@@ -86,7 +87,7 @@ export function MobileControls() {
       ? '🔥 Tirer'
       : `🔥 ${weaponDef.shortName}`;
   const shootCost = closest
-    ? `${pa('SHOOT')} · ${getRangedHitChance(weapon, isSustained, closest.myceliumMother ? 2 : 1)}%${ammoLabel}`
+    ? `${pa('SHOOT')} · ${getRangedHitChance(weapon, isSustained, getEnemyProfile(closest).hitsToKill)}%${ammoLabel}`
     : `${pa('SHOOT')}${ammoLabel}`;
 
   let fireWarn = false;

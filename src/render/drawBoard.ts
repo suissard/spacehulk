@@ -24,6 +24,7 @@ import {
 import { getTorchBlastTiles } from '../game/combat';
 import { computeEnemyReach, hasLineOfSight } from '../game/pathfinding';
 import { RULES } from '../game/rules';
+import { getEnemyProfile } from '../game/enemyProfile';
 import type { AllEnemyThreats, Door, GameState, Point, Spored } from '../game/types';
 import { getBoxRetrievalFocus, getFiringArcTiles } from '../utils/uxHelpers';
 import { drawBoardDecal, generateBoardDecals, type BoardDecal } from './boardDecals';
@@ -121,7 +122,7 @@ let lastHoverCache: {
 /** Mémoïse le parcours de graphe `computeEnemyReach` au survol d'un Sporulé. */
 export function getMemoizedHoverReach(
   state: GameState,
-  spored: Pick<Spored, 'id' | 'x' | 'y'>,
+  spored: Pick<Spored, 'id' | 'x' | 'y' | 'composition'>,
 ): MemoizedHoverReach {
   if (
     lastHoverCache &&
@@ -137,7 +138,7 @@ export function getMemoizedHoverReach(
   ) {
     return lastHoverCache.result;
   }
-  const reach = computeEnemyReach(state, spored.x, spored.y, RULES.sporedAp, true);
+  const reach = computeEnemyReach(state, spored.x, spored.y, getEnemyProfile(spored).ap, true);
   const result: MemoizedHoverReach = {
     tiles: parseTileKeyPoints(reach.reachableTiles),
     threatenedSalvagerIds: reach.threatenedSalvagerIds,

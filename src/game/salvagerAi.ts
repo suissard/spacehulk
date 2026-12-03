@@ -25,6 +25,7 @@ import {
   sameSection,
 } from './board';
 import { getMeleeOdds, getRangedHitChance, getTorchKillChance } from './combat';
+import { getEnemyProfile } from './enemyProfile';
 import { applyAiStep, applyGameAction } from './engine';
 import {
   canPassBetween,
@@ -660,7 +661,7 @@ function planFirstToAction(first: PlanFirst): GameAction {
 function sporedValue(ctx: Ctx, st: Spored): number {
   const d = nearestSalvagerDist(ctx, st.x, st.y);
   const urgency = d <= 1 ? 10 : d <= 3 ? 6 : d <= 6 ? 3 : 0;
-  return (ctx.policy.weights.kill + urgency) * (st.myceliumMother ? 1.5 : 1);
+  return (ctx.policy.weights.kill + urgency) * (getEnemyProfile(st).alpha ? 1.5 : 1);
 }
 
 interface Shot {
@@ -681,7 +682,7 @@ function bestShot(ctx: Ctx, m: Salvager): Shot | null {
   let best: Shot | null = null;
   visible.forEach((st, i) => {
     const sustained = m.sustainedTarget === st.id;
-    const p = getRangedHitChance(weapon, sustained, st.myceliumMother ? 2 : 1) / 100;
+    const p = getRangedHitChance(weapon, sustained, getEnemyProfile(st).hitsToKill) / 100;
     let score = p * sporedValue(ctx, st);
     if (def.special === 'BLAST') {
       const allies = ctx.alive.filter(
@@ -706,7 +707,7 @@ function meleeScore(ctx: Ctx, m: Salvager): { score: number; target: Spored } | 
     salvagerAttacks: true,
     salvagerFront: true,
     sporedFront: isDirectlyInFront(ctx.state, st.x, st.y, st.dir, m.x, m.y),
-    myceliumMother: Boolean(st.myceliumMother),
+    enemy: getEnemyProfile(st),
   });
   return {
     target: st,
@@ -746,7 +747,7 @@ function bestTorch(ctx: Ctx, m: Salvager): TorchShot | null {
     let score = 0;
     let close = false;
     for (const st of aliveSpored(state)) {
-      if (!inSec(st.x, st.y) || st.myceliumMother) continue;
+      if (!inSec(st.x, st.y) || getEnemyProfile(st).immuneFire) continue;
       enemies++;
       score += p * sporedValue(ctx, st);
       if (nearestSalvagerDist(ctx, st.x, st.y) <= 2) close = true;
@@ -1373,7 +1374,7 @@ export function chooseReaction(
       const front = isDirectlyInFront(state, m.x, m.y, m.dir, target.x, target.y);
       if (i >= 0 && (i === 0 || !front)) {
         const sustained = m.sustainedTarget === target.id;
-        const hit = getRangedHitChance(weapon, sustained, target.myceliumMother ? 2 : 1);
+        const hit = getRangedHitChance(weapon, sustained, getEnemyProfile(target).hitsToKill);
         if (hit >= policy.reactionMinHit && (!best || hit > best.score)) {
           best = {
             m,
@@ -1395,14 +1396,14 @@ export function chooseReaction(
           salvagerAttacks: true,
           salvagerFront: true,
           sporedFront,
-          myceliumMother: Boolean(target.myceliumMother),
+          enemy: getEnemyProfile(target),
         });
         const defend = getMeleeOdds({
           salvager: m,
           salvagerAttacks: false,
           salvagerFront: true,
           sporedFront,
-          myceliumMother: Boolean(target.myceliumMother),
+          enemy: getEnemyProfile(target),
         });
         if (
           attack.win - attack.lose > defend.win - defend.lose + 5 &&

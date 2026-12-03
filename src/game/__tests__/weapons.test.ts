@@ -13,6 +13,7 @@ import {
   isWeaponJamRoll,
   weaponStartingAmmo,
 } from '../weapons';
+import { enemyCompositionOf, MOTHER_ENEMY_PRESET_ID } from '../enemyProfile';
 
 function makeRng(rolls: number[]): () => number {
   let idx = 0;
@@ -32,7 +33,7 @@ function spored(id: string, x: number, y: number, myceliumMother = false): Spore
     ap: 6,
     actedThisTurn: false,
     alive: true,
-    ...(myceliumMother ? { myceliumMother } : {}),
+    ...(myceliumMother ? { composition: enemyCompositionOf(MOTHER_ENEMY_PRESET_ID) } : {}),
   };
 }
 

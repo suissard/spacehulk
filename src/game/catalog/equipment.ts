@@ -27,6 +27,13 @@ import combatBladeSvg from './assets/weapon-combat-blade.svg?raw';
 import fungalScythesLeftSvg from './assets/weapon-fungal-scythes-left.svg?raw';
 import fungalScythesRightSvg from './assets/weapon-fungal-scythes-right.svg?raw';
 import rivetCarbineSvg from './assets/weapon-rivet-carbine.svg?raw';
+import fungalClawsLeftSvg from './assets/weapon-fungal-claws-left.svg?raw';
+import fungalClawsRightSvg from './assets/weapon-fungal-claws-right.svg?raw';
+import fungalTendrilsLeftSvg from './assets/weapon-fungal-tendrils-left.svg?raw';
+import fungalTendrilsRightSvg from './assets/weapon-fungal-tendrils-right.svg?raw';
+import fungalSporeSacsSvg from './assets/backpack-fungal-spore-sacs.svg?raw';
+import fungalThornSpursLeftSvg from './assets/weapon-fungal-thorn-spurs-left.svg?raw';
+import fungalThornSpursRightSvg from './assets/weapon-fungal-thorn-spurs-right.svg?raw';
 import { RANGED_WEAPONS } from '../weapons';
 import type { EquipmentDef } from './types';
 
@@ -482,6 +489,7 @@ export const EQUIPMENT_CATALOG: Readonly<Record<string, EquipmentDef>> = {
   },
 
   // --- Appendices fongiques ---
+  // Le nombre de dés de mêlée vient du corps ; les appendices ajoutent bonus et effets.
   fungal_claws_right: {
     id: 'fungal_claws_right',
     name: 'Griffes Mycéliennes (droite)',
@@ -490,12 +498,11 @@ export const EQUIPMENT_CATALOG: Readonly<Record<string, EquipmentDef>> = {
     compatibleSlots: ['right'],
     requiredBodyTags: ['fungal', 'spored'],
     anchorPoint: { x: 0.28, y: 0.68 },
-    svgAsset: null,
+    svgAsset: fungalClawsRightSvg,
     fallbackShape: 'claws',
     fallbackColor: '#65a30d',
-    stats: {
-      dice: 3,
-    },
+    stats: {},
+    description: 'Griffes ordinaires, sans effet particulier.',
   },
   fungal_claws_left: {
     id: 'fungal_claws_left',
@@ -505,12 +512,11 @@ export const EQUIPMENT_CATALOG: Readonly<Record<string, EquipmentDef>> = {
     compatibleSlots: ['left'],
     requiredBodyTags: ['fungal', 'spored'],
     anchorPoint: { x: 0.72, y: 0.68 },
-    svgAsset: null,
+    svgAsset: fungalClawsLeftSvg,
     fallbackShape: 'claws',
     fallbackColor: '#65a30d',
-    stats: {
-      dice: 3,
-    },
+    stats: {},
+    description: 'Griffes ordinaires, sans effet particulier.',
   },
   fungal_scythes_right: {
     id: 'fungal_scythes_right',
@@ -524,9 +530,9 @@ export const EQUIPMENT_CATALOG: Readonly<Record<string, EquipmentDef>> = {
     fallbackShape: 'claws',
     fallbackColor: '#84cc16',
     stats: {
-      dice: 3,
-      meleeBonus: 1,
+      meleeScoring: 'BEST_PLUS_WORST_FRONT',
     },
+    description: 'Choc violent : de face, le meilleur et le pire dé s’additionnent.',
   },
   fungal_scythes_left: {
     id: 'fungal_scythes_left',
@@ -540,9 +546,89 @@ export const EQUIPMENT_CATALOG: Readonly<Record<string, EquipmentDef>> = {
     fallbackShape: 'claws',
     fallbackColor: '#84cc16',
     stats: {
-      dice: 3,
+      meleeScoring: 'BEST_PLUS_WORST_FRONT',
+    },
+    description: 'Choc violent : de face, le meilleur et le pire dé s’additionnent.',
+  },
+  fungal_tendrils_right: {
+    id: 'fungal_tendrils_right',
+    name: 'Vrilles Agrippantes (droite)',
+    shortName: 'Vrilles D',
+    faction: 'fungal',
+    compatibleSlots: ['right'],
+    requiredBodyTags: ['fungal', 'mycelium'],
+    anchorPoint: { x: 0.28, y: 0.68 },
+    svgAsset: fungalTendrilsRightSvg,
+    fallbackShape: 'claws',
+    fallbackColor: '#a3e635',
+    stats: {
+      grapple: true,
+    },
+    description: 'Saisie : un Ferrailleur au contact, face à elle, ne peut plus reculer.',
+  },
+  fungal_tendrils_left: {
+    id: 'fungal_tendrils_left',
+    name: 'Vrilles Agrippantes (gauche)',
+    shortName: 'Vrilles G',
+    faction: 'fungal',
+    compatibleSlots: ['left'],
+    requiredBodyTags: ['fungal', 'mycelium'],
+    anchorPoint: { x: 0.72, y: 0.68 },
+    svgAsset: fungalTendrilsLeftSvg,
+    fallbackShape: 'claws',
+    fallbackColor: '#a3e635',
+    stats: {
+      grapple: true,
+    },
+    description: 'Saisie : un Ferrailleur au contact, face à elle, ne peut plus reculer.',
+  },
+  fungal_spore_sacs: {
+    id: 'fungal_spore_sacs',
+    name: 'Sacs à Spores',
+    shortName: 'Sacs à Spores',
+    faction: 'fungal',
+    compatibleSlots: ['backpack'],
+    requiredBodyTags: ['fungal', 'creeper'],
+    anchorPoint: { x: 0.5, y: 0.36 },
+    svgAsset: fungalSporeSacsSvg,
+    fallbackShape: 'pack',
+    fallbackColor: '#bef264',
+    stats: {
+      sporeVeilRange: 6,
+    },
+    description: 'Voile de spores : on ne peut le prendre pour cible qu’à 6 cases ou moins.',
+  },
+  fungal_thorn_spurs_right: {
+    id: 'fungal_thorn_spurs_right',
+    name: 'Éperons Ligneux (droite)',
+    shortName: 'Éperons D',
+    faction: 'fungal',
+    compatibleSlots: ['right'],
+    requiredBodyTags: ['fungal', 'brute'],
+    anchorPoint: { x: 0.24, y: 0.66 },
+    svgAsset: fungalThornSpursRightSvg,
+    fallbackShape: 'claws',
+    fallbackColor: '#78716c',
+    stats: {
       meleeBonus: 1,
     },
+    description: '+1 au score de corps-à-corps par bras.',
+  },
+  fungal_thorn_spurs_left: {
+    id: 'fungal_thorn_spurs_left',
+    name: 'Éperons Ligneux (gauche)',
+    shortName: 'Éperons G',
+    faction: 'fungal',
+    compatibleSlots: ['left'],
+    requiredBodyTags: ['fungal', 'brute'],
+    anchorPoint: { x: 0.76, y: 0.66 },
+    svgAsset: fungalThornSpursLeftSvg,
+    fallbackShape: 'claws',
+    fallbackColor: '#78716c',
+    stats: {
+      meleeBonus: 1,
+    },
+    description: '+1 au score de corps-à-corps par bras.',
   },
 };
 

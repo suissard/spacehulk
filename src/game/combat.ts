@@ -27,6 +27,7 @@ import {
   weaponRange,
 } from './weapons';
 import { evaluateEndConditions } from './victory';
+import { enemyStatId, getDefaultEnemyProfile, getEnemyProfile, type EnemyProfile } from './enemyProfile';
 import type {
   Direction,
   EngineDeps,
@@ -78,8 +79,8 @@ export function getRiveterHitThreshold(sustained: boolean): number {
 }
 
 /**
- * Chance (%) qu'un tir touche au moins `minHits` fois (2 contre le Mycète-Mère,
- * ramené à 1 pour une arme `ANTI_ALPHA`).
+ * Chance (%) qu'un tir touche au moins `minHits` fois (touches requises par la cible,
+ * ramenées à 1 pour une arme `ANTI_ALPHA`).
  */
 export function getRangedHitChance(
   weapon: RangedWeapon,
@@ -87,7 +88,7 @@ export function getRangedHitChance(
   minHits = 1,
 ): number {
   const { dice, hit } = getRangedProfile(weapon, sustained);
-  const needed = minHits > 1 ? hitsNeeded(weapon, true) : minHits;
+  const needed = hitsNeeded(weapon, minHits);
   const p = (7 - hit) / 6;
   let total = 0;
   for (let k = needed; k <= dice; k++) total += binomial(dice, k) * p ** k * (1 - p) ** (dice - k);
@@ -161,8 +162,15 @@ export interface MeleeContext {
   salvagerFront: boolean;
   /** Le Sporulé fait face au Ferrailleur. */
   sporedFront: boolean;
-  /** Le Sporulé est le Mycète-Mère (choc violent de face). */
-  myceliumMother: boolean;
+  /** Profil de mêlée de l'unité fongique (défaut : Sporulé ordinaire). */
+  enemy?: EnemyMeleeProfile;
+}
+
+/** Part du profil ennemi utile au corps-à-corps. */
+export type EnemyMeleeProfile = Pick<EnemyProfile, 'meleeDice' | 'meleeBonus' | 'meleeScoring'>;
+
+function enemyMelee(ctx: Pick<MeleeContext, 'enemy'>): EnemyMeleeProfile {
+  return ctx.enemy ?? getDefaultEnemyProfile();
 }
 
 export type MeleeResult = 'SALVAGER_WINS' | 'SPORED_WINS' | 'DRAW' | 'DEFENDER_TURNS';
@@ -193,9 +201,12 @@ export function getSalvagerMeleeProfile(
   };
 }
 
-function scoreSpored(rolls: readonly number[], myceliumMother: boolean, front: boolean): number {
+/** Score fongique : meilleur dé (+ pire dé de face pour un choc violent), bonus de face. */
+function scoreSpored(rolls: readonly number[], enemy: EnemyMeleeProfile, front: boolean): number {
   const best = Math.max(...rolls);
-  return myceliumMother && front ? best + Math.min(...rolls) : best;
+  if (!front) return best;
+  const base = enemy.meleeScoring === 'BEST_PLUS_WORST_FRONT' ? best + Math.min(...rolls) : best;
+  return base + enemy.meleeBonus;
 }
 
 function meleeOutcome(ctx: MeleeContext, m: number, s: number): MeleeResult {
@@ -223,16 +234,17 @@ export function computeMelee(
   draw: () => number,
 ): MeleeResolution {
   const { bonus } = getSalvagerMeleeProfile(ctx.salvager, ctx.salvagerFront);
+  const enemy = enemyMelee(ctx);
   const mRolls = [...salvagerRolls];
   const sRolls = [...sporedRolls];
   let m = Math.max(...mRolls) + bonus;
-  let s = scoreSpored(sRolls, ctx.myceliumMother, ctx.sporedFront);
+  let s = scoreSpored(sRolls, enemy, ctx.sporedFront);
 
   let parried = false;
   if (ctx.salvager.melee === 'PLASMA_CUTTER' && ctx.salvagerFront && meleeOutcome(ctx, m, s) !== 'SALVAGER_WINS') {
     const idx = sRolls.indexOf(Math.max(...sRolls));
     sRolls[idx] = draw();
-    s = scoreSpored(sRolls, ctx.myceliumMother, ctx.sporedFront);
+    s = scoreSpored(sRolls, enemy, ctx.sporedFront);
     parried = true;
   }
 
@@ -266,11 +278,13 @@ export function computeMelee(
 }
 
 /** Nombre de dés lancés par le Sporulé (Bouclier de Coque / blindage Colosse : dés réduits de face). */
-export function getSporedMeleeDice(ctx: Pick<MeleeContext, 'salvager' | 'salvagerAttacks' | 'salvagerFront'>): number {
+export function getSporedMeleeDice(
+  ctx: Pick<MeleeContext, 'salvager' | 'salvagerAttacks' | 'salvagerFront' | 'enemy'>,
+): number {
   const shield = ctx.salvager.melee === 'PNEUMATIC_RAM' && ctx.salvagerFront && !ctx.salvagerAttacks;
   const armorMod =
     ctx.salvagerFront && !ctx.salvagerAttacks ? getArmorDefenseDiceMod(ctx.salvager.armor) : 0;
-  return Math.max(1, RULES.dice.sporedMeleeDice - (shield ? 1 : 0) + armorMod);
+  return Math.max(1, enemyMelee(ctx).meleeDice - (shield ? 1 : 0) + armorMod);
 }
 
 const meleeChanceMemo = new Map<string, { win: number; lose: number }>();
@@ -288,7 +302,9 @@ export function getMeleeOdds(ctx: MeleeContext): { win: number; lose: number } {
     ctx.salvagerAttacks,
     ctx.salvagerFront,
     ctx.sporedFront,
-    ctx.myceliumMother,
+    enemyMelee(ctx).meleeDice,
+    enemyMelee(ctx).meleeBonus,
+    enemyMelee(ctx).meleeScoring,
   ]);
   const cached = meleeChanceMemo.get(key);
   if (cached) return cached;
@@ -328,7 +344,6 @@ export function getMeleeWinChance(salvager: MeleeSalvager, forceGuard = false): 
     salvagerAttacks: true,
     salvagerFront: true,
     sporedFront: true,
-    myceliumMother: false,
   }).win;
 }
 
@@ -341,7 +356,6 @@ export function getMeleeSurvivalChance(salvager: MeleeSalvager, forceGuard = fal
       salvagerAttacks: false,
       salvagerFront: true,
       sporedFront: true,
-      myceliumMother: false,
     }).lose
   );
 }
@@ -584,11 +598,13 @@ function buildShotBurst(
 
 /** Retire un Sporulé du plateau et incrémente le compteur d'éliminations. */
 function removeSpored(state: GameState, sporedId: string): GameState {
-  return {
+  const st = state.spored.find((s) => s.id === sporedId);
+  const next: GameState = {
     ...state,
     spored: state.spored.map((s) => (s.id === sporedId ? { ...s, alive: false } : s)),
     kills: state.kills + 1,
   };
+  return st ? appendEvent(next, { kind: 'ENEMY_DOWN', enemy: enemyStatId(st) }) : next;
 }
 
 /** Détruit un Écho (sa valeur cachée compte dans les éliminations). */
@@ -601,8 +617,8 @@ function removeBlip(state: GameState, blipId: string): GameState {
   };
 }
 
-function sporedLabel(st: Pick<Spored, 'myceliumMother'>): string {
-  return st.myceliumMother ? 'le Mycète-Mère' : 'un Sporulé';
+function sporedLabel(st: Pick<Spored, 'composition'>): string {
+  return getEnemyProfile(st).indefinite;
 }
 
 /** Effet visuel d'un tir secondaire (arc en chaîne, perforation) entre deux cases. */
@@ -699,7 +715,7 @@ function resolveWeaponSpecial(
       const jump = adjacentSpored(next, target.x, target.y, target.id)[0];
       if (!jump) break;
       const roll = rollD6(rng);
-      const success = roll >= (def.specialHit ?? 4) && hitsNeeded(weapon, Boolean(jump.myceliumMother)) <= 1;
+      const success = roll >= (def.specialHit ?? 4) && hitsNeeded(weapon, getEnemyProfile(jump).hitsToKill) <= 1;
       next = appendSecondaryShot(next, profile, target, jump, success);
       if (success) {
         next = removeSpored(next, jump.id);
@@ -716,7 +732,7 @@ function resolveWeaponSpecial(
       const behind = findSporedBehind(next, salvager, target, weaponRange(weapon));
       if (!behind) break;
       const roll = rollD6(rng);
-      const success = roll >= def.hit && hitsNeeded(weapon, Boolean(behind.myceliumMother)) <= 1;
+      const success = roll >= def.hit && hitsNeeded(weapon, getEnemyProfile(behind).hitsToKill) <= 1;
       next = appendSecondaryShot(next, profile, target, behind, success);
       if (success) {
         next = removeSpored(next, behind.id);
@@ -745,7 +761,7 @@ function resolveWeaponSpecial(
       const threshold = def.specialHit ?? 4;
       next = appendEffect(next, { type: 'KILL_BURST', x: target.x, y: target.y, color: profile.color }, 620);
       for (const st of adjacentSpored(next, target.x, target.y, target.id)) {
-        if (st.myceliumMother) continue;
+        if (getEnemyProfile(st).immuneBlast) continue;
         if (rollD6(rng) >= threshold) {
           next = removeSpored(next, st.id);
           next = appendEffect(next, { type: 'KILL_BURST', x: st.x, y: st.y, color: '#fb923c' }, 620);
@@ -782,8 +798,8 @@ function resolveWeaponSpecial(
 /**
  * Tir direct d'un Ferrailleur sur un Sporulé, selon les règles de son arme (`RANGED_WEAPONS`).
  * Les PA sont payés par l'appelant ; ce module ne gère que la résolution.
- *  - une touche par dé atteignant le seuil, deux touches simultanées contre le Mycète-Mère
- *    (une seule pour une arme `ANTI_ALPHA`) ;
+ *  - une touche par dé atteignant le seuil, autant de touches simultanées que le profil de la
+ *    cible l'exige (Mycète-Mère, Souche : 2 ; une seule pour une arme `ANTI_ALPHA`) ;
  *  - Tir Soutenu : bonus si la cible est celle du tir précédent (aussi en Alerte) ;
  *  - enrayage selon `jam` (Rivetier : double en Alerte, Plasma : tout double) ;
  *  - Autocanon Rotatif rechargé : un triple fait exploser l'arme ;
@@ -826,7 +842,8 @@ export function fireRiveterAt(
   }
 
   const hits = rolls.filter((r) => r >= hit).length;
-  const needed = hitsNeeded(weapon, Boolean(target.myceliumMother));
+  const targetProfile = getEnemyProfile(target);
+  const needed = hitsNeeded(weapon, targetProfile.hitsToKill);
   const killed = hits >= needed;
   const jammed = isWeaponJamRoll(weapon, rolls, isOverwatch);
 
@@ -875,7 +892,7 @@ export function fireRiveterAt(
   } else if (hits > 0) {
     next = appendLog(
       next,
-      `• ${salvager.name}${tag} touche le Mycète-Mère une seule fois [${shown}] — il faut 2 touches simultanées.`,
+      `• ${salvager.name}${tag} touche ${targetProfile.definite} ${hits} fois [${shown}] — il faut ${needed} touches simultanées.`,
       'muted',
     );
     next = appendFloatingText(next, target.x, target.y, '1 TOUCHE', '#fbbf24');
@@ -982,7 +999,7 @@ export function explodeAutocannon(
 /**
  * Tir de Chalumeau Purgeur visant la case (tx, ty), en ligne de vue à 12 cases au plus :
  * toute la section s'embrase jusqu'à la fin du tour. Chaque unité ou Écho de la section
- * (Ferrailleurs compris) est détruit sur 2+ ; le Mycète-Mère, qui ne subit qu'une touche, est épargné.
+ * (Ferrailleurs compris) est détruit sur 2+ ; les hôtes insensibles au feu (Mycète-Mère) sont épargnés.
  */
 export function fireTorchAt(
   state: GameState,
@@ -1017,7 +1034,7 @@ export function fireTorchAt(
   let spared = 0;
   for (const st of state.spored) {
     if (!st.alive || !inBlast(st.x, st.y)) continue;
-    if (st.myceliumMother) {
+    if (getEnemyProfile(st).immuneFire) {
       spared++;
       continue;
     }
@@ -1063,7 +1080,7 @@ export function fireTorchAt(
   next = appendLog(
     next,
     `🔥 ${salvager.name} sature la section (${blastTiles.length} cases) ! ${burned} Sporulé(s) incinéré(s).${
-      spared ? ' Le Mycète-Mère traverse les flammes.' : ''
+      spared ? ` ${spared} hôte(s) insensible(s) au feu traverse(nt) les flammes.` : ''
     }`,
     'fire',
   );
@@ -1118,7 +1135,7 @@ export function resolveCloseAssault(
     salvagerAttacks: salvagerAttacked,
     salvagerFront: isDirectlyInFront(state, salvager.x, salvager.y, salvager.dir, spored.x, spored.y),
     sporedFront: isDirectlyInFront(state, spored.x, spored.y, spored.dir, salvager.x, salvager.y),
-    myceliumMother: Boolean(spored.myceliumMother),
+    enemy: getEnemyProfile(spored),
   };
 
   const mDice = getSalvagerMeleeProfile(salvager, ctx.salvagerFront).dice;
@@ -1152,7 +1169,8 @@ export function resolveCloseAssault(
   const score = `${res.salvagerScore} vs ${res.sporedScore} [${res.sporedRolls.join(',')}]${
     details ? ` (${details})` : ''
   }`;
-  const foe = spored.myceliumMother ? 'le Mycète-Mère' : 'le Sporulé';
+  const foeProfile = getEnemyProfile(spored);
+  const foe = foeProfile.definite;
 
   next = appendEvent(next, {
     kind: 'MELEE',
@@ -1160,7 +1178,8 @@ export function resolveCloseAssault(
     melee: salvager.melee ?? null,
     salvagerAttacked,
     result: res.result,
-    mother: Boolean(spored.myceliumMother),
+    mother: foeProfile.alpha,
+    enemy: foeProfile.presetId ?? foeProfile.key,
   });
   switch (res.result) {
     case 'SALVAGER_WINS':
@@ -1238,7 +1257,7 @@ export function attackDoor(
 /**
  * Décharge CEM de l'Opérateur CEM (Énergie CEM payée par l'appelant) : cible unique
  * (Sporulé ou Écho, neutralisé sur 2+) ou section entière (chacun détruit sur 4+).
- * Le Mycète-Mère y est totalement immunisé (isolation synaptique).
+ * Les hôtes insensibles à la CEM (Mycète-Mère, isolation synaptique) y sont immunisés.
  */
 export function resolveCemSurge(
   state: GameState,
@@ -1260,7 +1279,7 @@ export function resolveCemSurge(
   let resisted = false;
   for (const st of state.spored) {
     if (!st.alive || !inZone(st.x, st.y)) continue;
-    if (st.myceliumMother) {
+    if (getEnemyProfile(st).immuneCem) {
       resisted = true;
       continue;
     }
@@ -1281,7 +1300,7 @@ export function resolveCemSurge(
   next = appendLog(
     next,
     `⚡ ${salvager.name} déclenche une Décharge CEM${wholeSection ? ' sur la section' : ''} : ${destroyed} Sporulé(s) neutralisé(s).${
-      resisted ? ' Le Mycète-Mère résiste.' : ''
+      resisted ? ' Un hôte insensible à la CEM résiste.' : ''
     }`,
     'tactic',
   );

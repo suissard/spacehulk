@@ -33,6 +33,7 @@ import { ActionButton } from './ActionButton';
 import { TacticalPrompts } from './TacticalPrompts';
 import { Toasts } from './Toasts';
 import { KillStreak } from './KillStreak';
+import { EnemyInfoCard } from './EnemyInfoCard';
 
 export function Board() {
   const {
@@ -61,6 +62,10 @@ export function Board() {
     tileSize: 32,
   }));
   const [detailsPeek, setDetailsPeek] = useState(false);
+  const [hoveredEnemyId, setHoveredEnemyId] = useState<string | null>(null);
+  const hoveredEnemy = hoveredEnemyId
+    ? state.spored.find((s) => s.id === hoveredEnemyId && s.alive) ?? null
+    : null;
 
   const autoCleanMode = resolveCleanMode(
     cleanModePref,
@@ -413,6 +418,9 @@ export function Board() {
     }
     const pt = getTileFromPointer(e);
     hoverTileRef.current = pt;
+    const hovered = pt ? state.spored.find((s) => s.alive && s.x === pt.x && s.y === pt.y) : undefined;
+    const id = hovered?.id ?? null;
+    setHoveredEnemyId((prev) => (prev === id ? prev : id));
   };
 
   const handleMouseUp = () => {
@@ -427,6 +435,7 @@ export function Board() {
     dragPanRef.current.active = false;
     dragPanRef.current.moved = false;
     hoverTileRef.current = null;
+    setHoveredEnemyId(null);
   };
 
   const handleWheel = (e: WheelEvent<HTMLDivElement>) => {
@@ -583,6 +592,8 @@ export function Board() {
           }`}
         />
       </div>
+
+      {hoveredEnemy && <EnemyInfoCard spored={hoveredEnemy} />}
 
       {/* Bouton rapide « Détails » quand le mode épuré est actif (permet d'afficher temporairement toutes les pastilles/portées) */}
       {autoCleanMode && (

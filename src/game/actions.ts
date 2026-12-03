@@ -17,9 +17,11 @@ import {
 import {
   getMeleeTargetForSalvager,
   getSalvagerMoveOptions,
+  getGrapplingSpored,
   getVisibleSporedForSalvager,
 } from './pathfinding';
 import { RULES } from './rules';
+import { getEnemyProfile } from './enemyProfile';
 import type { Door, GameState, MoveType, Salvager } from './types';
 
 /**
@@ -166,6 +168,12 @@ export function checkSalvagerAction(
         return { ok: true, cost };
       }
       if (kind === 'LADDER') return refuse(cost, 'Aucune échelle libre sous ce Ferrailleur.');
+      if (kind.startsWith('BACK')) {
+        const grappler = getGrapplingSpored(state, salvager);
+        if (grappler) {
+          return refuse(cost, `Agrippé par ${getEnemyProfile(grappler).definite} : impossible de reculer.`);
+        }
+      }
       const frontDoor = kind === 'FWD' ? getFrontDoorForSalvager(state, salvager) : null;
       if (frontDoor && !frontDoor.door.open) {
         return refuse(

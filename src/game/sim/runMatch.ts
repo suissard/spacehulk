@@ -65,6 +65,18 @@ export interface SalvagerMatchStats {
   cemKills: number;
 }
 
+/** Statistiques d'un type d'ennemi (preset du catalogue) sur une partie. */
+export interface EnemyMatchStats {
+  /** Preset du catalogue (ou clé de composition libre). */
+  enemy: string;
+  spawned: number;
+  killed: number;
+  /** Corps-à-corps livrés contre un Ferrailleur. */
+  meleeFights: number;
+  /** Ferrailleurs tués au corps-à-corps. */
+  salvagersKilled: number;
+}
+
 export type MatchOutcome = 'VICTORY' | 'DEFEAT' | 'ABORTED';
 
 export interface MatchResult {
@@ -86,6 +98,8 @@ export interface MatchResult {
   salvagers: SalvagerMatchStats[];
   /** Causes de perte des Ferrailleurs (texte du moteur, normalisé). */
   lossCauses: string[];
+  /** Statistiques par type d'ennemi (ordre d'apparition). */
+  enemies: EnemyMatchStats[];
 }
 
 const DEFAULT_POLICY = SALVAGER_AI_PROFILES.prudent;
@@ -143,8 +157,30 @@ export function accumulateEvents(
   stats: Map<string, SalvagerMatchStats>,
   events: readonly GameEvent[],
   lossCauses: string[],
+  enemies: Map<string, EnemyMatchStats> = new Map(),
 ): void {
+  const enemy = (id: string): EnemyMatchStats => {
+    let e = enemies.get(id);
+    if (!e) {
+      e = { enemy: id, spawned: 0, killed: 0, meleeFights: 0, salvagersKilled: 0 };
+      enemies.set(id, e);
+    }
+    return e;
+  };
   for (const ev of events) {
+    if (ev.kind === 'ENEMY_SPAWN') {
+      enemy(ev.enemy).spawned++;
+      continue;
+    }
+    if (ev.kind === 'ENEMY_DOWN') {
+      enemy(ev.enemy).killed++;
+      continue;
+    }
+    if (ev.kind === 'MELEE' && ev.enemy) {
+      const e = enemy(ev.enemy);
+      e.meleeFights++;
+      if (ev.result === 'SPORED_WINS') e.salvagersKilled++;
+    }
     const s = stats.get(ev.salvagerId);
     if (!s) continue;
     switch (ev.kind) {
@@ -212,7 +248,8 @@ export function runMatch(config: MatchConfig): MatchResult {
 
   const stats = emptyStats(state);
   const lossCauses: string[] = [];
-  accumulateEvents(stats, startRes.events, lossCauses);
+  const enemies = new Map<string, EnemyMatchStats>();
+  accumulateEvents(stats, startRes.events, lossCauses, enemies);
   let refusals = 0;
   let forcedEnds = 0;
   let aborted = false;
@@ -227,13 +264,13 @@ export function runMatch(config: MatchConfig): MatchResult {
       const t = playSalvagerTurn(state, policy);
       refusals += t.refusals.length;
       if (t.forcedEnd) forcedEnds++;
-      accumulateEvents(stats, t.events, lossCauses);
+      accumulateEvents(stats, t.events, lossCauses, enemies);
       state = t.state;
     }
     if (state.phase === 'SPORED') {
       const v = playSporedPhase(state, policy);
       refusals += v.refusals.length;
-      accumulateEvents(stats, v.events, lossCauses);
+      accumulateEvents(stats, v.events, lossCauses, enemies);
       state = v.state;
     }
     if (state === before) {
@@ -266,6 +303,7 @@ export function runMatch(config: MatchConfig): MatchResult {
     forcedEnds,
     salvagers,
     lossCauses,
+    enemies: [...enemies.values()],
   };
 }
 

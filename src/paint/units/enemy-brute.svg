@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <defs>
+    <filter id="brute-shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="8" flood-color="#030801" flood-opacity="0.8" />
+    </filter>
+    <filter id="brute-glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="4" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+    <radialGradient id="brute-bark" cx="46%" cy="36%" r="66%">
+      <stop offset="0%" stop-color="#78716c" />
+      <stop offset="50%" stop-color="#44403c" />
+      <stop offset="100%" stop-color="#1c1917" />
+    </radialGradient>
+    <radialGradient id="brute-moss" cx="40%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#d9f99d" />
+      <stop offset="50%" stop-color="#65a30d" />
+      <stop offset="100%" stop-color="#1a2e05" />
+    </radialGradient>
+  </defs>
+
+  <g id="brute-unit" filter="url(#brute-shadow)">
+    <!-- Racines traînantes -->
+    <path d="M 162 116 Q 140 78 112 82 Q 132 100 146 130 Z" fill="#292524" stroke="#0c0a09" stroke-width="2.2" />
+    <path d="M 238 116 Q 260 78 288 82 Q 268 100 254 130 Z" fill="#292524" stroke="#0c0a09" stroke-width="2.2" />
+    <path d="M 196 104 Q 194 76 206 74 Q 210 92 206 106 Z" fill="#292524" stroke="#0c0a09" stroke-width="2" />
+
+    <!-- SLOT:ARME_DROITE -->
+    <!-- SLOT:ARME_GAUCHE -->
+
+    <!-- Tronc massif à plaques d'écorce -->
+    <path d="M 116 156 C 112 100, 288 100, 284 156 L 272 236 C 252 270, 148 270, 128 236 Z" fill="url(#brute-bark)" stroke="#0c0a09" stroke-width="3.6" />
+    <path d="M 150 128 L 176 150 L 160 186 L 132 170 Z" fill="#57534e" stroke="#0c0a09" stroke-width="2" />
+    <path d="M 250 128 L 224 150 L 240 186 L 268 170 Z" fill="#57534e" stroke="#0c0a09" stroke-width="2" />
+    <path d="M 184 120 L 216 120 L 222 160 L 200 176 L 178 160 Z" fill="#57534e" stroke="#0c0a09" stroke-width="2" />
+    <path d="M 140 210 L 170 200 L 176 236 L 150 238 Z" fill="#57534e" stroke="#0c0a09" stroke-width="2" />
+    <path d="M 260 210 L 230 200 L 224 236 L 250 238 Z" fill="#57534e" stroke="#0c0a09" stroke-width="2" />
+    <!-- Mousse lumineuse dans les fissures -->
+    <ellipse cx="200" cy="196" rx="20" ry="12" fill="url(#brute-moss)" stroke="#1a2e05" stroke-width="1.6" filter="url(#brute-glow)" />
+    <circle cx="146" cy="196" r="8" fill="url(#brute-moss)" stroke="#1a2e05" stroke-width="1.4" />
+    <circle cx="254" cy="196" r="8" fill="url(#brute-moss)" stroke="#1a2e05" stroke-width="1.4" />
+
+    <!-- Tête enfoncée -->
+    <path d="M 172 230 C 172 212, 228 212, 228 230 L 222 266 C 212 282, 188 282, 178 266 Z" fill="#292524" stroke="#0c0a09" stroke-width="2.8" />
+    <path d="M 182 262 L 172 290 L 194 272 Z" fill="#d6d3d1" stroke="#0c0a09" stroke-width="1.6" />
+    <path d="M 218 262 L 228 290 L 206 272 Z" fill="#d6d3d1" stroke="#0c0a09" stroke-width="1.6" />
+    <circle cx="188" cy="246" r="4.5" fill="#bef264" filter="url(#brute-glow)" />
+    <circle cx="212" cy="246" r="4.5" fill="#bef264" filter="url(#brute-glow)" />
+  </g>
+</svg>

@@ -1,5 +1,20 @@
 import { BODY_LIST, EQUIPMENT_LIST } from '../game/catalog';
 import { RULES } from '../game/rules';
+import {
+  describeEnemyStats,
+  describeEnemyTraits,
+  ENEMY_PRESETS,
+  enemyCompositionOf,
+  getEnemyProfileOf,
+} from '../game/enemyProfile';
+import { ENEMY_ROSTER_WEIGHTS } from '../game/generator/difficulty';
+
+/** Paliers de contrat où une composition peut apparaître (hors Mycète-Mère, liée au contrat). */
+function tiersOf(presetId: string): number[] {
+  return Object.entries(ENEMY_ROSTER_WEIGHTS)
+    .filter(([, weights]) => (weights[presetId] ?? 0) > 0)
+    .map(([tier]) => Number(tier));
+}
 import { useGame } from '../hooks/useGame';
 import { getSalvagerConfig } from '../paint/storage';
 import { ActionButton } from '../components/ActionButton';
@@ -56,12 +71,13 @@ export function CodexPage({ inModal = false }: CodexPageProps) {
           <strong>{c.torch} PA</strong> ({RULES.torchAmmo} charges non rechargeables), portée{' '}
           {RULES.torchRange} cases, <strong>Alerte et Tir Soutenu interdits</strong>. Embrase{' '}
           <strong>toute une section</strong> (baie, coursive ou carrefour — tir ami inclus) et
-          neutralise chaque Sporulé ou Écho sur <strong>{d.torchKill}+</strong> (la Mycète-Mère
-          est immunisée).
+          neutralise chaque Sporulé ou Écho sur <strong>{d.torchKill}+</strong> (les hôtes
+          insensibles au feu, comme le Mycète-Mère, sont épargnés).
         </p>
         <p>
           <strong className="text-[var(--text-primary)]">Corps-à-Corps &amp; Garde :</strong> Un
-          Sporulé lance <strong>{d.sporedMeleeDice}D6</strong> contre <strong>1D6</strong>{' '}
+          Sporulé ordinaire lance <strong>{d.sporedMeleeDice}D6</strong> (voir le Bestiaire pour
+          les autres hôtes) contre <strong>1D6</strong>{' '}
           pour un Ferrailleur (+1 pour {foremanName}). De flanc ou de dos, le défenseur ne peut pas
           tuer : s&apos;il tient (≥), il pivote face à l&apos;attaquant. La{' '}
           <strong>Garde ({c.guard} PA)</strong> permet de relancer un dé.
@@ -72,6 +88,57 @@ export function CodexPage({ inModal = false }: CodexPageProps) {
           sur une brèche fongique tant qu&apos;un Ferrailleur a une ligne de vue dessus.
         </p>
       </div>
+
+      {/* Bestiaire : compositions de la Verdure, statistiques tirées du catalogue */}
+      <section
+        aria-label="Bestiaire de la Verdure"
+        className="p-3 rounded-xl bg-slate-950/85 border border-lime-700/50 space-y-2"
+      >
+        <h3 className="font-orbitron text-xs font-bold text-lime-300 uppercase tracking-wider">
+          Bestiaire de la Verdure ({ENEMY_PRESETS.length})
+        </h3>
+        <p className="text-xs text-[var(--text-muted)]">
+          Chaque hôte est un corps et des appendices. À la révélation d&apos;un Écho, chaque
+          Sporulé tire sa forme selon le palier du contrat ; au palier 1, seul le Sporulé
+          ordinaire apparaît.
+        </p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+          {ENEMY_PRESETS.map((preset) => {
+            const profile = getEnemyProfileOf(enemyCompositionOf(preset.id));
+            const tiers = tiersOf(preset.id);
+            return (
+              <div
+                key={preset.id}
+                className="p-2.5 rounded-lg bg-slate-900/90 border border-[var(--border-subtle)] space-y-1"
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="font-orbitron font-bold text-[var(--text-primary)] truncate">
+                    {preset.name}
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-lime-950 border border-lime-500/60 text-lime-200 shrink-0">
+                    {preset.isMyceliumMother
+                      ? 'Contrats Mère'
+                      : tiers.length > 0
+                        ? `Palier ${tiers[0]}+`
+                        : 'Hors tirage'}
+                  </span>
+                </div>
+                <div className="text-[11px] text-[var(--text-secondary)] sh-tabular">
+                  {describeEnemyStats(profile)}
+                </div>
+                {preset.description && (
+                  <div className="text-[11px] text-[var(--text-muted)]">{preset.description}</div>
+                )}
+                {describeEnemyTraits(profile).map((t) => (
+                  <div key={t} className="text-[11px] text-lime-200/80">
+                    • {t}
+                  </div>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      </section>
 
       {/* Section catalogue extensible : châssis & équipements enregistrés */}
       <section

@@ -8,6 +8,7 @@ import { getSquadTemplates, MISSIONS } from '../missions';
 import { getSalvagerMoveOptions, hasLineOfSight } from '../pathfinding';
 import { RULES } from '../rules';
 import type { GameAction, GameState, MissionDef } from '../types';
+import { enemyCompositionOf, MOTHER_ENEMY_PRESET_ID } from '../enemyProfile';
 
 function makeRng(rolls: number[]): () => number {
   let idx = 0;
@@ -287,7 +288,7 @@ describe('Opérateur CEM : modules électromagnétiques', () => {
     const surge = act(act(withSpored, { type: 'CEM_TARGET', mode: 'CEM_SURGE' }), { type: 'CANVAS_CLICK', x: cemOp.x + 2, y: cemOp.y }, [2]);
     expect(surge.spored[0].alive).toBe(false);
     const mother = act(
-      act({ ...withSpored, spored: [{ ...withSpored.spored[0], myceliumMother: true }] }, { type: 'CEM_TARGET', mode: 'CEM_SURGE' }),
+      act({ ...withSpored, spored: [{ ...withSpored.spored[0], composition: enemyCompositionOf(MOTHER_ENEMY_PRESET_ID) }] }, { type: 'CEM_TARGET', mode: 'CEM_SURGE' }),
       { type: 'CANVAS_CLICK', x: cemOp.x + 2, y: cemOp.y },
       [6],
     );

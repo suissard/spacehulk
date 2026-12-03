@@ -29,12 +29,32 @@ export interface CatalogContentBounds {
   maxY: number;
 }
 
+/** Immunités d'un corps fongique (feu : cases en flammes et Chalumeau ; CEM : Décharge ; éclats : explosions adjacentes). */
+export type EnemyImmunity = 'FIRE' | 'CEM' | 'BLAST';
+
+/**
+ * Décompte du score de mêlée d'une unité fongique :
+ * `BEST` meilleur dé ; `BEST_PLUS_WORST_FRONT` meilleur + pire dé quand elle fait face.
+ */
+export type MeleeScoring = 'BEST' | 'BEST_PLUS_WORST_FRONT';
+
 export interface BodyBaseStats {
   ap: number;
   armorSave?: number;
   meleeDice: number;
   meleeBonus: number;
+  /** Corps fongique : touches simultanées nécessaires pour l'abattre d'un tir. */
   wounds: number;
+  /** Corps fongique : coût en PA d'un pas en arrière (défaut `RULES.sporedCosts.back`). */
+  backCost?: number;
+  /** Corps fongique : immunités. */
+  immunities?: readonly EnemyImmunity[];
+}
+
+/** Article défini / indéfini pour les journaux de combat (« le Sporulé », « un Sporulé »). */
+export interface BodyLabels {
+  definite: string;
+  indefinite: string;
 }
 
 export interface BodyFallbackVisual {
@@ -64,6 +84,10 @@ export interface BodyDef {
   contentBounds: CatalogContentBounds;
   svgAsset?: string | null;
   fallbackVisual: BodyFallbackVisual;
+  /** Libellés de journal (corps fongiques). */
+  labels?: BodyLabels;
+  /** Description courte des particularités (Codex, infobulles). */
+  description?: string;
 }
 
 export interface EquipmentStats {
@@ -76,6 +100,12 @@ export interface EquipmentStats {
   ammo?: number;
   cemMax?: number;
   grantsOverwatch?: boolean;
+  /** Arme fongique : façon de compter les dés de mêlée. */
+  meleeScoring?: MeleeScoring;
+  /** Arme fongique : saisie — un Ferrailleur au contact frontal ne peut plus reculer. */
+  grapple?: boolean;
+  /** Arme fongique : voile de spores — prise pour cible seulement à cette portée ou moins. */
+  sporeVeilRange?: number;
 }
 
 export interface EquipmentPrerequisite {
@@ -99,6 +129,8 @@ export interface EquipmentDef {
   fallbackShape: EquipmentFallbackShape;
   fallbackColor: string;
   stats: EquipmentStats;
+  /** Description courte de l'effet (Codex, infobulles). */
+  description?: string;
 }
 
 export interface UnitEquipmentSlots {
@@ -121,6 +153,8 @@ export interface UnitPresetDef extends UnitSpec {
   loadoutId?: LoadoutId;
   salvagerRole?: SalvagerRole;
   isMyceliumMother?: boolean;
+  /** Description courte de la composition (Codex). */
+  description?: string;
 }
 
 export interface EquipmentCompatibilityResult {

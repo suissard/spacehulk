@@ -141,8 +141,22 @@ export interface Spored {
   alive: boolean;
   /** Tours consécutifs passés sans bouger ni attaquer (patience de l'IA). */
   idleTurns?: number;
-  /** Mycète-Mère : hôte massif difficile à abattre, choc violent, isolation synaptique. */
-  myceliumMother?: boolean;
+  /**
+   * Composition de l'unité (corps + appendices du catalogue). Absente : Sporulé par défaut.
+   * Les statistiques (PA, mêlée, touches requises, immunités, effets) en sont dérivées
+   * par `getEnemyProfile` (`enemyProfile.ts`).
+   */
+  composition?: EnemyComposition;
+}
+
+/** Composition déclarative d'une unité de la Verdure (identifiants du catalogue). */
+export interface EnemyComposition {
+  bodyId: string;
+  equipment: {
+    right?: string | null;
+    left?: string | null;
+    backpack?: string | null;
+  };
 }
 
 export interface Blip {
@@ -357,8 +371,14 @@ export type GameEvent =
       salvagerAttacked: boolean;
       result: 'SALVAGER_WINS' | 'SPORED_WINS' | 'DRAW' | 'DEFENDER_TURNS';
       mother: boolean;
+      /** Type d'ennemi (preset du catalogue, sinon clé de composition). */
+      enemy?: string;
     }
   | { kind: 'CEM_SURGE'; salvagerId: string; kills: number }
+  /** Une unité de la Verdure apparaît (révélation d'un Écho). `enemy` : preset ou composition. */
+  | { kind: 'ENEMY_SPAWN'; enemy: string }
+  /** Une unité de la Verdure est abattue (tir, mêlée, feu, CEM, explosion). */
+  | { kind: 'ENEMY_DOWN'; enemy: string }
   | { kind: 'SALVAGER_DOWN'; salvagerId: string; reason: string }
   | { kind: 'EXPLOSION'; salvagerId: string };
 
@@ -509,6 +529,11 @@ export interface GameState {
   nextLogId: number;
   /** État 32 bits du PRNG de partie (voir `createRngStream`). */
   rngState: number;
+  /**
+   * Graine des compositions ennemies (figée au lancement du contrat). Le tirage d'une
+   * composition ne consomme pas `rngState` : le reste des dés de la partie n'en dépend pas.
+   */
+  enemySeed?: number;
   gameOver: GameOverInfo | null;
   ai: AiTurnState | null;
 }

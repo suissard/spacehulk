@@ -2,6 +2,7 @@
  * Agrégation des résultats de simulation : taux de victoire (avec intervalle de confiance),
  * durée, pertes, efficacité des armes, survie par dotation, causes de perte.
  */
+import { getUnitPreset } from '../catalog/units';
 import { LOADOUT_CATALOG } from '../squad';
 import { RANGED_WEAPONS } from '../weapons';
 import type { RangedWeaponId, WinType } from '../types';
@@ -71,6 +72,21 @@ export interface MeleeStats {
   winRate: number;
 }
 
+/** Statistiques par type d'ennemi (preset de la Verdure). */
+export interface EnemyTypeStats {
+  id: string;
+  label: string;
+  spawned: number;
+  /** Apparitions moyennes par partie. */
+  perGame: number;
+  killed: number;
+  meleeFights: number;
+  /** Ferrailleurs tués au corps-à-corps. */
+  salvagersKilled: number;
+  /** Part des corps-à-corps remportés par l'ennemi. */
+  meleeLethality: number;
+}
+
 export interface LoadoutStats {
   id: string;
   label: string;
@@ -97,6 +113,8 @@ export interface SimAggregate {
   weapons: WeaponStats[];
   melee: MeleeStats[];
   loadouts: LoadoutStats[];
+  /** Par type d'ennemi (absent des rapports antérieurs aux compositions ennemies). */
+  enemies?: EnemyTypeStats[];
   lossCauses: { cause: string; count: number }[];
 }
 
@@ -239,6 +257,34 @@ export function aggregateResults(results: readonly MatchResult[]): SimAggregate 
   }
   for (const m of melee.values()) m.winRate = m.fights ? m.wins / m.fights : 0;
 
+  const enemies = new Map<string, EnemyTypeStats>();
+  for (const r of results) {
+    for (const e of r.enemies ?? []) {
+      let t = enemies.get(e.enemy);
+      if (!t) {
+        t = {
+          id: e.enemy,
+          label: getUnitPreset(e.enemy)?.name ?? e.enemy,
+          spawned: 0,
+          perGame: 0,
+          killed: 0,
+          meleeFights: 0,
+          salvagersKilled: 0,
+          meleeLethality: 0,
+        };
+        enemies.set(e.enemy, t);
+      }
+      t.spawned += e.spawned;
+      t.killed += e.killed;
+      t.meleeFights += e.meleeFights;
+      t.salvagersKilled += e.salvagersKilled;
+    }
+  }
+  for (const t of enemies.values()) {
+    t.perGame = results.length ? t.spawned / results.length : 0;
+    t.meleeLethality = t.meleeFights ? t.salvagersKilled / t.meleeFights : 0;
+  }
+
   return {
     games: results.length,
     win: wilson(victories.length, results.length),
@@ -276,6 +322,7 @@ export function aggregateResults(results: readonly MatchResult[]): SimAggregate 
         avgKills: l.carriers ? l.kills / l.carriers : 0,
       }))
       .sort((a, b) => b.carriers - a.carriers),
+    enemies: [...enemies.values()].sort((a, b) => b.spawned - a.spawned),
     lossCauses: [...causes.entries()]
       .map(([cause, count]) => ({ cause, count }))
       .sort((a, b) => b.count - a.count),

@@ -68,13 +68,14 @@ creusés à la volée (`carve.ts`).
 - `src/game/sim/runMatch.ts` : partie complète IA contre IA, pure et déterministe (carte,
   escouade, profil, graine des dés) ; `createMatchStepper` pour le visionnage pas à pas.
 - Le moteur émet des **événements de jeu** structurés (`GameEvent` : tirs, tirs de zone,
-  mêlées, décharges CEM, pertes, explosions), transitoires comme `fx`, renvoyés par
+  mêlées, décharges CEM, pertes, explosions, apparitions et abattages d'ennemis), transitoires comme `fx`, renvoyés par
   `applyGameAction` / `applyAiStep` et jamais conservés dans l'état.
 - `src/game/sim/jobs.ts` : lots sérialisables (contrats classiques, campagne, tronçons, cartes
   de l'éditeur) ; graines des parties dérivées de la graine de base (lot reproductible).
 - `src/game/sim/aggregate.ts` : victoires (intervalle de Wilson à 95 %) par origine, type de
   contrat et carte ; durées ; pertes ; efficacité des armes (tirs, abattages par tir, Alerte,
-  enrayements, tirs fratricides) ; corps-à-corps ; survie par dotation ; causes de perte ;
+  enrayements, tirs fratricides) ; corps-à-corps ; survie par dotation ; par type d'ennemi
+  (apparus, abattus, duels, Ferrailleurs tués) ; causes de perte ;
   export CSV.
 - Page : mode **rapide** sur un pool de Web Workers (`src/workers/simWorker.ts`, cœurs − 1,
   8 au plus) et mode **visionnage** sur le rendu canvas du jeu. Les rapports s'enregistrent

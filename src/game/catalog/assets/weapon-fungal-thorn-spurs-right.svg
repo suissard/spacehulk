@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <defs>
+    <linearGradient id="fspur-bark-r" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#57534e" />
+      <stop offset="60%" stop-color="#3f3a36" />
+      <stop offset="100%" stop-color="#1c1917" />
+    </linearGradient>
+    <linearGradient id="fspur-thorn-r" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#44403c" />
+      <stop offset="55%" stop-color="#d6d3d1" />
+      <stop offset="100%" stop-color="#fafaf9" />
+    </linearGradient>
+  </defs>
+  <g id="eperons-droite">
+    <path d="M 136 160 C 80 172, 60 222, 76 276 L 116 270 C 108 236, 120 206, 150 196 Z" fill="url(#fspur-bark-r)" stroke="#0c0a09" stroke-width="3" />
+    <path d="M 90 190 C 98 214, 94 236, 100 258" fill="none" stroke="#65a30d" stroke-width="2.4" stroke-linecap="round" opacity="0.8" />
+    <path d="M 74 270 L 62 336 L 92 286 Z" fill="url(#fspur-thorn-r)" stroke="#0c0a09" stroke-width="2" />
+    <path d="M 94 274 L 98 350 L 112 284 Z" fill="url(#fspur-thorn-r)" stroke="#0c0a09" stroke-width="2" />
+    <path d="M 112 268 L 134 326 L 120 272 Z" fill="url(#fspur-thorn-r)" stroke="#0c0a09" stroke-width="2" />
+    <path d="M 78 214 L 56 206 L 76 228 Z" fill="url(#fspur-thorn-r)" stroke="#0c0a09" stroke-width="1.6" />
+    <path d="M 84 244 L 60 246 L 82 258 Z" fill="url(#fspur-thorn-r)" stroke="#0c0a09" stroke-width="1.6" />
+  </g>
+</svg>

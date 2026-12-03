@@ -71,6 +71,7 @@ import {
   isDirectlyInFront,
 } from './pathfinding';
 import { RULES } from './rules';
+import { targetRangeAgainst } from './enemyProfile';
 import { evaluateEndConditions, triggerGameOver } from './victory';
 import type {
   ActionResult,
@@ -266,6 +267,8 @@ export function startMission(
     started: true,
     missionIndex,
     mission,
+    // Graine des compositions ennemies : figée au lancement, indépendante du flux de dés.
+    enemySeed: state.rngState,
     phase: 'SALVAGERS',
     turn: 1,
     cp: 0,
@@ -900,7 +903,7 @@ export function resolveClickIntent(state: GameState, x: number, y: number): Clic
       !sel.jammed &&
       !(weaponHasLimitedAmmo(weapon) && sel.ammo <= 0) &&
       getSpendableAp(state, sel) >= getActionCost('SHOOT') &&
-      hasLineOfSight(state, sel.x, sel.y, sel.dir, x, y, weaponRange(weapon))
+      hasLineOfSight(state, sel.x, sel.y, sel.dir, x, y, targetRangeAgainst(clickedSpored, weaponRange(weapon)))
     ) {
       return { kind: 'SHOOT', salvagerId: sel.id, sporedId: clickedSpored.id };
     }

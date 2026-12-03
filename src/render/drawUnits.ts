@@ -1,10 +1,7 @@
 import { dirToAngle, getSelectedSalvager, getSpendableAp } from '../game/board';
 import { isDirectWeapon, weaponHasLimitedAmmo, weaponRange } from '../game/weapons';
 import { canSalvagerAct, getActionCost } from '../game/actions';
-import {
-  UNIT_PRESETS,
-  type ResolvedUnitComposition,
-} from '../game/catalog';
+import type { ResolvedUnitComposition } from '../game/catalog';
 import {
   getTorchKillChance,
   getMeleeOdds,
@@ -13,11 +10,25 @@ import {
 } from '../game/combat';
 import { selectEnemyThreats } from '../game/derived';
 import {
+  DEFAULT_ENEMY_COMPOSITION,
+  enemyCompositionKey,
+  getEnemyProfile,
+  targetRangeAgainst,
+} from '../game/enemyProfile';
+import {
   getMeleeTargetForSalvager,
   hasLineOfSight,
   isDirectlyInFront,
 } from '../game/pathfinding';
-import type { AllEnemyThreats, Direction, GameState, Salvager, SalvagerRole } from '../game/types';
+import type {
+  AllEnemyThreats,
+  Direction,
+  EnemyComposition,
+  GameState,
+  Salvager,
+  SalvagerRole,
+  Spored,
+} from '../game/types';
 import { getSalvagerStatusInfo } from '../utils/uxHelpers';
 import { drawBoardLayers } from './drawBoard';
 import {
@@ -40,7 +51,23 @@ import {
   makeUnitCompositionAngleKeys,
 } from './unitComposer';
 
-const MOTHER_ANGLE_KEYS = makeUnitCompositionAngleKeys(UNIT_PRESETS.mycelium_mother, null);
+/** Clés d'angle des sprites composés par composition ennemie (calculées une fois, hors rAF). */
+const enemyAngleKeys = new Map<string, readonly [string, string, string, string]>();
+
+function enemyAngleKeysFor(composition: EnemyComposition): readonly [string, string, string, string] {
+  const key = enemyCompositionKey(composition);
+  let keys = enemyAngleKeys.get(key);
+  if (!keys) {
+    keys = makeUnitCompositionAngleKeys({ ...composition, roleId: 'SPORED' }, null);
+    enemyAngleKeys.set(key, keys);
+  }
+  return keys;
+}
+
+/** Clé de sprite composé de l'unité pour son orientation. */
+export function getSporedSpriteKey(s: Pick<Spored, 'composition' | 'dir'>): string {
+  return enemyAngleKeysFor(s.composition ?? DEFAULT_ENEMY_COMPOSITION)[orientationToAngleIndex(s.dir)];
+}
 
 export function drawBlips(
   ctx: CanvasRenderingContext2D,
@@ -395,7 +422,7 @@ export function drawTargetBadges(
       state.targetMode === 'TORCH' &&
       hasLineOfSight(state, selSalvager.x, selSalvager.y, selSalvager.dir, s.x, s.y, shotRange)
     ) {
-      badgeText = s.myceliumMother ? '🔥 immunisé' : `🔥${getTorchKillChance(weapon)}%`;
+      badgeText = getEnemyProfile(s).immuneFire ? '🔥 immunisé' : `🔥${getTorchKillChance(weapon)}%`;
       badgeColor = '#f97316';
     } else if (meleeTarget && meleeTarget.id === s.id && budget >= getActionCost('MELEE')) {
       const odds = getMeleeOdds({
@@ -403,14 +430,22 @@ export function drawTargetBadges(
         salvagerAttacks: true,
         salvagerFront: true,
         sporedFront: isDirectlyInFront(state, s.x, s.y, s.dir, selSalvager.x, selSalvager.y),
-        myceliumMother: Boolean(s.myceliumMother),
+        enemy: getEnemyProfile(s),
       });
       if (
         canShoot &&
-        hasLineOfSight(state, selSalvager.x, selSalvager.y, selSalvager.dir, s.x, s.y, shotRange)
+        hasLineOfSight(
+          state,
+          selSalvager.x,
+          selSalvager.y,
+          selSalvager.dir,
+          s.x,
+          s.y,
+          targetRangeAgainst(s, shotRange),
+        )
       ) {
         const isSustained = selSalvager.sustainedTarget === s.id;
-        const shootPct = getRangedHitChance(weapon, isSustained, s.myceliumMother ? 2 : 1);
+        const shootPct = getRangedHitChance(weapon, isSustained, getEnemyProfile(s).hitsToKill);
         badgeText = `⚔${odds.win}% · ${shootPct}%`;
       } else {
         badgeText = `⚔${odds.win}%`;
@@ -418,11 +453,19 @@ export function drawTargetBadges(
       badgeColor = '#f59e0b';
     } else if (
       canShoot &&
-      hasLineOfSight(state, selSalvager.x, selSalvager.y, selSalvager.dir, s.x, s.y, shotRange)
+      hasLineOfSight(state, selSalvager.x, selSalvager.y, selSalvager.dir, s.x, s.y, targetRangeAgainst(s, shotRange))
     ) {
       const isSustained = selSalvager.sustainedTarget === s.id;
-      badgeText = `${getRangedHitChance(weapon, isSustained, s.myceliumMother ? 2 : 1)}%`;
+      badgeText = `${getRangedHitChance(weapon, isSustained, getEnemyProfile(s).hitsToKill)}%`;
       badgeColor = isSustained ? '#22d3ee' : '#f59e0b';
+    } else if (
+      canShoot &&
+      getEnemyProfile(s).sporeVeilRange !== null &&
+      hasLineOfSight(state, selSalvager.x, selSalvager.y, selSalvager.dir, s.x, s.y, shotRange)
+    ) {
+      // En vue mais voilé par les spores : hors de portée de tir.
+      badgeText = '🌫 voilé';
+      badgeColor = '#94a3b8';
     }
 
     if (badgeText) {
@@ -536,24 +579,12 @@ export function renderGameCanvas(
   // 6. Échos spores (Blips)
   drawBlips(ctx, state, anim, tileSize, now, reducedMotion);
 
-  // 7. Sporulés (la Mycète-Mère est entourée d'une aura bioluminescente verte et utilise son châssis dédié)
+  // 7. Sporulés : sprite composé (corps + appendices) ; aura bioluminescente du Mycète-Mère
   for (const s of state.spored) {
     if (!s.alive) continue;
     const pos = anim.positions[s.id] ?? { x: s.x, y: s.y };
-    if (s.myceliumMother) {
-      drawMotherAura(ctx, pos.x, pos.y, tileSize, now, reducedMotion);
-      drawSpored(
-        ctx,
-        pos.x,
-        pos.y,
-        tileSize,
-        s.dir,
-        sprites,
-        MOTHER_ANGLE_KEYS[orientationToAngleIndex(s.dir)],
-      );
-    } else {
-      drawSpored(ctx, pos.x, pos.y, tileSize, s.dir, sprites);
-    }
+    if (getEnemyProfile(s).alpha) drawMotherAura(ctx, pos.x, pos.y, tileSize, now, reducedMotion);
+    drawSpored(ctx, pos.x, pos.y, tileSize, s.dir, sprites, getSporedSpriteKey(s));
   }
 
   // 8. Ferrailleurs (couleurs Consortium personnalisées via l'Atelier de peinture)

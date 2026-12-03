@@ -35,7 +35,13 @@ Un pathogène fongique luminescent vert acide qui colonise les atmosphères conf
 | :--- | :--- | :--- | :--- |
 | **Écho (Sonar)** | Signature thermique / acoustique sur le détecteur avant contact visuel (`1–3` hôtes cachés). | Révélé en ligne de vue ou converti dans les soutes par le moteur d'émergence. | Vert fongique / Alerte |
 | **Sporulé Infesté** (`spored_host`) | Hôte humain piloté par le mycélium ; extrêmement rapide (`6 PA`), redoutable en mêlée (`3D6`, meilleur dé retenu). | Éliminé sur `1` touche de tir standard ou `2+` au Chalumeau Purgeur. | Vert acide (`#84cc16`) |
+| **Rampant Filandreux** (`spored_creeper`) | Hôte décharné et rapide (`8 PA`, recul à `1 PA`) mais fragile en mêlée (`2D6`). Variante voilée (Sacs à Spores) : visable à `6` cases ou moins. | Palier 2+ (voilé : palier 4+). | Vert mousse pâle |
+| **Souche Noueuse** (`spored_brute`) | Masse ligneuse lente (`4 PA`), `2` touches requises, Éperons (`+1` en mêlée) et Vrilles (saisie : pas de recul). | Palier 3+. | Écorce grise & mousse verte |
 | **Mycète-Mère** (`mycelium_mother`) | Organisme hôte hypertrophié servant de nœud directeur aux Sporulés ; absorbe davantage d'impacts (`2` touches requises en tir direct) et domine le corps-à-corps. | Apparaît dans les contrats avancés ou vagues d'invasion. | Vert spore profond & bioluminescent |
+
+Chaque hôte est une **composition** corps + appendices (`src/game/catalog/units.ts`) ; le moteur en
+tire les statistiques (`src/game/enemyProfile.ts`). Appendices : Griffes, Faux (choc violent),
+Vrilles Agrippantes (saisie), Sacs à Spores (voile), Éperons Ligneux (`+1` en mêlée).
 
 ---
 

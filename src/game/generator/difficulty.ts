@@ -30,6 +30,19 @@ export const DIFFICULTY_BOUNDS = {
 
 export const MAX_GEN_ATTEMPTS = 40;
 
+/**
+ * Poids d'apparition des compositions de la Verdure par palier (identifiant de preset du
+ * catalogue → poids relatif). Tirées à la révélation de chaque Sporulé (`enemyRoster.ts`).
+ * Palier 1 et contrats sans équilibrage : uniquement le Sporulé ordinaire.
+ */
+export const ENEMY_ROSTER_WEIGHTS: Readonly<Record<number, Readonly<Record<string, number>>>> = {
+  1: { spored: 1 },
+  2: { spored: 8, spored_creeper: 1, spored_grappler: 1 },
+  3: { spored: 6, spored_creeper: 2, spored_grappler: 1, spored_brute: 1 },
+  4: { spored: 5, spored_creeper: 2, spored_creeper_veiled: 1, spored_grappler: 1, spored_brute: 1 },
+  5: { spored: 4, spored_creeper: 2, spored_creeper_veiled: 2, spored_grappler: 1, spored_brute: 2 },
+};
+
 export interface DifficultyProfile extends MissionBalanceConfig {
   colsRange: readonly [number, number];
   rowsRange: readonly [number, number];

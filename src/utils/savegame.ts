@@ -1,3 +1,4 @@
+import { normalizeLegacySpored } from '../game/enemyProfile';
 import type { GameState } from '../game/types';
 
 /** Clé localStorage de la partie en cours. Changer `SAVE_VERSION` invalide les anciennes sauvegardes. */
@@ -55,7 +56,9 @@ export function parseSavedGame(raw: string | null): GameState | null {
     typeof g.turnTimeLimit === 'number' &&
     typeof g.timeLeft === 'number';
   if (!valid) return null;
-  return { ...(g as unknown as GameState), fx: [] };
+  const game = g as unknown as GameState;
+  // Sauvegardes antérieures aux compositions ennemies : `myceliumMother` → composition.
+  return { ...game, spored: game.spored.map(normalizeLegacySpored), fx: [] };
 }
 
 export function loadSavedGame(): GameState | null {

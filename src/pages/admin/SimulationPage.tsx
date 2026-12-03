@@ -248,6 +248,37 @@ function Results({ agg }: { agg: SimAggregate }) {
           />
         </AdminPanel>
       </div>
+      <AdminPanel title="Par type d’ennemi">
+        <DataTable
+          rows={agg.enemies ?? []}
+          empty="Aucune donnée (rapport antérieur aux compositions ennemies)."
+          columns={[
+            { key: 'label', label: 'Ennemi', render: (e) => e.label },
+            { key: 'spawned', label: 'Apparus', align: 'right', render: (e) => e.spawned },
+            { key: 'perGame', label: 'Par partie', align: 'right', render: (e) => num(e.perGame, 2) },
+            { key: 'killed', label: 'Abattus', align: 'right', render: (e) => e.killed },
+            {
+              key: 'killRate',
+              label: 'Abattus / apparus',
+              align: 'right',
+              render: (e) => pct(e.spawned ? e.killed / e.spawned : 0),
+            },
+            { key: 'melee', label: 'Duels', align: 'right', render: (e) => e.meleeFights },
+            {
+              key: 'victims',
+              label: 'Ferrailleurs tués',
+              align: 'right',
+              render: (e) => e.salvagersKilled,
+            },
+            {
+              key: 'lethality',
+              label: 'Duels gagnés',
+              align: 'right',
+              render: (e) => pct(e.meleeLethality),
+            },
+          ]}
+        />
+      </AdminPanel>
       <AdminPanel title="Causes de perte des Ferrailleurs">
         <DataTable
           rows={agg.lossCauses}

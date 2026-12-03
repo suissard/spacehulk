@@ -9,7 +9,7 @@ import {
   isWalkableTile,
   setDoorState,
 } from './board';
-import { appendEffect, appendLog, fireRiveterAt, resolveCloseAssault, rollD6 } from './combat';
+import { appendEffect, appendEvent, appendLog, fireRiveterAt, resolveCloseAssault, rollD6 } from './combat';
 import {
   AI_PATIENCE_TURNS,
   canOverwatchShoot,
@@ -23,6 +23,17 @@ import {
 import { canPassBetween, hasLineOfSight, isDirectlyInFront } from './pathfinding';
 import { getSalvagerMaxAp } from './armors';
 import { RULES } from './rules';
+import {
+  capitalize,
+  enemyCompositionOf,
+  enemyStatId,
+  getDefaultEnemyProfile,
+  getEnemyProfile,
+  getEnemyProfileOf,
+  MOTHER_ENEMY_PRESET_ID,
+  targetRangeAgainst,
+} from './enemyProfile';
+import { rollEnemyComposition } from './enemyRoster';
 import { evaluateEndConditions } from './victory';
 import type {
   AiStepResult,
@@ -109,26 +120,32 @@ function makeSpored(
   canAct: boolean,
   extra: Partial<Spored> = {},
 ): { state: GameState; spored: Spored } {
+  // Composition tirée selon le palier du contrat (sauf composition imposée, ex. Mycète-Mère).
+  const composition =
+    'composition' in extra ? extra.composition : rollEnemyComposition(state, state.nextEntityId);
+  const ap = getEnemyProfile({ composition }).ap;
   const spored: Spored = {
     id: 's' + state.nextEntityId,
     x: pos.x,
     y: pos.y,
     spawnOrigin: { ...origin },
     dir,
-    ap: canAct ? RULES.sporedAp : 0,
+    ap: canAct ? ap : 0,
     actedThisTurn: !canAct,
     alive: true,
     ...extra,
+    ...(composition ? { composition } : {}),
   };
-  return {
-    state: { ...state, spored: [...state.spored, spored], nextEntityId: state.nextEntityId + 1 },
-    spored,
-  };
+  const next = appendEvent(
+    { ...state, spored: [...state.spored, spored], nextEntityId: state.nextEntityId + 1 },
+    { kind: 'ENEMY_SPAWN', enemy: enemyStatId(spored) },
+  );
+  return { state: next, spored };
 }
 
 /**
  * Applique le jet de danger lorsqu'un Sporulé pénètre sur une case en feu (incinéré sur 2+,
- * le Mycète-Mère étant immunisé).
+ * les hôtes insensibles au feu — Mycète-Mère — étant épargnés).
  */
 export function resolveSporedFireStep(
   state: GameState,
@@ -138,7 +155,7 @@ export function resolveSporedFireStep(
   rng: () => number = Math.random,
 ): { state: GameState; killed: boolean; sounds: SoundId[] } {
   const st = state.spored.find((s) => s.id === sporedId && s.alive);
-  if (!st || !state.fireTiles[`${x},${y}`] || st.myceliumMother) {
+  if (!st || !state.fireTiles[`${x},${y}`] || getEnemyProfile(st).immuneFire) {
     return { state, killed: false, sounds: [] };
   }
   if (rollD6(rng) >= RULES.dice.torchKill) {
@@ -147,12 +164,13 @@ export function resolveSporedFireStep(
       spored: state.spored.map((s) => (s.id === sporedId ? { ...s, alive: false } : s)),
       kills: state.kills + 1,
     };
-    next = appendLog(next, '🔥 Un Sporulé pénètre dans une case en feu et brûle !', 'fire');
+    next = appendEvent(next, { kind: 'ENEMY_DOWN', enemy: enemyStatId(st) });
+    next = appendLog(next, `🔥 ${capitalize(getEnemyProfile(st).indefinite)} pénètre dans une case en feu et brûle !`, 'fire');
     next = evaluateEndConditions(next, { type: 'KILL' });
     return { state: next, killed: true, sounds: ['SCREECH'] };
   }
   return {
-    state: appendLog(state, '🔥 Un Sporulé traverse une case en feu indemne [1].', 'fire'),
+    state: appendLog(state, `🔥 ${capitalize(getEnemyProfile(st).indefinite)} traverse une case en feu indemne [1].`, 'fire'),
     killed: false,
     sounds: [],
   };
@@ -194,7 +212,9 @@ export function convertBlipToSpored(
   const origin = { x: blip.x, y: blip.y };
 
   if (blip.count === 3 && next.mission.myceliumMother && !next.motherDeployed) {
-    next = makeSpored(next, origin, origin, faceFor(origin), canActThisTurn, { myceliumMother: true }).state;
+    next = makeSpored(next, origin, origin, faceFor(origin), canActThisTurn, {
+      composition: enemyCompositionOf(MOTHER_ENEMY_PRESET_ID),
+    }).state;
     next = { ...next, motherDeployed: true };
     next = appendLog(next, '🍄 Le Mycète-Mère surgit de l’écho fongique !', 'fungal');
     return { state: next, sounds: ['SCREECH'] };
@@ -231,7 +251,7 @@ export function convertBlipToSpored(
   next = appendLog(
     next,
     chooser === 'SPORED'
-      ? `📡 Révélation volontaire : ${spawned} Sporulé(s) ${canActThisTurn ? 'prêts à charger (6 PA)' : 'déployés'} !`
+      ? `📡 Révélation volontaire : ${spawned} Sporulé(s) ${canActThisTurn ? 'prêts à charger' : 'déployés'} !`
       : next.placement
         ? `📡 Écho détecté : ${blip.count} Sporulé(s) — placez les ${next.placement.remaining} hôte(s) adjacent(s).`
         : `📡 Écho détecté : ${spawned} Sporulé(s) surgissent !`,
@@ -317,7 +337,15 @@ function getEligibleOverwatchSalvagers(state: GameState, spored: Spored): string
       (m) =>
         m.alive &&
         canOverwatchShoot(m) &&
-        hasLineOfSight(state, m.x, m.y, m.dir, spored.x, spored.y, weaponOverwatchRange(getRangedWeapon(m))),
+        hasLineOfSight(
+          state,
+          m.x,
+          m.y,
+          m.dir,
+          spored.x,
+          spored.y,
+          targetRangeAgainst(spored, weaponOverwatchRange(getRangedWeapon(m))),
+        ),
     )
     .map((m) => m.id);
 }
@@ -581,7 +609,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
           salvager.dir,
           target.x,
           target.y,
-          weaponOverwatchRange(getRangedWeapon(salvager)),
+          targetRangeAgainst(target, weaponOverwatchRange(getRangedWeapon(salvager))),
         )
       ) {
         const res = fireRiveterAt(current, salvager.id, target.id, true, { rng });
@@ -739,10 +767,15 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
         const field = computeSalvagerDistanceField(current);
         const idle = blip.idleTurns ?? 0;
         const aggressive = idle >= AI_PATIENCE_TURNS;
-        const asSpored = planSpored(current, blip, RULES.sporedAp, {
+        const revealsMother =
+          blip.count === 3 && Boolean(current.mission.myceliumMother) && !current.motherDeployed;
+        const revealProfile = revealsMother
+          ? getEnemyProfileOf(enemyCompositionOf(MOTHER_ENEMY_PRESET_ID))
+          : getDefaultEnemyProfile();
+        const asSpored = planSpored(current, blip, revealProfile.ap, {
           field,
           aggressive,
-          myceliumMother: blip.count === 3 && Boolean(current.mission.myceliumMother) && !current.motherDeployed,
+          enemy: revealProfile,
         });
         if (asSpored.kind === 'ATTACK' || (aggressive && asSpored.kind === 'MOVE')) {
           const res = convertBlipToSpored(current, blip.id, true, 'SPORED');
@@ -851,7 +884,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
       const deferred = ai.deferredIds ?? [];
       if (
         !ai.activeHasActed &&
-        st.ap === RULES.sporedAp &&
+        st.ap === getEnemyProfile(st).ap &&
         !deferred.includes(id) &&
         ai.sporedQueue.length > 0
       ) {
@@ -889,7 +922,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
           (s) => s.id === nextSporedId && s.alive && !s.actedThisTurn,
         );
         if (!st) continue;
-        updateSpored(st.id, { ap: RULES.sporedAp, actedThisTurn: true });
+        updateSpored(st.id, { ap: getEnemyProfile(st).ap, actedThisTurn: true });
         ai.activeSporedId = st.id;
         ai.activeTarget = null;
         ai.activeHasActed = false;
@@ -910,7 +943,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
         field,
         previousTarget: ai.activeTarget,
         aggressive: (st.idleTurns ?? 0) >= AI_PATIENCE_TURNS,
-        myceliumMother: Boolean(st.myceliumMother),
+        enemy: getEnemyProfile(st),
       });
 
       if (plan.kind === 'WAIT') {

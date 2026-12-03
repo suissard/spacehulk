@@ -1,6 +1,6 @@
 import {
   composeUnitSpec,
-  UNIT_PRESETS,
+  UNIT_PRESET_LIST,
   type ResolvedUnitComposition,
   type UnitSpec,
 } from '../game/catalog';
@@ -989,8 +989,10 @@ export function preloadUnitSprites(tileSize?: number, devicePixelRatio = 1): voi
     }
   }
 
-  // Précharger également les compositions ennemies (ex. Mycète-Mère)
-  preloadUnitComposition(UNIT_PRESETS.mycelium_mother, null);
+  // Précharger également toutes les compositions ennemies du catalogue (Sporulé, Rampant, Souche, Mycète-Mère…)
+  for (const preset of UNIT_PRESET_LIST) {
+    if (preset.faction === 'fungal') preloadUnitComposition(preset, null);
+  }
   for (const composed of composedUnitSources.values()) {
     if (composed.status === 'ready' && composed.image && composed.rasterSize !== desiredRasterSize) {
       rasterizeComposedEntry(composed, desiredRasterSize);

@@ -14,7 +14,18 @@ Ce document décrit les mécaniques décisionnelles de la contamination fongique
    - `kill: 1000` (pondéré par probabilité exacte de victoire en mêlée via `getMeleeOdds`),
    - `death: 300`, `distance: 12`,
    - exposition au tir d'**Alerte** : mode prudent (`exposureCautious: 30`, `endWatchedCautious: 18`) puis mode assaut après `AI_PATIENCE_TURNS = 2` tours sans attaque (`exposureAggressive: 6`, `endWatchedAggressive: 4`),
-   - bonus d'embuscade (`ambush: 20`) hors ligne de vue directe et continuité de cible (`keepTarget: 3`).
+   - bonus d'embuscade (`ambush: 20`) hors ligne de vue directe et continuité de cible (`keepTarget: 3`),
+   - `grapplePin: 25` (unité à saisie qui finit tournée vers un Ferrailleur au contact) et `toughExposure: 0.35` (facteur sur le risque des tirs pour une unité exigeant plusieurs touches).
+
+### Profil propre à chaque unité
+
+Chaque Sporulé porte une **composition** (corps + appendices du catalogue). `getEnemyProfile`
+(`src/game/enemyProfile.ts`) en tire PA, coût du recul, dés et bonus de mêlée, décompte du score,
+touches requises, immunités (feu, CEM, éclats), saisie et voile de spores. Le planificateur
+(`planSpored`, `PlanContext.enemy`) utilise ce profil : portée d'activation selon les PA et le coût
+du recul, cotes de mêlée exactes du profil, cases en feu ignorées par les unités insensibles,
+exposition comptée seulement pour les tireurs à portée du voile. Un Écho se planifie avec le profil
+du Sporulé par défaut (ou celui du Mycète-Mère s'il va le révéler).
 
 ## 2. Profils comportementaux
 
@@ -27,7 +38,18 @@ Ce document décrit les mécaniques décisionnelles de la contamination fongique
 - Si plusieurs Sporulés peuvent charger une même cible ou submerger un tireur en **Alerte** (pour provoquer une consommation d'enrayage / perte d'Alerte avant l'assaut suivant), le mode assaut accepte l'exposition calculée.
 - Les zones enflammées par le **Chalumeau Purgeur** et les cases bloquées par une **Barrière CEM** sont traitées comme infranchissables ou coûteuses selon les règles du plateau.
 
+### Compositions de la Verdure
+- **Rampant Filandreux** (8 PA, recul 1 PA, 2D6) : comble les distances ; variante **voilée**
+  (Sacs à Spores) qu'on ne peut viser qu'à 6 cases ou moins.
+- **Sporulé Agrippeur** : ses Vrilles empêchent de reculer le Ferrailleur qu'il regarde au contact.
+- **Souche Noueuse** (4 PA, 2 touches, +1 en mêlée, Vrilles) : lente, elle s'expose davantage.
+- Apparition pondérée par palier (`ENEMY_ROSTER_WEIGHTS`, `src/game/generator/difficulty.ts`),
+  tirée par hachage de `GameState.enemySeed` et de l'identifiant de l'unité (`enemyRoster.ts`) :
+  déterministe sans consommer les dés. Palier 1, tutoriels et contrats fixes : Sporulé seul.
+
 ### Mycète-Mère
+- Composition du catalogue (corps `mycelium_mother` : 2 touches, insensible au feu, à la CEM et aux
+  éclats ; Faux : meilleur + pire dé de face).
 - Privilégie les cibles isolées ou dépourvues de bonus défensif de face (`Bouclier de Coque`, `Découpeur Plasma`, `Pique CEM`), tout en évitant d'exposer gratuitement son profil à `2` touches face à un **Autocanon Rotatif** à portée courte.
 
 ## 3. IA des Ferrailleurs (`salvagerAi.ts`)

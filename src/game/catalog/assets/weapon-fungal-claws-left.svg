@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <defs>
+    <radialGradient id="fclaw-chitin-l" cx="44%" cy="34%" r="65%">
+      <stop offset="0%" stop-color="#4d7c0f" />
+      <stop offset="55%" stop-color="#365314" />
+      <stop offset="100%" stop-color="#1a2e05" />
+    </radialGradient>
+    <linearGradient id="fclaw-bone-l" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#3f6212" />
+      <stop offset="50%" stop-color="#d9f99d" />
+      <stop offset="100%" stop-color="#fefce8" />
+    </linearGradient>
+  </defs>
+  <g id="griffes-gauche">
+    <path d="M 258 174 C 298 184, 314 226, 302 274 L 278 268 C 286 234, 274 206, 248 198 Z" fill="url(#fclaw-chitin-l)" stroke="#090f03" stroke-width="2.5" />
+    <path d="M 302 270 L 316 328 L 294 292 Z" fill="url(#fclaw-bone-l)" stroke="#090f03" stroke-width="1.8" />
+    <path d="M 290 274 L 292 340 L 278 288 Z" fill="url(#fclaw-bone-l)" stroke="#090f03" stroke-width="1.8" />
+    <path d="M 278 268 L 264 322 L 268 276 Z" fill="url(#fclaw-bone-l)" stroke="#090f03" stroke-width="1.8" />
+  </g>
+</svg>

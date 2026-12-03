@@ -24,6 +24,7 @@ import {
 } from '../ai';
 import { computeSalvagerDistanceField, planSpored } from '../aiPlanning';
 import type { GameState } from '../types';
+import { enemyCompositionOf, MOTHER_ENEMY_PRESET_ID } from '../enemyProfile';
 
 function makeRng(rolls: number[]): () => number {
   let idx = 0;
@@ -196,7 +197,7 @@ describe('combat resolution (riveter, torch, close assault)', () => {
     const aiInit = initAiTurn({
       ...sporedTestState,
       spored: [
-        { id: 's_mother', x: 7, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true, myceliumMother: true },
+        { id: 's_mother', x: 7, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true, composition: enemyCompositionOf(MOTHER_ENEMY_PRESET_ID) },
       ],
     });
     const motherStep = stepAiTurn(aiInit, { rng: makeRng([6]) }).state;
@@ -304,7 +305,7 @@ describe('combat resolution (riveter, torch, close assault)', () => {
       ...base,
       salvagers: base.salvagers.map((m) => (m.id === 'm5' ? { ...m, x: 5, y: 8, dir: 1 } : m)),
       spored: [
-        { id: 's1', x: 6, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true, myceliumMother: true },
+        { id: 's1', x: 6, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true, composition: enemyCompositionOf(MOTHER_ENEMY_PRESET_ID) },
       ],
     };
     // Nori 5 vs Mycète-Mère [6,4,2] -> 6 + 2 = 8 : le Ferrailleur meurt.

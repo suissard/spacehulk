@@ -467,7 +467,7 @@ export const SHOP_CATALOG: readonly ShopItemDef[] = [
     category: 'roles',
     name: LOADOUT_CATALOG.GRAVITY_LANCE.roleLabel,
     subtitle: LOADOUT_CATALOG.GRAVITY_LANCE.weaponLabel,
-    description: 'Une seule touche abat le Mycète-Mère. 3 charges.',
+    description: 'Une seule touche abat le Mycète-Mère ou une Souche. 3 charges.',
     price: 380,
     icon: LOADOUT_CATALOG.GRAVITY_LANCE.icon,
     requiredLevels: 5,

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <defs>
+    <linearGradient id="ftendril-r" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#365314" />
+      <stop offset="60%" stop-color="#84cc16" />
+      <stop offset="100%" stop-color="#ecfccb" />
+    </linearGradient>
+  </defs>
+  <g id="vrilles-droite">
+    <path d="M 142 174 C 104 186, 90 224, 100 268 L 124 264 C 116 232, 128 206, 152 198 Z" fill="#365314" stroke="#090f03" stroke-width="2.5" />
+    <path d="M 102 266 C 80 290, 70 318, 92 336 C 106 346, 120 332, 108 322 C 98 314, 96 300, 112 282" fill="none" stroke="#090f03" stroke-width="8" stroke-linecap="round" />
+    <path d="M 102 266 C 80 290, 70 318, 92 336 C 106 346, 120 332, 108 322 C 98 314, 96 300, 112 282" fill="none" stroke="url(#ftendril-r)" stroke-width="5" stroke-linecap="round" />
+    <path d="M 116 270 C 118 300, 132 324, 150 330 C 162 334, 164 318, 152 316" fill="none" stroke="#090f03" stroke-width="7" stroke-linecap="round" />
+    <path d="M 116 270 C 118 300, 132 324, 150 330 C 162 334, 164 318, 152 316" fill="none" stroke="url(#ftendril-r)" stroke-width="4" stroke-linecap="round" />
+    <circle cx="94" cy="300" r="3" fill="#d9f99d" />
+    <circle cx="136" cy="318" r="2.6" fill="#d9f99d" />
+  </g>
+</svg>

@@ -15,6 +15,7 @@ import {
   isWalkableTile,
 } from './board';
 import { RULES } from './rules';
+import { getEnemyProfile, targetRangeAgainst } from './enemyProfile';
 import type {
   AllEnemyThreats,
   Direction,
@@ -224,8 +225,12 @@ export function getSalvagerMoveOptions(state: GameState, m: Salvager | null): Mo
     { type: 'BACK_R', x: m.x - fdx + rdx, y: m.y - fdy + rdy, cost: c.back },
   ];
   const budget = getSpendableAp(state, m);
+  const grappled = getGrapplingSpored(state, m) !== null;
   const options = candidates.filter(
-    (o) => budget >= o.cost && canStepTo(state, m.x, m.y, o.x, o.y),
+    (o) =>
+      budget >= o.cost &&
+      !(grappled && o.type.startsWith('BACK')) &&
+      canStepTo(state, m.x, m.y, o.x, o.y),
   );
   const ladder = getLadderPartner(state, m.x, m.y);
   if (
@@ -264,6 +269,24 @@ export function isDirectlyInFront(
   return getFrontTiles(state, x, y, dir).some((p) => p.x === tx && p.y === ty);
 }
 
+/**
+ * Unité à saisie (Vrilles Agrippantes) qui agrippe `m` : adjacente, tournée vers lui, sans sas
+ * fermé entre eux. Un Ferrailleur agrippé ne peut plus reculer.
+ */
+export function getGrapplingSpored(
+  state: Pick<GameState, 'spored' | 'ladders' | 'doors'>,
+  m: Pick<Salvager, 'x' | 'y' | 'alive'>,
+): Spored | null {
+  if (!m.alive) return null;
+  for (const st of state.spored) {
+    if (!st.alive || !getEnemyProfile(st).grapple) continue;
+    if (!isDirectlyInFront(state, st.x, st.y, st.dir, m.x, m.y)) continue;
+    if (isDoorClosedBetween(state, st.x, st.y, m.x, m.y)) continue;
+    return st;
+  }
+  return null;
+}
+
 export function getMeleeTargetForSalvager(state: GameState, m: Salvager | null): Spored | null {
   if (!m || !m.alive) return null;
   for (const f of getFrontTiles(state, m.x, m.y, m.dir)) {
@@ -277,7 +300,11 @@ export function getMeleeTargetForSalvager(state: GameState, m: Salvager | null):
 export function getVisibleSporedForSalvager(state: GameState, m: Salvager | null): Spored[] {
   if (!m || !m.alive) return [];
   return state.spored
-    .filter((s) => s.alive && hasLineOfSight(state, m.x, m.y, m.dir, s.x, s.y, weaponRange(getRangedWeapon(m))))
+    .filter(
+      (s) =>
+        s.alive &&
+        hasLineOfSight(state, m.x, m.y, m.dir, s.x, s.y, targetRangeAgainst(s, weaponRange(getRangedWeapon(m)))),
+    )
     .sort(
       (a, b) =>
         Math.abs(a.x - m.x) + Math.abs(a.y - m.y) - (Math.abs(b.x - m.x) + Math.abs(b.y - m.y)),
@@ -391,7 +418,7 @@ export function bfsPath(
 }
 
 /**
- * Calcule la portée d'action (6 PA) d'un Sporulé ou d'un Écho
+ * Calcule la portée d'action (PA du profil, 6 par défaut) d'un Sporulé ou d'un Écho
  * en tenant compte des sas fermés (+1 PA d'ouverture) et des Ferrailleurs à portée d'attaque.
  */
 export function computeEnemyReach(
@@ -460,7 +487,7 @@ export function computeAllEnemyThreats(state: GameState): AllEnemyThreats {
 
   for (const s of state.spored) {
     if (!s.alive) continue;
-    const res = computeEnemyReach(state, s.x, s.y, RULES.sporedAp, true);
+    const res = computeEnemyReach(state, s.x, s.y, getEnemyProfile(s).ap, true);
     res.reachableTiles.forEach((k) => sporedTiles.add(k));
     res.threatenedSalvagerIds.forEach((id) => threatenedSalvagerIds.add(id));
   }

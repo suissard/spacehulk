@@ -26,7 +26,7 @@ export type JamRule = 'OVERWATCH_DOUBLE' | 'OVERWATCH_TRIPLE' | 'ANY_DOUBLE';
  * - `PIERCE` : le projectile traverse et frappe le premier Sporulé derrière la cible ;
  * - `REPEL` : une cible qui survit est repoussée d'une case ;
  * - `BLAST` : explosion sur les 8 cases autour de la cible, alliés compris (`specialHit`+) ;
- * - `ANTI_ALPHA` : une seule touche suffit contre le Mycète-Mère.
+ * - `ANTI_ALPHA` : une seule touche suffit contre les hôtes coriaces (Mycète-Mère, Souche).
  */
 export type WeaponSpecial = 'CHAIN' | 'PIERCE' | 'REPEL' | 'BLAST' | 'ANTI_ALPHA';
 
@@ -351,10 +351,10 @@ export function weaponHasLimitedAmmo(weapon: RangedWeapon | undefined): boolean 
   return getWeaponDef(weapon)?.ammo != null;
 }
 
-/** Nombre de touches simultanées nécessaires pour abattre la cible. */
-export function hitsNeeded(weapon: RangedWeapon | undefined, myceliumMother: boolean): number {
-  if (!myceliumMother) return 1;
-  return getWeaponDef(weapon)?.special === 'ANTI_ALPHA' ? 1 : 2;
+/** Nombre de touches simultanées nécessaires pour abattre la cible (`hitsToKill` du profil ennemi). */
+export function hitsNeeded(weapon: RangedWeapon | undefined, hitsToKill: number): number {
+  if (hitsToKill <= 1) return 1;
+  return getWeaponDef(weapon)?.special === 'ANTI_ALPHA' ? 1 : hitsToKill;
 }
 
 /** Vrai si ce jet enraye (ou fait surchauffer) l'arme. */
@@ -405,13 +405,13 @@ export function mapExperimental<T>(fn: (id: ExperimentalWeaponId, def: RangedWea
 
 const SPECIAL_TEXT: Record<WeaponSpecial, (def: RangedWeaponDef) => string> = {
   CHAIN: (d) =>
-    `Arc en chaîne : si la cible meurt, l'arc saute sur un Sporulé adjacent (1D6, ${d.specialHit}+, sans effet sur le Mycète-Mère).`,
+    `Arc en chaîne : si la cible meurt, l'arc saute sur un Sporulé adjacent (1D6, ${d.specialHit}+, sans effet sur les hôtes à plusieurs touches).`,
   PIERCE: (d) =>
     `Perforant : le projectile traverse et frappe le premier Sporulé derrière la cible (1D6, ${d.hit}+).`,
   REPEL: () => `Onde de choc : une cible qui survit est repoussée d'une case (si la case est libre).`,
   BLAST: (d) =>
-    `Explosion : chaque unité sur les 8 cases autour de la cible est détruite sur ${d.specialHit}+ — Ferrailleurs compris (le Mycète-Mère résiste).`,
-  ANTI_ALPHA: () => `Singularité : une seule touche suffit à abattre le Mycète-Mère.`,
+    `Explosion : chaque unité sur les 8 cases autour de la cible est détruite sur ${d.specialHit}+ — Ferrailleurs compris (le Mycète-Mère, insensible aux éclats, résiste).`,
+  ANTI_ALPHA: () => `Singularité : une seule touche suffit à abattre un hôte coriace (Mycète-Mère, Souche).`,
 };
 
 const JAM_TEXT: Record<JamRule, string> = {

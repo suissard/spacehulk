@@ -4,6 +4,8 @@ import armorHeavySvg from '../../paint/units/armor-heavy.svg?raw';
 import armorSuperHeavySvg from '../../paint/units/armor-super-heavy.svg?raw';
 import enemySporedSvg from '../../paint/units/enemy-spored.svg?raw';
 import enemyMyceliumMotherSvg from '../../paint/units/enemy-mycelium-mother.svg?raw';
+import enemyCreeperSvg from '../../paint/units/enemy-creeper.svg?raw';
+import enemyBruteSvg from '../../paint/units/enemy-brute.svg?raw';
 import type { BodyDef } from './types';
 
 /**
@@ -279,6 +281,82 @@ export const BODY_CATALOG: Readonly<Record<string, BodyDef>> = {
       accentColor: '#84cc16',
       shape: 'fungal',
     },
+    labels: { definite: 'le Sporulé', indefinite: 'un Sporulé' },
+    description: 'Hôte contaminé ordinaire : 6 PA, 3D6 au corps-à-corps, abattu par une seule touche.',
+  },
+  spored_creeper: {
+    id: 'spored_creeper',
+    name: 'Rampant Filandreux',
+    shortName: 'Rampant',
+    faction: 'fungal',
+    playable: false,
+    scale: 0.86,
+    baseStats: {
+      ap: 8,
+      meleeDice: 2,
+      meleeBonus: 0,
+      wounds: 1,
+      backCost: 1,
+    },
+    allowedSlots: ['left', 'right', 'backpack'],
+    compatibilityTags: ['fungal', 'mycelium', 'spored', 'creeper'],
+    anchors: {
+      right: { x: 0.3, y: 0.7 },
+      left: { x: 0.7, y: 0.7 },
+      backpack: { x: 0.5, y: 0.36 },
+    },
+    contentBounds: {
+      viewBoxSize: 400,
+      minX: 70,
+      minY: 92,
+      maxX: 330,
+      maxY: 346,
+    },
+    svgAsset: enemyCreeperSvg,
+    fallbackVisual: {
+      primaryColor: '#4d7c0f',
+      accentColor: '#d9f99d',
+      shape: 'fungal',
+    },
+    labels: { definite: 'le Rampant', indefinite: 'un Rampant' },
+    description:
+      'Hôte décharné qui file au ras du sol : 8 PA, recul à 1 PA, mais seulement 2D6 au corps-à-corps.',
+  },
+  spored_brute: {
+    id: 'spored_brute',
+    name: 'Souche Noueuse',
+    shortName: 'Souche',
+    faction: 'fungal',
+    playable: false,
+    scale: 1.1,
+    baseStats: {
+      ap: 4,
+      meleeDice: 3,
+      meleeBonus: 0,
+      wounds: 2,
+    },
+    allowedSlots: ['left', 'right'],
+    compatibilityTags: ['fungal', 'mycelium', 'brute'],
+    anchors: {
+      right: { x: 0.24, y: 0.66 },
+      left: { x: 0.76, y: 0.66 },
+    },
+    contentBounds: {
+      viewBoxSize: 400,
+      minX: 58,
+      minY: 74,
+      maxX: 342,
+      maxY: 352,
+    },
+    svgAsset: enemyBruteSvg,
+    fallbackVisual: {
+      primaryColor: '#44403c',
+      accentColor: '#a3e635',
+      shape: 'mother',
+    },
+    labels: { definite: 'la Souche', indefinite: 'une Souche' },
+    description:
+      'Masse ligneuse lente : 4 PA seulement, mais il faut 2 touches dans le même tir pour l’abattre.',
   },
   mycelium_mother: {
     id: 'mycelium_mother',
@@ -290,8 +368,9 @@ export const BODY_CATALOG: Readonly<Record<string, BodyDef>> = {
     baseStats: {
       ap: 6,
       meleeDice: 3,
-      meleeBonus: 2,
+      meleeBonus: 0,
       wounds: 2,
+      immunities: ['FIRE', 'CEM', 'BLAST'],
     },
     allowedSlots: ['left', 'right'],
     compatibilityTags: ['fungal', 'mycelium', 'mother', 'heavy-fungal'],
@@ -312,6 +391,9 @@ export const BODY_CATALOG: Readonly<Record<string, BodyDef>> = {
       accentColor: '#bef264',
       shape: 'mother',
     },
+    labels: { definite: 'le Mycète-Mère', indefinite: 'le Mycète-Mère' },
+    description:
+      'Hôte massif : 2 touches dans le même tir pour l’abattre, insensible au feu, à la Décharge CEM et aux éclats.',
   },
 };
 

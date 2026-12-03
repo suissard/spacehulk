@@ -28,7 +28,8 @@ import {
   isOccupied,
   isWalkableTile,
 } from './board';
-import { getMeleeOdds, getRangedWeapon } from './combat';
+import { getMeleeOdds, getRangedWeapon, type EnemyMeleeProfile } from './combat';
+import { getDefaultEnemyProfile, type EnemyProfile } from './enemyProfile';
 import { getStepNeighbors, hasLineOfSight, isDirectlyInFront } from './pathfinding';
 import { RULES } from './rules';
 import type { Direction, GameState, Point, Salvager } from './types';
@@ -56,6 +57,10 @@ export const AI_WEIGHTS = {
   ambush: 20,
   /** Légère préférence pour conserver la destination choisie au pas précédent. */
   keepTarget: 3,
+  /** Unité à saisie : bonus à finir son pas tournée vers un Ferrailleur au contact (il ne recule plus). */
+  grapplePin: 25,
+  /** Facteur appliqué au risque des tirs d'Alerte pour une unité exigeant plusieurs touches. */
+  toughExposure: 0.35,
 } as const;
 
 type BoardState = Pick<
@@ -119,19 +124,24 @@ export function computeSalvagerDistanceField(state: BoardState): DistanceField {
   return { cols, rows, cost };
 }
 
-/** Ferrailleurs vivants ayant la case en ligne de vue (Alerte : portée 12, outil prêt). */
+/**
+ * Ferrailleurs vivants ayant la case en ligne de vue (Alerte : portée 12, outil prêt).
+ * `maxRange` borne la portée (voile de spores de l'unité évaluée).
+ */
 export function countWatchers(
   state: BoardState,
   x: number,
   y: number,
   overwatchOnly: boolean,
+  maxRange: number | null = null,
 ): number {
   let n = 0;
   for (const m of state.salvagers) {
     if (!m.alive) continue;
     if (overwatchOnly && (!m.overwatch || m.jammed)) continue;
     const weapon = getRangedWeapon(m);
-    const range = overwatchOnly ? weaponOverwatchRange(weapon) : weaponRange(weapon);
+    const base = overwatchOnly ? weaponOverwatchRange(weapon) : weaponRange(weapon);
+    const range = maxRange === null ? base : Math.min(base, maxRange);
     if (hasLineOfSight(state, m.x, m.y, m.dir, x, y, range)) n++;
   }
   return n;
@@ -168,20 +178,35 @@ export interface ReachNode {
   firstStep: AiStep | null;
 }
 
-/** Coût d'un pas de `(dx, dy)` pour une unité orientée `dir` : avant/côté 1 PA, arrière 2 PA. */
-export function sporedStepCost(dir: Direction, dx: number, dy: number): number {
+/**
+ * Coût d'un pas de `(dx, dy)` pour une unité orientée `dir` : avant/côté 1 PA, arrière
+ * `backCost` PA (2 par défaut, 1 pour un Rampant).
+ */
+export function sporedStepCost(
+  dir: Direction,
+  dx: number,
+  dy: number,
+  backCost: number = RULES.sporedCosts.back,
+): number {
   const dot = DIR_DX[dir] * dx + DIR_DY[dir] * dy;
-  return dot < 0 ? RULES.sporedCosts.back : RULES.sporedCosts.step;
+  return dot < 0 ? backCost : RULES.sporedCosts.step;
 }
 
-function exposureCounter(state: BoardState, enabled: boolean) {
+/** Paramètres de déplacement propres à l'unité (profil ennemi). */
+export interface ReachOptions {
+  backCost?: number;
+  /** Voile de spores : seuls les tireurs à cette portée ou moins comptent. */
+  veilRange?: number | null;
+}
+
+function exposureCounter(state: BoardState, enabled: boolean, veilRange: number | null = null) {
   const memo = new Map<number, number>();
   return (x: number, y: number): number => {
     if (!enabled) return 0;
     const idx = y * state.cols + x;
     let v = memo.get(idx);
     if (v === undefined) {
-      v = countWatchers(state, x, y, true);
+      v = countWatchers(state, x, y, true, veilRange);
       memo.set(idx, v);
     }
     return v;
@@ -197,9 +222,11 @@ export function computeSporedReach(
   start: Point & { dir: Direction },
   apBudget: number,
   trackExposure = true,
+  opts: ReachOptions = {},
 ): ReachNode[] {
   const { cols } = state;
-  const exposureAt = exposureCounter(state, trackExposure);
+  const exposureAt = exposureCounter(state, trackExposure, opts.veilRange ?? null);
+  const backCost = opts.backCost ?? RULES.sporedCosts.back;
   const best: Map<number, ReachNode>[] = Array.from({ length: apBudget + 1 }, () => new Map());
   const keyOf = (x: number, y: number, d: Direction) => (y * cols + x) * 4 + d;
   best[0].set(keyOf(start.x, start.y, start.dir), {
@@ -243,7 +270,7 @@ export function computeSporedReach(
         const dx = n.x - node.x;
         const dy = n.y - node.y;
         const ladder = Math.abs(dx) > 1 || Math.abs(dy) > 1;
-        let cost = ladder ? RULES.sporedCosts.step : sporedStepCost(node.dir, dx, dy);
+        let cost = ladder ? RULES.sporedCosts.step : sporedStepCost(node.dir, dx, dy, backCost);
         let exposure = node.exposure + exposureAt(n.x, n.y);
         const fireSteps = (node.fireSteps ?? 0) + (state.fireTiles[`${n.x},${n.y}`] ? 1 : 0);
         let first: AiStep | null = node.firstStep;
@@ -339,8 +366,8 @@ export interface PlanContext {
   previousTarget?: Point | null;
   /** Mode assaut : l'unité accepte de traverser les lignes de tir. */
   aggressive?: boolean;
-  /** L'unité est le Mycète-Mère. */
-  myceliumMother?: boolean;
+  /** Profil de l'unité planifiée (défaut : Sporulé ordinaire). */
+  enemy?: EnemyProfile;
 }
 
 /**
@@ -352,14 +379,14 @@ export function attackValue(
   from: Point & { dir: Direction },
   salvager: Salvager,
   attacks: number,
-  myceliumMother: boolean,
+  enemy?: EnemyMeleeProfile,
 ): number {
   const odds = getMeleeOdds({
     salvager,
     salvagerAttacks: false,
     salvagerFront: isDirectlyInFront(state, salvager.x, salvager.y, salvager.dir, from.x, from.y),
     sporedFront: true,
-    myceliumMother,
+    enemy,
   });
   const pKill = odds.lose / 100;
   const pDie = odds.win / 100;
@@ -372,6 +399,15 @@ export function attackValue(
     alive *= 1 - pKill - pDie;
   }
   return AI_WEIGHTS.kill * kill - AI_WEIGHTS.death * death;
+}
+
+/** Le nœud fait face à un Ferrailleur au contact, sans sas fermé (saisie des Vrilles). */
+function pinsSalvager(state: BoardState, node: ReachNode): boolean {
+  const tx = node.x + DIR_DX[node.dir];
+  const ty = node.y + DIR_DY[node.dir];
+  return state.salvagers.some(
+    (m) => m.alive && m.x === tx && m.y === ty && !isDoorClosedBetween(state, node.x, node.y, tx, ty),
+  );
 }
 
 /** Attaque possible depuis le nœud : Ferrailleur directement devant, coût (sas compris). */
@@ -406,11 +442,17 @@ export function planSpored(
   ap: number,
   ctx: PlanContext,
 ): SporedPlan {
+  const enemy = ctx.enemy ?? getDefaultEnemyProfile();
   const aggressive = Boolean(ctx.aggressive);
-  const expW = aggressive ? AI_WEIGHTS.exposureAggressive : AI_WEIGHTS.exposureCautious;
-  const endW = aggressive ? AI_WEIGHTS.endWatchedAggressive : AI_WEIGHTS.endWatchedCautious;
+  // Une unité qui exige plusieurs touches craint moins les tirs (Souche, Mycète-Mère).
+  const tough = enemy.hitsToKill > 1 ? AI_WEIGHTS.toughExposure : 1;
+  const expW = (aggressive ? AI_WEIGHTS.exposureAggressive : AI_WEIGHTS.exposureCautious) * tough;
+  const endW = (aggressive ? AI_WEIGHTS.endWatchedAggressive : AI_WEIGHTS.endWatchedCautious) * tough;
   const startDir = from.dir ?? facingTowardSalvagers(state, from, ctx.field) ?? 2;
-  const nodes = computeSporedReach(state, { x: from.x, y: from.y, dir: startDir }, ap);
+  const nodes = computeSporedReach(state, { x: from.x, y: from.y, dir: startDir }, ap, true, {
+    backCost: enemy.backCost,
+    veilRange: enemy.sporeVeilRange,
+  });
 
   let bestAttack: Extract<SporedPlan, { kind: 'ATTACK' }> | null = null;
   let bestMove: { node: ReachNode; score: number } | null = null;
@@ -420,7 +462,7 @@ export function planSpored(
     const idx = y * state.cols + x;
     let v = watchersMemo.get(idx);
     if (v === undefined) {
-      v = countWatchers(state, x, y, false);
+      v = countWatchers(state, x, y, false, enemy.sporeVeilRange);
       watchersMemo.set(idx, v);
     }
     return v;
@@ -429,7 +471,7 @@ export function planSpored(
   for (const node of nodes) {
     const remaining = ap - node.ap;
     const keep = prev && prev.x === node.x && prev.y === node.y ? AI_WEIGHTS.keepTarget : 0;
-    const fireSteps = ctx.myceliumMother ? 0 : (node.fireSteps ?? 0);
+    const fireSteps = enemy.immuneFire ? 0 : (node.fireSteps ?? 0);
     const fireSurvival = fireSteps > 0 ? (1 / 6) ** fireSteps : 1;
     const firePenalty = fireSteps > 0 ? AI_WEIGHTS.death * (1 - fireSurvival) : 0;
 
@@ -437,7 +479,7 @@ export function planSpored(
     if (atk && remaining >= atk.cost) {
       const attacks = 1 + Math.floor((remaining - atk.cost) / RULES.sporedCosts.attack);
       const score =
-        attackValue(state, node, atk.salvager, attacks, Boolean(ctx.myceliumMother)) * fireSurvival -
+        attackValue(state, node, atk.salvager, attacks, enemy) * fireSurvival -
         firePenalty -
         node.exposure * expW -
         node.ap * 0.5 +
@@ -450,13 +492,15 @@ export function planSpored(
     const dist = fieldAt(ctx.field, node.x, node.y);
     if (dist === UNREACHABLE) continue;
     const watchers = watchersAt(node.x, node.y);
-    const ambush = watchers === 0 && dist <= RULES.sporedAp + 1 ? AI_WEIGHTS.ambush : 0;
+    const ambush = watchers === 0 && dist <= enemy.ap + 1 ? AI_WEIGHTS.ambush : 0;
+    const pin = enemy.grapple && pinsSalvager(state, node) ? AI_WEIGHTS.grapplePin : 0;
     const score =
       -AI_WEIGHTS.distance * dist -
       firePenalty -
       node.exposure * expW -
       watchers * endW +
-      ambush -
+      ambush +
+      pin -
       node.ap * 0.1 +
       keep;
     if (!bestMove || score > bestMove.score) bestMove = { node, score };
