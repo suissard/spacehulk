@@ -8,7 +8,90 @@ Pages réservées aux administrateurs du jeu :
 | Éditeur d'épaves | `/admin/editeur` | Création et modification de cartes et de tronçons. |
 
 Les deux pages sont chargées à la demande (`React.lazy`) : leur code n'est pas dans le
-bundle téléchargé par les joueurs.
+bundle téléchargé par les joueurs. Accès : icônes 🧪 / 🧱 de la barre de navigation
+(desktop) ou section « Outils d'administration » des Paramètres.
+
+## Sas de 2 cases
+
+Un sas de 2 cases est une paire d'arêtes de porte jumelées (`Door.pair`) qui s'ouvrent, se
+ferment et se détruisent ensemble. Une carte les déclare dans `MissionDef.wideDoors` :
+chaque entrée est l'arête du premier battant (en haut / à gauche), le second est décalé d'une
+case le long de l'arête (`getWideDoorTwinEdge`). Toute écriture d'état de porte passe par
+`setDoorState` (`src/game/board.ts`). Tests : `src/game/__tests__/wideDoors.test.ts`.
+
+## Générateur de cartes par tronçons
+
+`generateSegmentMap({ seed, level?, winType?, cells?, wideChance?, roomChance?,
+customChance?, customSegments? })` (`src/game/generator/segments/`) : même graine et mêmes
+options ⇒ même carte. Le générateur de la campagne (`generateMission`) est inchangé ; les
+cartes à tronçons portent `generator: 'segments'` et ne donnent jamais de récompense.
+
+1. Grille de macro-cellules de 7 × 7 cases (3 × 2 à 4 × 3 selon le palier) ; baie de
+   déploiement à l'Ouest.
+2. Arbre couvrant aléatoire (Prim) puis boucles tactiques.
+3. Chaque raccord reçoit sa **prise** avant le creusement : 1 case (offset 3) ou 2 cases
+   (offsets 2-3 ou 3-4, probabilité `wideChance`). Les deux tronçons voisins s'alignent donc
+   par construction.
+4. Objectif (Baie des Réacteurs, Boîte Noire) au plus loin, brèches dans les impasses
+   éloignées, salles / couloirs / tronçons dessinés ailleurs.
+5. Sas aux raccords (sas de 2 cases sur les prises larges), découpe des lignes droites de
+   plus de 8 cases, Échos initiaux hors de vue, miroirs, validation
+   (`validateGeneratedMission`, bornes élargies) et nouvelles tentatives sur graine dérivée.
+
+### Format d'un tronçon (bibliothèque et éditeur)
+
+7 lignes de 7 caractères : `#` cloison, `.` coursive, `R` Baie des Réacteurs, `B` brèche,
+`X` coursive portant la Boîte Noire. Les prises sont déduites des bords : une ouverture
+centrée par côté, de 1 case (offset 3) ou 2 cases (offsets 2-3 ou 3-4). Le générateur essaie
+les 8 orientations d'un tronçon dessiné. Exemple (embranchement en T) :
+
+```
+#######
+#######
+#.....#
+.......
+#.....#
+###.###
+###.###
+```
+
+Bibliothèque intégrée : `SEGMENT_LIBRARY`, `ROOM_TEMPLATES`, `PURGE_ROOM_TEMPLATES`,
+`BLACK_BOX_ROOM_TEMPLATES` (`library.ts`) ; couloirs, alcôves de brèche et déploiement sont
+creusés à la volée (`carve.ts`).
+
+## IA des Ferrailleurs
+
+`src/game/salvagerAi.ts`, profils `prudent` et `offensif` : voir `docs/ai-strategies.md` §3.
+
+## Banc de simulation
+
+- `src/game/sim/runMatch.ts` : partie complète IA contre IA, pure et déterministe (carte,
+  escouade, profil, graine des dés) ; `createMatchStepper` pour le visionnage pas à pas.
+- Le moteur émet des **événements de jeu** structurés (`GameEvent` : tirs, tirs de zone,
+  mêlées, décharges CEM, pertes, explosions), transitoires comme `fx`, renvoyés par
+  `applyGameAction` / `applyAiStep` et jamais conservés dans l'état.
+- `src/game/sim/jobs.ts` : lots sérialisables (contrats classiques, campagne, tronçons, cartes
+  de l'éditeur) ; graines des parties dérivées de la graine de base (lot reproductible).
+- `src/game/sim/aggregate.ts` : victoires (intervalle de Wilson à 95 %) par origine, type de
+  contrat et carte ; durées ; pertes ; efficacité des armes (tirs, abattages par tir, Alerte,
+  enrayements, tirs fratricides) ; corps-à-corps ; survie par dotation ; causes de perte ;
+  export CSV.
+- Page : mode **rapide** sur un pool de Web Workers (`src/workers/simWorker.ts`, cœurs − 1,
+  8 au plus) et mode **visionnage** sur le rendu canvas du jeu. Les rapports s'enregistrent
+  dans `dev_sim_reports`.
+
+## Éditeur d'épaves
+
+- Logique pure dans `src/editor/mapEditor.ts` (outils, historique, conversion, validation).
+- Mode carte : tuiles, sas, sas de 2 cases (bleu), Ferrailleurs orientés (sur le
+  déploiement, 5 au plus), Échos initiaux, Boîte Noire ; validation en direct avec les
+  invariants du générateur ; base générée par graine ou contrat existant ; import / export
+  JSON ; enregistrement dans `dev_maps` ; visionnage et simulation de la carte.
+- Mode tronçon : grille 7 × 7, prises affichées, enregistrement dans `dev_segments`, aperçu
+  dans une carte générée. Les tronçons enregistrés sont proposés au générateur du banc de
+  simulation (« Tronçons de l'éditeur »).
+- Pas de partie jouable depuis l'éditeur : le lancement d'un contrat passe par l'économie
+  serveur, qui ne connaît pas ces cartes.
 
 ## Contrôle d'accès
 
@@ -61,7 +144,10 @@ PocketBase (`/_/`).
 ## Tests
 
 - Vitest : `src/router/__tests__/adminAccess.test.ts` (décision d'accès, garde de route,
-  masquage des liens et des métadonnées, contenu de la migration et des hooks).
+  masquage des liens et des métadonnées, contenu de la migration et des hooks),
+  `src/game/__tests__/wideDoors.test.ts`, `segmentGenerator.test.ts` (déterminisme,
+  invariants sur 150 graines, sas de 2 cases, non-régression de la campagne),
+  `salvagerAi.test.ts`, `simulation.test.ts`, `src/editor/__tests__/mapEditor.test.ts`.
 - Intégration serveur (PocketBase lancé) :
 
 ```bash

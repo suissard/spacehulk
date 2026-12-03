@@ -4,6 +4,8 @@ Adaptation tactique sur grille au tour par tour dans l'univers industriel de l'a
 
 Pour la référence complète d'univers, de classes, d'armes et de palette, voir [docs/terra-nullius.md](docs/terra-nullius.md).
 
+Outils d'équilibrage réservés aux administrateurs (banc de simulation IA contre IA, générateur de cartes par tronçons, éditeur d'épaves, rôle admin PocketBase) : voir [docs/outils-admin.md](docs/outils-admin.md).
+
 ## Démarrage rapide
 
 ```bash
