@@ -36,9 +36,41 @@ Politique gloutonne, pure et déterministe, utilisée pour la simulation IA cont
 
 - **API** : `chooseSalvagerAction(state, policy)` renvoie la prochaine action du tour de l'équipe (dont `SELECT_SALVAGER`, `SPEND_CP`, `REROLL_CP` et `END_SALVAGER_TURN`) ; `chooseReaction(state, policy)` répond aux fenêtres de la phase Sporulée (placement, PC, tireurs en Alerte) ; `playSalvagerTurn` et `playSporedPhase` enchaînent les actions via `applyGameAction` / `applyAiStep` avec garde-fou.
 - **Validation** : chaque action est vérifiée par `checkSalvagerAction` avant d'être émise — l'IA ne provoque aucun refus du moteur.
-- **Activation séquentielle** : le Ferrailleur actif continue tant qu'il a une action utile ; ensuite les attaques passent d'abord, puis les déplacements du plus proche de l'objectif au plus éloigné (le Chalumeau d'une purge ferme la marche), puis les postures.
+- **Activation séquentielle** : le Ferrailleur actif continue tant qu'il a une action utile ; ensuite les attaques passent d'abord, puis les déplacements du plus proche de l'objectif au plus éloigné (le Chalumeau d'une purge ferme la marche, le coureur de la Boîte Noire ouvre la marche), puis les postures.
 - **Déplacement** : Dijkstra sur (case, orientation) avec les vrais coûts en PA (pivots, reculs, sas), surcoût des cases couvertes par la Verdure et des cases occupées (on attend qu'un équipier libère la voie plutôt que de faire des allers-retours).
 - **Prudence** : un pas vers une case couverte (portée des Sporulés, des Échos + 1 case, des brèches avec renforts) n'est fait que s'il reste `stanceApReserve` PA pour l'Alerte, sauf victoire immédiate ou délai pressant. Sans objectif (contrat de survie), l'équipe tient sa position.
 - **Postures** : orientation vers l'arc qui couvre le plus de cases menacées, puis Alerte (ou Garde, ou fermeture du sas pour un Ferrailleur sans tir).
-- **PC** : relance du Chef si le tirage est faible, PC dépensés pour une victoire immédiate ou un tir sur une menace au contact (au-delà de `cpReserve`), et en réaction pour tirer sur le Sporulé qui vient d'agir.
+- **PC** : relance du Chef si le tirage est faible, PC dépensés pour une victoire immédiate ou un tir sur une menace au contact (au-delà de `cpReserve`), et en réaction pour tirer sur le Sporulé qui vient d'agir. Le coureur d'un contrat à déplacement dispose de tous les PC (voir ci-dessous).
 - **Profils** (`SALVAGER_AI_PROFILES`) : `prudent` et `offensif`, poids exposés (`kill`, `death`, `objective`, `danger`, `allyBlock`) et seuils (`minAttackScore`, `stanceApReserve`, `cpReserve`, `torchMinTargets`, `reactionRange`…).
+
+### Contrats à déplacement (Boîte Noire, Purge)
+
+**Diagnostic** (parties visionnées avec `createMatchStepper`) : presque toute la carte est « couverte » par la portée des Échos et des brèches. Chaque Ferrailleur fait donc 2 pas puis se met en Alerte : l'équipe avance d'environ 2 cases par tour. Un aller-retour vers la Boîte Noire (de 2 × 11 à 2 × 28 cases) demande ainsi 10 à 25 tours, alors que l'équipe ne tient qu'environ 8 à 10 tours face aux renforts continus (`maxActiveSpored` de 8 à 10). Les 68 parties Boîte Noire du lot se terminaient toutes par « équipe submergée », le plus souvent avant d'avoir atteint la boîte. En purge, le Chalumeau rampait derrière l'escorte ; il prenait parfois une route libre mais isolée pour éviter les cases occupées par ses équipiers, et il y mourait.
+
+Faire avancer toute l'équipe à pleine vitesse est pire : elle est submergée au corps-à-corps dès le tour 3 ou 4. Ce qui fonctionne :
+
+- **Coureur** (`getObjectiveRunnerId`) : le Ferrailleur qui va chercher ou porte la Boîte Noire (le plus proche de la boîte en pas, équipiers en travers ignorés), ou le Chalumeau d'une purge. Ses pas sont « décisifs » : il dispose de **tous les PC de l'équipe** pour avancer, et sa réserve d'Alerte se compte en PA + PC. L'escorte garde le comportement prudent. C'est le levier principal : sans les PC en zone couverte, le gain disparaît (Boîte 1 %, Purge 15 % sur le lot élargi).
+- **Relais de la Boîte Noire** (`GIVE_ITEM`, 1 PA) : le porteur passe la boîte à un équipier orthogonalement adjacent, plus proche de l'extraction (pivot compris, pas à travers un sas fermé). Un équipier pas encore activé repart aussitôt avec la boîte, ce qui fait gagner tout son trajet. Une passe vers un équipier déjà dans la zone d'extraction remporte le contrat. Sans relais, la Boîte tombe de 9 % à 4 % sur le lot élargi.
+- **Escorte du porteur** : une fois la boîte récupérée, l'escorte se poste juste devant le porteur (à `escortRadius` + 1 pas au plus, sur la route de l'extraction) au lieu de courir vers l'extraction. Elle couvre la progression du porteur et reçoit la boîte en relais. Le coureur, puis le porteur, s'active avant l'escorte.
+
+Pistes écartées après mesure : escorte qui reste au départ, escorte collée au coureur, un seul équipier qui l'accompagne, postes intermédiaires sur la route, Alerte payée en PC par le coureur, relais intégré au planificateur (coût résiduel par case de relais), postes de tir du Chalumeau (cases d'où la Baie est en vue), Chalumeau en tête de colonne. Aucune ne fait mieux, et certaines font nettement moins bien.
+
+**Mesure** : `runMatch` via `expandJob` / `runTask` (`src/game/sim/`), profil `prudent` sauf mention, réactions actives, graine de lot `baseSeed = 12345`, 4 parties par carte, limite de 40 tours. Le lot fixe compte 160 parties : campagne 1 à 12, `generateSegmentMap` graines 1 à 12, plus des cartes à tronçons à contrat imposé (Boîte Noire graines 101 à 108, Purge graines 201 à 208). Aucun refus du moteur et aucune fin de tour forcée, avant comme après.
+
+| Contrat (lot fixe, 160 parties) | Avant | Après |
+|---|---|---|
+| Boîte Noire | 0/68 (0 %) | **4/68 (6 %)** |
+| Purge de la Baie | 9/52 (17 %) | **18/52 (35 %)** |
+| Abattages | 15/16 (94 %) | 15/16 (94 %) |
+| Survie | 22/24 (92 %) | 22/24 (92 %) |
+| Total | 46/160 (29 %) | **59/160 (37 %)** |
+| Total, profil `offensif` | 44/160 (28 %) | **55/160 (34 %)** (Boîte 1 → 3, Purge 7 → 16, autres inchangés) |
+
+Lot élargi, pour réduire le bruit (Boîte Noire graines 101 à 172, Purge graines 201 à 272, plus les cartes du lot fixe de ces deux types) :
+
+| Contrat (lot élargi) | Avant | Après (IC de Wilson à 95 %) |
+|---|---|---|
+| Boîte Noire | 0/324 (0 %) | **29/324 (9 %, 6 à 13 %)** |
+| Purge de la Baie | 41/308 (13 %, 10 à 18 %) | **70/308 (23 %, 18 à 28 %)** |
+
+Les parties Boîte Noire restent difficiles : la boîte est ramassée dans environ un tiers des parties, puis le porteur est souvent rattrapé au retour, et toutes les défaites restent « équipe submergée ». En purge, la moitié des défaites vient encore de la perte du Chalumeau.

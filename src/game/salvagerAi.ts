@@ -9,7 +9,7 @@
  * Chaque action émise est validée au préalable par `checkSalvagerAction` (la même source que
  * le moteur) : l'IA ne propose que des actions que le moteur accepte.
  */
-import { checkSalvagerAction, getActionCost } from './actions';
+import { checkSalvagerAction, getActionCost, getFrontAlly } from './actions';
 import {
   DIR_DX,
   DIR_DY,
@@ -27,7 +27,6 @@ import {
 import { getMeleeOdds, getRangedHitChance, getTorchKillChance } from './combat';
 import { applyAiStep, applyGameAction } from './engine';
 import {
-  bfsPath,
   canPassBetween,
   computeAllEnemyThreats,
   computeEnemyReach,
@@ -146,6 +145,10 @@ interface Ctx {
   alive: Salvager[];
   /** Ferrailleur chargé de l'objectif (Chalumeau, coureur ou porteur de la Boîte Noire). */
   primaryId: string | null;
+  /** Boîte Noire : distances (en pas) depuis la zone d'extraction, null sinon. */
+  extDist: Map<string, number> | null;
+  /** Boîte Noire au sol : distances (en pas) depuis la boîte, null sinon. */
+  boxDist: Map<string, number> | null;
 }
 
 type Category = 'WIN' | 'ATTACK' | 'MOVE' | 'STANCE';
@@ -166,13 +169,67 @@ const key = (x: number, y: number) => `${x},${y}`;
 
 function buildCtx(state: GameState, policy: SalvagerAiPolicy): Ctx {
   const alive = state.salvagers.filter((m) => m.alive);
+  const box = state.mission.winType === 'BOX_RETRIEVAL';
+  const extDist = box ? distanceField(state, tilesOfType(state, EXTRACTION_TILE)) : null;
+  const boxDist = box && state.blackBoxPos ? distanceField(state, [state.blackBoxPos]) : null;
   return {
     state,
     policy,
     threats: computeThreats(state),
     alive,
-    primaryId: pickPrimary(state, alive),
+    primaryId: pickPrimary(state, alive, boxDist),
+    extDist,
+    boxDist,
   };
+}
+
+/**
+ * Distances en pas depuis `sources`, sas franchissables. Les unités sont ignorées : un équipier
+ * ou un Sporulé en travers ne rend pas l'objectif inaccessible, il se déplacera.
+ */
+function distanceField(state: GameState, sources: readonly Point[]): Map<string, number> {
+  const dist = new Map<string, number>();
+  const queue: Point[] = [];
+  for (const p of sources) {
+    const k = key(p.x, p.y);
+    if (dist.has(k)) continue;
+    dist.set(k, 0);
+    queue.push(p);
+  }
+  for (let h = 0; h < queue.length; h++) {
+    const cur = queue[h];
+    const d = dist.get(key(cur.x, cur.y))!;
+    for (const n of getStepNeighbors(state, cur.x, cur.y, true)) {
+      const k = key(n.x, n.y);
+      if (dist.has(k)) continue;
+      dist.set(k, d + 1);
+      queue.push({ x: n.x, y: n.y });
+    }
+  }
+  return dist;
+}
+
+function distAt(field: Map<string, number> | null, p: Point): number {
+  return field?.get(key(p.x, p.y)) ?? Infinity;
+}
+
+/** Cases à `r` pas au plus de `c` (sas franchissables, unités ignorées), `c` exclue. */
+function tilesWithinSteps(state: GameState, c: Point, r: number): Set<string> {
+  const dist = new Map<string, number>([[key(c.x, c.y), 0]]);
+  const queue: Point[] = [c];
+  for (let h = 0; h < queue.length; h++) {
+    const cur = queue[h];
+    const d = dist.get(key(cur.x, cur.y))!;
+    if (d >= r) continue;
+    for (const n of getStepNeighbors(state, cur.x, cur.y, true)) {
+      const k = key(n.x, n.y);
+      if (dist.has(k)) continue;
+      dist.set(k, d + 1);
+      queue.push({ x: n.x, y: n.y });
+    }
+  }
+  dist.delete(key(c.x, c.y));
+  return new Set(dist.keys());
 }
 
 /**
@@ -230,13 +287,11 @@ function tilesOfType(state: GameState, type: number): Point[] {
   return out;
 }
 
-/** Longueur du plus court chemin (sas franchissables), Infinity si inaccessible. */
-function pathLength(state: GameState, from: Point, to: Point): number {
-  const p = bfsPath(state, from.x, from.y, to.x, to.y, true);
-  return p ? p.length - 1 : Infinity;
-}
-
-function pickPrimary(state: GameState, alive: Salvager[]): string | null {
+function pickPrimary(
+  state: GameState,
+  alive: Salvager[],
+  boxDist: Map<string, number> | null,
+): string | null {
   const mission = state.mission;
   if (mission.winType === 'PURGE_ROOM') {
     const torch = alive.find((m) => m.isTorch && m.ammo > 0) ?? alive.find((m) => m.isTorch);
@@ -245,12 +300,11 @@ function pickPrimary(state: GameState, alive: Salvager[]): string | null {
   if (mission.winType === 'BOX_RETRIEVAL') {
     const carrier = alive.find((m) => m.hasBlackBox);
     if (carrier) return carrier.id;
-    const box = state.blackBoxPos;
-    if (!box) return null;
+    // Le coureur : le Ferrailleur le plus proche de la boîte, équipiers en travers compris.
     let best: Salvager | null = null;
     let bestLen = Infinity;
     for (const m of alive) {
-      const len = pathLength(state, m, box);
+      const len = distAt(boxDist, m);
       if (len < bestLen) {
         bestLen = len;
         best = m;
@@ -312,9 +366,15 @@ function goalFor(ctx: Ctx, m: Salvager): Goal | null {
         return { tiles: new Set([key(box.x, box.y)]), wins: false };
       const carrier = ctx.alive.find((u) => u.hasBlackBox);
       if (carrier) {
-        // Boîte récupérée : l'escorte ouvre la route de l'extraction devant le porteur.
-        const ext = tilesOfType(state, EXTRACTION_TILE);
-        return { tiles: new Set(ext.map((p) => key(p.x, p.y))), wins: false };
+        // Boîte récupérée : l'escorte se poste juste devant le porteur, sur la route de
+        // l'extraction (sans le distancer), pour couvrir sa progression et recevoir la boîte.
+        const dc = distAt(ctx.extDist, carrier);
+        const tiles = new Set<string>();
+        for (const k of tilesWithinSteps(state, carrier, policy.escortRadius + 1)) {
+          if ((ctx.extDist?.get(k) ?? Infinity) < dc) tiles.add(k);
+        }
+        if (!tiles.size || tiles.has(key(m.x, m.y))) return null;
+        return { tiles, wins: false };
       }
       if (!box) return null;
       if (chebyshev(m.x, m.y, box.x, box.y) <= policy.escortRadius) return null;
@@ -958,7 +1018,13 @@ function bestCandidate(ctx: Ctx, m: Salvager, budget: number): Candidate | null 
     });
   }
 
-  // 7. Déplacement vers l'objectif
+  // 7. Relais de la Boîte Noire : la passer à l'équipier adjacent plus proche de l'extraction.
+  if (m.hasBlackBox && state.mission.winType === 'BOX_RETRIEVAL') {
+    const relay = relayCandidate(ctx, m, budget);
+    if (relay) cands.push(relay);
+  }
+
+  // 8. Déplacement vers l'objectif
   const goal = goalFor(ctx, m);
   if (goal) {
     const plan = planPath(ctx, m, goal.tiles);
@@ -970,6 +1036,8 @@ function bestCandidate(ctx: Ctx, m: Salvager, budget: number): Candidate | null 
         const winsNow = goal.wins && plan.cost <= budget + 1e-9;
         // La réserve s'apprécie sur le premier vrai pas (pivots préalables compris).
         const lead = plan.lead ?? { x: m.x, y: m.y, ap: first.cost };
+        // Le coureur (porteur, Chalumeau) avance aussi avec les PC : ses pas sont « décisifs ».
+        const sprint = isSprinter(ctx, m);
         const destCovered = isCovered(ctx, lead.x, lead.y);
         const turnsLeft = state.mission.maxTurns
           ? Math.max(1, state.mission.maxTurns - state.turn + 1)
@@ -986,7 +1054,7 @@ function bestCandidate(ctx: Ctx, m: Salvager, budget: number): Candidate | null 
             : pressure > 1.25
               ? 0
               : policy.stanceApReserve;
-        const reserveOk = !destCovered || m.ap - lead.ap >= reserve;
+        const reserveOk = !destCovered || (sprint ? budget : m.ap) - lead.ap >= reserve;
         if (winsNow || reserveOk) {
           cands.push({
             action: planFirstToAction(first),
@@ -994,7 +1062,7 @@ function bestCandidate(ctx: Ctx, m: Salvager, budget: number): Candidate | null 
             score: winsNow ? WIN_SCORE : policy.weights.objective * pressure,
             category: winsNow ? 'WIN' : 'MOVE',
             goalCost: plan.cost,
-            decisive: winsNow,
+            decisive: winsNow || sprint,
           });
         }
       }
@@ -1016,7 +1084,7 @@ function bestCandidate(ctx: Ctx, m: Salvager, budget: number): Candidate | null 
   const main = pick(cands);
   if (main) return main;
 
-  // 8. Posture défensive (seulement s'il n'y a rien de mieux) : face à la menace, Alerte ou Garde.
+  // 9. Posture défensive (seulement s'il n'y a rien de mieux) : face à la menace, Alerte ou Garde.
   const stance: Candidate[] = cands.filter((c) => c.category === 'STANCE');
   const aim = bestWatchDirection(ctx, m);
   if (aim !== null && aim !== m.dir && ok(state, m, 'TURN', budget)) {
@@ -1072,10 +1140,88 @@ function bestCandidate(ctx: Ctx, m: Salvager, budget: number): Candidate | null 
   return pick(stance);
 }
 
-/** PC mobilisables pour une action décisive (au-delà de la réserve pour les autres). */
-function cpFor(ctx: Ctx, decisiveWin: boolean): number {
+/**
+ * Coureur d'un contrat à déplacement : le Ferrailleur qui va chercher ou porte la Boîte Noire,
+ * ou le Chalumeau d'une purge. À 4 PA, une équipe qui avance couverte (2 pas puis l'Alerte) ne
+ * fait que 2 cases par tour et se fait user avant d'arriver : le coureur dépense donc tous les PC
+ * de l'équipe pour avancer, pendant que l'escorte progresse prudemment.
+ */
+function isSprinter(ctx: Ctx, m: Salvager): boolean {
+  const winType = ctx.state.mission.winType;
+  return m.id === ctx.primaryId && (winType === 'BOX_RETRIEVAL' || winType === 'PURGE_ROOM');
+}
+
+/**
+ * Coureur du contrat en cours (Ferrailleur qui va chercher ou porte la Boîte Noire, Chalumeau
+ * d'une purge), ou null pour les autres contrats. Il peut dépenser tous les PC pour avancer.
+ */
+export function getObjectiveRunnerId(state: GameState): string | null {
+  const winType = state.mission.winType;
+  if (winType !== 'BOX_RETRIEVAL' && winType !== 'PURGE_ROOM') return null;
+  const alive = state.salvagers.filter((m) => m.alive);
+  const boxDist =
+    winType === 'BOX_RETRIEVAL' && state.blackBoxPos
+      ? distanceField(state, [state.blackBoxPos])
+      : null;
+  return pickPrimary(state, alive, boxDist);
+}
+
+/**
+ * Passe de la Boîte Noire à un équipier orthogonalement adjacent plus proche de l'extraction
+ * (pivot préalable compris). Un équipier pas encore activé repart aussitôt avec la boîte : la
+ * passe fait alors gagner tout son trajet. Gagne immédiatement si l'équipier se tient déjà dans
+ * la zone d'extraction (le moteur évalue la victoire après la passe).
+ */
+function relayCandidate(ctx: Ctx, m: Salvager, budget: number): Candidate | null {
+  const { state, policy } = ctx;
+  const dm = distAt(ctx.extDist, m);
+  let best: { ally: Salvager; dir: Direction; gain: number } | null = null;
+  for (const dir of [0, 1, 2, 3] as Direction[]) {
+    const ax = m.x + DIR_DX[dir];
+    const ay = m.y + DIR_DY[dir];
+    const ally = ctx.alive.find((u) => u.id !== m.id && u.x === ax && u.y === ay);
+    if (!ally || isDoorClosedBetween(state, m.x, m.y, ax, ay)) continue;
+    const da = distAt(ctx.extDist, ally);
+    if (!(da < dm)) continue;
+    const fresh = ally.activation !== 'ACTIVE' && ally.activation !== 'DONE';
+    const gain = dm - da + (fresh ? RULES.salvagerAp : 0) - (dir === m.dir ? 0 : 1);
+    if (!best || gain > best.gain) best = { ally, dir, gain };
+  }
+  if (!best) return null;
+  const wins = state.grid[best.ally.y][best.ally.x] === EXTRACTION_TILE;
+  const score = wins ? WIN_SCORE : policy.weights.objective * 1.5 + best.gain;
+  if (best.dir !== m.dir) {
+    const turns = (best.dir - m.dir + 4) % 4 === 2 ? 2 : 1;
+    if (budget < turns * getActionCost('TURN') + getActionCost('GIVE')) return null;
+    if (!ok(state, m, 'TURN', budget)) return null;
+    return {
+      action: { type: 'TURN_SALVAGER', deltaDir: turnDelta(m.dir, best.dir) },
+      cost: getActionCost('TURN'),
+      score: wins ? score - turns : score,
+      category: wins ? 'WIN' : 'MOVE',
+      goalCost: 0,
+      decisive: wins,
+    };
+  }
+  if (!getFrontAlly(state, m) || !ok(state, m, 'GIVE', budget)) return null;
+  return {
+    action: { type: 'GIVE_ITEM' },
+    cost: getActionCost('GIVE'),
+    score,
+    category: wins ? 'WIN' : 'MOVE',
+    goalCost: 0,
+    decisive: wins,
+  };
+}
+
+/**
+ * PC mobilisables pour une action décisive (au-delà de la réserve pour les autres). Le coureur
+ * d'un contrat à déplacement dispose de tous les PC.
+ */
+function cpFor(ctx: Ctx, decisiveWin: boolean, m?: Salvager): number {
   const cp = ctx.state.cp;
-  return decisiveWin ? cp : Math.max(0, cp - ctx.policy.cpReserve);
+  if (decisiveWin || (m && isSprinter(ctx, m))) return cp;
+  return Math.max(0, cp - ctx.policy.cpReserve);
 }
 
 function withSelection(state: GameState, m: Salvager, action: GameAction): GameAction {
@@ -1133,14 +1279,14 @@ export function chooseSalvagerAction(
   // 2. Le Ferrailleur en cours d'activation continue tant qu'il a quelque chose d'utile.
   const active = ctx.alive.find((m) => m.activation === 'ACTIVE');
   if (active) {
-    const c = bestCandidate(ctx, active, active.ap + spareCp);
+    const c = bestCandidate(ctx, active, active.ap + cpFor(ctx, false, active));
     if (c) return emit(state, active, c);
   }
 
   // 3. Prochain Ferrailleur à activer : attaques d'abord, puis le plus proche de l'objectif.
   const fresh = ctx.alive
     .filter((m) => m.activation !== 'ACTIVE' && m.activation !== 'DONE')
-    .map((m) => ({ m, c: bestCandidate(ctx, m, m.ap + spareCp) }))
+    .map((m) => ({ m, c: bestCandidate(ctx, m, m.ap + cpFor(ctx, false, m)) }))
     .filter((e): e is { m: Salvager; c: Candidate } => e.c !== null);
   if (fresh.length) {
     const tier = (c: Candidate) =>
@@ -1149,10 +1295,15 @@ export function chooseSalvagerAction(
       const t = tier(b.c) - tier(a.c);
       if (t !== 0) return t;
       if (a.c.category === 'MOVE' && b.c.category === 'MOVE') {
-        // Le Ferrailleur principal passe derrière les éclaireurs sur un même trajet.
-        const purge = state.mission.winType === 'PURGE_ROOM';
-        const pa = purge && a.m.id === ctx.primaryId ? 100 : 0;
-        const pb = purge && b.m.id === ctx.primaryId ? 100 : 0;
+        // Purge : le Chalumeau passe derrière les éclaireurs sur un même trajet.
+        // Boîte Noire : le coureur (puis le porteur) agit d'abord, l'escorte suit.
+        const order = (u: Salvager) => {
+          if (u.id !== ctx.primaryId) return 0;
+          if (state.mission.winType === 'PURGE_ROOM') return 100;
+          return state.mission.winType === 'BOX_RETRIEVAL' ? -100 : 0;
+        };
+        const pa = order(a.m);
+        const pb = order(b.m);
         return (a.c.goalCost ?? 0) + pa - ((b.c.goalCost ?? 0) + pb);
       }
       return b.c.score - a.c.score;

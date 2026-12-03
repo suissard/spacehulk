@@ -9,6 +9,7 @@ import {
   SALVAGER_AI_PROFILES,
   chooseReaction,
   chooseSalvagerAction,
+  getObjectiveRunnerId,
   playSalvagerTurn,
   playSporedPhase,
   type SalvagerAiPolicy,
@@ -143,6 +144,7 @@ describe('IA des Ferrailleurs — prudence', () => {
 
   it('ne termine pas dans une case couverte sans garder de quoi se mettre en Alerte', () => {
     // Contrats sans limite de tours : aucune pression de délai ne justifie la prise de risque.
+    // Le coureur d'un contrat à déplacement compte les PC de l'équipe dans sa réserve.
     let checked = 0;
     for (const mission of CLASSIC_MISSIONS.slice(0, 3)) {
       let state = start(mission, 3);
@@ -157,7 +159,10 @@ describe('IA des Ferrailleurs — prudence', () => {
           const mover = state.salvagers.find((u) => u.id === before.selectedSalvagerId)!;
           if (mover.alive && covered.has(`${mover.x},${mover.y}`)) {
             checked++;
-            expect(mover.ap).toBeGreaterThanOrEqual(prudent.stanceApReserve);
+            const runner = getObjectiveRunnerId(before) === mover.id;
+            expect(mover.ap + (runner ? state.cp : 0)).toBeGreaterThanOrEqual(
+              prudent.stanceApReserve,
+            );
           }
         }
         if (state.phase === 'SPORED') state = runVerdure(state);
@@ -165,6 +170,86 @@ describe('IA des Ferrailleurs — prudence', () => {
     }
     expect(checked).toBeGreaterThan(0);
   }, 30_000);
+});
+
+describe('IA des Ferrailleurs — contrats à déplacement', () => {
+  /** Contrat III (Boîte Noire) sans ennemi, Chef Lask seul en (5,6) tourné vers l'est. */
+  function boxRun(extra: Partial<GameState> = {}): GameState {
+    const base = start(CLASSIC_MISSIONS[2], 11);
+    return {
+      ...base,
+      cpRerollAvailable: false,
+      blips: [],
+      blipReserve: [],
+      spored: [],
+      salvagers: base.salvagers.map((m) =>
+        m.code === 'L' ? { ...m, x: 5, y: 6, dir: 1 as const } : { ...m, alive: false },
+      ),
+      ...extra,
+    };
+  }
+
+  it('le coureur dépense les PC de l’équipe pour avancer vers la Boîte Noire', () => {
+    const state = boxRun({ cp: 3 });
+    const lask = state.salvagers.find((m) => m.code === 'L')!;
+    expect(getObjectiveRunnerId(state)).toBe(lask.id);
+    const t = playSalvagerTurn(state, prudent);
+    expect(t.refusals).toEqual([]);
+    expect(t.actions.filter((a) => a.type === 'SPEND_CP')).toHaveLength(3);
+    const after = t.state.salvagers.find((m) => m.id === lask.id)!;
+    // 4 PA + 3 PC : un sas ouvert et six pas dans la coursive.
+    expect(after.x).toBeGreaterThanOrEqual(10);
+  });
+
+  it('passe la Boîte Noire à l’équipier posté devant, plus près de l’extraction', () => {
+    const base = boxRun({ cp: 0, blackBoxPos: null });
+    const lask = base.salvagers.find((m) => m.code === 'L')!;
+    const zora = base.salvagers.find((m) => m.code === 'Z')!;
+    let state: GameState = {
+      ...base,
+      selectedSalvagerId: lask.id,
+      salvagers: base.salvagers.map((m) =>
+        m.id === lask.id
+          ? { ...m, dir: 3 as const, hasBlackBox: true }
+          : m.id === zora.id
+            ? { ...m, alive: true, x: 4, y: 6, dir: 3 as const }
+            : m,
+      ),
+    };
+    expect(chooseSalvagerAction(state, prudent)).toEqual({ type: 'GIVE_ITEM' });
+    state = applyGameAction(state, { type: 'GIVE_ITEM' }).state;
+    expect(state.salvagers.find((m) => m.id === zora.id)!.hasBlackBox).toBe(true);
+    // Le nouveau porteur, pas encore activé, repart aussitôt vers l'extraction.
+    const t = playSalvagerTurn(state, prudent);
+    expect(t.refusals).toEqual([]);
+    expect(t.state.gameOver?.victory).toBe(true);
+  });
+
+  it('remporte le contrat en passant la boîte à un équipier déjà dans l’extraction', () => {
+    const base = boxRun({ cp: 0, blackBoxPos: null });
+    const lask = base.salvagers.find((m) => m.code === 'L')!;
+    const zora = base.salvagers.find((m) => m.code === 'Z')!;
+    const door = getEdgeKey(2, 6, 3, 6);
+    const state: GameState = {
+      ...base,
+      doors: { ...base.doors, [door]: { ...base.doors[door], open: true } },
+      selectedSalvagerId: lask.id,
+      // Lask (1 PA) fait face à Zora ; les deux cases d'extraction en diagonale sont occupées.
+      salvagers: base.salvagers.map((m) => {
+        const done = { alive: true, activation: 'DONE' as const, ap: 0 };
+        if (m.id === lask.id)
+          return { ...m, x: 3, y: 6, dir: 3 as const, hasBlackBox: true, ap: 1 };
+        if (m.id === zora.id) return { ...m, ...done, x: 2, y: 6 };
+        if (m.code === 'G') return { ...m, ...done, x: 2, y: 5 };
+        if (m.code === 'D') return { ...m, ...done, x: 2, y: 7 };
+        return m;
+      }),
+    };
+    const t = playSalvagerTurn(state, prudent);
+    expect(t.refusals).toEqual([]);
+    expect(t.actions).toContainEqual({ type: 'GIVE_ITEM' });
+    expect(t.state.gameOver?.victory).toBe(true);
+  });
 });
 
 describe('IA des Ferrailleurs — décisions ponctuelles', () => {
