@@ -30,6 +30,7 @@ import { evaluateEndConditions } from './victory';
 import type {
   Direction,
   EngineDeps,
+  GameEvent,
   GameState,
   LogTone,
   Point,
@@ -385,6 +386,11 @@ export function withShake(state: GameState, intensity = 4, durationMs = 220): Ga
   };
 }
 
+/** Ajoute un événement de jeu structuré (statistiques), sans effet sur les règles. */
+export function appendEvent(state: GameState, event: GameEvent): GameState {
+  return { ...state, events: [...(state.events ?? []), event] };
+}
+
 /** Conservé ici pour compatibilité : la fin de partie vit dans `victory/`. */
 export { triggerGameOver } from './victory';
 
@@ -409,6 +415,7 @@ export function killSalvager(
   };
 
   next = appendLog(next, `☠️ ${salvager.name} est ${reason}`, 'death');
+  next = appendEvent(next, { kind: 'SALVAGER_DOWN', salvagerId, reason });
   next = appendFloatingText(next, salvager.x, salvager.y, '☠️ HORS COMBAT', '#ef4444');
 
   if (droppedBox) {
@@ -884,6 +891,16 @@ export function fireRiveterAt(
   const special = resolveWeaponSpecial(next, salvager, target, killed, profile, rng);
   next = special.state;
   sounds.push(...special.sounds);
+  next = appendEvent(next, {
+    kind: 'SHOT',
+    salvagerId,
+    weapon: def.id,
+    overwatch: isOverwatch,
+    sustained,
+    hits,
+    kills: (killed ? 1 : 0) + special.kills,
+    jammed,
+  });
 
   if (jammed) {
     const overheat = def.jam === 'ANY_DOUBLE';
@@ -917,7 +934,7 @@ export function explodeAutocannon(
   const salvager = state.salvagers.find((u) => u.id === salvagerId && u.alive);
   if (!salvager) return { state, sounds: [] };
   const sounds: SoundId[] = ['EXPLOSION'];
-  let next = withShake(state, 9, 420);
+  let next = appendEvent(withShake(state, 9, 420), { kind: 'EXPLOSION', salvagerId });
   next = appendEffect(next, { type: 'TORCH_BURST', x1: salvager.x, y1: salvager.y, x2: salvager.x, y2: salvager.y }, 520);
   const inSection = (x: number, y: number) => sameSection(next, salvager.x, salvager.y, x, y);
   const threshold = RULES.dice.cannonExplosion;
@@ -1032,6 +1049,10 @@ export function fireTorchAt(
     }
   }
 
+  const friendlyKills = state.salvagers.filter(
+    (u) => u.alive && !next.salvagers.find((n) => n.id === u.id)?.alive,
+  ).length;
+  next = appendEvent(next, { kind: 'AREA_SHOT', salvagerId, weapon: def.id, kills: burned, friendlyKills });
   next = withShake(next, 7, 360);
   const flameFx = resolveShotFx(salvager);
   next = appendEffect(
@@ -1133,6 +1154,14 @@ export function resolveCloseAssault(
   }`;
   const foe = spored.myceliumMother ? 'le Mycète-Mère' : 'le Sporulé';
 
+  next = appendEvent(next, {
+    kind: 'MELEE',
+    salvagerId: salvager.id,
+    melee: salvager.melee ?? null,
+    salvagerAttacked,
+    result: res.result,
+    mother: Boolean(spored.myceliumMother),
+  });
   switch (res.result) {
     case 'SALVAGER_WINS':
       sounds.push('SCREECH');
@@ -1256,6 +1285,7 @@ export function resolveCemSurge(
     }`,
     'tactic',
   );
+  next = appendEvent(next, { kind: 'CEM_SURGE', salvagerId: salvager.id, kills: destroyed });
   if (destroyed > 0) next = evaluateEndConditions(next, { type: 'KILL' });
   return { state: next, sounds: destroyed > 0 ? ['CEM', 'SCREECH'] : ['CEM'] };
 }

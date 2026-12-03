@@ -9,6 +9,8 @@ export interface RootNavItem {
   badgeCount?: number;
   end?: boolean;
   mobileNav?: boolean;
+  /** Desktop : icône seule (libellé en infobulle et pour les lecteurs d'écran). */
+  iconOnly?: boolean;
 }
 
 export interface RootLayoutProps {
@@ -48,10 +50,7 @@ export function RootLayout({
       {/* En-tête sticky mobile-first */}
       <header className="shrink-0 z-20 bg-slate-950/85 backdrop-blur-md border-b border-[var(--border-default)] safe-top safe-x">
         <div className="mx-auto w-full max-w-5xl px-3 sm:px-5 min-h-[56px] py-1.5 flex items-center justify-between gap-2">
-          <Link
-            to={brandTo}
-            className="flex items-center gap-2.5 min-w-0 rounded-lg group"
-          >
+          <Link to={brandTo} className="flex items-center gap-2.5 min-w-0 rounded-lg group">
             <span
               aria-hidden="true"
               className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-700 to-stone-950 border border-amber-400/70 flex items-center justify-center font-orbitron text-sm font-black text-amber-200 shadow-lg shrink-0 transition-transform group-hover:scale-105"
@@ -80,6 +79,7 @@ export function RootLayout({
                 key={item.to}
                 to={item.to}
                 end={item.end}
+                title={item.iconOnly ? item.label : undefined}
                 className={({ isActive }) =>
                   `sh-nav-link min-h-[44px] px-2.5 py-1.5 rounded-lg border text-xs font-orbitron font-bold inline-flex items-center gap-1.5 whitespace-nowrap ${
                     isActive
@@ -89,7 +89,9 @@ export function RootLayout({
                 }
               >
                 <span aria-hidden="true">{item.icon}</span>
-                <span>{item.shortLabel ?? item.label}</span>
+                <span className={item.iconOnly ? 'sr-only' : undefined}>
+                  {item.shortLabel ?? item.label}
+                </span>
                 {typeof item.badgeCount === 'number' && item.badgeCount > 0 && (
                   <span className="px-1.5 py-0.5 rounded-full bg-emerald-900 border border-emerald-400 text-[10px] font-bold text-emerald-100 sh-tabular">
                     {item.badgeCount}
@@ -122,7 +124,9 @@ export function RootLayout({
       >
         <div
           className="grid gap-1 px-1.5 py-1"
-          style={{ gridTemplateColumns: `repeat(${Math.max(1, mobileNavItems.length)}, minmax(0, 1fr))` }}
+          style={{
+            gridTemplateColumns: `repeat(${Math.max(1, mobileNavItems.length)}, minmax(0, 1fr))`,
+          }}
         >
           {mobileNavItems.map((item) => (
             <NavLink

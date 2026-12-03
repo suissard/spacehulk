@@ -53,7 +53,7 @@ export function AppRootLayout() {
           { to: ROUTES.codex, label: 'Manuel', icon: '📖', mobileNav: false },
         ],
         isAdmin,
-        (item) => ({ ...item, mobileNav: false }),
+        (item) => ({ ...item, mobileNav: false, iconOnly: true }),
       ),
     [buyableCount, isAdmin],
   );

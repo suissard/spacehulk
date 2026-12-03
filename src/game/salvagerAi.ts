@@ -43,6 +43,7 @@ import type {
   AllEnemyThreats,
   Direction,
   GameAction,
+  GameEvent,
   GameState,
   MoveType,
   Point,
@@ -1277,6 +1278,8 @@ export interface SalvagerTurnResult {
   refusals: string[];
   /** Le garde-fou a dû forcer la fin du tour. */
   forcedEnd: boolean;
+  /** Événements de jeu émis pendant le tour (tirs, mêlées, pertes). */
+  events: GameEvent[];
 }
 
 /** Une action refusée par le moteur : état inchangé et message d'erreur. */
@@ -1296,11 +1299,13 @@ export function playSalvagerTurn(
   let current = state;
   const actions: GameAction[] = [];
   const refusals: string[] = [];
+  const events: GameEvent[] = [];
   let idle = 0;
   while (current.phase === 'SALVAGERS' && actions.length < maxActions) {
     const action = chooseSalvagerAction(current, policy);
     if (!action) break;
     const res = applyGameAction(current, action);
+    events.push(...res.events);
     actions.push(action);
     if (isRefusal(current, res)) refusals.push(res.toast!);
     idle = res.state === current ? idle + 1 : 0;
@@ -1313,10 +1318,11 @@ export function playSalvagerTurn(
     if (current.placement) current = applyGameAction(current, { type: 'AUTO_PLACE_SPORED' }).state;
     if (current.targetMode) current = { ...current, targetMode: null };
     const res = applyGameAction(current, { type: 'END_SALVAGER_TURN' });
+    events.push(...res.events);
     actions.push({ type: 'END_SALVAGER_TURN' });
     current = res.state;
   }
-  return { state: current, actions, refusals, forcedEnd };
+  return { state: current, actions, refusals, forcedEnd, events };
 }
 
 /**
@@ -1327,15 +1333,17 @@ export function playSporedPhase(
   state: GameState,
   policy: SalvagerAiPolicy = DEFAULT_POLICY,
   maxSteps = 1500,
-): { state: GameState; refusals: string[]; steps: number } {
+): { state: GameState; refusals: string[]; steps: number; events: GameEvent[] } {
   let current = state;
   const refusals: string[] = [];
+  const events: GameEvent[] = [];
   let steps = 0;
   while (current.phase === 'SPORED' && steps < maxSteps) {
     steps++;
     if (current.placement || current.reaction) {
       const action = chooseReaction(current, policy) ?? { type: 'REACTION_PASS' };
       const res = applyGameAction(current, action);
+      events.push(...res.events);
       if (isRefusal(current, res)) refusals.push(res.toast!);
       // Sécurité : une réaction sans effet est passée pour ne jamais bloquer la phase.
       current =
@@ -1344,7 +1352,9 @@ export function playSporedPhase(
           : res.state;
       continue;
     }
-    current = applyAiStep(current).state;
+    const step = applyAiStep(current);
+    events.push(...step.events);
+    current = step.state;
   }
-  return { state: current, refusals, steps };
+  return { state: current, refusals, steps, events };
 }

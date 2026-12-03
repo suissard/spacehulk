@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AccountSection } from '../components/AccountSection';
+import { AdminToolsLinks } from '../components/AdminToolsLinks';
 import { ActionButton } from '../components/ActionButton';
 import { useGame } from '../hooks/useGame';
 import {
@@ -91,6 +92,7 @@ export function SettingsPage({ inModal = false }: SettingsPageProps) {
       }
     >
       <AccountSection />
+      <AdminToolsLinks />
 
       <section aria-labelledby="settings-display-heading" className="space-y-2.5">
         <h3

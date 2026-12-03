@@ -333,6 +333,35 @@ export type FxEvent =
   | { kind: 'EFFECT'; effect: VisualEffectSpec; durationMs: number }
   | { kind: 'SHAKE'; intensity: number; durationMs: number };
 
+/**
+ * Événement de jeu structuré (statistiques, simulation). Comme `fx`, il transite par
+ * `GameState.events` le temps d'une action et est retiré de l'état par `applyGameAction` /
+ * `applyAiStep`. Sans effet sur les règles.
+ */
+export type GameEvent =
+  | {
+      kind: 'SHOT';
+      salvagerId: string;
+      weapon: RangedWeaponId;
+      overwatch: boolean;
+      sustained: boolean;
+      hits: number;
+      kills: number;
+      jammed: boolean;
+    }
+  | { kind: 'AREA_SHOT'; salvagerId: string; weapon: RangedWeaponId; kills: number; friendlyKills: number }
+  | {
+      kind: 'MELEE';
+      salvagerId: string;
+      melee: MeleeWeapon | null;
+      salvagerAttacked: boolean;
+      result: 'SALVAGER_WINS' | 'SPORED_WINS' | 'DRAW' | 'DEFENDER_TURNS';
+      mother: boolean;
+    }
+  | { kind: 'CEM_SURGE'; salvagerId: string; kills: number }
+  | { kind: 'SALVAGER_DOWN'; salvagerId: string; reason: string }
+  | { kind: 'EXPLOSION'; salvagerId: string };
+
 /** Ton sémantique d'une entrée de journal (la couleur est choisie par l'UI). */
 export type LogTone =
   | 'neutral'
@@ -473,6 +502,8 @@ export interface GameState {
   showEnemyRange: boolean;
   /** Événements visuels transitoires de la dernière action (vidés par `applyGameAction`). */
   fx: FxEvent[];
+  /** Événements de jeu transitoires de la dernière action (vidés par `applyGameAction`). */
+  events?: GameEvent[];
   logs: LogEntry[];
   nextEntityId: number;
   nextLogId: number;

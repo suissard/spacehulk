@@ -78,6 +78,7 @@ import type {
   Direction,
   EngineDeps,
   FxEvent,
+  GameEvent,
   GameAction,
   GameState,
   LoadoutId,
@@ -1109,10 +1110,13 @@ export function dispatchGameAction(
 export interface AppliedActionResult extends ActionResult {
   /** Événements visuels émis par l'action, retirés de l'état. */
   fx: FxEvent[];
+  /** Événements de jeu (tirs, mêlées, pertes) émis par l'action, retirés de l'état. */
+  events: GameEvent[];
 }
 
 export interface AppliedAiStepResult extends AiStepResult {
   fx: FxEvent[];
+  events: GameEvent[];
 }
 
 /**
@@ -1123,11 +1127,12 @@ export interface AppliedAiStepResult extends AiStepResult {
 function withGameRng<R extends { state: GameState; sounds?: SoundId[] }>(
   state: GameState,
   fn: (deps: Required<EngineDeps>) => R,
-): R & { fx: FxEvent[] } {
+): R & { fx: FxEvent[]; events: GameEvent[] } {
   const stream = createRngStream(state.rngState);
   const res = fn({ rng: stream.next });
   const rngState = stream.getState();
   const fx = res.state.fx;
+  const events = res.state.events ?? [];
   const victoryScreech =
     state.phase !== 'GAMEOVER' &&
     res.state.phase === 'GAMEOVER' &&
@@ -1136,14 +1141,17 @@ function withGameRng<R extends { state: GameState; sounds?: SoundId[] }>(
     !res.sounds.includes('SCREECH');
   const sounds = victoryScreech && res.sounds ? [...res.sounds, 'SCREECH' as SoundId] : res.sounds;
 
-  if (rngState === res.state.rngState && fx.length === 0 && !victoryScreech) {
-    return { ...res, fx };
+  if (rngState === res.state.rngState && fx.length === 0 && !res.state.events && !victoryScreech) {
+    return { ...res, fx, events };
   }
+  const { events: _events, ...withoutEvents } = res.state;
+  void _events;
   return {
     ...res,
     ...(sounds ? { sounds } : {}),
     fx,
-    state: { ...res.state, rngState, fx: [] },
+    events,
+    state: { ...withoutEvents, rngState, fx: [] },
   };
 }
 
