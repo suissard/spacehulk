@@ -8,6 +8,7 @@ import { LOADOUT_CATALOG, resolveSquadTemplates } from '../game/squad';
 import { TUTORIAL_MISSIONS } from '../game/tutorial';
 import type { MissionDef, WinType } from '../game/types';
 import { ROLE_UNLOCK_SCHEDULE, getNextRoleUnlock, isLoadoutUnlocked } from '../game/unlocks';
+import { getIndividualLoadoutBonus } from '../game/individuals';
 import { useGame } from '../hooks/useGame';
 import { formatTextWithSalvagerNames } from '../paint/storage';
 import { formatCurrencyAmount, formatTabularCounter } from '../utils/layoutStability';
@@ -58,6 +59,7 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
     progression,
     purchasedLoadouts,
     unlockedLoadouts,
+    individualsState,
     paintConfig,
     squadLoadouts,
     openOnboarding,
@@ -206,7 +208,7 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
             🎓 {formatTabularCounter(tutorialsCompletedCount, TUTORIAL_MISSIONS.length)} form.
           </span>
           <span className="font-orbitron font-bold text-[var(--amber-300)] sh-tabular">
-            🔓 {unlockedLoadouts.length}/{ROLE_UNLOCK_SCHEDULE.length} rôles
+            🔓 {unlockedLoadouts.length}/{ROLE_UNLOCK_SCHEDULE.length} équipements
           </span>
           {nextUnlock && (
             <span className="text-[var(--text-secondary)]">
@@ -619,6 +621,14 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
                   !cur.isTutorial &&
                   tpl.loadout !== undefined &&
                   !isLoadoutUnlocked(tpl.loadout, progression, purchasedLoadouts);
+                const ind = individualsState.assignedByCode[tpl.code];
+                const bonus = tpl.loadout ? getIndividualLoadoutBonus(ind, tpl.loadout) : null;
+                const bonusText =
+                  bonus && bonus.rangedHitMod !== 0
+                    ? ` (${bonus.rangedHitMod > 0 ? '+1' : '-1'} Tir)`
+                    : bonus && bonus.meleeMod !== 0
+                      ? ` (${bonus.meleeMod > 0 ? '+1' : '-1'} Mêlée)`
+                      : '';
                 return (
                   <span
                     key={tpl.code}
@@ -627,7 +637,7 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
                         ? 'bg-orange-950/70 border-orange-500/70 text-orange-200'
                         : 'bg-slate-900 border-[var(--border-default)] text-[var(--text-secondary)]'
                     }`}
-                    title={`${tpl.name} — ${tpl.weapon}${loaned ? ' (prêté pour cette mission)' : ''}`}
+                    title={`${ind ? ind.name : tpl.name} — ${tpl.weapon}${bonusText}${loaned ? ' (prêté pour cette mission)' : ''}`}
                   >
                     {tpl.loadout && (
                       <span className={ROLE_WEAPON_ACCENT[tpl.loadout]}>
@@ -636,7 +646,7 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
                     )}
                     <span>
                       {meta
-                        ? `${tpl.code}: ${meta.shortLabel}${loaned ? ' (Prêt)' : ''}`
+                        ? `${ind ? ind.callsign : tpl.code}: ${meta.shortLabel}${bonusText}${loaned ? ' (Prêt)' : ''}`
                         : `${tpl.code}`}
                     </span>
                   </span>

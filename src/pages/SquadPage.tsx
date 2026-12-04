@@ -25,6 +25,11 @@ import {
   getMissionSquadConstraints,
   validateSquadLoadout,
 } from '../game/squad';
+import {
+  compareIndividuals,
+  formatAffinityEffect,
+  getIndividualLoadoutBonus,
+} from '../game/individuals';
 import type { ArmorId, LoadoutId } from '../game/types';
 import {
   describeLoadoutUnlockRequirement,
@@ -73,6 +78,9 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
     paintConfig,
     squadLoadouts,
     squadArmors,
+    individualsState,
+    assignIndividualToSlot,
+    rotateIndividualsPool,
     squadEditorMission,
     applySquadEditorConfig,
   } = useGame();
@@ -122,6 +130,13 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
   const [showConsortiumOptions, setShowConsortiumOptions] = useState(false);
   const [previewDir, setPreviewDir] = useState<0 | 1 | 2 | 3>(2);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [comparedRecruitId, setComparedRecruitId] = useState<string | null>(null);
+
+  const activeIndividual = individualsState.assignedByCode[activeCode];
+  const comparedRecruit =
+    individualsState.pool.find((r) => r.id === comparedRecruitId) ??
+    individualsState.pool[0] ??
+    null;
 
   const activeSlot = useMemo(
     () => SQUAD_SLOTS.find((t) => t.code === activeCode) ?? SQUAD_SLOTS[0],
@@ -502,6 +517,14 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
             const meta = LOADOUT_CATALOG[assignedId];
             const isReq = mandatoryIds.has(assignedId);
             const isLoan = !isLoadoutUnlocked(assignedId, progression, purchasedLoadouts);
+            const slotInd = individualsState.assignedByCode[slot.code];
+            const slotBonus = getIndividualLoadoutBonus(slotInd, assignedId);
+            const slotAffText =
+              slotBonus.rangedHitMod !== 0
+                ? `${slotBonus.rangedHitMod > 0 ? '+1' : '-1'} Tir`
+                : slotBonus.meleeMod !== 0
+                  ? `${slotBonus.meleeMod > 0 ? '+1' : '-1'} Mêlée`
+                  : null;
 
             return (
               <button
@@ -547,6 +570,7 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
                   }`}
                 >
                   {meta.shortLabel}
+                  {slotAffText ? ` · ${slotAffText}` : ''}
                   {isLoan ? ' (Prêt)' : ''}
                 </span>
               </button>
@@ -618,6 +642,33 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
               )}
             </div>
 
+            {activeIndividual && (
+              <div className="space-y-1 pt-0.5">
+                <div className="text-[11px] text-[var(--text-secondary)]">
+                  Profil : <strong className="text-[var(--text-primary)]">{activeIndividual.name}</strong>{' '}
+                  <span className="text-[var(--text-muted)]">· {activeIndividual.trait}</span>
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {activeIndividual.affinities.map((aff) => {
+                    const wMeta = LOADOUT_CATALOG[aff.loadoutId];
+                    const isPositive = aff.rangedHitMod > 0 || aff.meleeMod > 0;
+                    return (
+                      <span
+                        key={aff.loadoutId}
+                        className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${
+                          isPositive
+                            ? 'bg-emerald-950/75 border-emerald-500/60 text-emerald-200'
+                            : 'bg-orange-950/75 border-orange-500/60 text-orange-200'
+                        }`}
+                      >
+                        {wMeta.shortLabel} : {formatAffinityEffect(aff)}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {catalogComposition.ok && (
               <div className="flex flex-wrap gap-1.5 text-[11px] text-[var(--text-muted)]">
                 <span className="px-2 py-0.5 rounded bg-slate-900/90 border border-[var(--border-subtle)]">
@@ -637,6 +688,127 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
             )}
           </div>
         </div>
+
+        {/* Vivier d'individus & Comparaison de recrues */}
+        <section
+          aria-label="Vivier de recrues et comparaison d'affinités"
+          className="p-3 rounded-xl bg-slate-950/90 border border-[var(--border-default)] space-y-2.5"
+        >
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2">
+              <h3 className="text-xs font-orbitron font-bold text-cyan-300 uppercase tracking-wider">
+                🧑‍🚀 Vivier de Ferrailleurs
+              </h3>
+              <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-[10px] text-[var(--text-muted)] sh-tabular">
+                Cycle #{individualsState.rotationEpoch + 1}
+              </span>
+            </div>
+            <ActionButton
+              variant="neutre"
+              size="sm"
+              onClick={rotateIndividualsPool}
+              className="font-orbitron text-[10px]"
+            >
+              ↻ Renouveler le vivier
+            </ActionButton>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+            {individualsState.pool.map((recruit) => {
+              const selected = comparedRecruit?.id === recruit.id;
+              const recBonus = getIndividualLoadoutBonus(recruit, activeLoadoutId);
+              const recMatch =
+                recBonus.rangedHitMod !== 0
+                  ? `${recBonus.rangedHitMod > 0 ? '+1' : '-1'} Tir`
+                  : recBonus.meleeMod !== 0
+                    ? `${recBonus.meleeMod > 0 ? '+1' : '-1'} Mêlée`
+                    : 'Neutre';
+              return (
+                <button
+                  key={recruit.id}
+                  type="button"
+                  onClick={() => setComparedRecruitId(recruit.id)}
+                  className={`p-2 rounded-lg border text-left transition cursor-pointer ${
+                    selected
+                      ? 'bg-cyan-950/60 border-cyan-400'
+                      : 'bg-slate-900/80 border-[var(--border-default)] hover:border-[var(--border-strong)]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-orbitron text-[11px] font-bold text-white truncate">
+                      {recruit.name}
+                    </span>
+                    <span className="text-[10px] font-semibold text-cyan-200 shrink-0">
+                      {recMatch}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-[var(--text-muted)] truncate">
+                    {recruit.trait}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {activeIndividual && comparedRecruit && (
+            <div className="p-2.5 rounded-lg bg-slate-900/90 border border-slate-800 space-y-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
+                <span className="font-semibold text-amber-200">
+                  Comparaison sur {activeMeta.shortLabel} :{' '}
+                  {compareIndividuals(comparedRecruit, activeIndividual, activeLoadoutId).summary}
+                </span>
+                <ActionButton
+                  variant="valider"
+                  size="sm"
+                  onClick={() => {
+                    const recruitedName = sanitizeSalvagerName(comparedRecruit.name, activeSlot.name);
+                    assignIndividualToSlot(activeCode, comparedRecruit.id);
+                    handleNameChange(recruitedName);
+                    setNameInput(recruitedName);
+                  }}
+                  className="font-orbitron text-[10px]"
+                >
+                  ✓ Affecter à {activeSlot.code}
+                </ActionButton>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                {[
+                  { label: 'Titulaire actuel', ind: activeIndividual },
+                  { label: 'Recrue comparée', ind: comparedRecruit },
+                ].map(({ label, ind }) => (
+                  <div
+                    key={`${label}-${ind.id}`}
+                    className="p-2 rounded border border-slate-800 bg-slate-950/70 space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
+                        {label}
+                      </span>
+                      <span className="font-orbitron font-bold text-white">{ind.name}</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {ind.affinities.map((aff) => {
+                        const pos = aff.rangedHitMod > 0 || aff.meleeMod > 0;
+                        return (
+                          <span
+                            key={aff.loadoutId}
+                            className={`px-1.5 py-0.5 rounded border text-[10px] ${
+                              pos
+                                ? 'bg-emerald-950/70 border-emerald-500/50 text-emerald-200'
+                                : 'bg-orange-950/70 border-orange-500/50 text-orange-200'
+                            }`}
+                          >
+                            {LOADOUT_CATALOG[aff.loadoutId].shortLabel} : {formatAffinityEffect(aff)}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
 
         {/* Sélecteur de Catégorie d'Armure (Châssis & Servomoteurs) */}
         <section aria-label="Choix de l'armure du Ferrailleur" className="space-y-2">
@@ -722,14 +894,14 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
           )}
         </section>
 
-        {/* Sélecteur d'Armement / Rôle */}
-        <section aria-label="Choix du rôle et de l'armement" className="space-y-2">
+        {/* Sélecteur d'Armement / Équipement */}
+        <section aria-label="Choix de l'armement" className="space-y-2">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <h3 className="text-xs font-orbitron font-bold text-[var(--text-secondary)] uppercase tracking-wider">
-              Armement &amp; Rôle de {sanitizeSalvagerName(nameInput, activeSlot.name)}
+              Armement de {sanitizeSalvagerName(nameInput, activeSlot.name)}
             </h3>
             <span className="text-[11px] text-[var(--text-muted)]">
-              Cliquez sur un rôle verrouillé 🔒 pour consulter ses mécaniques
+              Cliquez sur un équipement verrouillé 🔒 pour consulter ses mécaniques
             </span>
           </div>
 

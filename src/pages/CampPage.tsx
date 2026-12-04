@@ -16,6 +16,7 @@ export function CampPage({ inModal = false }: CampPageProps) {
     state,
     progression,
     purchasedLoadouts,
+    individualsState,
     completeOnboarding,
     openPaint,
     startTutorialMission,
@@ -43,7 +44,8 @@ export function CampPage({ inModal = false }: CampPageProps) {
         Commandez votre <strong>équipe de Ferrailleurs</strong> au tour par tour face aux{' '}
         <strong className="text-[var(--spore-300)]">Sporulés</strong> infectés par la Verdure.
         Apprenez les manœuvres pas à pas via les <strong>4 modules de formation</strong>, puis
-        débloquez de nouveaux <strong>rôles spécialisés</strong> au fil des contrats remplis !
+        recrutez des <strong>individus</strong> aux affinités d&apos;armes uniques et débloquez de
+        nouveaux <strong>équipements</strong> au fil des contrats remplis !
       </p>
 
       {/* Les 4 modules jouables du Briefing terrain */}
@@ -100,11 +102,11 @@ export function CampPage({ inModal = false }: CampPageProps) {
         </div>
       </div>
 
-      {/* Aperçu du déblocage progressif des rôles */}
+      {/* Aperçu de l'équipe et du déblocage progressif des équipements */}
       <div className="p-3 rounded-xl bg-slate-950/90 border border-[var(--border-default)] space-y-2">
         <div className="flex items-center justify-between text-xs gap-2">
           <span className="font-orbitron font-bold text-[var(--amber-300)] uppercase tracking-wide sh-tabular">
-            🔓 Spécialisations d&apos;équipe ({formatTabularCounter(unlockedCount, ROLE_UNLOCK_SCHEDULE.length)})
+            🔓 Équipements &amp; Individus ({formatTabularCounter(unlockedCount, ROLE_UNLOCK_SCHEDULE.length)})
           </span>
           <button
             type="button"
@@ -133,6 +135,17 @@ export function CampPage({ inModal = false }: CampPageProps) {
               </span>
             );
           })}
+        </div>
+        <div className="pt-1 border-t border-slate-800/80 flex flex-wrap gap-1.5 text-[11px] text-[var(--text-secondary)]">
+          {Object.entries(individualsState.assignedByCode).map(([code, ind]) => (
+            <span
+              key={code}
+              className="px-2 py-0.5 rounded bg-slate-900/90 border border-slate-700 text-slate-200"
+              title={ind.trait}
+            >
+              {code} · {ind.name}
+            </span>
+          ))}
         </div>
       </div>
 

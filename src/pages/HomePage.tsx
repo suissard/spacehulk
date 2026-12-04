@@ -79,7 +79,7 @@ export function HomePage() {
       to: ROUTES.squad,
       icon: '⚒️',
       title: 'Équipe',
-      subtitle: `Rôles ${formatTabularCounter(unlockedLoadouts.length, ROLE_UNLOCK_SCHEDULE.length)} & Atelier`,
+      subtitle: `Équipements ${formatTabularCounter(unlockedLoadouts.length, ROLE_UNLOCK_SCHEDULE.length)} & Atelier`,
       tooltip: 'Composer votre équipe, renommer et peindre les exosquelettes',
       badge: 0,
     },
@@ -207,7 +207,7 @@ export function HomePage() {
             cls: 'text-[var(--lidar-300)]',
           },
           {
-            label: 'Rôles débloqués',
+            label: 'Équipements',
             value: formatTabularCounter(unlockedLoadouts.length, ROLE_UNLOCK_SCHEDULE.length),
             cls: 'text-[var(--amber-300)]',
           },
