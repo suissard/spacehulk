@@ -8,6 +8,7 @@ import { mixSeed } from '../rng';
 import { SALVAGER_AI_PROFILES, type SalvagerAiProfileId } from '../salvagerAi';
 import type { ArmorId, LoadoutId, MissionDef } from '../types';
 import { runMatch, type MatchResult } from './runMatch';
+import type { SimVariant } from './variants';
 
 export type MapSource =
   | { kind: 'classic'; index: number }
@@ -25,6 +26,11 @@ export interface SimJob {
   reactions?: boolean;
   squad?: Partial<Record<string, LoadoutId>>;
   squadArmors?: Partial<Record<string, ArmorId>>;
+  /**
+   * Variantes comparées (composition, statistiques) : chaque partie est jouée une fois par
+   * variante, avec les mêmes cartes et graines. Absent : une seule variante (`squad`).
+   */
+  variants?: readonly SimVariant[];
   /** Tronçons de l'éditeur utilisés par les cartes `segments`. */
   customSegments?: readonly SegmentDef[];
   turnLimit?: number;
@@ -35,6 +41,14 @@ export interface SimTask {
   mapIndex: number;
   seed: number;
   policy: SalvagerAiProfileId;
+  /** Index dans `jobVariants(job)`. */
+  variant: number;
+}
+
+/** Variantes effectives d'un lot (au moins une). */
+export function jobVariants(job: SimJob): readonly SimVariant[] {
+  if (job.variants && job.variants.length > 0) return job.variants;
+  return [{ label: 'Contrat', squad: job.squad, squadArmors: job.squadArmors }];
 }
 
 /** Plafond de parties par lot (garde-fou de l'interface). */
@@ -44,17 +58,22 @@ export const MAX_TASKS_PER_JOB = 5000;
 export function expandJob(job: SimJob): SimTask[] {
   const tasks: SimTask[] = [];
   const games = Math.max(1, Math.floor(job.gamesPerMap));
+  const variants = jobVariants(job).length;
   job.maps.forEach((_, mapIndex) => {
-    for (const policy of job.policies) {
-      for (let g = 0; g < games; g++) {
-        if (tasks.length >= MAX_TASKS_PER_JOB) return;
-        const index = tasks.length;
-        tasks.push({
-          index,
-          mapIndex,
-          policy,
-          seed: mixSeed(job.baseSeed, mapIndex * 1_000_003 + g),
-        });
+    for (let variant = 0; variant < variants; variant++) {
+      for (const policy of job.policies) {
+        for (let g = 0; g < games; g++) {
+          if (tasks.length >= MAX_TASKS_PER_JOB) return;
+          const index = tasks.length;
+          tasks.push({
+            index,
+            mapIndex,
+            policy,
+            variant,
+            // Même graine pour toutes les variantes : comparaison appariée.
+            seed: mixSeed(job.baseSeed, mapIndex * 1_000_003 + g),
+          });
+        }
       }
     }
   });
@@ -102,13 +121,17 @@ export function runTask(job: SimJob, task: SimTask, cache?: Map<number, MissionD
     mission = resolveMap(job.maps[task.mapIndex], job.customSegments);
     cache?.set(task.mapIndex, mission);
   }
-  return runMatch({
+  const variants = jobVariants(job);
+  const variant = variants[task.variant] ?? variants[0];
+  const result = runMatch({
     mission,
     seed: task.seed,
     policy: SALVAGER_AI_PROFILES[task.policy],
     reactions: job.reactions,
-    squad: job.squad,
-    squadArmors: job.squadArmors,
+    squad: variant.squad,
+    squadArmors: variant.squadArmors,
+    stats: variant.stats,
     turnLimit: job.turnLimit,
   });
+  return { ...result, variant: variant.label };
 }

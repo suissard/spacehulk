@@ -29,7 +29,6 @@ import {
   AdminCheck,
   AdminField,
   AdminPanel,
-  BarChart,
   DataTable,
   StatTile,
   adminInputClass,
@@ -37,6 +36,18 @@ import {
 } from './adminUi';
 import { downloadText, num, parseIntIn, pct } from './adminFormat';
 import { MatchViewer } from './MatchViewer';
+import { SimVariantsEditor } from './SimVariantsEditor';
+import {
+  HBarChart,
+  Legend,
+  OutcomeBar,
+  RateChart,
+  SplitBarChart,
+  TableToggle,
+  TurnsHistogram,
+} from './simCharts';
+import { OUTCOME_COLORS, SERIES_COLORS } from './simChartColors';
+import type { SimVariant } from '../../game/sim/variants';
 
 type SegWinType = Exclude<WinType, 'REACH_EXIT'> | 'ANY';
 
@@ -61,6 +72,7 @@ interface SimForm {
   reactions: boolean;
   baseSeed: number;
   turnLimit: number;
+  variants: SimVariant[];
 }
 
 const DEFAULT_FORM: SimForm = {
@@ -84,6 +96,7 @@ const DEFAULT_FORM: SimForm = {
   reactions: true,
   baseSeed: 2300,
   turnLimit: 40,
+  variants: [{ label: 'Contrat' }],
 };
 
 const WIN_TYPE_OPTIONS: readonly { value: SegWinType; label: string }[] = [
@@ -134,9 +147,100 @@ const groupColumns: Column<GroupStats>[] = [
   { key: 'aborted', label: 'Interrompues', align: 'right', render: (r) => r.aborted },
 ];
 
-function Results({ agg }: { agg: SimAggregate }) {
+function rateRows(groups: readonly GroupStats[], colorOf?: (g: GroupStats, i: number) => string) {
+  return groups.map((g, i) => ({
+    key: g.key,
+    label: g.label,
+    rate: g.win,
+    color: colorOf?.(g, i),
+    detail: `${num(g.avgTurns)} t. · ${num(g.avgLosses)} pertes · ${num(g.avgKills)} abattages`,
+  }));
+}
+
+function signed(v: number, digits = 1): string {
+  return `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v).toFixed(digits)}`;
+}
+
+/** Comparaison des variantes : taux de victoire + moyennes clés, couleur fixe par variante. */
+function VariantComparison({ groups }: { groups: GroupStats[] }) {
+  const ref = groups[0];
+  const color = (_: GroupStats, i: number) => SERIES_COLORS[i % SERIES_COLORS.length];
+  const legend = <Legend items={groups.map((g, i) => ({ label: g.label, color: color(g, i) }))} />;
+  const metric = (title: string, pick: (g: GroupStats) => number, unit: string) => (
+    <HBarChart
+      title={title}
+      rows={groups.map((g, i) => ({
+        key: g.key,
+        label: g.label,
+        value: pick(g),
+        color: color(g, i),
+        display:
+          i === 0 ? `${num(pick(g))}${unit}` : `${num(pick(g))} (${signed(pick(g) - pick(ref))})`,
+      }))}
+    />
+  );
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
+      {legend}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <RateChart
+          title="Taux de victoire par variante"
+          subtitle="Barre : taux observé · trait : intervalle de confiance 95 %"
+          rows={rateRows(groups, color)}
+        />
+        <div className="space-y-2">
+          <div className="text-xs font-semibold text-[var(--text-primary)]">
+            Écart à la référence « {ref.label} »
+          </div>
+          <ul className="space-y-1 text-xs sh-tabular">
+            {groups.slice(1).map((g, i) => {
+              const delta = g.win.rate - ref.win.rate;
+              const overlap = g.win.low <= ref.win.high && ref.win.low <= g.win.high;
+              return (
+                <li key={g.key} className="flex items-center gap-2">
+                  <span
+                    aria-hidden
+                    className="h-2.5 w-2.5 rounded-sm"
+                    style={{ background: color(g, i + 1) }}
+                  />
+                  <span className="text-[var(--text-secondary)]">{g.label}</span>
+                  <span className="font-semibold text-[var(--text-primary)]">
+                    {signed(delta * 100)} pts
+                  </span>
+                  <span className="text-[var(--text-muted)]">
+                    {overlap ? '(non significatif)' : '(significatif)'}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      </div>
+      <div className="grid gap-4 md:grid-cols-3">
+        {metric('Durée moyenne (tours)', (g) => g.avgTurns, ' t.')}
+        {metric('Pertes moyennes', (g) => g.avgLosses, '')}
+        {metric('Abattages moyens', (g) => g.avgKills, '')}
+      </div>
+    </div>
+  );
+}
+
+function Results({ agg, variantOrder }: { agg: SimAggregate; variantOrder: readonly string[] }) {
+  const variants = [...(agg.byVariant ?? [])].sort((a, b) => {
+    const ia = variantOrder.indexOf(a.key);
+    const ib = variantOrder.indexOf(b.key);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+  });
+  const turnsVictory = agg.turnsVictory ?? agg.turnsHistogram;
+  const turnsDefeat = agg.turnsDefeat ?? agg.turnsHistogram.map(() => 0);
+  const outcomes = agg.outcomes ?? {
+    victory: agg.win.successes,
+    defeat: agg.games - agg.win.successes - agg.aborted,
+    aborted: agg.aborted,
+  };
+  const directWeapons = agg.weapons.filter((w) => w.shots > 0);
+  return (
+    <div className="space-y-4">
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
         <StatTile
           label="Parties"
@@ -161,133 +265,235 @@ function Results({ agg }: { agg: SimAggregate }) {
         <StatTile label="Abattages moyens" value={num(agg.avgKills)} detail="Sporulés / partie" />
         <StatTile label="Refus du moteur" value={agg.refusals} detail="doit rester à 0" />
       </div>
-      {agg.turnsHistogram.length > 1 && (
-        <BarChart
-          values={agg.turnsHistogram}
-          labelOf={(i) => `${i} t.`}
-          title="Durée des parties (tours)"
-        />
-      )}
-      <AdminPanel title="Par origine de carte">
-        <DataTable rows={agg.byOrigin} columns={groupColumns} />
-      </AdminPanel>
-      <AdminPanel title="Par type de contrat">
-        <DataTable rows={agg.byWinType} columns={groupColumns} />
-      </AdminPanel>
-      <AdminPanel title="Par carte">
-        <DataTable rows={agg.byMap} columns={groupColumns} />
-      </AdminPanel>
-      <AdminPanel title="Efficacité des armes de tir">
-        <DataTable
-          rows={agg.weapons}
-          columns={[
-            { key: 'label', label: 'Arme', render: (w) => w.label },
-            { key: 'carriers', label: 'Porteurs', align: 'right', render: (w) => w.carriers },
-            { key: 'shots', label: 'Tirs', align: 'right', render: (w) => w.shots },
-            { key: 'kills', label: 'Abattages', align: 'right', render: (w) => w.kills },
-            {
-              key: 'kps',
-              label: 'Abattages / tir',
-              align: 'right',
-              render: (w) => pct(w.killsPerShot),
-            },
-            {
-              key: 'kpc',
-              label: 'Abattages / porteur',
-              align: 'right',
-              render: (w) => num(w.killsPerCarrier, 2),
-            },
-            {
-              key: 'ow',
-              label: 'Alerte (tirs → abattages)',
-              align: 'right',
-              render: (w) => `${w.overwatchShots} → ${w.overwatchKills}`,
-            },
-            {
-              key: 'jam',
-              label: 'Enrayements',
-              align: 'right',
-              render: (w) => `${w.jams} (${pct(w.jamRate)})`,
-            },
-            {
-              key: 'ff',
-              label: 'Tirs fratricides',
-              align: 'right',
-              render: (w) => w.friendlyKills,
-            },
-          ]}
-        />
-      </AdminPanel>
-      <div className="grid gap-3 lg:grid-cols-2">
-        <AdminPanel title="Corps-à-corps">
-          <DataTable
-            rows={agg.melee}
-            columns={[
-              { key: 'label', label: 'Outil', render: (m) => m.label },
-              { key: 'fights', label: 'Duels', align: 'right', render: (m) => m.fights },
-              { key: 'wins', label: 'Gagnés', align: 'right', render: (m) => m.wins },
-              { key: 'losses', label: 'Perdus', align: 'right', render: (m) => m.losses },
-              { key: 'rate', label: 'Taux', align: 'right', render: (m) => pct(m.winRate) },
-            ]}
-          />
+      <OutcomeBar {...outcomes} />
+
+      {variants.length > 1 && (
+        <AdminPanel title="Comparaison des variantes" className="!bg-slate-950/40">
+          <VariantComparison groups={variants} />
+          <TableToggle>
+            <DataTable rows={variants} columns={groupColumns} />
+          </TableToggle>
         </AdminPanel>
-        <AdminPanel title="Survie par dotation">
+      )}
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        {agg.turnsHistogram.length > 1 ? (
+          <TurnsHistogram victory={turnsVictory} defeat={turnsDefeat} />
+        ) : (
+          <div />
+        )}
+        <div className="space-y-4">
+          <RateChart title="Victoires par type de contrat" rows={rateRows(agg.byWinType)} />
+          <RateChart title="Victoires par origine de carte" rows={rateRows(agg.byOrigin)} />
+          {(agg.byPolicy?.length ?? 0) > 1 && (
+            <RateChart title="Victoires par profil d’IA" rows={rateRows(agg.byPolicy ?? [])} />
+          )}
+        </div>
+      </div>
+
+      <AdminPanel title="Par carte">
+        <RateChart
+          title="Taux de victoire par carte"
+          subtitle="Survolez une ligne pour la durée, les pertes et les abattages moyens"
+          rows={rateRows(agg.byMap)}
+        />
+        <TableToggle>
+          <DataTable rows={agg.byMap} columns={groupColumns} />
+        </TableToggle>
+      </AdminPanel>
+
+      <AdminPanel title="Efficacité des armes de tir">
+        <div className="grid gap-4 lg:grid-cols-2">
+          <HBarChart
+            title="Abattages par tir"
+            subtitle="Rendement de chaque tir effectué"
+            rows={directWeapons
+              .map((w) => ({
+                key: w.id,
+                label: w.label,
+                value: w.killsPerShot,
+                display: pct(w.killsPerShot),
+                tooltip: (
+                  <>
+                    <div className="font-semibold">{w.label}</div>
+                    <div>
+                      {w.kills} abattages / {w.shots} tirs
+                    </div>
+                    <div className="text-[var(--text-muted)]">
+                      Enrayements {w.jams} ({pct(w.jamRate)}) · fratricides {w.friendlyKills}
+                    </div>
+                  </>
+                ),
+              }))
+              .sort((a, b) => b.value - a.value)}
+          />
+          <HBarChart
+            title="Abattages par porteur et par partie"
+            subtitle="Contribution moyenne d’un Ferrailleur équipé"
+            rows={agg.weapons
+              .map((w) => ({
+                key: w.id,
+                label: w.label,
+                value: w.killsPerCarrier,
+                display: num(w.killsPerCarrier, 2),
+                tooltip: (
+                  <>
+                    <div className="font-semibold">{w.label}</div>
+                    <div>
+                      {w.kills} abattages · {w.carriers} porteur(s)
+                    </div>
+                    <div className="text-[var(--text-muted)]">
+                      Alerte : {w.overwatchShots} tirs → {w.overwatchKills} abattages
+                    </div>
+                  </>
+                ),
+              }))
+              .sort((a, b) => b.value - a.value)}
+          />
+        </div>
+        <TableToggle>
           <DataTable
-            rows={agg.loadouts}
+            rows={agg.weapons}
             columns={[
-              { key: 'label', label: 'Dotation', render: (l) => l.label },
-              { key: 'carriers', label: 'Engagés', align: 'right', render: (l) => l.carriers },
-              { key: 'surv', label: 'Survie', align: 'right', render: (l) => pct(l.survival.rate) },
+              { key: 'label', label: 'Arme', render: (w) => w.label },
+              { key: 'carriers', label: 'Porteurs', align: 'right', render: (w) => w.carriers },
+              { key: 'shots', label: 'Tirs', align: 'right', render: (w) => w.shots },
+              { key: 'kills', label: 'Abattages', align: 'right', render: (w) => w.kills },
               {
-                key: 'kills',
-                label: 'Abattages moy.',
+                key: 'kps',
+                label: 'Abattages / tir',
                 align: 'right',
-                render: (l) => num(l.avgKills, 2),
+                render: (w) => pct(w.killsPerShot),
+              },
+              {
+                key: 'kpc',
+                label: 'Abattages / porteur',
+                align: 'right',
+                render: (w) => num(w.killsPerCarrier, 2),
+              },
+              {
+                key: 'ow',
+                label: 'Alerte (tirs → abattages)',
+                align: 'right',
+                render: (w) => `${w.overwatchShots} → ${w.overwatchKills}`,
+              },
+              {
+                key: 'jam',
+                label: 'Enrayements',
+                align: 'right',
+                render: (w) => `${w.jams} (${pct(w.jamRate)})`,
+              },
+              {
+                key: 'ff',
+                label: 'Tirs fratricides',
+                align: 'right',
+                render: (w) => w.friendlyKills,
               },
             ]}
           />
+        </TableToggle>
+      </AdminPanel>
+
+      <div className="grid gap-3 lg:grid-cols-2">
+        <AdminPanel title="Corps-à-corps">
+          <SplitBarChart
+            title="Duels par outil"
+            subtitle="Longueur : nombre de duels · couleur : issue"
+            partLabel="Gagnés"
+            restLabel="Perdus ou nuls"
+            partColor={OUTCOME_COLORS.victory}
+            rows={agg.melee.map((m) => ({
+              key: m.id,
+              label: m.label,
+              part: m.wins,
+              total: m.fights,
+              display: pct(m.winRate),
+              tooltip: (
+                <>
+                  <div className="font-semibold">{m.label}</div>
+                  <div>
+                    {m.wins} gagnés · {m.losses} perdus · {m.fights} duels
+                  </div>
+                </>
+              ),
+            }))}
+          />
+        </AdminPanel>
+        <AdminPanel title="Survie par dotation">
+          <RateChart
+            title="Taux de survie"
+            subtitle="Part des Ferrailleurs encore debout en fin de partie"
+            rows={agg.loadouts.map((l) => ({
+              key: l.id,
+              label: l.label,
+              rate: l.survival,
+              detail: `${num(l.avgKills, 2)} abattages moyens`,
+            }))}
+          />
         </AdminPanel>
       </div>
-      <AdminPanel title="Par type d’ennemi">
-        <DataTable
-          rows={agg.enemies ?? []}
-          empty="Aucune donnée (rapport antérieur aux compositions ennemies)."
-          columns={[
-            { key: 'label', label: 'Ennemi', render: (e) => e.label },
-            { key: 'spawned', label: 'Apparus', align: 'right', render: (e) => e.spawned },
-            { key: 'perGame', label: 'Par partie', align: 'right', render: (e) => num(e.perGame, 2) },
-            { key: 'killed', label: 'Abattus', align: 'right', render: (e) => e.killed },
-            {
-              key: 'killRate',
-              label: 'Abattus / apparus',
-              align: 'right',
-              render: (e) => pct(e.spawned ? e.killed / e.spawned : 0),
-            },
-            { key: 'melee', label: 'Duels', align: 'right', render: (e) => e.meleeFights },
-            {
-              key: 'victims',
-              label: 'Ferrailleurs tués',
-              align: 'right',
-              render: (e) => e.salvagersKilled,
-            },
-            {
-              key: 'lethality',
-              label: 'Duels gagnés',
-              align: 'right',
-              render: (e) => pct(e.meleeLethality),
-            },
-          ]}
-        />
-      </AdminPanel>
-      <AdminPanel title="Causes de perte des Ferrailleurs">
-        <DataTable
-          rows={agg.lossCauses}
-          columns={[
-            { key: 'cause', label: 'Cause', render: (c) => c.cause },
-            { key: 'count', label: 'Pertes', align: 'right', render: (c) => c.count },
-          ]}
-        />
-      </AdminPanel>
+
+      <div className="grid gap-3 lg:grid-cols-2">
+        <AdminPanel title="Par type d’ennemi">
+          {(agg.enemies ?? []).length === 0 ? (
+            <p className="text-sm text-[var(--text-muted)]">
+              Aucune donnée (rapport antérieur aux compositions ennemies).
+            </p>
+          ) : (
+            <>
+              <SplitBarChart
+                title="Apparus et abattus"
+                subtitle="Longueur : apparitions totales"
+                partLabel="Abattus"
+                restLabel="Survivants"
+                rows={(agg.enemies ?? []).map((e) => ({
+                  key: e.id,
+                  label: e.label,
+                  part: e.killed,
+                  total: e.spawned,
+                  display: `${num(e.perGame, 1)}/p.`,
+                  tooltip: (
+                    <>
+                      <div className="font-semibold">{e.label}</div>
+                      <div>
+                        {e.killed}/{e.spawned} abattus ({pct(e.spawned ? e.killed / e.spawned : 0)})
+                      </div>
+                      <div className="text-[var(--text-muted)]">
+                        {e.salvagersKilled} Ferrailleur(s) tué(s) en {e.meleeFights} duels
+                      </div>
+                    </>
+                  ),
+                }))}
+              />
+              <HBarChart
+                title="Ferrailleurs tués au corps-à-corps"
+                rows={(agg.enemies ?? [])
+                  .filter((e) => e.meleeFights > 0)
+                  .map((e) => ({
+                    key: e.id,
+                    label: e.label,
+                    value: e.salvagersKilled,
+                    color: OUTCOME_COLORS.defeat,
+                    display: `${e.salvagersKilled} (${pct(e.meleeLethality)})`,
+                  }))
+                  .sort((a, b) => b.value - a.value)}
+              />
+            </>
+          )}
+        </AdminPanel>
+        <AdminPanel title="Causes de perte des Ferrailleurs">
+          <HBarChart
+            title="Pertes par cause"
+            rows={agg.lossCauses.slice(0, 12).map((c) => ({
+              key: c.cause,
+              label: c.cause,
+              value: c.count,
+              color: OUTCOME_COLORS.defeat,
+              display: String(c.count),
+            }))}
+          />
+        </AdminPanel>
+      </div>
     </div>
   );
 }
@@ -300,6 +506,7 @@ export function SimulationPage() {
   const [message, setMessage] = useState<string | null>(null);
   const [reportName, setReportName] = useState('');
   const [watch, setWatch] = useState<{ mapIndex: number; seed: number } | null>(null);
+  const [watchVariant, setWatchVariant] = useState(0);
   const { run, start, cancel, load } = useSimulationRunner();
   const set = <K extends keyof SimForm>(k: K, v: SimForm[K]) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -331,11 +538,16 @@ export function SimulationPage() {
       policies: form.policies,
       reactions: form.reactions,
       turnLimit: form.turnLimit,
+      variants: form.variants.map((v, i) => ({
+        ...v,
+        label: v.label.trim() || `Variante ${i + 1}`,
+      })),
       customSegments: form.useCustomSegments ? segments.map((s) => ({ ...s.data, id: s.id })) : [],
     }),
     [maps, form, segments],
   );
-  const taskCount = maps.length * form.policies.length * Math.max(1, form.gamesPerMap);
+  const taskCount =
+    maps.length * form.policies.length * form.variants.length * Math.max(1, form.gamesPerMap);
   const agg = useMemo(
     () => (run.results.length ? aggregateResults(run.results) : null),
     [run.results],
@@ -343,6 +555,7 @@ export function SimulationPage() {
   const elapsed = run.startedAt ? ((run.finishedAt ?? Date.now()) - run.startedAt) / 1000 : 0;
   const running = run.status === 'running';
 
+  const variant = job.variants?.[Math.min(watchVariant, (job.variants?.length ?? 1) - 1)];
   const watchConfig = useMemo(() => {
     if (!watch || !maps[watch.mapIndex]) return null;
     return {
@@ -351,8 +564,11 @@ export function SimulationPage() {
       policy: SALVAGER_AI_PROFILES[form.policies[0] ?? 'prudent'],
       reactions: form.reactions,
       turnLimit: form.turnLimit,
+      squad: variant?.squad,
+      squadArmors: variant?.squadArmors,
+      stats: variant?.stats,
     };
-  }, [watch, maps, job.customSegments, form.policies, form.reactions, form.turnLimit]);
+  }, [watch, maps, job.customSegments, form.policies, form.reactions, form.turnLimit, variant]);
 
   const saveReport = async () => {
     if (!agg) return;
@@ -560,6 +776,10 @@ export function SimulationPage() {
         </div>
       </AdminPanel>
 
+      <AdminPanel title="Composition d’équipe et statistiques">
+        <SimVariantsEditor variants={form.variants} onChange={(v) => set('variants', v)} />
+      </AdminPanel>
+
       <AdminPanel
         title="Lancement"
         actions={
@@ -632,8 +852,9 @@ export function SimulationPage() {
           </AdminCheck>
         </div>
         <p className="text-xs text-[var(--text-muted)]">
-          {maps.length} carte(s) · {form.policies.length} profil(s) · {taskCount} partie(s) — mode
-          rapide : sans animation, réparti sur plusieurs cœurs.
+          {maps.length} carte(s) · {form.policies.length} profil(s) · {form.variants.length}{' '}
+          variante(s) · {taskCount} partie(s) — mode rapide : sans animation, réparti sur plusieurs
+          cœurs.
         </p>
         {run.status !== 'idle' && (
           <div className="space-y-1">
@@ -690,6 +911,21 @@ export function SimulationPage() {
               }
             />
           </AdminField>
+          {form.variants.length > 1 && (
+            <AdminField label="Variante">
+              <select
+                className={adminInputClass}
+                value={Math.min(watchVariant, form.variants.length - 1)}
+                onChange={(e) => setWatchVariant(Number(e.target.value))}
+              >
+                {(job.variants ?? []).map((v, i) => (
+                  <option key={i} value={i}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
+            </AdminField>
+          )}
           <ActionButton
             variant="special"
             size="sm"
@@ -748,7 +984,7 @@ export function SimulationPage() {
             </>
           }
         >
-          <Results agg={agg} />
+          <Results agg={agg} variantOrder={job.variants?.map((v) => v.label) ?? []} />
         </AdminPanel>
       )}
 

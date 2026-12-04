@@ -7,6 +7,9 @@ import { aggregateResults, resultsToCsv, wilson } from '../sim/aggregate';
 import { describeMapSource, expandJob, resolveMap, runTask, type SimJob } from '../sim/jobs';
 import { createMatchStepper, normalizeLossCause, runMatch } from '../sim/runMatch';
 import { SALVAGER_AI_PROFILES } from '../salvagerAi';
+import { withStatOverrides } from '../sim/variants';
+import { ARMOR_CATALOG } from '../armors';
+import { RANGED_WEAPONS } from '../weapons';
 import type { GameState } from '../types';
 
 function started(seed = 42): GameState {
@@ -141,6 +144,61 @@ describe('lots de simulation et agrégats', () => {
     expect(csv).toHaveLength(results.length + 1);
     expect(csv[0]).toContain('issue');
   }, 30000);
+
+  it('joue chaque variante sur les mêmes graines et étiquette les résultats', () => {
+    const variantJob: SimJob = {
+      maps: [{ kind: 'classic', index: 0 }],
+      gamesPerMap: 2,
+      baseSeed: 5,
+      policies: ['prudent'],
+      variants: [
+        { label: 'Base' },
+        {
+          label: 'Rivetiers aveugles',
+          squad: { D: 'HEAVY_RIVETER' },
+          squadArmors: { L: 'HEAVY' },
+          stats: { weapons: { HEAVY_RIVETER: { hit: 7, sustainedHit: 7 } } },
+        },
+      ],
+    };
+    const tasks = expandJob(variantJob);
+    expect(tasks).toHaveLength(4);
+    expect(tasks.filter((t) => t.variant === 0).map((t) => t.seed)).toEqual(
+      tasks.filter((t) => t.variant === 1).map((t) => t.seed),
+    );
+    const results = tasks.map((t) => runTask(variantJob, t));
+    expect(results.map((r) => r.variant)).toEqual([
+      'Base',
+      'Base',
+      'Rivetiers aveugles',
+      'Rivetiers aveugles',
+    ]);
+    const blind = results.filter((r) => r.variant === 'Rivetiers aveugles');
+    for (const r of blind) {
+      expect(r.salvagers.find((s) => s.code === 'D')?.loadout).toBe('HEAVY_RIVETER');
+      expect(r.salvagers.find((s) => s.code === 'L')?.armor).toBe('HEAVY');
+      for (const s of r.salvagers.filter((x) => x.ranged === 'HEAVY_RIVETER'))
+        expect(s.hits).toBe(0);
+    }
+    const agg = aggregateResults(results);
+    expect(agg.byVariant?.map((g) => g.games)).toEqual([2, 2]);
+    expect(agg.outcomes && agg.outcomes.victory + agg.outcomes.defeat + agg.outcomes.aborted).toBe(
+      4,
+    );
+    // Les catalogues sont restaurés après la partie.
+    expect(RANGED_WEAPONS.HEAVY_RIVETER.hit).not.toBe(7);
+  }, 30000);
+
+  it('restaure les catalogues même si la partie lève une exception', () => {
+    const ap = ARMOR_CATALOG.LIGHT.ap;
+    expect(() =>
+      withStatOverrides({ armors: { LIGHT: { ap: 9 } } }, () => {
+        expect(ARMOR_CATALOG.LIGHT.ap).toBe(9);
+        throw new Error('boom');
+      }),
+    ).toThrow('boom');
+    expect(ARMOR_CATALOG.LIGHT.ap).toBe(ap);
+  });
 
   it('intervalle de Wilson borné et resserré par la taille d’échantillon', () => {
     const small = wilson(5, 10);

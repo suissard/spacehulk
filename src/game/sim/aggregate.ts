@@ -107,6 +107,14 @@ export interface SimAggregate {
   refusals: number;
   /** Répartition des durées : index = nombre de tours. */
   turnsHistogram: number[];
+  /** Même répartition, séparée par issue (même longueur que `turnsHistogram`). */
+  turnsVictory?: number[];
+  turnsDefeat?: number[];
+  outcomes?: { victory: number; defeat: number; aborted: number };
+  /** Par variante (composition / statistiques) — une seule entrée hors comparaison. */
+  byVariant?: GroupStats[];
+  /** Par profil d'IA. */
+  byPolicy?: GroupStats[];
   byMap: GroupStats[];
   byWinType: GroupStats[];
   byOrigin: GroupStats[];
@@ -180,6 +188,10 @@ export function aggregateResults(results: readonly MatchResult[]): SimAggregate 
   const turnsHistogram: number[] = [];
   for (const r of finished) turnsHistogram[r.turns] = (turnsHistogram[r.turns] ?? 0) + 1;
   for (let i = 0; i < turnsHistogram.length; i++) turnsHistogram[i] ??= 0;
+  const turnsVictory = turnsHistogram.map(() => 0);
+  const turnsDefeat = turnsHistogram.map(() => 0);
+  for (const r of victories) turnsVictory[r.turns]++;
+  for (const r of defeats) turnsDefeat[r.turns]++;
 
   const weapons = new Map<string, WeaponStats>();
   const melee = new Map<string, MeleeStats>();
@@ -296,6 +308,23 @@ export function aggregateResults(results: readonly MatchResult[]): SimAggregate 
     avgKills: avg(results.map((r) => r.kills)),
     refusals: results.reduce((a, r) => a + r.refusals, 0),
     turnsHistogram,
+    turnsVictory,
+    turnsDefeat,
+    outcomes: {
+      victory: victories.length,
+      defeat: defeats.length,
+      aborted: results.length - finished.length,
+    },
+    byVariant: group(
+      results,
+      (r) => r.variant ?? 'Contrat',
+      (r) => r.variant ?? 'Contrat',
+    ),
+    byPolicy: group(
+      results,
+      (r) => r.policy,
+      (r) => r.policy,
+    ),
     byMap: group(
       results,
       (r) => r.missionId,
@@ -338,6 +367,7 @@ export function resultsToCsv(results: readonly MatchResult[]): string {
     'graine_carte',
     'graine_des',
     'profil',
+    'variante',
     'issue',
     'tours',
     'abattages',
@@ -356,6 +386,7 @@ export function resultsToCsv(results: readonly MatchResult[]): string {
       r.mapSeed ?? '',
       r.seed,
       r.policy,
+      r.variant ?? '',
       r.outcome,
       r.turns,
       r.kills,

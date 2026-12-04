@@ -24,6 +24,7 @@ import type {
   RangedWeapon,
   WinType,
 } from '../types';
+import { withStatOverrides, type StatOverrides } from './variants';
 
 export interface MatchConfig {
   mission: MissionDef;
@@ -38,6 +39,8 @@ export interface MatchConfig {
   squadArmors?: Partial<Record<string, ArmorId>>;
   /** Garde-fou : nombre maximal de tours joués (défaut 40). */
   turnLimit?: number;
+  /** Surcharges des statistiques d'armures et d'armes (banc d'équilibrage). */
+  stats?: StatOverrides;
 }
 
 export interface SalvagerMatchStats {
@@ -87,6 +90,8 @@ export interface MatchResult {
   mapSeed: number | null;
   seed: number;
   policy: string;
+  /** Libellé de la variante (composition / statistiques) jouée. */
+  variant?: string;
   outcome: MatchOutcome;
   endMessage: string;
   turns: number;
@@ -226,6 +231,10 @@ export function accumulateEvents(
 
 /** Joue une partie complète et renvoie ses statistiques. */
 export function runMatch(config: MatchConfig): MatchResult {
+  return withStatOverrides(config.stats, () => playMatch(config));
+}
+
+function playMatch(config: MatchConfig): MatchResult {
   const policy = config.policy ?? DEFAULT_POLICY;
   const turnLimit = config.turnLimit ?? 40;
   const mission: MissionDef = {
@@ -332,17 +341,19 @@ export function createMatchStepper(config: MatchConfig): {
       ? { squadArmors: { ...config.mission.squadArmors, ...config.squadArmors } }
       : {}),
   };
-  let state = applyGameAction(createInitialState(0, mission), {
-    type: 'START_MISSION',
-    missionIndex: 0,
-    mission,
-    timerEnabled: false,
-    seed: config.seed,
-  }).state;
+  let state = withStatOverrides(config.stats, () =>
+    applyGameAction(createInitialState(0, mission), {
+      type: 'START_MISSION',
+      missionIndex: 0,
+      mission,
+      timerEnabled: false,
+      seed: config.seed,
+    }),
+  ).state;
   if (config.reactions === false) state = { ...state, reactionsEnabled: false };
   let steps = 0;
 
-  const next = (): MatchFrame | null => {
+  const step = (): MatchFrame | null => {
     if (state.phase === 'GAMEOVER' || state.turn > turnLimit || steps > turnLimit * 2500)
       return null;
     steps++;
@@ -366,6 +377,7 @@ export function createMatchStepper(config: MatchConfig): {
     state = applyAiStep(state).state;
     return { state, label: 'Verdure' };
   };
+  const next = (): MatchFrame | null => withStatOverrides(config.stats, step);
 
   return { initial: { state, label: 'Déploiement' }, next };
 }
