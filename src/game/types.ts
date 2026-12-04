@@ -105,6 +105,12 @@ export interface SalvagerTemplate {
   cemMax?: number;
   /** Profil visuel de tir imposé (clé de `SHOT_FX_PROFILES`), sinon déduit de la dotation. */
   shotFx?: string;
+  /** Identifiant de l'individu affecté à cet emplacement. */
+  individualId?: string;
+  /** Modificateur d'affinité d'arme au tir (+1/-1). */
+  affinityHitMod?: number;
+  /** Modificateur d'affinité d'arme en mêlée (+1/-1). */
+  affinityMeleeMod?: number;
 }
 
 /** Étape d'activation séquentielle d'un Ferrailleur pendant le tour de l'équipe. */

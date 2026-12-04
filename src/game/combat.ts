@@ -13,6 +13,7 @@ import {
 } from './board';
 import { hasLineOfSight, isDirectlyInFront } from './pathfinding';
 import { createRng, mixSeed } from './rng';
+import { applyRangedAffinityHit } from './individuals';
 import { getArmorDefenseDiceMod, getArmorMeleeBonus } from './armors';
 import { RULES } from './rules';
 import { resolveShotFx, shotDurationMs, toShotFxSpec, type ShotFxProfile } from './shotFx';
@@ -152,7 +153,7 @@ export function getTorchBlastTiles(
 
 /** Données d'un Ferrailleur utiles au corps-à-corps. */
 export type MeleeSalvager = Pick<Salvager, 'meleeBonus' | 'guard'> &
-  Partial<Pick<Salvager, 'melee' | 'cem' | 'armor'>>;
+  Partial<Pick<Salvager, 'melee' | 'cem' | 'armor' | 'affinityMeleeMod'>>;
 
 export interface MeleeContext {
   salvager: MeleeSalvager;
@@ -197,7 +198,7 @@ export function getSalvagerMeleeProfile(
   const armorBonus = getArmorMeleeBonus(salvager.armor);
   return {
     dice: w === 'DUAL_SHEARS' ? 2 : 1,
-    bonus: (salvager.meleeBonus || 0) + weaponBonus + armorBonus,
+    bonus: (salvager.meleeBonus || 0) + (salvager.affinityMeleeMod || 0) + weaponBonus + armorBonus,
   };
 }
 
@@ -822,7 +823,8 @@ export function fireRiveterAt(
   const limitedAmmo = def.ammo !== null;
 
   const sustained = salvager.sustainedTarget === target.id;
-  const { dice, hit } = getRangedProfile(weapon, sustained);
+  const { dice, hit: baseHit } = getRangedProfile(weapon, sustained);
+  const hit = applyRangedAffinityHit(baseHit, salvager.affinityHitMod ?? 0);
   const rolls = rollDice(dice, rng);
   const shown = rolls.join(',');
 
