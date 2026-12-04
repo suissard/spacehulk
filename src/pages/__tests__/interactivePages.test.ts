@@ -27,7 +27,7 @@ describe('pages interactives : contrôles, textes critiques et accessibilité (M
     expect(html).toContain('Prochain contrat');
     expect(html).toContain('JOUER');
     expect(html).toContain('Briefing');
-    expect(html).toContain('Rôles débloqués');
+    expect(html).toContain('Équipements');
     expect(html).toContain('Contrats remplis');
     expect(html).toContain('Crédits de Salvage');
     expect(html).toContain('Comptoir');

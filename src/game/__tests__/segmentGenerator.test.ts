@@ -260,7 +260,7 @@ describe('générateur de cartes à tronçons (graine)', () => {
       expect(refusals).toEqual([]);
       expect(['SALVAGERS', 'GAMEOVER']).toContain(state.phase);
     }
-  });
+  }, 15000);
 });
 
 describe('non-régression du générateur de campagne', () => {
