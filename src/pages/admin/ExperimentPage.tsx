@@ -10,6 +10,8 @@ import {
   categoricalOptions,
   countCells,
   experimentVariants,
+  slotsWearingArmor,
+  type BaseSquad,
   factorCatalog,
   factorKey,
   factorLabel,
@@ -36,7 +38,10 @@ import {
   type SimJob,
 } from '../../game/sim/jobs';
 import { SALVAGER_AI_PROFILES, type SalvagerAiProfileId } from '../../game/salvagerAi';
-import type { MissionDef, WinType } from '../../game/types';
+import type { ArmorId, MissionDef, WinType } from '../../game/types';
+import { ARMOR_CATALOG, ARMOR_ORDER } from '../../game/armors';
+import { SQUAD_SLOTS } from '../../game/missions';
+import type { SimVariant } from '../../game/sim/variants';
 import { useSimulationRunner } from '../../hooks/useSimulationRunner';
 import {
   describeDevError,
@@ -56,6 +61,7 @@ import {
 import { ImpactChart, InteractionMatrix, MainEffects, PairHeatmap } from './experimentCharts';
 import { formatDelta, formatMetric } from './experimentFormat';
 import { MapPicker } from './SimMapPicker';
+import { CompositionTable } from './SimVariantsEditor';
 import { DEFAULT_MAP_FORM, buildMaps, type MapForm } from './simMapForm';
 import { TableToggle } from './simCharts';
 
@@ -68,14 +74,17 @@ interface FactorRow {
 }
 
 interface SavedExperiment {
-  experiment: { name: string; factors: FactorDef[] };
+  experiment: { name: string; factors: FactorDef[]; base?: BaseSquad };
   samples: PackedSamples;
 }
 
 interface ExperimentRun {
   name: string;
   factors: FactorDef[];
+  base?: BaseSquad;
 }
+
+const BASE_LABEL = 'Escouade de base';
 
 const WIN_TYPE_LABELS: Readonly<Record<WinType, string>> = {
   PURGE_ROOM: 'Purge de la Baie',
@@ -87,6 +96,13 @@ const WIN_TYPE_LABELS: Readonly<Record<WinType, string>> = {
 
 /** Débit indicatif du mode rapide (parties / s) pour estimer la durée. */
 const EST_GAMES_PER_SECOND = 20;
+
+/** Escouade de base sans entrées vides (sérialisable, comparée entre lancements). */
+function baseSquad(v: SimVariant): BaseSquad {
+  const clean = (o?: Record<string, unknown>) =>
+    o && Object.keys(o).length ? (o as Record<string, never>) : undefined;
+  return { squad: clean(v.squad), squadArmors: clean(v.squadArmors) };
+}
 
 let nextRowId = 1;
 
@@ -155,12 +171,35 @@ const PRESETS: readonly {
   },
 ];
 
+/** Qui porte le châssis visé par un facteur d'armure, selon l'escouade de base. */
+function ArmorCoverage({ armor, base }: { armor: ArmorId; base: BaseSquad }) {
+  const { wearing, unknown } = slotsWearingArmor(armor, base);
+  if (wearing.length === 0 && unknown.length === 0) {
+    return (
+      <div className="text-[11px] text-[var(--rust-400)]">
+        ⚠ Aucun Ferrailleur de l’escouade de base ne porte ce châssis : ce facteur sera sans effet.
+        Équipez-en au moins un dans « Escouade ».
+      </div>
+    );
+  }
+  return (
+    <div className="text-[11px] text-[var(--lidar-300)]">
+      {wearing.length > 0
+        ? `Porté par : ${wearing.join(', ')}`
+        : 'Porté par aucun emplacement fixé'}
+      {unknown.length > 0 && ` · ${unknown.join(', ')} : selon le contrat`}
+    </div>
+  );
+}
+
 function FactorEditor({
   rows,
   onChange,
+  base,
 }: {
   rows: FactorRow[];
   onChange: (rows: FactorRow[]) => void;
+  base: BaseSquad;
 }) {
   const catalog = useMemo(() => factorCatalog(), []);
   const groups = useMemo(() => [...new Set(catalog.map((o) => o.group))], [catalog]);
@@ -191,6 +230,7 @@ function FactorEditor({
               <div className="text-[11px] text-[var(--text-muted)]">
                 Valeur du jeu : {baseValue(row.target)}
               </div>
+              {row.target.kind === 'armor' && <ArmorCoverage armor={row.target.id} base={base} />}
               {row.target.kind === 'generation' && (
                 <div className="text-[11px] text-[var(--lidar-300)]">
                   {GENERATION_KEEPS_LAYOUT[row.target.key]
@@ -607,6 +647,7 @@ export function ExperimentPage() {
     segWinType: 'PURGE_ROOM',
   });
   const [rows, setRows] = useState<FactorRow[]>([]);
+  const [base, setBase] = useState<SimVariant>({ label: BASE_LABEL });
   const [gamesPerMap, setGamesPerMap] = useState(3);
   const [baseSeed, setBaseSeed] = useState(4100);
   const [policies, setPolicies] = useState<SalvagerAiProfileId[]>(['prudent']);
@@ -665,7 +706,7 @@ export function ExperimentPage() {
       reactions,
       turnLimit,
       maxTasks: MAX_EXPERIMENT_TASKS,
-      variants: issues.length ? [] : experimentVariants(factors),
+      variants: issues.length ? [] : experimentVariants(factors, baseSquad(base)),
       customSegments: mapForm.useCustomSegments
         ? segments.map((s) => ({ ...s.data, id: s.id }))
         : [],
@@ -679,6 +720,7 @@ export function ExperimentPage() {
       turnLimit,
       issues,
       factors,
+      base,
       mapForm,
       segments,
     ],
@@ -697,14 +739,14 @@ export function ExperimentPage() {
 
   const launch = () => {
     setLoaded(null);
-    setRan({ name: name.trim() || 'Hypothèse sans titre', factors });
+    setRan({ name: name.trim() || 'Hypothèse sans titre', factors, base: baseSquad(base) });
     start(job);
   };
 
   const exportData = (): SavedExperiment | null =>
     current
       ? {
-          experiment: { name: current.name, factors: current.factors },
+          experiment: { name: current.name, factors: current.factors, base: current.base },
           samples: packSamples(current.samples),
         }
       : null;
@@ -737,6 +779,7 @@ export function ExperimentPage() {
     setLoaded({ ...experiment, samples: unpackSamples(samples) });
     setName(experiment.name);
     setRows(experiment.factors.map((f) => makeRow(f.target, f.levels)));
+    setBase({ label: BASE_LABEL, ...experiment.base });
   };
 
   const importFile = async (file: File) => {
@@ -785,8 +828,50 @@ export function ExperimentPage() {
         </AdminField>
       </AdminPanel>
 
+      <AdminPanel
+        title="Escouade"
+        actions={
+          <>
+            <select
+              className={adminInputClass}
+              value=""
+              aria-label="Armure pour toute l’escouade"
+              onChange={(e) => {
+                const armor = e.target.value as ArmorId;
+                if (!armor) return;
+                setBase((b) => ({
+                  ...b,
+                  squadArmors: Object.fromEntries(SQUAD_SLOTS.map((sl) => [sl.code, armor])),
+                }));
+              }}
+            >
+              <option value="">Armure pour tous…</option>
+              {ARMOR_ORDER.map((id) => (
+                <option key={id} value={id}>
+                  {ARMOR_CATALOG[id].icon} {ARMOR_CATALOG[id].shortName}
+                </option>
+              ))}
+            </select>
+            <ActionButton
+              variant="neutre"
+              size="sm"
+              disabled={!baseSquad(base).squad && !baseSquad(base).squadArmors}
+              onClick={() => setBase({ label: BASE_LABEL })}
+            >
+              Selon le contrat
+            </ActionButton>
+          </>
+        }
+      >
+        <p className="text-xs text-[var(--text-secondary)]">
+          Composition appliquée à toutes les combinaisons (vide = celle du contrat). Les facteurs «
+          Dotation » / « Armure » d’un emplacement priment sur elle.
+        </p>
+        <CompositionTable variant={base} onChange={setBase} />
+      </AdminPanel>
+
       <AdminPanel title="Facteurs et niveaux">
-        <FactorEditor rows={rows} onChange={setRows} />
+        <FactorEditor rows={rows} onChange={setRows} base={baseSquad(base)} />
         <p className="text-[11px] text-[var(--text-muted)]">
           Les réglages « Contrat » ne s’appliquent qu’aux cartes générées (campagne, tronçons) ; les
           tours supplémentaires, qu’aux contrats à limite de tours.

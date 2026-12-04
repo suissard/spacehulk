@@ -75,7 +75,7 @@ function StatCell({
   );
 }
 
-function CompositionTable({
+export function CompositionTable({
   variant,
   onChange,
 }: {

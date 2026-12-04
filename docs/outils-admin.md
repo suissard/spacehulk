@@ -113,6 +113,10 @@ complet joue toutes les combinaisons sur les mêmes cartes et graines (comparais
   - **interactions** deux à deux : η² de l'écart au modèle additif, et carte de chaleur du
     couple ;
   - classement des combinaisons.
+- **Escouade de base** : composition (dotation et armure par emplacement) appliquée à toutes
+  les combinaisons, avec « Armure pour tous » ; les facteurs d'emplacement priment. Un facteur
+  d'armure indique quels emplacements portent le châssis visé (et prévient s'il est sans
+  effet). Sauvegardée avec le plan.
 - Métriques : taux de victoire, pertes, durée, abattages ; filtre par type de contrat.
 - Hypothèses prêtes : Purge et Boîte Noire (cartes à tronçons du type visé + 4 facteurs).
 - **Facteurs de génération** (`minSpawnDistance`, Échos initiaux, brèches d'entrée) : la carte

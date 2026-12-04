@@ -7,7 +7,7 @@
  * effets principaux, part de variance expliquée (η²), corrélation pour les facteurs
  * numériques, et interactions deux à deux.
  */
-import { ARMOR_CATALOG, ARMOR_ORDER } from '../armors';
+import { ARMOR_CATALOG, ARMOR_ORDER, resolveDefaultArmorForLoadout } from '../armors';
 import { SQUAD_SLOTS } from '../missions';
 import { RULES } from '../rules';
 import { LOADOUT_CATALOG, LOADOUT_ORDER } from '../squad';
@@ -290,8 +290,44 @@ export function cellVariant(factors: readonly FactorDef[], levels: readonly numb
   return v;
 }
 
-export function experimentVariants(factors: readonly FactorDef[]): SimVariant[] {
-  return buildCells(factors).map((c) => cellVariant(factors, c));
+/** Escouade de base d'un plan : appliquée à toutes les cellules. */
+export type BaseSquad = Pick<SimVariant, 'squad' | 'squadArmors'>;
+
+/**
+ * Variantes du plan. `base` impose une composition à toutes les cellules ; les facteurs
+ * « Dotation » / « Armure » d'un emplacement priment sur elle.
+ */
+export function experimentVariants(factors: readonly FactorDef[], base?: BaseSquad): SimVariant[] {
+  return buildCells(factors).map((c) => {
+    const v = cellVariant(factors, c);
+    const squad = { ...base?.squad, ...v.squad };
+    const squadArmors = { ...base?.squadArmors, ...v.squadArmors };
+    return {
+      ...v,
+      ...(Object.keys(squad).length ? { squad } : {}),
+      ...(Object.keys(squadArmors).length ? { squadArmors } : {}),
+    };
+  });
+}
+
+/**
+ * Emplacements qui portent un châssis donné dans l'escouade de base : `wearing` (codes),
+ * `unknown` (dotation laissée au contrat : châssis variable selon la carte).
+ */
+export function slotsWearingArmor(
+  armor: ArmorId,
+  base?: BaseSquad,
+): { wearing: string[]; unknown: string[] } {
+  const wearing: string[] = [];
+  const unknown: string[] = [];
+  for (const { code } of SQUAD_SLOTS) {
+    const chosen = base?.squadArmors?.[code];
+    const loadout = base?.squad?.[code];
+    const worn = chosen ?? (loadout ? resolveDefaultArmorForLoadout(loadout) : null);
+    if (worn === null) unknown.push(code);
+    else if (worn === armor) wearing.push(code);
+  }
+  return { wearing, unknown };
 }
 
 /** Problèmes bloquants d'un plan (facteurs en double, niveaux manquants…). */

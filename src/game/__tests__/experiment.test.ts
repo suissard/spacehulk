@@ -9,6 +9,7 @@ import {
   experimentVariants,
   findInteraction,
   packSamples,
+  slotsWearingArmor,
   toSamples,
   unpackSamples,
   validateFactors,
@@ -208,4 +209,36 @@ describe('facteurs de génération de carte', () => {
     ]);
     expect(cache.get('0|{"initialBlipCount":0}').initialBlips).toHaveLength(0);
   }, 30000);
+});
+
+describe('escouade de base d’un plan', () => {
+  it('s’applique à chaque cellule, les facteurs d’emplacement priment', () => {
+    const factors: FactorDef[] = [
+      { target: { kind: 'armor', id: 'HEAVY', key: 'ap' }, levels: [4, 5] },
+      { target: { kind: 'armorSlot', slot: 'Z' }, levels: ['HEAVY', 'SUPER_HEAVY'] },
+    ];
+    const base = {
+      squad: { D: 'BREACH_SAW' as const },
+      squadArmors: { L: 'HEAVY' as const, Z: 'LIGHT' as const },
+    };
+    const variants = experimentVariants(factors, base);
+    expect(variants).toHaveLength(4);
+    for (const v of variants) {
+      expect(v.squad).toEqual({ D: 'BREACH_SAW' });
+      expect(v.squadArmors?.L).toBe('HEAVY');
+      expect(['HEAVY', 'SUPER_HEAVY']).toContain(v.squadArmors?.Z);
+    }
+    expect(experimentVariants(factors)[0].squad).toBeUndefined();
+  });
+
+  it('indique qui porte le châssis visé', () => {
+    expect(slotsWearingArmor('HEAVY')).toEqual({ wearing: [], unknown: ['L', 'Z', 'G', 'D', 'N'] });
+    const all = {
+      squadArmors: { L: 'HEAVY', Z: 'HEAVY', G: 'HEAVY', D: 'HEAVY', N: 'HEAVY' },
+    } as const;
+    expect(slotsWearingArmor('HEAVY', all).wearing).toEqual(['L', 'Z', 'G', 'D', 'N']);
+    expect(slotsWearingArmor('LIGHT', all)).toEqual({ wearing: [], unknown: [] });
+    // Dotation fixée sans armure : châssis par défaut de la dotation.
+    expect(slotsWearingArmor('HEAVY', { squad: { Z: 'TORCH_PURGER' } }).wearing).toEqual(['Z']);
+  });
 });
