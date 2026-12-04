@@ -4,6 +4,7 @@ import {
   ARMOR_ORDER,
   getMinArmorForLoadout,
   getSalvagerMaxAp,
+  getStepSound,
   isLoadoutCompatibleWithArmor,
 } from '../armors';
 import {
@@ -148,5 +149,19 @@ describe('armor categories, servomotor compatibility, gameplay stats & consumabl
       expect(svg).not.toContain('var(--couleur-');
       expect(svg).not.toContain('<!-- SLOT:');
     }
+  });
+});
+
+describe('bruit de pas selon l’armure', () => {
+  it('associe un son de pas à chaque catégorie d’armure', () => {
+    expect(getStepSound({ armor: 'LIGHT' })).toBe('STEP_LIGHT');
+    expect(getStepSound({ armor: 'MEDIUM' })).toBe('STEP');
+    expect(getStepSound({ armor: 'HEAVY' })).toBe('STEP_HEAVY');
+    expect(getStepSound({ armor: 'SUPER_HEAVY' })).toBe('STEP_SUPER_HEAVY');
+  });
+
+  it('déduit l’armure de la dotation quand elle est absente', () => {
+    expect(getStepSound({})).toBe('STEP');
+    expect(getStepSound({ loadout: 'ROTARY_AUTOCANNON' })).toBe('STEP_HEAVY');
   });
 });

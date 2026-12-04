@@ -290,7 +290,14 @@ export interface MoveOption {
 
 export type SoundId =
   | 'PING'
+  /** Pas d'un châssis standard (et bruits de manipulation génériques). */
   | 'STEP'
+  /** Pas d'une armure légère : plus aigu et plus sec. */
+  | 'STEP_LIGHT'
+  /** Pas d'une armure lourde à servomoteurs : plus grave. */
+  | 'STEP_HEAVY'
+  /** Pas d'un châssis super-lourd : impact très grave et résonant. */
+  | 'STEP_SUPER_HEAVY'
   | 'DOOR'
   | 'RIVETER'
   | 'TORCH'

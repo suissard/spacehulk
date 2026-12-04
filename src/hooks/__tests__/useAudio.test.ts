@@ -5,11 +5,15 @@ import {
   loadAudioEnabled,
   playToneSound,
   saveAudioEnabled,
+  STEP_PROFILES,
 } from '../useAudio';
 
 const ALL_SOUNDS: SoundId[] = [
   'PING',
   'STEP',
+  'STEP_LIGHT',
+  'STEP_HEAVY',
+  'STEP_SUPER_HEAVY',
   'DOOR',
   'RIVETER',
   'TORCH',
@@ -83,5 +87,18 @@ describe('useAudio sound effects & persistence (M11)', () => {
     expect(loadAudioEnabled()).toBe(false);
     saveAudioEnabled(true);
     expect(loadAudioEnabled()).toBe(true);
+  });
+});
+
+describe('bruits de pas selon la lourdeur de l’armure', () => {
+  it('descend en hauteur et s’allonge de l’armure légère au châssis super-lourd', async () => {
+    const { Frequency } = await import('tone');
+    const order = ['STEP_LIGHT', 'STEP', 'STEP_HEAVY', 'STEP_SUPER_HEAVY'] as const;
+    const hz = order.map((id) => Frequency(STEP_PROFILES[id].note).toFrequency());
+    const decays = order.map((id) => STEP_PROFILES[id].decay);
+    for (let i = 1; i < order.length; i++) {
+      expect(hz[i]).toBeLessThan(hz[i - 1]);
+      expect(decays[i]).toBeGreaterThan(decays[i - 1]);
+    }
   });
 });

@@ -26,6 +26,61 @@ export function saveAudioEnabled(enabled: boolean): void {
   }
 }
 
+type StepSoundId = Extract<SoundId, 'STEP' | 'STEP_LIGHT' | 'STEP_HEAVY' | 'STEP_SUPER_HEAVY'>;
+
+interface StepProfile {
+  note: string;
+  duration: string;
+  pitchDecay: number;
+  octaves: number;
+  decay: number;
+  volume: number;
+  disposeMs: number;
+  clank?: { freq: number; decay: number; resonance: number; volume: number };
+}
+
+/** Pas des Ferrailleurs : plus l'armure présumée est lourde, plus l'impact est grave et long. */
+export const STEP_PROFILES: Readonly<Record<StepSoundId, StepProfile>> = {
+  STEP_LIGHT: {
+    note: 'G2',
+    duration: '64n',
+    pitchDecay: 0.03,
+    octaves: 1.5,
+    decay: 0.05,
+    volume: -17,
+    disposeMs: 250,
+  },
+  STEP: {
+    note: 'C2',
+    duration: '32n',
+    pitchDecay: 0.04,
+    octaves: 2,
+    decay: 0.08,
+    volume: -14,
+    disposeMs: 300,
+  },
+  STEP_HEAVY: {
+    note: 'F1',
+    duration: '16n',
+    pitchDecay: 0.06,
+    octaves: 2.5,
+    decay: 0.14,
+    volume: -12,
+    disposeMs: 450,
+    clank: { freq: 140, decay: 0.08, resonance: 1800, volume: -26 },
+  },
+  STEP_SUPER_HEAVY: {
+    note: 'B0',
+    duration: '8n',
+    pitchDecay: 0.09,
+    octaves: 3,
+    decay: 0.24,
+    volume: -10,
+    disposeMs: 650,
+    clank: { freq: 95, decay: 0.12, resonance: 1200, volume: -23 },
+  },
+};
+
 export function playToneSound(Tone: ToneModule, sound: SoundId): void {
   const schedule = (fn: () => void, ms: number) => {
     if (typeof window !== 'undefined') {
@@ -46,15 +101,35 @@ export function playToneSound(Tone: ToneModule, sound: SoundId): void {
       schedule(() => synth.dispose(), 400);
       break;
     }
-    case 'STEP': {
+    case 'STEP':
+    case 'STEP_LIGHT':
+    case 'STEP_HEAVY':
+    case 'STEP_SUPER_HEAVY': {
+      const p = STEP_PROFILES[sound];
       const synth = new Tone.MembraneSynth({
-        pitchDecay: 0.04,
-        octaves: 2,
-        envelope: { attack: 0.005, decay: 0.08, sustain: 0 },
+        pitchDecay: p.pitchDecay,
+        octaves: p.octaves,
+        envelope: { attack: 0.005, decay: p.decay, sustain: 0 },
       }).toDestination();
-      synth.volume.value = -14;
-      synth.triggerAttackRelease('C2', '32n');
-      schedule(() => synth.dispose(), 300);
+      synth.volume.value = p.volume;
+      synth.triggerAttackRelease(p.note, p.duration);
+      // Châssis lourds : cliquetis métallique sourd des servomoteurs.
+      let clank: InstanceType<ToneModule['MetalSynth']> | null = null;
+      if (p.clank) {
+        clank = new Tone.MetalSynth({
+          envelope: { attack: 0.001, decay: p.clank.decay, release: 0.05 },
+          harmonicity: 3.1,
+          modulationIndex: 16,
+          resonance: p.clank.resonance,
+          octaves: 0.6,
+        }).toDestination();
+        clank.volume.value = p.clank.volume;
+        clank.triggerAttackRelease(p.clank.freq, '32n');
+      }
+      schedule(() => {
+        synth.dispose();
+        clank?.dispose();
+      }, p.disposeMs);
       break;
     }
     case 'DOOR': {

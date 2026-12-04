@@ -1,5 +1,5 @@
 import { RULES } from './rules';
-import type { ArmorId, LoadoutId, Salvager } from './types';
+import type { ArmorId, LoadoutId, Salvager, SoundId } from './types';
 
 /**
  * Catégories d'armures des Ferrailleurs (source unique des règles de châssis
@@ -217,6 +217,27 @@ export function resolveDefaultArmorForLoadout(loadoutId: LoadoutId): ArmorId {
 export function getSalvagerMaxAp(salvager?: Pick<Salvager, 'armor'> | null): number {
   if (!salvager?.armor) return RULES.salvagerAp;
   return getArmorDef(salvager.armor).ap;
+}
+
+/** Armure effective (explicite, sinon déduite de la dotation, sinon standard). */
+export function resolveSalvagerArmor(
+  salvager: Pick<Salvager, 'armor' | 'loadout'>,
+): ArmorId {
+  if (salvager.armor && isValidArmorId(salvager.armor)) return salvager.armor;
+  if (salvager.loadout) return resolveDefaultArmorForLoadout(salvager.loadout);
+  return STANDARD_ISSUE_ARMOR;
+}
+
+const STEP_SOUND_BY_ARMOR: Readonly<Record<ArmorId, SoundId>> = {
+  LIGHT: 'STEP_LIGHT',
+  MEDIUM: 'STEP',
+  HEAVY: 'STEP_HEAVY',
+  SUPER_HEAVY: 'STEP_SUPER_HEAVY',
+};
+
+/** Bruit de pas d'un Ferrailleur : d'autant plus grave que son armure est lourde. */
+export function getStepSound(salvager: Pick<Salvager, 'armor' | 'loadout'>): SoundId {
+  return STEP_SOUND_BY_ARMOR[resolveSalvagerArmor(salvager)];
 }
 
 /** Bonus de mêlée de face octroyé par l'armure (vérins hydrauliques). */

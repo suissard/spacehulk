@@ -60,7 +60,7 @@ import {
   weaponStartingAmmo,
 } from './weapons';
 import { getMissionByIndex, SQUAD_TEMPLATES } from './missions';
-import { getSalvagerMaxAp, type SquadArmorMap } from './armors';
+import { getSalvagerMaxAp, getStepSound, type SquadArmorMap } from './armors';
 import { resolveSquadTemplates } from './squad';
 import { sanitizeSalvagerName } from '../domain/naming';
 import {
@@ -494,7 +494,7 @@ export function salvagerMove(
   const m = b.salvager;
   const opt = getSalvagerMoveOptions(state, m).find((o) => o.type === moveType)!;
 
-  const sounds: SoundId[] = ['STEP'];
+  const sounds: SoundId[] = [getStepSound(m)];
   let toast: string | null = null;
   let toastTone: ToastTone = 'info';
   let pickedBox = false;
@@ -545,7 +545,7 @@ export function salvagerTurn(state: GameState, deltaDir: -1 | 1): ActionResult {
     ...b.state,
     salvagers: b.state.salvagers.map((u) => (u.id === m.id ? { ...u, dir: newDir } : u)),
   };
-  return finishAction(state, next, ['STEP']);
+  return finishAction(state, next, [getStepSound(m)]);
 }
 
 export function salvagerToggleDoor(state: GameState, targetDoorKey?: string | null): ActionResult {
