@@ -7,6 +7,11 @@
 #
 #   npm run prod                 # build + lancement
 #   npm run prod -- --no-build   # relance sans reconstruire le front
+#   npm run prod -- --superuser-email admin@exemple.fr --superuser-password '…'
+#
+# Les identifiants du superuser PocketBase sont demandés à chaque lancement
+# (arguments, variables SUPERUSER_EMAIL / SUPERUSER_PASSWORD ou saisie masquée)
+# puis appliqués : compte créé s'il manque, mot de passe remis à jour sinon.
 #
 # La production a SA PROPRE base (server/pb_data_prod), distincte de la base de
 # développement (server/pb_data) : les essais de dev ne touchent pas aux comptes.
@@ -24,11 +29,12 @@ cd "$ROOT"
 source "$ROOT/scripts/lib.sh"
 
 BUILD=1
-for arg in "$@"; do
+parse_superuser_args "$@"
+for arg in "${REST_ARGS[@]}"; do
   case "$arg" in
     --no-build) BUILD=0 ;;
     -h | --help)
-      sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *) die "Option inconnue : $arg (voir --help)" ;;
@@ -46,6 +52,7 @@ APP_URL="http://$PUBLIC_HOST:$PROD_PORT"
 
 require_tools
 port_free "$PROD_PORT" || die "Le port $PROD_PORT est déjà utilisé (production déjà lancée ?). Arrêtez-la ou définissez PROD_HTTP."
+require_superuser_creds
 
 if (( BUILD == 1 )); then
   ensure_node_modules
@@ -69,15 +76,12 @@ elif [[ ! -f "$PUBLIC_DIR/index.html" ]]; then
   die "Aucun front dans server/pb_public : lancez d'abord « npm run prod » sans --no-build."
 fi
 
-if [[ ! -f "$PB_DATA_DIR/data.db" ]]; then
-  info "Première exécution : nouvelle base de production dans $PB_DATA_DIR."
-  info "Créez le compte administrateur via le lien affiché par PocketBase ci-dessous,"
-  info "ou : PB_DATA_DIR=$PB_DATA_DIR ./server/pocketbase.sh superuser upsert <email> <mot-de-passe>"
-fi
+[[ -f "$PB_DATA_DIR/data.db" ]] || info "Première exécution : nouvelle base de production dans $PB_DATA_DIR."
+PB_DATA_DIR="$PB_DATA_DIR" ensure_superuser
 
 ok "Production prête."
 info "Jeu       : $APP_URL/"
-info "Admin PB  : $APP_URL/_/"
+info "Admin PB  : $APP_URL/_/   (connexion : $SUPERUSER_EMAIL)"
 info "Ctrl+C pour arrêter."
 echo
 

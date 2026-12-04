@@ -12,6 +12,7 @@ Le client fonctionne 100 % hors ligne via stockage local, et peut se connecter �
 
 ## 2. Scripts et hooks serveur (`server/`)
 
+- Identifiants superuser : `npm start` et `npm run prod` les exigent à chaque lancement (`--superuser-email` / `--superuser-password`, variables `SUPERUSER_EMAIL` / `SUPERUSER_PASSWORD`, ou saisie masquée) et les appliquent via `superuser upsert`. Rien n'est écrit sur disque ; en cas d'oubli, relancer avec de nouvelles valeurs remet le mot de passe à jour.
 - Lanceur : `./server/pocketbase.sh` (écoute locale par défaut sur `127.0.0.1:8091`, CORS restreint par `PB_ORIGINS` aux origines locales dev/preview).
 - Sauvegarde horodatée : `./server/backup.sh` crée une archive `terranullius_YYYYMMDD_HHMMSS.zip` dans `~/backups/terra-nullius/` (rétention `14` archives par défaut).
 - Restauration sécurisée : `./server/restore.sh <archive.zip>` restaure vers `/tmp/restore-essai` par défaut et bloque tout écrasement d'une base live sans `--force` et confirmation explicite.

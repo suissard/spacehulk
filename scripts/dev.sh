@@ -4,6 +4,11 @@
 #   - Vite        http://localhost:5173/terra-nullius/   (rechargement à chaud du front)
 #
 #   npm start                # ou : ./scripts/dev.sh
+#   npm start -- --superuser-email admin@exemple.fr --superuser-password '…'
+#
+# Les identifiants du superuser PocketBase sont demandés à chaque lancement
+# (arguments, variables SUPERUSER_EMAIL / SUPERUSER_PASSWORD ou saisie masquée)
+# puis appliqués : compte créé s'il manque, mot de passe remis à jour sinon.
 #
 # Ctrl+C arrête Vite ET le PocketBase lancé par ce script. Un PocketBase déjà
 # en marche sur le même port est réutilisé tel quel (et laissé en marche).
@@ -16,6 +21,9 @@ cd "$ROOT"
 # shellcheck source=scripts/lib.sh
 source "$ROOT/scripts/lib.sh"
 
+parse_superuser_args "$@"
+[[ ${#REST_ARGS[@]} -eq 0 ]] || die "Option inconnue : ${REST_ARGS[0]}"
+
 PB_PORT="${PB_PORT:-8091}"
 VITE_PORT="${VITE_PORT:-5173}"
 PB_ADDR="127.0.0.1:$PB_PORT"
@@ -24,6 +32,8 @@ PB_URL="http://$PB_ADDR"
 require_tools
 ensure_node_modules
 port_free "$VITE_PORT" || die "Le port $VITE_PORT est déjà utilisé (un autre « npm run dev » ?). Libérez-le ou définissez VITE_PORT."
+require_superuser_creds
+ensure_superuser
 
 PB_PID=""
 cleanup() {
@@ -50,7 +60,7 @@ fi
 
 ok "Serveur prêt."
 info "Jeu       : http://localhost:$VITE_PORT/terra-nullius/"
-info "Admin PB  : $PB_URL/_/   (1er lancement : lien de création du superuser dans les logs [pocketbase])"
+info "Admin PB  : $PB_URL/_/   (connexion : $SUPERUSER_EMAIL)"
 info "Ctrl+C pour tout arrêter."
 echo
 
