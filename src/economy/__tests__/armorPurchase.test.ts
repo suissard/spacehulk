@@ -1,0 +1,189 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router-dom';
+import type PocketBase from 'pocketbase';
+import { describe, expect, it, vi } from 'vitest';
+import { ArmorArmory } from '../../components/ArmorArmory';
+import { GameProvider } from '../../hooks/useGame';
+import {
+  createServerEconomyController,
+  type EconomyApiClient,
+  type StorageLike,
+} from '../../hooks/useServerEconomy';
+import type { ServerEconomyState } from '../../net/economyApi';
+import { PwaProvider } from '../../pwa/usePwa';
+import {
+  armorCount,
+  armorStockToStorageEntries,
+  depositArmors,
+  evaluateArmorPurchase,
+  sanitizeArmorStock,
+} from '../armors';
+
+const MIGRATIONS = import.meta.glob('/server/pb_migrations/*.js', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+}) as Record<string, string>;
+
+const ECONOMY_HOOK = import.meta.glob('/server/pb_hooks/economy.pb.js', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+}) as Record<string, string>;
+
+function createMemoryStorage(): StorageLike {
+  const map = new Map<string, string>();
+  return {
+    getItem: (k) => map.get(k) ?? null,
+    setItem: (k, v) => {
+      map.set(k, v);
+    },
+    removeItem: (k) => {
+      map.delete(k);
+    },
+  };
+}
+
+function makeState(overrides: Partial<ServerEconomyState> = {}): ServerEconomyState {
+  return {
+    balance: 200,
+    totalEarned: 200,
+    legacyImported: true,
+    inventory: [],
+    validatedMissions: [],
+    kits: {},
+    armors: {},
+    ...overrides,
+  };
+}
+
+describe('achat d’armures (boutique ⇄ serveur PocketBase)', () => {
+  it('chaque motif ledger utilisé par economy.pb.js (dont armor_purchase) est autorisé par les migrations PocketBase', () => {
+    const hookSrc = Object.values(ECONOMY_HOOK)[0] ?? '';
+    expect(hookSrc).toContain("reason: 'armor_purchase'");
+
+    // Collecter tous les motifs passés à applyDelta dans economy.pb.js
+    const usedReasons = new Set<string>();
+    for (const match of hookSrc.matchAll(/reason:\s*'([a-z_]+)'/g)) {
+      usedReasons.add(match[1]);
+    }
+    expect(usedReasons.has('armor_purchase')).toBe(true);
+
+    // Simuler les valeurs finales de ledger.reason après exécution ordonnée des migrations
+    const allMigrations = Object.entries(MIGRATIONS)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([, src]) => src)
+      .join('\n');
+
+    const allowedReasons = new Set<string>();
+    for (const match of allMigrations.matchAll(
+      /['"](mission|purchase|booster|booster_refund|legacy_import|kit_purchase|armor_purchase)['"]/g,
+    )) {
+      // Vérifie que le motif apparaît bien dans une liste de valeurs ou ajout à ledger.reason
+      allowedReasons.add(match[1]);
+    }
+    // Vérification stricte : le motif armor_purchase doit figurer dans une migration ledger
+    const hasArmorReasonMigration = Object.entries(MIGRATIONS).some(
+      ([file, src]) =>
+        !file.includes('1764633600') && src.includes('ledger') && src.includes('armor_purchase'),
+    );
+    expect(hasArmorReasonMigration).toBe(true);
+    for (const reason of usedReasons) {
+      expect(allowedReasons.has(reason)).toBe(true);
+    }
+  });
+
+  it('évalue, stocke et sérialise correctement un achat d’armure (intégration règles)', () => {
+    const decision = evaluateArmorPurchase('HEAVY', 2, 100, {}, 0);
+    expect(decision.ok).toBe(true);
+    expect(decision.price).toBe(50);
+
+    const added = Array.from({ length: decision.quantity }, () => decision.armor!.armorId);
+    const nextStock = depositArmors({}, added);
+    expect(armorCount(nextStock, 'HEAVY')).toBe(2);
+
+    const entries = armorStockToStorageEntries(nextStock);
+    expect(entries).toEqual({ 'armor:HEAVY': 2 });
+    expect(sanitizeArmorStock(entries)).toEqual({ HEAVY: 2 });
+  });
+
+  it('met à jour le solde, le stock d’armures et renvoie le message utilisateur en mode serveur', async () => {
+    const buyArmorMock = vi.fn<NonNullable<EconomyApiClient['buyArmor']>>(
+      async (_c, armorId, quantity) => ({
+        purchase: {
+          message: `${quantity} × Exosquelette « Cargo MK-IV » (Lourde) ajouté à l’armurerie pour 25 ¤.`,
+        },
+        state: makeState({
+          balance: 175,
+          armors: { [armorId]: quantity },
+        }),
+      }),
+    );
+
+    const api: EconomyApiClient = {
+      state: vi.fn(async () => makeState()),
+      buy: vi.fn(async (_c, itemId) => ({
+        purchase: { itemId, message: 'OK' },
+        state: makeState(),
+      })),
+      openBooster: vi.fn(async (_c, boosterId) => ({
+        booster: { boosterId, itemId: 'skin:x', duplicate: false, refund: 0 },
+        state: makeState(),
+      })),
+      startMission: vi.fn(async () => ({ token: null, rewardable: false })),
+      completeMission: vi.fn(async () => ({
+        reward: {
+          base: 0,
+          firstClearBonus: 0,
+          killsBonus: 0,
+          intactBonus: 0,
+          total: 0,
+          isFirstClear: false,
+          isTutorial: false,
+        },
+        state: makeState(),
+      })),
+      legacyImport: vi.fn(async () => ({
+        imported: { itemIds: [], balance: 0 },
+        state: makeState(),
+      })),
+      buyArmor: buyArmorMock,
+    };
+
+    const ctrl = createServerEconomyController('user-1', {
+      client: {} as PocketBase,
+      api,
+      storage: createMemoryStorage(),
+      keyGen: () => 'idem-key-12345678',
+    });
+
+    const res = await ctrl.buyArmor('HEAVY', 1);
+    expect(res.ok).toBe(true);
+    expect(res.message).toContain('Cargo MK-IV');
+    expect(buyArmorMock).toHaveBeenCalledWith(expect.anything(), 'HEAVY', 1, 'idem-key-12345678');
+    expect(ctrl.getState()?.balance).toBe(175);
+    expect(ctrl.getState()?.armors).toEqual({ HEAVY: 1 });
+  });
+
+  it('rend ArmorArmory avec les boutons d’achat et affiche les prérequis', () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ['/shop'] },
+        createElement(
+          PwaProvider,
+          null,
+          createElement(
+            GameProvider,
+            null,
+            createElement(ArmorArmory, { onFeedback: () => undefined }),
+          ),
+        ),
+      ),
+    );
+    expect(html).toContain('Cargo MK-IV');
+    expect(html).toContain('×1 (25 ¤)');
+    expect(html).toContain('Prérequis : 2 contrats remplis');
+  });
+});
