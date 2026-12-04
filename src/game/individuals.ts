@@ -190,16 +190,18 @@ export function generateIndividual(
   const callsign = `${first.slice(0, 1)}${last.slice(0, 2)}`.toUpperCase();
   const trait = rng.pick(TRAITS);
 
-  const armor = rng.pick(HULL_SWATCHES);
+  const hull = rng.pick(HULL_SWATCHES);
   const accent = rng.pick(ACCENT_SWATCHES);
   const visor = rng.pick(VISOR_SWATCHES);
   const palette: PaintPalette = {
     ...DEFAULT_SALVAGE_PALETTE,
-    armor,
-    pauldrons: armor,
-    helmet: armor,
-    trim: accent,
-    visor,
+    tronc: hull,
+    casque: hull,
+    epauliereDroite: hull,
+    epauliereGauche: hull,
+    bordureEpauliereDroite: accent,
+    bordureEpauliereGauche: accent,
+    yeux: visor,
   };
 
   const pool = candidateLoadouts.length > 0 ? candidateLoadouts : ALL_LOADOUT_IDS;
