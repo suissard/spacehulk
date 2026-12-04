@@ -13,6 +13,11 @@ import {
 import type { ConsortiumPreset } from '../domain/paintPalette';
 import type { ProgressionData } from '../domain/progression';
 import type { SquadArmorMap } from '../game/armors';
+import {
+  assignPoolIndividualToSlot,
+  rotateIndividualPool,
+  type SquadIndividualsState,
+} from '../game/individuals';
 import { applyWeaponFinishToPalette, type WeaponFinishDef } from '../game/shop';
 import type { SquadLoadoutMap } from '../game/squad';
 import type { SoundId } from '../game/types';
@@ -24,6 +29,10 @@ import {
   saveSquadPaintConfig,
   type SquadPaintConfig,
 } from '../paint/storage';
+import {
+  loadIndividualsState,
+  saveIndividualsState,
+} from '../storage/individualStorage';
 import {
   loadSquadArmorMap,
   loadSquadLoadoutConfig,
@@ -72,6 +81,10 @@ export interface PreferencesContextValue {
   paintConfig: SquadPaintConfig;
   squadLoadouts: SquadLoadoutMap | null;
   squadArmors: SquadArmorMap | null;
+  individualsState: SquadIndividualsState;
+  setIndividualsState: (next: SquadIndividualsState) => void;
+  rotateIndividualsPool: () => void;
+  assignIndividualToSlot: (slotCode: string, recruitId: string) => void;
   cloud: CloudSyncApi;
   /** Enregistre les hooks de liaison avec la session de jeu (application des noms & état en cours). */
   registerSessionBridge: (bridge: {
@@ -119,6 +132,27 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [squadArmors, setSquadArmors] = useState<SquadArmorMap | null>(() =>
     loadSquadArmorMap(),
   );
+  const [individualsState, setIndividualsStateRaw] = useState<SquadIndividualsState>(() =>
+    loadIndividualsState(getSalvagerNamesByCode(paintConfig)),
+  );
+  const setIndividualsState = useCallback((next: SquadIndividualsState) => {
+    setIndividualsStateRaw(next);
+    saveIndividualsState(next);
+  }, []);
+  const rotateIndividualsPool = useCallback(() => {
+    setIndividualsStateRaw((prev) => {
+      const next = rotateIndividualPool(prev);
+      saveIndividualsState(next);
+      return next;
+    });
+  }, []);
+  const assignIndividualToSlot = useCallback((slotCode: string, recruitId: string) => {
+    setIndividualsStateRaw((prev) => {
+      const next = assignPoolIndividualToSlot(prev, slotCode, recruitId);
+      saveIndividualsState(next);
+      return next;
+    });
+  }, []);
 
   const sessionBridgeRef = useRef<{
     applyNames: (namesByCode: Record<string, string>) => void;
@@ -269,6 +303,10 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       paintConfig,
       squadLoadouts,
       squadArmors,
+      individualsState,
+      setIndividualsState,
+      rotateIndividualsPool,
+      assignIndividualToSlot,
       cloud,
       registerSessionBridge,
       applyPaintConfig,
@@ -297,6 +335,10 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       paintConfig,
       squadLoadouts,
       squadArmors,
+      individualsState,
+      setIndividualsState,
+      rotateIndividualsPool,
+      assignIndividualToSlot,
       cloud,
       registerSessionBridge,
       applyPaintConfig,

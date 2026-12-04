@@ -4,6 +4,7 @@ import type { ProgressionData } from '../domain/progression';
 import type { ActionableDoor } from '../game/board';
 import type { EconomyData, MissionRewardBreakdown, WeaponFinishDef } from '../game/shop';
 import type { SquadArmorMap } from '../game/armors';
+import type { SquadIndividualsState } from '../game/individuals';
 import type { SquadLoadoutMap } from '../game/squad';
 import { TUTORIAL_MISSIONS } from '../game/tutorial';
 import type { GameAction, GameState, LoadoutId, MissionDef, ToastTone } from '../game/types';
@@ -61,6 +62,10 @@ export interface GameContextValue {
   paintConfig: SquadPaintConfig;
   squadLoadouts: SquadLoadoutMap | null;
   squadArmors: SquadArmorMap | null;
+  individualsState: SquadIndividualsState;
+  setIndividualsState: (next: SquadIndividualsState) => void;
+  rotateIndividualsPool: () => void;
+  assignIndividualToSlot: (slotCode: string, recruitId: string) => void;
   squadEditorMission: MissionDef;
   salvagerVariantKeys: Readonly<Record<string, string | null>>;
   shopCategory: ShopCategoryTab;
@@ -237,6 +242,10 @@ export function useGame(): GameContextValue {
       paintConfig: prefs.paintConfig,
       squadLoadouts: prefs.squadLoadouts,
       squadArmors: prefs.squadArmors,
+      individualsState: prefs.individualsState,
+      setIndividualsState: prefs.setIndividualsState,
+      rotateIndividualsPool: prefs.rotateIndividualsPool,
+      assignIndividualToSlot: prefs.assignIndividualToSlot,
       squadEditorMission: gameState.squadEditorMission,
       salvagerVariantKeys: gameState.salvagerVariantKeys,
       shopCategory: ui.shopCategory,

@@ -345,3 +345,233 @@ export function compareIndividuals(
 export function seedFromString(value: string): number {
   return hashString(value) || 0x1a2b3c4d;
 }
+
+export const INDIVIDUAL_ROSTER_VERSION = 1;
+export const INDIVIDUAL_ROSTER_STORAGE_KEY = 'terranullius_individuals_v1';
+export const DEFAULT_ROSTER_BASE_SEED = 0x544e3233;
+export const DEFAULT_SLOT_CODES: readonly string[] = ['L', 'Z', 'G', 'A', 'C'];
+
+export interface SquadIndividualsState {
+  version: number;
+  baseSeed: number;
+  rotationEpoch: number;
+  /** Individus titulaires affectés par code d'emplacement ('L', 'Z', 'G', 'A', 'C'). */
+  assignedByCode: Record<string, Individual>;
+  /** Vivier de recrues disponibles pour le cycle courant. */
+  pool: Individual[];
+}
+
+const VALID_LOADOUT_SET: ReadonlySet<string> = new Set(ALL_LOADOUT_IDS);
+
+function sanitizeAffinity(raw: unknown): WeaponAffinity | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  if (typeof o.loadoutId !== 'string' || !VALID_LOADOUT_SET.has(o.loadoutId)) return null;
+  const clampMod = (v: unknown): AffinityDelta =>
+    v === 1 ? 1 : v === -1 ? -1 : 0;
+  const rangedHitMod = clampMod(o.rangedHitMod);
+  const meleeMod = clampMod(o.meleeMod);
+  if (rangedHitMod === 0 && meleeMod === 0) return null;
+  return {
+    loadoutId: o.loadoutId as LoadoutId,
+    rangedHitMod,
+    meleeMod,
+  };
+}
+
+function sanitizeIndividual(raw: unknown, fallbackSeed: number): Individual {
+  if (!raw || typeof raw !== 'object') return generateIndividual(fallbackSeed);
+  const o = raw as Record<string, unknown>;
+  const seed =
+    typeof o.seed === 'number' && Number.isFinite(o.seed) ? (o.seed >>> 0) : (fallbackSeed >>> 0);
+  const base = generateIndividual(seed);
+  const name =
+    typeof o.name === 'string' && o.name.trim().length > 0 ? o.name.trim().slice(0, 32) : base.name;
+  const callsign =
+    typeof o.callsign === 'string' && o.callsign.trim().length > 0
+      ? o.callsign.trim().slice(0, 4).toUpperCase()
+      : base.callsign;
+  const trait =
+    typeof o.trait === 'string' && o.trait.trim().length > 0 ? o.trait.trim() : base.trait;
+  const preferredLoadoutId =
+    typeof o.preferredLoadoutId === 'string' && VALID_LOADOUT_SET.has(o.preferredLoadoutId)
+      ? (o.preferredLoadoutId as LoadoutId)
+      : base.preferredLoadoutId;
+  const rawAffinities = Array.isArray(o.affinities)
+    ? o.affinities.map(sanitizeAffinity).filter((a): a is WeaponAffinity => a !== null)
+    : [];
+  const affinities = rawAffinities.length > 0 ? rawAffinities : base.affinities;
+  const paletteObj = o.palette && typeof o.palette === 'object' ? (o.palette as Partial<PaintPalette>) : null;
+  const palette: PaintPalette = paletteObj
+    ? { ...base.palette, ...paletteObj }
+    : base.palette;
+
+  return {
+    id: typeof o.id === 'string' && o.id.trim().length > 0 ? o.id : base.id,
+    seed,
+    name,
+    callsign,
+    trait,
+    palette,
+    preferredLoadoutId,
+    affinities,
+  };
+}
+
+/** Crée l'état initial déterministe des individus (5 titulaires + vivier de 6 recrues). */
+export function createDefaultIndividualsState(
+  baseSeed: number = DEFAULT_ROSTER_BASE_SEED,
+  slotCodes: readonly string[] = DEFAULT_SLOT_CODES,
+): SquadIndividualsState {
+  const starters = generateInitialSquadIndividuals(baseSeed);
+  const assignedByCode: Record<string, Individual> = {};
+  slotCodes.forEach((code, idx) => {
+    assignedByCode[code] = starters[idx] ?? generateIndividual(mixSeed(baseSeed, 200 + idx));
+  });
+  return {
+    version: INDIVIDUAL_ROSTER_VERSION,
+    baseSeed: baseSeed >>> 0,
+    rotationEpoch: 0,
+    assignedByCode,
+    pool: generateRecruitPool(baseSeed, 0, 6),
+  };
+}
+
+/**
+ * Migre et assainit une sauvegarde d'individus (ou génère un état initial
+ * tolérant si la sauvegarde est absente/corrompue, en préservant d'éventuels
+ * noms personnalisés hérités de `paintConfig`).
+ */
+export function parseAndMigrateIndividualsState(
+  raw: unknown,
+  slotCodes: readonly string[] = DEFAULT_SLOT_CODES,
+  legacyNamesByCode?: Readonly<Record<string, string>>,
+): SquadIndividualsState {
+  let parsed: unknown = raw;
+  if (typeof raw === 'string') {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = null;
+    }
+  }
+
+  const fallback = createDefaultIndividualsState(DEFAULT_ROSTER_BASE_SEED, slotCodes);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    if (legacyNamesByCode) {
+      for (const code of slotCodes) {
+        const legacyName = legacyNamesByCode[code]?.trim();
+        if (legacyName) {
+          fallback.assignedByCode[code] = {
+            ...fallback.assignedByCode[code],
+            name: legacyName.slice(0, 32),
+          };
+        }
+      }
+    }
+    return fallback;
+  }
+
+  const o = parsed as Record<string, unknown>;
+  const baseSeed =
+    typeof o.baseSeed === 'number' && Number.isFinite(o.baseSeed)
+      ? (o.baseSeed >>> 0)
+      : fallback.baseSeed;
+  const rotationEpoch =
+    typeof o.rotationEpoch === 'number' && Number.isFinite(o.rotationEpoch) && o.rotationEpoch >= 0
+      ? Math.floor(o.rotationEpoch)
+      : 0;
+
+  const rawAssigned =
+    o.assignedByCode && typeof o.assignedByCode === 'object' && !Array.isArray(o.assignedByCode)
+      ? (o.assignedByCode as Record<string, unknown>)
+      : {};
+  const assignedByCode: Record<string, Individual> = {};
+  slotCodes.forEach((code, idx) => {
+    const entry = rawAssigned[code];
+    assignedByCode[code] = entry
+      ? sanitizeIndividual(entry, mixSeed(baseSeed, 100 + idx))
+      : fallback.assignedByCode[code];
+  });
+
+  const rawPool = Array.isArray(o.pool) ? o.pool : null;
+  const pool =
+    rawPool && rawPool.length > 0
+      ? rawPool.map((item, idx) => sanitizeIndividual(item, mixSeed(baseSeed, 500 + idx)))
+      : generateRecruitPool(baseSeed, rotationEpoch, 6);
+
+  return {
+    version: INDIVIDUAL_ROSTER_VERSION,
+    baseSeed,
+    rotationEpoch,
+    assignedByCode,
+    pool,
+  };
+}
+
+/** Fait tourner le vivier vers le cycle suivant de manière déterministe. */
+export function rotateIndividualPool(
+  state: SquadIndividualsState,
+  count = 6,
+): SquadIndividualsState {
+  const nextEpoch = state.rotationEpoch + 1;
+  return {
+    ...state,
+    rotationEpoch: nextEpoch,
+    pool: generateRecruitPool(state.baseSeed, nextEpoch, count),
+  };
+}
+
+/**
+ * Affecte une recrue du vivier à un emplacement d'équipe (échange avec le titulaire
+ * précédent qui rejoint le vivier pour ne jamais être perdu).
+ */
+export function assignPoolIndividualToSlot(
+  state: SquadIndividualsState,
+  slotCode: string,
+  recruitId: string,
+): SquadIndividualsState {
+  const recruitIndex = state.pool.findIndex((ind) => ind.id === recruitId);
+  if (recruitIndex < 0) return state;
+  const recruit = state.pool[recruitIndex];
+  const previous = state.assignedByCode[slotCode];
+  const nextPool = [...state.pool];
+  if (previous) {
+    nextPool[recruitIndex] = previous;
+  } else {
+    nextPool.splice(recruitIndex, 1);
+  }
+  return {
+    ...state,
+    assignedByCode: {
+      ...state.assignedByCode,
+      [slotCode]: recruit,
+    },
+    pool: nextPool,
+  };
+}
+
+export interface SlotAffinitySnapshot {
+  individualId: string;
+  hitMod: number;
+  meleeMod: number;
+}
+
+/** Calcule les modificateurs d'affinité par emplacement pour les dotations effectives. */
+export function buildAffinitiesByCode(
+  state: SquadIndividualsState,
+  loadoutsByCode: Readonly<Record<string, LoadoutId>>,
+): Record<string, SlotAffinitySnapshot> {
+  const out: Record<string, SlotAffinitySnapshot> = {};
+  for (const [code, ind] of Object.entries(state.assignedByCode)) {
+    const lid = loadoutsByCode[code];
+    if (!lid) continue;
+    const bonus = getIndividualLoadoutBonus(ind, lid);
+    out[code] = {
+      individualId: ind.id,
+      hitMod: bonus.rangedHitMod,
+      meleeMod: bonus.meleeMod,
+    };
+  }
+  return out;
+}

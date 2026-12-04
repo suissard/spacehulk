@@ -583,6 +583,7 @@ export type GameAction =
       mission?: MissionDef;
       customLoadouts?: Partial<Record<string, LoadoutId>>;
       customArmors?: Partial<Record<string, ArmorId>>;
+      customAffinities?: Record<string, { individualId: string; hitMod: number; meleeMod: number }>;
       unlockedLoadouts?: readonly LoadoutId[];
     }
   | {
@@ -593,6 +594,7 @@ export type GameAction =
       customNames?: Record<string, string>;
       customLoadouts?: Partial<Record<string, LoadoutId>>;
       customArmors?: Partial<Record<string, ArmorId>>;
+      customAffinities?: Record<string, { individualId: string; hitMod: number; meleeMod: number }>;
       unlockedLoadouts?: readonly LoadoutId[];
       /** Graine de la partie (dés). Fournie hors reducer pour garder celui-ci pur. */
       seed?: number;

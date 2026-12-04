@@ -225,6 +225,7 @@ export function startMission(
   customLoadouts?: Partial<Record<string, LoadoutId>>,
   unlockedLoadouts?: readonly LoadoutId[],
   customArmors?: SquadArmorMap | null,
+  customAffinities?: Record<string, { individualId: string; hitMod: number; meleeMod: number }>,
 ): ActionResult {
   const rng = deps.rng ?? Math.random;
   const turnTimeLimit = clampTimerSeconds(timerSeconds);
@@ -241,9 +242,13 @@ export function startMission(
     (tpl, i) => {
       const pos = mission.salvagers[i] ?? mission.salvagers[0];
       const weapon = tpl.ranged ?? null;
+      const aff = customAffinities?.[tpl.code];
       return {
         ...tpl,
         name: customNames ? sanitizeSalvagerName(customNames[tpl.code], tpl.name) : tpl.name,
+        individualId: aff?.individualId ?? tpl.individualId,
+        affinityHitMod: aff?.hitMod ?? tpl.affinityHitMod,
+        affinityMeleeMod: aff?.meleeMod ?? tpl.affinityMeleeMod,
         x: pos.x,
         y: pos.y,
         dir: pos.dir,
@@ -1031,6 +1036,7 @@ export function dispatchGameAction(
         action.customLoadouts,
         action.unlockedLoadouts,
         action.customArmors,
+        action.customAffinities,
       );
     case 'APPLY_SALVAGER_NAMES':
       return applySalvagerNames(state, action.namesByCode);

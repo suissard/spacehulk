@@ -22,6 +22,7 @@ import {
 import { isLoadoutCompatibleWithArmor } from '../game/armors';
 import { enforceMissionSquadRequirements } from '../game/squad';
 import { createInitialState } from '../game/engine';
+import { buildAffinitiesByCode } from '../game/individuals';
 import { getMissionByIndex, getProceduralMission } from '../game/missions';
 import { RULES } from '../game/rules';
 import { getPurchasedLoadoutIds } from '../game/shop';
@@ -136,6 +137,7 @@ export function GameSessionProvider({
     paintConfig,
     squadLoadouts,
     squadArmors,
+    individualsState,
     registerSessionBridge,
   } = usePreferences();
   const {
@@ -260,6 +262,10 @@ export function GameSessionProvider({
       paintReturnToRef.current = null;
       const effectiveTimerEnabled =
         useTimer !== undefined ? useTimer : targetMission.isTutorial ? false : timerEnabled;
+      const customAffinities = buildAffinitiesByCode(
+        individualsState,
+        finalLoadouts as Record<string, LoadoutId>,
+      );
       rawDispatch({
         kind: 'GAME',
         action: {
@@ -270,6 +276,7 @@ export function GameSessionProvider({
           customNames: getSalvagerNamesByCode(paintConfig),
           customLoadouts: finalLoadouts,
           customArmors: armorPlan.armors,
+          customAffinities,
           unlockedLoadouts,
           seed: newGameSeed(),
           timerSeconds: seconds ?? timerSeconds,
@@ -298,6 +305,7 @@ export function GameSessionProvider({
       setPaused,
       squadLoadouts,
       squadArmors,
+      individualsState,
       timerEnabled,
       timerSeconds,
     ],
