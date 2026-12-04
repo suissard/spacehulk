@@ -88,3 +88,57 @@ onRecordDeleteRequest(
   'dev_segments',
   'dev_sim_reports',
 );
+
+// Crédits d'administration (tests d'équilibrage) : +10 000 ¤ par paquet sur son propre
+// portefeuille, ou remise du solde à zéro. Tracés dans `ledger` (admin_grant / admin_reset),
+// idempotents comme les achats.
+routerAdd(
+  'POST',
+  '/api/admin/economy/grant',
+  (e) => {
+    const a = require(`${__hooks}/lib/admin.cjs`);
+    const s = require(`${__hooks}/lib/server.cjs`);
+    const userId = a.requireAdminPlayer(e);
+    const b = s.body(e);
+    const idem = s.idempotencyKeyOf(b);
+    const packs = a.grantPacksOf(b);
+    e.app.runInTransaction((txApp) => {
+      if (s.previousResult(txApp, userId, idem)) return;
+      const wallet = s.ensureWallet(txApp, userId);
+      const amount = packs * a.ADMIN_GRANT_AMOUNT;
+      s.applyDelta(txApp, wallet, amount, {
+        reason: 'admin_grant',
+        refId: String(packs),
+        idempotencyKey: idem,
+        result: { amount },
+      });
+    });
+    return e.json(200, { state: s.snapshot(e.app, userId) });
+  },
+  $apis.requireAuth('users'),
+);
+
+routerAdd(
+  'POST',
+  '/api/admin/economy/reset',
+  (e) => {
+    const a = require(`${__hooks}/lib/admin.cjs`);
+    const s = require(`${__hooks}/lib/server.cjs`);
+    const userId = a.requireAdminPlayer(e);
+    const b = s.body(e);
+    const idem = s.idempotencyKeyOf(b);
+    e.app.runInTransaction((txApp) => {
+      if (s.previousResult(txApp, userId, idem)) return;
+      const wallet = s.ensureWallet(txApp, userId);
+      const balance = wallet.getInt('balance');
+      if (balance === 0) return;
+      s.applyDelta(txApp, wallet, -balance, {
+        reason: 'admin_reset',
+        idempotencyKey: idem,
+        result: { amount: -balance },
+      });
+    });
+    return e.json(200, { state: s.snapshot(e.app, userId) });
+  },
+  $apis.requireAuth('users'),
+);

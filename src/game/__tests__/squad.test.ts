@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyGameAction, createInitialState, startMission } from '../engine';
-import { MISSIONS, SQUAD_SLOTS } from '../missions';
+import { SQUAD_SLOTS } from '../missions';
 import {
   LOADOUT_CATALOG,
   LOADOUT_ORDER,
@@ -13,6 +13,7 @@ import {
 } from '../squad';
 import { createRng } from '../rng';
 import { evaluateEndConditions } from '../victory';
+import { REFERENCE_MISSIONS } from '../__fixtures__/referenceMissions';
 
 describe('squad composition, constraints and random generator', () => {
   it('provides complete mechanics and tactical advantages metadata for every loadout', () => {
@@ -26,11 +27,13 @@ describe('squad composition, constraints and random generator', () => {
   });
 
   it('requires TORCH_PURGER on PURGE_ROOM missions and flags invalid compositions', () => {
-    const purgeMission = MISSIONS[0]; // PURGE_ROOM
-    const killMission = MISSIONS[1]; // KILL_COUNT
+    const purgeMission = REFERENCE_MISSIONS[0]; // PURGE_ROOM
+    const killMission = REFERENCE_MISSIONS[1]; // KILL_COUNT
 
     const purgeConstraints = getMissionSquadConstraints(purgeMission);
-    expect(purgeConstraints.requirements.some((r) => r.loadoutId === 'TORCH_PURGER' && r.mandatory)).toBe(true);
+    expect(
+      purgeConstraints.requirements.some((r) => r.loadoutId === 'TORCH_PURGER' && r.mandatory),
+    ).toBe(true);
 
     const noTorch = {
       L: 'FOREMAN_CUTTER' as const,
@@ -49,8 +52,8 @@ describe('squad composition, constraints and random generator', () => {
   });
 
   it('random squad generation always satisfies minimum mission requirements across many seeds', () => {
-    const purgeMission = MISSIONS[0];
-    const killMission = MISSIONS[1];
+    const purgeMission = REFERENCE_MISSIONS[0];
+    const killMission = REFERENCE_MISSIONS[1];
 
     for (let s = 1; s <= 40; s++) {
       const rngPurge = createRng(s);
@@ -81,7 +84,7 @@ describe('squad composition, constraints and random generator', () => {
     // Contrat II (KILL_COUNT): garde exactement la composition personnalisée
     const rng2 = createRng(9);
     const m2 = startMission(
-      createInitialState(1),
+      createInitialState(1, REFERENCE_MISSIONS[1]),
       1,
       false,
       { rng: () => rng2.next() },
@@ -97,9 +100,10 @@ describe('squad composition, constraints and random generator', () => {
     expect(m2.salvagers[4].ranged).toBe('ROTARY_AUTOCANNON');
 
     // Contrat I (PURGE_ROOM): impose automatiquement un Chalumeau Purgeur à l'emplacement Z
-    const m1 = applyGameAction(createInitialState(0), {
+    const m1 = applyGameAction(createInitialState(0, REFERENCE_MISSIONS[0]), {
       type: 'START_MISSION',
       missionIndex: 0,
+      mission: REFERENCE_MISSIONS[0],
       timerEnabled: false,
       seed: 12,
       customLoadouts: customWithoutTorch,
@@ -110,7 +114,7 @@ describe('squad composition, constraints and random generator', () => {
   it('torchLost only ends PURGE_ROOM defeat when the last living torch dies', () => {
     const rng3 = createRng(3);
     const base = startMission(
-      createInitialState(0),
+      createInitialState(0, REFERENCE_MISSIONS[0]),
       0,
       false,
       { rng: () => rng3.next() },
@@ -144,8 +148,10 @@ describe('squad composition, constraints and random generator', () => {
   });
 
   it('parses valid saved loadout maps and ignores corrupted values', () => {
-    expect(parseSquadLoadoutConfig({ L: 'CEM_OPERATOR', Z: 'BOGUS' })).toEqual({ L: 'CEM_OPERATOR' });
+    expect(parseSquadLoadoutConfig({ L: 'CEM_OPERATOR', Z: 'BOGUS' })).toEqual({
+      L: 'CEM_OPERATOR',
+    });
     expect(parseSquadLoadoutConfig({ Z: 'UNKNOWN' })).toBeNull();
-    expect(resolveSquadTemplates(MISSIONS[1], null).length).toBe(5);
+    expect(resolveSquadTemplates(REFERENCE_MISSIONS[1], null).length).toBe(5);
   });
 });

@@ -12,9 +12,10 @@ import {
   isInFrontArc,
 } from '../pathfinding';
 import type { GameState } from '../types';
+import { REFERENCE_MISSIONS } from '../__fixtures__/referenceMissions';
 
 function makeMission1State(): GameState {
-  const init = createInitialState(0);
+  const init = createInitialState(0, REFERENCE_MISSIONS[0]);
   return startMission(init, 0, true, { rng: () => 0.5 }).state;
 }
 
@@ -80,9 +81,7 @@ describe('pathfinding & line of sight', () => {
     const withBlocker: GameState = {
       ...withFire,
       fireTiles: {},
-      spored: [
-        { id: 's1', x: 6, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true },
-      ],
+      spored: [{ id: 's1', x: 6, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
     };
     expect(hasLineOfSight(withBlocker, 4, 8, 1, 6, 8, 18)).toBe(true);
     expect(hasLineOfSight(withBlocker, 4, 8, 1, 7, 8, 18)).toBe(false);

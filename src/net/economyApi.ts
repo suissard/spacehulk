@@ -1,7 +1,13 @@
 import type PocketBase from 'pocketbase';
 import { ClientResponseError } from 'pocketbase';
 import type { MissionRewardBreakdown } from '../game/shop';
-import type { ArmorSettlement, ArmorStock, KitSettlement, KitStock, MissionOutcome } from '../economy/rules';
+import type {
+  ArmorSettlement,
+  ArmorStock,
+  KitSettlement,
+  KitStock,
+  MissionOutcome,
+} from '../economy/rules';
 import type { ArmorId, LoadoutId } from '../game/types';
 
 /** État économique autoritaire renvoyé par le serveur. */
@@ -152,6 +158,17 @@ export const economyApi = {
       '/api/economy/missions/fail',
       { token, outcome },
     ),
+
+  /** Admin : crédite son propre portefeuille de `packs` × 10 000 ¤ (serveur : rôle relu en base). */
+  adminGrant: (client: PocketBase, packs: number, idempotencyKey: string) =>
+    send<{ state: ServerEconomyState }>(client, '/api/admin/economy/grant', {
+      packs,
+      idempotencyKey,
+    }),
+
+  /** Admin : remet son propre solde à zéro. */
+  adminReset: (client: PocketBase, idempotencyKey: string) =>
+    send<{ state: ServerEconomyState }>(client, '/api/admin/economy/reset', { idempotencyKey }),
 
   legacyImport: (client: PocketBase, economy: unknown) =>
     send<{ imported: { itemIds: string[]; balance: number }; state: ServerEconomyState }>(

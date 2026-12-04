@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { buildBoardFromMission } from '../../game/board';
 import { createInitialState, startMission } from '../../game/engine';
-import { generateMission } from '../../game/generator';
-import { MISSIONS } from '../../game/missions';
+import { buildProceduralMission } from '../../game/generator';
+
 import { computeAllEnemyThreats } from '../../game/pathfinding';
 import { drawBoardLayers } from '../drawBoard';
 import { createRenderAnimState } from '../effects';
@@ -15,6 +15,7 @@ import {
   getEntryPointDirection,
   getEntryPointDirections,
 } from '../entryInfestation';
+import { REFERENCE_MISSIONS } from '../../game/__fixtures__/referenceMissions';
 
 function makeMockCtx() {
   const gradient = { addColorStop: vi.fn() };
@@ -54,13 +55,13 @@ function makeMockCtx() {
 
 describe('Spored entry point arrows and surrounding fungal infestation', () => {
   it('resolves entry arrow directions pointing toward every open contact border', () => {
-    const m1 = buildBoardFromMission(MISSIONS[0]);
+    const m1 = buildBoardFromMission(REFERENCE_MISSIONS[0]);
     expect(getEntryPointDirection(m1.grid, 19, 5)).toBe(2); // Sud -> (19,6)
     expect(getEntryPointDirection(m1.grid, 19, 9)).toBe(0); // Nord -> (19,8)
     expect(getEntryPointDirection(m1.grid, 14, 12)).toBe(1); // Est -> (15,12)
     expect(getEntryPointDirection(m1.grid, 16, 12)).toBe(3); // Ouest -> (15,12)
 
-    const m4 = buildBoardFromMission(MISSIONS[3]);
+    const m4 = buildBoardFromMission(REFERENCE_MISSIONS[3]);
     expect(getEntryPointDirection(m4.grid, 8, 0)).toBe(2); // Sud
     expect(getEntryPointDirection(m4.grid, 0, 6)).toBe(1); // Est
     expect(getEntryPointDirection(m4.grid, 16, 6)).toBe(3); // Ouest
@@ -82,7 +83,7 @@ describe('Spored entry point arrows and surrounding fungal infestation', () => {
   });
 
   it('generates deterministic entry visuals, wall rims, and surrounding floor infestation without touching walls or entries', () => {
-    const mission = generateMission(15);
+    const mission = buildProceduralMission(15);
     const board = buildBoardFromMission(mission);
 
     const first = generateEntryInfestation({
@@ -112,9 +113,9 @@ describe('Spored entry point arrows and surrounding fungal infestation', () => {
   });
 
   it('draws green arrows and surrounding fungal infestation while skipping fire and Black Box tiles', () => {
-    const board = buildBoardFromMission(MISSIONS[0]);
+    const board = buildBoardFromMission(REFERENCE_MISSIONS[0]);
     const data = generateEntryInfestation({
-      mission: MISSIONS[0],
+      mission: REFERENCE_MISSIONS[0],
       missionIndex: 0,
       grid: board.grid,
       doors: board.doors,
@@ -181,7 +182,9 @@ describe('Spored entry point arrows and surrounding fungal infestation', () => {
   });
 
   it('darkens unseen tiles strongly while highlighting tiles in Salvager field of view', () => {
-    const base = startMission(createInitialState(0), 0, false, { rng: () => 0.5 }).state;
+    const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, false, {
+      rng: () => 0.5,
+    }).state;
     const fillStyles: string[] = [];
     const ctx = makeMockCtx();
     (ctx.fillRect as unknown as ReturnType<typeof vi.fn>).mockImplementation(() => {
@@ -201,11 +204,15 @@ describe('Spored entry point arrows and surrounding fungal infestation', () => {
   });
 
   it('highlights the hovered Spored reachable zone in fungal green on the board', () => {
-    const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
+    const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
+      rng: () => 0.5,
+    }).state;
     const state = {
       ...base,
       showEnemyRange: false,
-      spored: [{ id: 's1', x: 15, y: 8, dir: 3 as const, ap: 6, actedThisTurn: false, alive: true }],
+      spored: [
+        { id: 's1', x: 15, y: 8, dir: 3 as const, ap: 6, actedThisTurn: false, alive: true },
+      ],
     };
 
     const strokeStyles: string[] = [];

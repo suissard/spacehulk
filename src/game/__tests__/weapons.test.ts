@@ -14,6 +14,7 @@ import {
   weaponStartingAmmo,
 } from '../weapons';
 import { enemyCompositionOf, MOTHER_ENEMY_PRESET_ID } from '../enemyProfile';
+import { REFERENCE_MISSIONS } from '../__fixtures__/referenceMissions';
 
 function makeRng(rolls: number[]): () => number {
   let idx = 0;
@@ -39,7 +40,9 @@ function spored(id: string, x: number, y: number, myceliumMother = false): Spore
 
 /** Couloir ouvert du Contrat I ; m1 (4,8) tourné vers l'est, armé de `weapon`. */
 function armed(weapon: RangedWeaponId, sporedList: Spored[]): GameState {
-  const base = startMission(createInitialState(0), 0, true, { rng: makeRng([3]) }).state;
+  const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
+    rng: makeRng([3]),
+  }).state;
   const d1 = getEdgeKey(4, 8, 5, 8);
   const d2 = getEdgeKey(7, 8, 8, 8);
   return {

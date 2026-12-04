@@ -2,7 +2,7 @@ import { useMemo, useState, type CSSProperties, type FormEvent } from 'react';
 import { ActionButton } from '../components/ActionButton';
 import { RoleWeaponIcon } from '../components/RoleWeaponIcon';
 import { computeDifficultyProfile } from '../game/generator';
-import { CLASSIC_MISSIONS, getProceduralMission } from '../game/missions';
+import { getProceduralMission } from '../game/missions';
 import { estimateNextMissionReward } from '../game/shop';
 import { LOADOUT_CATALOG, resolveSquadTemplates } from '../game/squad';
 import { TUTORIAL_MISSIONS } from '../game/tutorial';
@@ -16,7 +16,6 @@ import { TIMER_PRESETS, formatTimerPreset } from '../utils/preferences';
 import {
   buildProceduralMissionDropdownOptions,
   formatCompletionDate,
-  getClassicProgressKey,
   getCompletedLevelsCount,
   getCompletedTutorialsCount,
   getNextUncompletedMission,
@@ -74,8 +73,6 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
     setMissionsTab,
     missionsProcNumber,
     setMissionsProcNumber,
-    missionsClassicIdx,
-    setMissionsClassicIdx,
     missionsTutorialIdx,
     setMissionsTutorialIdx,
   } = useGame();
@@ -96,13 +93,8 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
     () => getProceduralMission(missionsProcNumber),
     [missionsProcNumber],
   );
-  const selectedClassicMission = CLASSIC_MISSIONS[missionsClassicIdx] ?? CLASSIC_MISSIONS[0];
   const cur: MissionDef =
-    missionsTab === 'tutorial'
-      ? selectedTutorialMission
-      : missionsTab === 'procedural'
-        ? selectedProceduralMission
-        : selectedClassicMission;
+    missionsTab === 'tutorial' ? selectedTutorialMission : selectedProceduralMission;
   const curProfile = useMemo(
     () => (missionsTab === 'procedural' ? computeDifficultyProfile(missionsProcNumber) : null),
     [missionsTab, missionsProcNumber],
@@ -116,9 +108,7 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
   const curRecord: MissionCompletionRecord | undefined =
     missionsTab === 'tutorial'
       ? progression.completed[getTutorialProgressKey(selectedTutorialMission.id)]
-      : missionsTab === 'procedural'
-        ? progression.completed[getProceduralProgressKey(missionsProcNumber)]
-        : progression.completed[getClassicProgressKey(selectedClassicMission.id)];
+      : progression.completed[getProceduralProgressKey(missionsProcNumber)];
 
   const levelsCompletedCount = getCompletedLevelsCount(progression);
   const tutorialsCompletedCount = getCompletedTutorialsCount(progression);
@@ -161,12 +151,6 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
     previewIfNotStarted(clamped - 1, mission);
   };
 
-  const handleSelectClassic = (idx: number) => {
-    setMissionsTab('classic');
-    setMissionsClassicIdx(idx);
-    previewIfNotStarted(idx);
-  };
-
   const handleSeedSubmit = (e: FormEvent) => {
     e.preventDefault();
     const parsed = Number.parseInt(seedInput, 10);
@@ -178,15 +162,13 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
   const handleDeploy = () => {
     if (missionsTab === 'tutorial') {
       startSelectedMission(0, false, selectedTutorialMission, timerSeconds);
-    } else if (missionsTab === 'procedural') {
+    } else {
       startSelectedMission(
         missionsProcNumber - 1,
         timerEnabled,
         selectedProceduralMission,
         timerSeconds,
       );
-    } else {
-      startSelectedMission(missionsClassicIdx, timerEnabled, undefined, timerSeconds);
     }
   };
 
@@ -235,11 +217,11 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
         </div>
       </div>
 
-      {/* Onglets Formation / Aléatoires / Secteurs */}
+      {/* Onglets Formation / Contrats procéduraux */}
       <div
         role="tablist"
         aria-label="Type de contrat"
-        className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-950/90 border border-[var(--border-default)]"
+        className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-950/90 border border-[var(--border-default)]"
       >
         <button
           type="button"
@@ -272,22 +254,6 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
           }`}
         >
           ∞ ALÉATOIRES
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={missionsTab === 'classic'}
-          onClick={() => {
-            setMissionsTab('classic');
-            previewIfNotStarted(missionsClassicIdx);
-          }}
-          className={`min-h-[44px] px-2 rounded-lg font-orbitron text-[11px] sm:text-xs font-bold transition cursor-pointer ${
-            missionsTab === 'classic'
-              ? 'bg-amber-900/85 text-white border border-amber-400/80 shadow'
-              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-          }`}
-        >
-          ⚒ SECTEURS
         </button>
       </div>
 
@@ -339,7 +305,7 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
             );
           })}
         </div>
-      ) : missionsTab === 'procedural' ? (
+      ) : (
         <div className="space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg bg-slate-900/85 border border-[var(--border-default)]">
             <button
@@ -520,50 +486,6 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
               );
             })}
           </div>
-        </div>
-      ) : (
-        <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Contrats de secteur">
-          {CLASSIC_MISSIONS.map((mis, idx) => {
-            const active = idx === missionsClassicIdx;
-            const done = Boolean(progression.completed[getClassicProgressKey(mis.id)]);
-            return (
-              <button
-                key={mis.id}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                onClick={() => handleSelectClassic(idx)}
-                style={{ '--stagger-index': idx } as CSSProperties}
-                className={`sh-stagger-item sh-menu-card h-[64px] p-2.5 rounded-lg border text-left cursor-pointer flex flex-col justify-between ${
-                  active
-                    ? 'bg-amber-950/85 border-[var(--amber-400)] shadow-[var(--shadow-glow-amber)]'
-                    : done
-                      ? 'bg-cyan-950/40 border-cyan-600/70 hover:border-cyan-400'
-                      : 'bg-slate-800/85 border-[var(--border-default)] hover:border-[var(--border-strong)]'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <span
-                    className={`font-orbitron text-[11px] font-bold ${
-                      active ? 'text-[var(--amber-300)]' : 'text-[var(--text-muted)]'
-                    }`}
-                  >
-                    {mis.code}
-                  </span>
-                  <span
-                    className={`px-1.5 py-0.5 rounded bg-cyan-900/90 text-[11px] font-bold text-cyan-200 shrink-0 ${
-                      done ? 'visible' : 'invisible'
-                    }`}
-                  >
-                    ✓
-                  </span>
-                </div>
-                <div title={mis.title} className="text-sm font-bold text-[var(--text-primary)] truncate">
-                  {mis.title}
-                </div>
-              </button>
-            );
-          })}
         </div>
       )}
 

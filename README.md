@@ -25,7 +25,7 @@ Autres commandes utiles :
 
 ## Fonctionnalités principales
 
-- **Contrats scénarisés & générateur procédural** : 4 contrats principaux (*Brèche Thermique*, *Nettoyage de Coursive*, *Extraction Boîte Noire*, *Sas Verrouillé*) plus un générateur d'épaves paramétrable (5 à 10 sections, géométrie de coursives, sas verrouillés, baies d'émergence calculées et briefing automatique).
+- **Contrats procéduraux** : chaque contrat `CONTRAT #n` est une épave assemblée par le générateur à tronçons (difficulté croissante avec le numéro, 4 types d'objectifs : Purge de la Baie, Abattages, Boîte Noire, Survie), avec sas larges, brèches d'émergence et briefing automatique.
 - **Système de tour strict** :
   - **Ferrailleurs** : `4 PA` par unité + Points de Commandement (`1–6 PC`, relançables `1×/tour` tant que le Chef d'équipe `FOREMAN_CUTTER` est actif), déplacements directionnels, pas latéraux, ouverture/fermeture/destruction de sas, tir direct (**Rivetier Lourd**, **Autocanon Rotatif** avec chargeur et risque de surchauffe après rechargement), **Chalumeau Purgeur** à combustion persistante, état d'**Alerte** avec enrayage possible sur double, **Garde** en mêlée, **Modules CEM** (`Analyse`, `Barrière`, `Décharge` et `Pique CEM`), plus 10 armes expérimentales déblocables.
   - **La Verdure (IA)** : pose et conversion d'**Échos Sonar**, déplacements cachés, assauts de **Sporulés** composables corps + appendices (Sporulé `6 PA` / `3D6`, Rampant, Agrippeur, Souche, **Mycète-Mère** à `2` touches requises au tir), champ de distance et planification tactique décrite dans [docs/ai-strategies.md](docs/ai-strategies.md).

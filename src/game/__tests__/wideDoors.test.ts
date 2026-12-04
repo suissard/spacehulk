@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { checkSalvagerAction } from '../actions';
-import { autoPlaceSpored, initAiTurn, passReaction, runAiTurnToCompletion, stepAiTurn } from '../ai';
+import {
+  autoPlaceSpored,
+  initAiTurn,
+  passReaction,
+  runAiTurnToCompletion,
+  stepAiTurn,
+} from '../ai';
 import { computeSalvagerDistanceField, fieldAt } from '../aiPlanning';
 import {
   buildBoardFromMission,
@@ -16,13 +22,19 @@ import {
   setDoorState,
 } from '../board';
 import { attackDoor, explodeAutocannon } from '../combat';
-import { createInitialState, dispatchGameAction, salvagerToggleDoor, startMission } from '../engine';
-import { generateMission } from '../generator';
+import {
+  createInitialState,
+  dispatchGameAction,
+  salvagerToggleDoor,
+  startMission,
+} from '../engine';
+import { buildProceduralMission } from '../generator';
 import { validateGeneratedMission } from '../generator/validation';
-import { MISSIONS } from '../missions';
+
 import { bfsPath, getStepNeighbors, hasLineOfSight } from '../pathfinding';
 import { RULES } from '../rules';
 import type { Door, GameState, MissionDef, TileType } from '../types';
+import { REFERENCE_MISSIONS } from '../__fixtures__/referenceMissions';
 
 function makeRng(rolls: number[], fallback = 1): () => number {
   let idx = 0;
@@ -40,7 +52,7 @@ function makeRng(rolls: number[], fallback = 1): () => number {
 const ROW: TileType[] = [4, 4, 4, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 5];
 const WALL: TileType[] = ROW.map(() => 0 as TileType);
 const WIDE_MISSION: MissionDef = {
-  ...MISSIONS[1],
+  ...REFERENCE_MISSIONS[1],
   id: 'test-wide-doors',
   map: [WALL, WALL, ROW, ROW, WALL, WALL].map((r) => [...r]),
   doors: [],
@@ -60,7 +72,13 @@ const KEY_A = getEdgeKey(5, 2, 6, 2);
 const KEY_B = getEdgeKey(5, 3, 6, 3);
 
 function started(): GameState {
-  const s = startMission(createInitialState(1), 1, true, { rng: () => 0.5 }, WIDE_MISSION).state;
+  const s = startMission(
+    createInitialState(1, REFERENCE_MISSIONS[1]),
+    1,
+    true,
+    { rng: () => 0.5 },
+    WIDE_MISSION,
+  ).state;
   return { ...s, entryPoints: [], blips: [], spored: [] };
 }
 
@@ -81,8 +99,22 @@ describe('Sas de 2 cases : construction et helpers', () => {
   it('crée deux battants jumelés, le principal en haut / à gauche', () => {
     const board = buildBoardFromMission(WIDE_MISSION);
     expect(Object.keys(board.doors)).toHaveLength(2);
-    expect(board.doors[KEY_A]).toMatchObject({ x1: 5, y1: 2, x2: 6, y2: 2, open: false, pair: KEY_B });
-    expect(board.doors[KEY_B]).toMatchObject({ x1: 5, y1: 3, x2: 6, y2: 3, open: false, pair: KEY_A });
+    expect(board.doors[KEY_A]).toMatchObject({
+      x1: 5,
+      y1: 2,
+      x2: 6,
+      y2: 2,
+      open: false,
+      pair: KEY_B,
+    });
+    expect(board.doors[KEY_B]).toMatchObject({
+      x1: 5,
+      y1: 3,
+      x2: 6,
+      y2: 3,
+      open: false,
+      pair: KEY_A,
+    });
     expect(getDoorGroupKeys(board.doors, KEY_B)).toEqual([KEY_A, KEY_B]);
     expect(getDoorGroupKeys(board.doors, KEY_A)).toEqual([KEY_A, KEY_B]);
     expect(getDoorGroupKeys(board.doors, 'inconnue')).toEqual([]);
@@ -118,7 +150,9 @@ describe('Sas de 2 cases : actions du Ferrailleur', () => {
     const closed = salvagerToggleDoor(opened, KEY_B).state;
     expect(bothOpen(closed)).toEqual([false, false]);
     // Une seule action payée pour la paire.
-    expect(closed.salvagers.find((m) => m.id === 'm1')!.ap).toBe(RULES.salvagerAp - 2 * RULES.salvagerCosts.door);
+    expect(closed.salvagers.find((m) => m.id === 'm1')!.ap).toBe(
+      RULES.salvagerAp - 2 * RULES.salvagerCosts.door,
+    );
   });
 
   it('propose la paire une seule fois, avec ses deux battants', () => {
@@ -240,7 +274,9 @@ describe('Sas de 2 cases : IA de la Verdure', () => {
     const lead = withLead(started(), 5, 2, 1);
     let s: GameState = initAiTurn({
       ...lead,
-      spored: [{ id: 's1', x: 6, y: 2, dir: 3, ap: RULES.sporedAp, actedThisTurn: false, alive: true }],
+      spored: [
+        { id: 's1', x: 6, y: 2, dir: 3, ap: RULES.sporedAp, actedThisTurn: false, alive: true },
+      ],
     });
     let apBefore: number = RULES.sporedAp;
     for (let i = 0; i < 20 && !s.doors[KEY_A].open; i++) {
@@ -278,7 +314,9 @@ describe('Sas de 2 cases : IA de la Verdure', () => {
     const base = withLead(started(), 2, 3, 1);
     const s: GameState = {
       ...base,
-      spored: [{ id: 's1', x: 9, y: 2, dir: 3, ap: RULES.sporedAp, actedThisTurn: false, alive: true }],
+      spored: [
+        { id: 's1', x: 9, y: 2, dir: 3, ap: RULES.sporedAp, actedThisTurn: false, alive: true },
+      ],
     };
     const a = runAiTurnToCompletion(s, { rng: makeRng([4, 2, 6, 3, 5, 1], 3) });
     const b = runAiTurnToCompletion(s, { rng: makeRng([4, 2, 6, 3, 5, 1], 3) });
@@ -301,13 +339,17 @@ describe('Sas de 2 cases : rendu groupé', () => {
     expect(simple.key).toBe(getEdgeKey(10, 2, 11, 2));
     // L'ordre des clés n'influe pas sur le résultat.
     const reversed = Object.fromEntries(Object.entries(doors).reverse());
-    expect(groupDoorsForRender(reversed).map((g) => g.key).sort()).toEqual(groups.map((g) => g.key).sort());
+    expect(
+      groupDoorsForRender(reversed)
+        .map((g) => g.key)
+        .sort(),
+    ).toEqual(groups.map((g) => g.key).sort());
   });
 });
 
 describe('Sas de 2 cases : validation des missions générées', () => {
   it('accepte des sas valides et compte chaque sas comme une porte', () => {
-    const mission = generateMission(3);
+    const mission: MissionDef = { ...buildProceduralMission(3), wideDoors: undefined };
     const res = validateGeneratedMission(mission);
     const withWide: MissionDef = { ...mission, wideDoors: [] };
     expect(validateGeneratedMission(withWide).metrics.doorCount).toBe(res.metrics.doorCount);
@@ -318,7 +360,9 @@ describe('Sas de 2 cases : validation des missions générées', () => {
 
   it('refuse un sas dont un battant est sur un mur, non adjacent ou en double', () => {
     const onWall = validateGeneratedMission({ ...WIDE_MISSION, wideDoors: [[5, 3, 6, 3]] });
-    expect(onWall.violations.some((v) => v.startsWith('second battant de sas large sur mur'))).toBe(true);
+    expect(onWall.violations.some((v) => v.startsWith('second battant de sas large sur mur'))).toBe(
+      true,
+    );
     const notAdj = validateGeneratedMission({ ...WIDE_MISSION, wideDoors: [[5, 2, 7, 2]] });
     expect(notAdj.violations.some((v) => v.startsWith('sas large non adjacente'))).toBe(true);
     const dup = validateGeneratedMission({ ...WIDE_MISSION, doors: [[5, 3, 6, 3]] });

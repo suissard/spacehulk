@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { getEdgeKey } from '../board';
 import { applyGameAction, createInitialState } from '../engine';
 import { generateSegmentMission } from '../generator';
-import { CLASSIC_MISSIONS, getProceduralMission } from '../missions';
+import { getProceduralMission } from '../missions';
 import { aggregateResults, resultsToCsv, wilson } from '../sim/aggregate';
 import { describeMapSource, expandJob, resolveMap, runTask, type SimJob } from '../sim/jobs';
 import { createMatchStepper, normalizeLossCause, runMatch } from '../sim/runMatch';
@@ -11,11 +11,13 @@ import { withStatOverrides } from '../sim/variants';
 import { ARMOR_CATALOG } from '../armors';
 import { RANGED_WEAPONS } from '../weapons';
 import type { GameState } from '../types';
+import { REFERENCE_MISSIONS } from '../__fixtures__/referenceMissions';
 
 function started(seed = 42): GameState {
-  return applyGameAction(createInitialState(0), {
+  return applyGameAction(createInitialState(0, REFERENCE_MISSIONS[0]), {
     type: 'START_MISSION',
     missionIndex: 0,
+    mission: REFERENCE_MISSIONS[0],
     timerEnabled: false,
     seed,
   }).state;
@@ -63,7 +65,7 @@ describe('partie simulée (IA contre IA)', () => {
   });
 
   it('change avec la graine des dés et respecte le profil d’IA', () => {
-    const mission = CLASSIC_MISSIONS[1];
+    const mission = REFERENCE_MISSIONS[1];
     const results = [1, 2, 3, 4].map((seed) =>
       runMatch({ mission, seed, policy: SALVAGER_AI_PROFILES.offensif }),
     );
@@ -100,7 +102,7 @@ describe('partie simulée (IA contre IA)', () => {
 describe('lots de simulation et agrégats', () => {
   const job: SimJob = {
     maps: [
-      { kind: 'classic', index: 1 },
+      { kind: 'mission', mission: REFERENCE_MISSIONS[1] },
       { kind: 'campaign', number: 3 },
       { kind: 'segments', seed: 8, level: 4 },
     ],
@@ -147,7 +149,7 @@ describe('lots de simulation et agrégats', () => {
 
   it('joue chaque variante sur les mêmes graines et étiquette les résultats', () => {
     const variantJob: SimJob = {
-      maps: [{ kind: 'classic', index: 0 }],
+      maps: [{ kind: 'mission', mission: REFERENCE_MISSIONS[0] }],
       gamesPerMap: 2,
       baseSeed: 5,
       policies: ['prudent'],

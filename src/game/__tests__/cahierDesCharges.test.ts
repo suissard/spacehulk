@@ -4,11 +4,12 @@ import { initAiTurn, runAiTurnToCompletion, stepAiTurn } from '../ai';
 import { computeSections, getEdgeKey, getSectionTiles } from '../board';
 import { fireRiveterAt, getMeleeSurvivalChance, getMeleeWinChance } from '../combat';
 import { createInitialState, dispatchGameAction, startMission } from '../engine';
-import { getSquadTemplates, MISSIONS } from '../missions';
+import { getSquadTemplates } from '../missions';
 import { getSalvagerMoveOptions, hasLineOfSight } from '../pathfinding';
 import { RULES } from '../rules';
 import type { GameAction, GameState, MissionDef } from '../types';
 import { enemyCompositionOf, MOTHER_ENEMY_PRESET_ID } from '../enemyProfile';
+import { REFERENCE_MISSIONS } from '../__fixtures__/referenceMissions';
 
 function makeRng(rolls: number[]): () => number {
   let idx = 0;
@@ -20,7 +21,8 @@ function makeRng(rolls: number[]): () => number {
 }
 
 function started(index = 0, mission?: MissionDef): GameState {
-  return startMission(createInitialState(index), index, true, { rng: () => 0.5 }, mission).state;
+  const m = mission ?? REFERENCE_MISSIONS[index];
+  return startMission(createInitialState(index, m), index, true, { rng: () => 0.5 }, m).state;
 }
 
 function act(state: GameState, action: GameAction, rolls: number[] = []): GameState {
@@ -91,7 +93,10 @@ describe('Activation séquentielle des Ferrailleurs', () => {
     let s = { ...openMission1(), selectedSalvagerId: 'm1' };
     s = act(s, { type: 'OVERWATCH' });
     expect(s.salvagers[0].overwatch).toBe(true);
-    s = act({ ...s, salvagers: s.salvagers.map((m, i) => (i === 0 ? { ...m, ap: 4 } : m)) }, { type: 'TURN_SALVAGER', deltaDir: 1 });
+    s = act(
+      { ...s, salvagers: s.salvagers.map((m, i) => (i === 0 ? { ...m, ap: 4 } : m)) },
+      { type: 'TURN_SALVAGER', deltaDir: 1 },
+    );
     expect(s.salvagers[0].overwatch).toBe(false);
   });
 
@@ -118,7 +123,11 @@ describe('Fenêtre de réaction pendant le tour Sporulé', () => {
       entryPoints: [],
       blips: [],
       salvagers: s.salvagers.map((m, i) =>
-        i === 0 ? { ...m, x: 5, y: 8, dir: 1 } : i === 4 ? { ...m, x: 5, y: 7, dir: 1 } : { ...m, alive: false },
+        i === 0
+          ? { ...m, x: 5, y: 8, dir: 1 }
+          : i === 4
+            ? { ...m, x: 5, y: 7, dir: 1 }
+            : { ...m, alive: false },
       ),
       spored: [{ id: 's1', x: 12, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
     };
@@ -198,13 +207,27 @@ describe('Armes et équipements', () => {
       ...placed,
       salvagers: placed.salvagers.map((m) => (m.id === gordo.id ? { ...m, ammo: 0 } : m)),
     };
-    expect(checkSalvagerAction(empty, empty.salvagers.find((m) => m.id === gordo.id)!, 'SHOOT').ok).toBe(false);
+    expect(
+      checkSalvagerAction(
+        empty,
+        empty.salvagers.find((m) => m.id === gordo.id)!,
+        'SHOOT',
+      ).ok,
+    ).toBe(false);
     const reloaded = act(empty, { type: 'RELOAD' });
     const g = reloaded.salvagers.find((m) => m.id === gordo.id)!;
     expect(g.ammo).toBe(RULES.cannonReloadAmmo);
     expect(g.reloaded).toBe(true);
     expect(g.ap).toBe(0);
-    expect(dispatchGameAction({ ...reloaded, salvagers: reloaded.salvagers.map((m) => (m.id === gordo.id ? { ...m, ap: 4 } : m)) }, { type: 'RELOAD' }).toast).toContain('déjà');
+    expect(
+      dispatchGameAction(
+        {
+          ...reloaded,
+          salvagers: reloaded.salvagers.map((m) => (m.id === gordo.id ? { ...m, ap: 4 } : m)),
+        },
+        { type: 'RELOAD' },
+      ).toast,
+    ).toContain('déjà');
 
     const boom = fireRiveterAt(reloaded, gordo.id, 's1', false, { rng: makeRng([2, 2, 2]) });
     expect(boom.state.salvagers.find((m) => m.id === gordo.id)!.alive).toBe(false);
@@ -212,13 +235,15 @@ describe('Armes et équipements', () => {
   });
 
   it('Doubles Cisailles et Bélier Pneumatique améliorent le corps-à-corps, sans arme de tir', () => {
-    const squad = getSquadTemplates(MISSIONS[1]);
+    const squad = getSquadTemplates(REFERENCE_MISSIONS[1]);
     const shears = squad.find((t) => t.melee === 'DUAL_SHEARS')!;
     const ram = squad.find((t) => t.melee === 'PNEUMATIC_RAM')!;
     expect(shears.ranged).toBeNull();
     const claw = { meleeBonus: 0, guard: false, melee: 'HYDRAULIC_CLAW' as const };
     expect(getMeleeWinChance({ ...shears, guard: false })).toBeGreaterThan(getMeleeWinChance(claw));
-    expect(getMeleeSurvivalChance({ ...ram, guard: false })).toBeGreaterThan(getMeleeSurvivalChance(claw));
+    expect(getMeleeSurvivalChance({ ...ram, guard: false })).toBeGreaterThan(
+      getMeleeSurvivalChance(claw),
+    );
 
     const s = started(1);
     const shearSalvager = s.salvagers.find((m) => m.melee === 'DUAL_SHEARS')!;
@@ -245,7 +270,9 @@ describe('Armes et équipements', () => {
     expect(saw.salvagers.find((m) => m.id === 'm4')!.melee).toBe('BREACH_SAW');
     const broken = act(saw, { type: 'ATTACK_DOOR' });
     expect(broken.doors[key].destroyed).toBe(true);
-    expect(dispatchGameAction(broken, { type: 'TOGGLE_DOOR', doorKey: key }).toast).toContain('cisaillé');
+    expect(dispatchGameAction(broken, { type: 'TOGGLE_DOOR', doorKey: key }).toast).toContain(
+      'cisaillé',
+    );
 
     const box = started(2);
     const carrier = { ...box.salvagers[0], x: 2, y: 2, dir: 1 as const, hasBlackBox: true };
@@ -255,7 +282,9 @@ describe('Armes et équipements', () => {
         ...box,
         commandPhase: false,
         selectedSalvagerId: carrier.id,
-        salvagers: box.salvagers.map((m) => (m.id === carrier.id ? carrier : m.id === receiver.id ? receiver : m)),
+        salvagers: box.salvagers.map((m) =>
+          m.id === carrier.id ? carrier : m.id === receiver.id ? receiver : m,
+        ),
       },
       { type: 'GIVE_ITEM' },
     );
@@ -275,7 +304,9 @@ describe('Opérateur CEM : modules électromagnétiques', () => {
     expect(barrier.targetMode).toBe('CEM_BARRIER');
     barrier = act(barrier, { type: 'CANVAS_CLICK', x: 8, y: 2 });
     expect(barrier.barrierTiles['8,2']).toBe(true);
-    expect(barrier.salvagers.find((m) => m.id === cemOp.id)!.cem).toBe(RULES.cemOpEnergy - RULES.cem.barrier);
+    expect(barrier.salvagers.find((m) => m.id === cemOp.id)!.cem).toBe(
+      RULES.cemOpEnergy - RULES.cem.barrier,
+    );
     expect(dispatchGameAction(barrier, { type: 'CEM_ANALYZE' }).toast).toContain('Un seul');
 
     const analyze = act(base, { type: 'CEM_ANALYZE' });
@@ -283,12 +314,26 @@ describe('Opérateur CEM : modules électromagnétiques', () => {
 
     const withSpored: GameState = {
       ...base,
-      spored: [{ id: 's1', x: cemOp.x + 2, y: cemOp.y, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
+      spored: [
+        { id: 's1', x: cemOp.x + 2, y: cemOp.y, dir: 3, ap: 6, actedThisTurn: false, alive: true },
+      ],
     };
-    const surge = act(act(withSpored, { type: 'CEM_TARGET', mode: 'CEM_SURGE' }), { type: 'CANVAS_CLICK', x: cemOp.x + 2, y: cemOp.y }, [2]);
+    const surge = act(
+      act(withSpored, { type: 'CEM_TARGET', mode: 'CEM_SURGE' }),
+      { type: 'CANVAS_CLICK', x: cemOp.x + 2, y: cemOp.y },
+      [2],
+    );
     expect(surge.spored[0].alive).toBe(false);
     const mother = act(
-      act({ ...withSpored, spored: [{ ...withSpored.spored[0], composition: enemyCompositionOf(MOTHER_ENEMY_PRESET_ID) }] }, { type: 'CEM_TARGET', mode: 'CEM_SURGE' }),
+      act(
+        {
+          ...withSpored,
+          spored: [
+            { ...withSpored.spored[0], composition: enemyCompositionOf(MOTHER_ENEMY_PRESET_ID) },
+          ],
+        },
+        { type: 'CEM_TARGET', mode: 'CEM_SURGE' },
+      ),
       { type: 'CANVAS_CLICK', x: cemOp.x + 2, y: cemOp.y },
       [6],
     );
@@ -312,7 +357,7 @@ describe('Plateau : sections et échelles', () => {
   });
 
   it('relie deux niveaux par une échelle : adjacentes, de face, franchissables pour 1 PA', () => {
-    const base = MISSIONS[3];
+    const base = REFERENCE_MISSIONS[3];
     const mission: MissionDef = { ...base, ladders: [[8, 12, 8, 0]] };
     const s = started(3, mission);
     const m = { ...s.salvagers[0], x: 8, y: 12, dir: 2 as const };

@@ -10,17 +10,15 @@ import { SettingsPage } from '../pages/SettingsPage';
 import { ShopPage } from '../pages/ShopPage';
 import { SquadPage } from '../pages/SquadPage';
 import { AdminGuard } from './AdminGuard';
-import {
-  AppGameLayout,
-  AppModalLayout,
-  AppPageLayout,
-  AppRootLayout,
-} from './AppLayouts';
+import { AppGameLayout, AppModalLayout, AppPageLayout, AppRootLayout } from './AppLayouts';
 import { ROUTES } from './routes';
 
 // Outils d'administration chargés à la demande : absents du bundle des joueurs.
 const LazySimulationPage = lazy(() =>
   import('../pages/admin/SimulationPage').then((m) => ({ default: m.SimulationPage })),
+);
+const LazyExperimentPage = lazy(() =>
+  import('../pages/admin/ExperimentPage').then((m) => ({ default: m.ExperimentPage })),
 );
 const LazyMapEditorPage = lazy(() =>
   import('../pages/admin/MapEditorPage').then((m) => ({ default: m.MapEditorPage })),
@@ -52,6 +50,10 @@ export function createAppRouteObjects(): RouteObject[] {
             {
               path: 'admin/simulation',
               element: createElement(AdminGuard, null, createElement(LazySimulationPage)),
+            },
+            {
+              path: 'admin/hypotheses',
+              element: createElement(AdminGuard, null, createElement(LazyExperimentPage)),
             },
             {
               path: 'admin/editeur',

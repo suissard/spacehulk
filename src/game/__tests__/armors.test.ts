@@ -16,6 +16,7 @@ import { getSalvagerMeleeProfile, getSporedMeleeDice } from '../combat';
 import { createInitialState, startMission } from '../engine';
 import { composeSalvagerSvg } from '../../paint/salvagerSvg';
 import { DEFAULT_SALVAGE_PALETTE } from '../../paint/palette';
+import { REFERENCE_MISSIONS } from '../__fixtures__/referenceMissions';
 
 describe('armor categories, servomotor compatibility, gameplay stats & consumable economy', () => {
   it('defines 4 armor tiers with ascending servomotor capabilities and distinct stats', () => {
@@ -54,7 +55,7 @@ describe('armor categories, servomotor compatibility, gameplay stats & consumabl
 
   it('applies armor AP, frontal melee bonus and defensive die reduction in engine & combat', () => {
     const started = startMission(
-      createInitialState(0),
+      createInitialState(0, REFERENCE_MISSIONS[0]),
       1,
       false,
       {},
@@ -68,7 +69,14 @@ describe('armor categories, servomotor compatibility, gameplay stats & consumabl
         D: 'GRAVITY_LANCE',
         N: 'HEAVY_RIVETER',
       },
-      ['FOREMAN_CUTTER', 'HEAVY_RIVETER', 'ROTARY_AUTOCANNON', 'GRAVITY_LANCE', 'DUAL_SHEARS', 'RAM_SHIELD'],
+      [
+        'FOREMAN_CUTTER',
+        'HEAVY_RIVETER',
+        'ROTARY_AUTOCANNON',
+        'GRAVITY_LANCE',
+        'DUAL_SHEARS',
+        'RAM_SHIELD',
+      ],
       {
         L: 'LIGHT',
         Z: 'MEDIUM',
@@ -107,11 +115,9 @@ describe('armor categories, servomotor compatibility, gameplay stats & consumabl
     expect(buyLocked.ok).toBe(false);
     expect(buyLocked.errorCode).toBe('LEVEL_LOCKED');
 
-    const budget = applyArmorBudget(
-      { L: 'HEAVY', Z: 'HEAVY', G: 'MEDIUM' },
-      ['L', 'Z', 'G'],
-      { HEAVY: 1 },
-    );
+    const budget = applyArmorBudget({ L: 'HEAVY', Z: 'HEAVY', G: 'MEDIUM' }, ['L', 'Z', 'G'], {
+      HEAVY: 1,
+    });
     expect(budget.deployed).toEqual(['HEAVY']);
     expect(budget.map.L).toBe('HEAVY');
     expect(budget.map.Z).toBe('MEDIUM');
@@ -123,7 +129,13 @@ describe('armor categories, servomotor compatibility, gameplay stats & consumabl
   });
 
   it('composes valid brand-new SVGs for all 4 armor categories without unresolved CSS variables', () => {
-    const pairs: Array<['LIGHT' | 'MEDIUM' | 'HEAVY' | 'SUPER_HEAVY', 'HEAVY_RIVETER' | 'FOREMAN_CUTTER' | 'ROTARY_AUTOCANNON' | 'SWARM_MISSILES', string]> = [
+    const pairs: Array<
+      [
+        'LIGHT' | 'MEDIUM' | 'HEAVY' | 'SUPER_HEAVY',
+        'HEAVY_RIVETER' | 'FOREMAN_CUTTER' | 'ROTARY_AUTOCANNON' | 'SWARM_MISSILES',
+        string,
+      ]
+    > = [
       ['LIGHT', 'HEAVY_RIVETER', 'id="salvager-armor-light"'],
       ['MEDIUM', 'FOREMAN_CUTTER', 'id="salvager-armor-medium"'],
       ['HEAVY', 'ROTARY_AUTOCANNON', 'id="salvager-armor-heavy"'],

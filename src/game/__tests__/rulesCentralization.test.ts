@@ -12,9 +12,12 @@ import { createInitialState, salvagerGuard, salvagerOverwatch, startMission } fr
 import { RULES } from '../rules';
 import type { GameState } from '../types';
 import { END_RULES, evaluateEndConditions } from '../victory';
+import { REFERENCE_MISSIONS } from '../__fixtures__/referenceMissions';
 
 function started(index = 0): GameState {
-  return startMission(createInitialState(index), index, true, { rng: () => 0.5 }).state;
+  const mission = REFERENCE_MISSIONS[index];
+  return startMission(createInitialState(index, mission), index, true, { rng: () => 0.5 }, mission)
+    .state;
 }
 
 describe('probabilités dérivées des seuils de RULES', () => {
@@ -39,7 +42,9 @@ describe('disponibilité des actions : une seule source pour le moteur et l’UI
     const lask = base.salvagers[0];
     const armed: GameState = {
       ...base,
-      salvagers: base.salvagers.map((m, i) => (i === 0 ? { ...m, overwatch: true, guard: true } : m)),
+      salvagers: base.salvagers.map((m, i) =>
+        i === 0 ? { ...m, overwatch: true, guard: true } : m,
+      ),
     };
     expect(checkSalvagerAction(armed, armed.salvagers[0], 'OVERWATCH').ok).toBe(false);
     expect(checkSalvagerAction(armed, armed.salvagers[0], 'GUARD').ok).toBe(false);

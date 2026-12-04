@@ -89,7 +89,8 @@ function applyDelta(txApp, wallet, delta, entry) {
   const balance = wallet.getInt('balance') + delta;
   if (balance < 0) throw new BadRequestError('Solde insuffisant.');
   wallet.set('balance', balance);
-  if (delta > 0 && entry.reason !== 'booster_refund') {
+  // Remboursements et crédits d'administration ne comptent pas comme gains de jeu.
+  if (delta > 0 && entry.reason !== 'booster_refund' && entry.reason !== 'admin_grant') {
     wallet.set('totalEarned', wallet.getInt('totalEarned') + delta);
   }
   txApp.save(wallet);

@@ -11,7 +11,8 @@ import {
   computeDifficultyProfile,
   deriveSockets,
   fitSegmentDef,
-  generateMission,
+  buildProceduralMission,
+  proceduralWinType,
   generateSegmentMap,
   generateSegmentMission,
   orientSegment,
@@ -263,32 +264,47 @@ describe('générateur de cartes à tronçons (graine)', () => {
   }, 15000);
 });
 
-describe('non-régression du générateur de campagne', () => {
-  it('les contrats procéduraux 1..20 sont identiques à ceux d’avant les outils admin', () => {
+describe('non-régression des contrats du jeu (générateur à tronçons)', () => {
+  it('les contrats procéduraux 1..20 restent identiques', () => {
     const expected = [
-      'b15ffdef8e85c421',
-      '00cd033b427239a0',
-      '468b8148e8d4281f',
-      'e4d80d530ac0d8b5',
-      '99436cf8427f0754',
-      '4b65acf7b6def2ce',
-      '95a68bcb5103ed70',
-      '567a3d911b8e1594',
-      '5d0b1235da5322bc',
-      '70916318a07d2e37',
-      '47dee45c6c39939f',
-      'ef5138f7cbeeb9f6',
-      '4e2913b2f975863b',
-      'f1fd1664d5b04613',
-      '248b0f2dc745119d',
-      '7f6b3aa53791ab96',
-      'bc2a1be51b619062',
-      '993b985fc5eca33b',
-      'f4d909b898fb2110',
-      '87aa9ea763c23498',
+      'b9a5f289549e26ac',
+      'e149c77cbb1d304b',
+      '532c0cee07e3af6c',
+      'c9e3b96f7f253681',
+      'ac956a001f031fbc',
+      'b249c05c6af84555',
+      'b266dc07db0e3171',
+      '93270305bc6fb297',
+      '021b4f32d40b4c25',
+      'bf4cdfb764f2b6cc',
+      '5b3428833c8df3c3',
+      'eb7cd31947d75fd1',
+      '5830fdd920534079',
+      '4809d4540ed1f270',
+      '81fb55c99c78e2e8',
+      'aacd962b6b9e5b68',
+      '8cf21dc913c5ba4b',
+      '9e50a4305ad73bf1',
+      '9c2d9a532e207495',
+      'f6fa6bd81ce3e6c3',
     ];
-    const actual = expected.map((_, i) => hashMission(generateMission(i + 1) as MissionDef));
+    const actual = expected.map((_, i) => hashMission(buildProceduralMission(i + 1) as MissionDef));
     expect(actual).toEqual(expected);
-    expect(generateMission(4).wideDoors).toBeUndefined();
+  });
+
+  it('un contrat est une carte à tronçons de niveau n, au type imposé par son numéro', () => {
+    for (const n of [1, 2, 3, 4, 9, 30]) {
+      const m = buildProceduralMission(n);
+      const seg = generateSegmentMission({ seed: n, level: n, winType: proceduralWinType(n) });
+      expect(m.map).toEqual(seg.map);
+      expect(m.code).toBe(`CONTRAT #${n}`);
+      expect(m.missionNumber).toBe(n);
+    }
+    expect([1, 2, 3, 4].map((n) => buildProceduralMission(n).winType).sort()).toEqual([
+      'BOX_RETRIEVAL',
+      'KILL_COUNT',
+      'PURGE_ROOM',
+      'SURVIVE_TURNS',
+    ]);
   });
 });

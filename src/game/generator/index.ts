@@ -3,36 +3,57 @@
  * - `difficulty` : bornes et profil de difficulté ;
  * - `naming` : objectif et titre de contrat ;
  * - `gridAnalysis` : analyses de grille (BFS, lignes droites, sas) ;
- * - `synthesis` : construction d'une carte candidate ;
+ * - `segments` : assemblage de tronçons (seul générateur des contrats du jeu) ;
  * - `validation` : invariants de jouabilité ;
  * - `fallback` : contrat de secours garanti.
  */
-import { createRng, deriveSeed } from '../rng';
-import type { LoadoutId, MissionDef } from '../types';
-import { computeDifficultyProfile, MAX_GEN_ATTEMPTS } from './difficulty';
-import { buildGuaranteedFallbackMission } from './fallback';
-import { synthesizeCandidate } from './synthesis';
-import { validateGeneratedMission } from './validation';
+import { createRng, mixSeed } from '../rng';
+import type { LoadoutId, MissionDef, WinType } from '../types';
+import { computeDifficultyProfile, type GenerationOverrides } from './difficulty';
+import { chooseWinType } from './naming';
+import { generateSegmentMap } from './segments';
+
+/** Type de contrat du numéro `n` (les 4 types dès les 4 premiers, puis tiré par la graine). */
+export function proceduralWinType(missionNumber: number): Exclude<WinType, 'REACH_EXIT'> {
+  const n = Math.max(1, Math.floor(missionNumber));
+  return chooseWinType(n, createRng(mixSeed(n, 0x77a1))) as Exclude<WinType, 'REACH_EXIT'>;
+}
 
 /**
- * Génère un contrat complet, déterministe et validé pour `seed = missionNumber` (>= 1).
- * Rejette et régénère avec une graine dérivée (jusqu'à MAX_GEN_ATTEMPTS) si une
- * invariante est violée.
+ * Contrat procédural du jeu pour `missionNumber` (>= 1) : carte à tronçons de niveau `n`,
+ * déterministe et validée (ou contrat de secours). Clé de progression et d'économie :
+ * `proc:<n>`. `overrides` modifie le profil de génération (banc d'équilibrage).
  */
-export function generateMission(missionNumber: number): MissionDef {
+export function buildProceduralMissionDetailed(
+  missionNumber: number,
+  overrides?: GenerationOverrides,
+): { mission: MissionDef; attempts: number; fallback: boolean } {
   const n = Math.max(1, Math.floor(missionNumber));
-  const profile = computeDifficultyProfile(n);
+  const tier = computeDifficultyProfile(n).tier;
+  const r = generateSegmentMap({
+    seed: n,
+    level: n,
+    winType: proceduralWinType(n),
+    profileOverrides: overrides,
+  });
+  const { generator: _generator, ...base } = r.mission;
+  void _generator;
+  const mission: MissionDef = {
+    ...base,
+    id: `proc-${n}`,
+    code: `CONTRAT #${n}`,
+    seed: n,
+    missionNumber: n,
+    isProcedural: true,
+  };
+  return { mission: withProceduralSquad(mission, n, tier), attempts: r.attempts, fallback: r.fallback };
+}
 
-  for (let attempt = 0; attempt < MAX_GEN_ATTEMPTS; attempt++) {
-    const rng = createRng(deriveSeed(n, attempt));
-    const candidate = synthesizeCandidate(n, profile, rng);
-    const check = validateGeneratedMission(candidate, profile);
-    if (check.valid) {
-      return withProceduralSquad(candidate, n, profile.tier);
-    }
-  }
-
-  return withProceduralSquad(buildGuaranteedFallbackMission(n, profile), n, profile.tier);
+export function buildProceduralMission(
+  missionNumber: number,
+  overrides?: GenerationOverrides,
+): MissionDef {
+  return buildProceduralMissionDetailed(missionNumber, overrides).mission;
 }
 
 /** Variantes d'équipement tournantes des emplacements G, D et N (déterministes par contrat). */
@@ -61,8 +82,12 @@ export {
   DIFFICULTY_BOUNDS,
   MAP_BOUNDS,
   MAX_GEN_ATTEMPTS,
+  GENERATION_OVERRIDE_BOUNDS,
+  applyGenerationOverrides,
   computeDifficultyProfile,
+  hasGenerationOverrides,
   type DifficultyProfile,
+  type GenerationOverrides,
   type MissionValidationResult,
 } from './difficulty';
 export { computeBfsDistances, findLongestUnbrokenRun, getDoorBounds } from './gridAnalysis';

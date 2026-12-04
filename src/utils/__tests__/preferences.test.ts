@@ -9,6 +9,7 @@ import {
   resolveCleanMode,
   saveCleanMode,
 } from '../preferences';
+import { REFERENCE_MISSIONS } from '../../game/__fixtures__/referenceMissions';
 
 function makeMockCtx() {
   const texts: string[] = [];
@@ -67,11 +68,19 @@ describe('preferences: clean mode resolution and persistence', () => {
   });
 
   it('omits unit initials, AP cost numbers and secondary floating TEXT in cleanMode while keeping normal desktop rendering', () => {
-    const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
+    const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
+      rng: () => 0.5,
+    }).state;
     const now = 1000;
     const visuals = pushFxEvents(
       createVisualTimeline(),
-      [{ kind: 'EFFECT', effect: { type: 'TEXT', x: 4, y: 8, text: 'RATÉ', color: '#fff' }, durationMs: 900 }],
+      [
+        {
+          kind: 'EFFECT',
+          effect: { type: 'TEXT', x: 4, y: 8, text: 'RATÉ', color: '#fff' },
+          durationMs: 900,
+        },
+      ],
       now,
     );
     const anim = createRenderAnimState();

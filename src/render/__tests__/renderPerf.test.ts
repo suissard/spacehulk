@@ -1,12 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { applyGameAction, createInitialState } from '../../game/engine';
 import type { GameState } from '../../game/types';
-import {
-  clearStaticBoardCache,
-  getMemoizedHoverReach,
-  parseTileKeyPoints,
-} from '../drawBoard';
+import { clearStaticBoardCache, getMemoizedHoverReach, parseTileKeyPoints } from '../drawBoard';
 import { computeFrameLerpFactor } from '../effects';
+import { REFERENCE_MISSIONS } from '../../game/__fixtures__/referenceMissions';
 
 describe('render performance helpers (M5)', () => {
   it('makes LERP factor refresh-rate independent (two 120Hz steps == one 60Hz step)', () => {
@@ -36,14 +33,23 @@ describe('render performance helpers (M5)', () => {
 
   it('memoizes hovered spored reach and invalidates on state change', () => {
     clearStaticBoardCache();
-    const base = applyGameAction(createInitialState(0), {
+    const base = applyGameAction(createInitialState(0, REFERENCE_MISSIONS[0]), {
       type: 'START_MISSION',
       missionIndex: 0,
+      mission: REFERENCE_MISSIONS[0],
       timerEnabled: false,
       seed: 1,
     }).state;
 
-    const spored = { id: 's1', x: 6, y: 8, dir: 3 as const, ap: 6, actedThisTurn: false, alive: true };
+    const spored = {
+      id: 's1',
+      x: 6,
+      y: 8,
+      dir: 3 as const,
+      ap: 6,
+      actedThisTurn: false,
+      alive: true,
+    };
     const state1: GameState = { ...base, spored: [spored] };
 
     const r1 = getMemoizedHoverReach(state1, spored);

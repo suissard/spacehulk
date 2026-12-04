@@ -10,11 +10,13 @@ import {
   saveGame,
   serializeGame,
 } from '../savegame';
+import { REFERENCE_MISSIONS } from '../../game/__fixtures__/referenceMissions';
 
 function startedState() {
-  return applyGameAction(createInitialState(0), {
+  return applyGameAction(createInitialState(0, REFERENCE_MISSIONS[0]), {
     type: 'START_MISSION',
     missionIndex: 0,
+    mission: REFERENCE_MISSIONS[0],
     timerEnabled: true,
     seed: 123,
   }).state;
@@ -26,7 +28,7 @@ describe('savegame serialization & recovery (M9)', () => {
   });
 
   it('detects resumable games only during SALVAGERS or SPORED phases', () => {
-    const menu = createInitialState(0);
+    const menu = createInitialState(0, REFERENCE_MISSIONS[0]);
     expect(isResumableGame(menu)).toBe(false);
 
     const active = startedState();
@@ -54,8 +56,17 @@ describe('savegame serialization & recovery (M9)', () => {
     expect(parseSavedGame(null)).toBeNull();
     expect(parseSavedGame('')).toBeNull();
     expect(parseSavedGame('{bad json')).toBeNull();
-    expect(parseSavedGame(JSON.stringify({ version: SAVE_VERSION + 1, game: startedState() }))).toBeNull();
-    expect(parseSavedGame(JSON.stringify({ version: SAVE_VERSION, game: createInitialState(0) }))).toBeNull();
+    expect(
+      parseSavedGame(JSON.stringify({ version: SAVE_VERSION + 1, game: startedState() })),
+    ).toBeNull();
+    expect(
+      parseSavedGame(
+        JSON.stringify({
+          version: SAVE_VERSION,
+          game: createInitialState(0, REFERENCE_MISSIONS[0]),
+        }),
+      ),
+    ).toBeNull();
     expect(
       parseSavedGame(
         JSON.stringify({

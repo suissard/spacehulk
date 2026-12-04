@@ -14,6 +14,7 @@ import { computeSalvagerDistanceField, planSpored, sporedStepCost } from '../aiP
 import { getEdgeKey, getStepDirection } from '../board';
 import { createInitialState, placeSpored, salvagerFireButton, startMission } from '../engine';
 import type { GameState } from '../types';
+import { REFERENCE_MISSIONS } from '../__fixtures__/referenceMissions';
 
 function makeRng(rolls: number[]): () => number {
   let idx = 0;
@@ -26,7 +27,9 @@ function makeRng(rolls: number[]): () => number {
 
 describe('Spored AI & strict Blip revelation rules', () => {
   it('converts a spotted Blip involuntarily: first figure on the Blip, the Salvager player places the others', () => {
-    const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
+    const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
+      rng: () => 0.5,
+    }).state;
     const d1 = getEdgeKey(4, 8, 5, 8);
     const state: GameState = {
       ...base,
@@ -53,11 +56,15 @@ describe('Spored AI & strict Blip revelation rules', () => {
   });
 
   it('loses the extra Spored when no adjacent tile is free (not counted as kills)', () => {
-    const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
+    const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
+      rng: () => 0.5,
+    }).state;
     // Couloir de déploiement y=8 : Écho en (4,8) au contact de Lask en (3,8) face Est, sas fermé devant.
     const state: GameState = {
       ...base,
-      salvagers: base.salvagers.map((m, i) => (i === 0 ? { ...m, x: 3, y: 8, dir: 1 } : { ...m, x: i - 1, y: 8, dir: 1 })),
+      salvagers: base.salvagers.map((m, i) =>
+        i === 0 ? { ...m, x: 3, y: 8, dir: 1 } : { ...m, x: i - 1, y: 8, dir: 1 },
+      ),
       blips: [{ id: 'b11', x: 4, y: 8, count: 3, alive: true }],
     };
     const res = checkSalvagerRevealBlips(state);
@@ -68,7 +75,9 @@ describe('Spored AI & strict Blip revelation rules', () => {
   });
 
   it('grants 6 PA (active same turn) on voluntary Blip revelation within 6 steps before moving', () => {
-    const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
+    const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
+      rng: () => 0.5,
+    }).state;
     // Placer un seul Écho (count=1) en (9,8), à 5 cases de Lask (4,8), sans renforts
     const d1 = getEdgeKey(4, 8, 5, 8);
     const d2 = getEdgeKey(7, 8, 8, 8);
@@ -96,7 +105,9 @@ describe('Spored AI & strict Blip revelation rules', () => {
   });
 
   it('forbids a Blip from stepping onto a Salvager-visible tile: it lurks out of sight instead', () => {
-    const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
+    const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
+      rng: () => 0.5,
+    }).state;
     // Lask (m1) en (4,8) face Est, sas (4,8)|(5,8) et (7,8)|(8,8) ouverts.
     // Un Écho caché au détour du couloir en (15,6) descend en (15,7) (1 PA, toujours hors LdV),
     // mais (15,8) est visible par Lask : l'Écho ne peut pas y entrer. Il cherche la case
@@ -125,7 +136,9 @@ describe('Spored AI & strict Blip revelation rules', () => {
   });
 
   it('does not spot a Blip in a Salvager blind spot (flank or rear) and reveals hidden Blips when killing an obstructing Spored', () => {
-    const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
+    const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
+      rng: () => 0.5,
+    }).state;
     const d1 = getEdgeKey(4, 8, 5, 8);
     // Lask en (5,8) face Est (1) ; un Écho juste dans son dos en (4,8) ou sur son flanc en (5,7)
     // reste hors champ de vision (angle mort).
@@ -159,7 +172,9 @@ describe('Spored AI & strict Blip revelation rules', () => {
   });
 
   it('triggers Overwatch fire automatically when a Spored advances into line of sight', () => {
-    const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
+    const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
+      rng: () => 0.5,
+    }).state;
     const d1 = getEdgeKey(4, 8, 5, 8);
     const d2 = getEdgeKey(7, 8, 8, 8);
     const state: GameState = {
@@ -184,7 +199,9 @@ describe('Spored AI & strict Blip revelation rules', () => {
   });
 
   it('extinguishes fire tiles at end of Spored turn and triggers Contract IV survival victory after turn 6', () => {
-    const base = startMission(createInitialState(3), 3, true, { rng: () => 0.5 }).state;
+    const base = startMission(createInitialState(3, REFERENCE_MISSIONS[3]), 3, true, {
+      rng: () => 0.5,
+    }).state;
     const turn6: GameState = {
       ...base,
       turn: 6,
@@ -221,7 +238,9 @@ describe('Spored facing orientation on movement', () => {
   });
 
   it('only strikes the tile directly in front: turns first (1 PA) when the Salvager is beside it', () => {
-    const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
+    const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
+      rng: () => 0.5,
+    }).state;
     const state: GameState = {
       ...base,
       entryPoints: [],
@@ -239,13 +258,17 @@ describe('Spored facing orientation on movement', () => {
     if (plan.kind === 'ATTACK') {
       expect(plan.node.firstStep).toEqual({ kind: 'TURN', dir: 2, cost: 1 });
     }
-    const step = stepAiTurn(stepAiTurn(initAiTurn(state), { rng: () => 0.5 }).state, { rng: () => 0.5 }).state;
+    const step = stepAiTurn(stepAiTurn(initAiTurn(state), { rng: () => 0.5 }).state, {
+      rng: () => 0.5,
+    }).state;
     expect(step.spored[0].dir).toBe(2);
     expect(step.spored[0].ap).toBe(5);
   });
 
   it('keeps its facing when blocked and across turns', () => {
-    const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
+    const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
+      rng: () => 0.5,
+    }).state;
     const blockedState: GameState = {
       ...base,
       entryPoints: [],
@@ -254,9 +277,7 @@ describe('Spored facing orientation on movement', () => {
       salvagers: base.salvagers.map((m, idx) =>
         idx === 0 ? { ...m, x: 15, y: 10, dir: 0 } : { ...m, alive: false },
       ),
-      spored: [
-        { id: 's_immobile', x: 15, y: 5, dir: 3, ap: 6, actedThisTurn: false, alive: true },
-      ],
+      spored: [{ id: 's_immobile', x: 15, y: 5, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
     };
     const res = runAiTurnToCompletion(blockedState, { rng: () => 0.5 });
     const immobile = res.state.spored.find((s) => s.id === 's_immobile')!;
@@ -265,7 +286,9 @@ describe('Spored facing orientation on movement', () => {
   });
 
   it('advances toward a distant Salvager along a corridor', () => {
-    const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
+    const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
+      rng: () => 0.5,
+    }).state;
     const state: GameState = {
       ...base,
       entryPoints: [],
@@ -293,7 +316,9 @@ describe('Blip reinforcements: hidden deck, entry reserves and proximity lock', 
   });
 
   it('places reinforcements in reserve at the entries, delayed one turn if a Salvager is within 6 squares', () => {
-    const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
+    const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
+      rng: () => 0.5,
+    }).state;
     const state: GameState = {
       ...base,
       blips: [],
@@ -315,19 +340,28 @@ describe('Blip reinforcements: hidden deck, entry reserves and proximity lock', 
   });
 
   it('keeps at most 3 Blips waiting in front of one entry', () => {
-    const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
+    const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
+      rng: () => 0.5,
+    }).state;
     const full: GameState = {
       ...base,
       blips: [],
       entryPoints: [{ x: 19, y: 5 }],
-      blipReserve: [1, 2, 3].map((n) => ({ id: `r${n}`, count: 1, entryIndex: 0, availableTurn: 99 })),
+      blipReserve: [1, 2, 3].map((n) => ({
+        id: `r${n}`,
+        count: 1,
+        entryIndex: 0,
+        availableTurn: 99,
+      })),
     };
     const res = stepAiTurn(initAiTurn(full), { rng: () => 0.5 }).state;
     expect(res.blipReserve).toHaveLength(3);
   });
 
   it('enters the board for 1 PA, never onto an entry watched by a Salvager', () => {
-    const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
+    const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
+      rng: () => 0.5,
+    }).state;
     const reserve = [{ id: 'r1', count: 1, entryIndex: 0, availableTurn: 1 }];
     const state: GameState = {
       ...base,
@@ -338,7 +372,10 @@ describe('Blip reinforcements: hidden deck, entry reserves and proximity lock', 
       mission: { ...base.mission, balance: undefined, initialBlips: [] },
     };
     // Aucun renfort supplémentaire ce tour (tour 1 = 1 renfort, entrée déjà pleine ? non) : on saute REINFORCE.
-    const init = { ...initAiTurn(state), ai: { ...initAiTurn(state).ai!, stage: 'BLIPS' as const, blipQueue: ['r1'] } };
+    const init = {
+      ...initAiTurn(state),
+      ai: { ...initAiTurn(state).ai!, stage: 'BLIPS' as const, blipQueue: ['r1'] },
+    };
     const entered = stepAiTurn(init, { rng: () => 0.5 }).state;
     expect(entered.blipReserve).toHaveLength(0);
     expect(entered.blips.map((b) => [b.x, b.y])).toEqual([[19, 5]]);
@@ -358,7 +395,9 @@ describe('Blip reinforcements: hidden deck, entry reserves and proximity lock', 
 
 describe('Spored AI tactics', () => {
   it('voluntary conversion: the Spored AI places the extras next to the Blip, out of sight', () => {
-    const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
+    const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
+      rng: () => 0.5,
+    }).state;
     const state: GameState = {
       ...base,
       salvagers: base.salvagers.map((m, idx) =>
@@ -378,7 +417,9 @@ describe('Spored AI tactics', () => {
   });
 
   it('moves every Blip of a congested corridor (front ones first)', () => {
-    const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
+    const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
+      rng: () => 0.5,
+    }).state;
     const d1 = getEdgeKey(4, 8, 5, 8);
     const d2 = getEdgeKey(7, 8, 8, 8);
     // Lask regarde vers l'Ouest : le couloir y=8 n'est pas surveillé.
@@ -409,7 +450,9 @@ describe('Spored AI tactics', () => {
   });
 
   it('goes around to strike a Salvager from the flank rather than from the front', () => {
-    const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
+    const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
+      rng: () => 0.5,
+    }).state;
     // Ferrailleur en (15,8) face Est. Depuis (19,6) : 5 pas jusqu'au front (16,8)
     // ou 5 pas jusqu'au flanc nord (15,7) -> le Sporulé choisit le flanc (mise à mort).
     const state: GameState = {
@@ -431,7 +474,9 @@ describe('Spored AI tactics', () => {
   });
 
   it('waits out of sight of an Overwatch lane, then charges once its patience runs out', () => {
-    const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
+    const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
+      rng: () => 0.5,
+    }).state;
     const d1 = getEdgeKey(4, 8, 5, 8);
     const d2 = getEdgeKey(7, 8, 8, 8);
     const state: GameState = {
@@ -462,7 +507,9 @@ describe('Spored AI tactics', () => {
   });
 
   it('finishes the turn when several Blips have to wait (no endless re-queueing)', () => {
-    const base = startMission(createInitialState(0), 0, true, { rng: () => 0.5 }).state;
+    const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
+      rng: () => 0.5,
+    }).state;
     const state: GameState = {
       ...base,
       entryPoints: [],

@@ -5,10 +5,11 @@ Pages réservées aux administrateurs du jeu :
 | Page | Route | Rôle |
 | --- | --- | --- |
 | Banc de simulation | `/admin/simulation` | Parties IA contre IA en série, statistiques (victoires par contrat / carte, durée, pertes, efficacité des armes). |
+| Plan d'expérience | `/admin/hypotheses` | Croisement de plusieurs paramètres (plan factoriel complet) et classement de leur impact sur la victoire. |
 | Éditeur d'épaves | `/admin/editeur` | Création et modification de cartes et de tronçons. |
 
-Les deux pages sont chargées à la demande (`React.lazy`) : leur code n'est pas dans le
-bundle téléchargé par les joueurs. Accès : icônes 🧪 / 🧱 de la barre de navigation
+Les pages sont chargées à la demande (`React.lazy`) : leur code n'est pas dans le
+bundle téléchargé par les joueurs. Accès : icônes 🧪 / 🔬 / 🧱 de la barre de navigation
 (desktop) ou section « Outils d'administration » des Paramètres.
 
 ## Sas de 2 cases
@@ -23,8 +24,14 @@ case le long de l'arête (`getWideDoorTwinEdge`). Toute écriture d'état de por
 
 `generateSegmentMap({ seed, level?, winType?, cells?, wideChance?, roomChance?,
 customChance?, customSegments? })` (`src/game/generator/segments/`) : même graine et mêmes
-options ⇒ même carte. Le générateur de la campagne (`generateMission`) est inchangé ; les
-cartes à tronçons portent `generator: 'segments'` et ne donnent jamais de récompense.
+options ⇒ même carte. C'est **le seul générateur des contrats du jeu** :
+`buildProceduralMission(n)` (`src/game/generator/index.ts`) produit le contrat `CONTRAT #n`
+(clé `proc:<n>`) avec `generateSegmentMap({ seed: n, level: n, winType })`, le type de contrat
+étant fixé par le numéro (`proceduralWinType` : les 4 types sur les contrats 1 à 4, puis tiré
+par la graine). Les cartes à tronçons générées depuis les outils admin portent
+`generator: 'segments'` et ne donnent jamais de récompense. L'ancien générateur de campagne
+(`synthesis.ts`) et les 4 contrats faits main ont été retirés du jeu ; ces derniers restent
+comme jeux d'essai des tests (`src/game/__fixtures__/referenceMissions.ts`).
 
 1. Grille de macro-cellules de 7 × 7 cases (3 × 2 à 4 × 3 selon le palier) ; baie de
    déploiement à l'Ouest.
@@ -70,16 +77,62 @@ creusés à la volée (`carve.ts`).
 - Le moteur émet des **événements de jeu** structurés (`GameEvent` : tirs, tirs de zone,
   mêlées, décharges CEM, pertes, explosions, apparitions et abattages d'ennemis), transitoires comme `fx`, renvoyés par
   `applyGameAction` / `applyAiStep` et jamais conservés dans l'état.
-- `src/game/sim/jobs.ts` : lots sérialisables (contrats classiques, campagne, tronçons, cartes
+- `src/game/sim/jobs.ts` : lots sérialisables (contrats du jeu, tronçons, cartes
   de l'éditeur) ; graines des parties dérivées de la graine de base (lot reproductible).
 - `src/game/sim/aggregate.ts` : victoires (intervalle de Wilson à 95 %) par origine, type de
   contrat et carte ; durées ; pertes ; efficacité des armes (tirs, abattages par tir, Alerte,
   enrayements, tirs fratricides) ; corps-à-corps ; survie par dotation ; par type d'ennemi
   (apparus, abattus, duels, Ferrailleurs tués) ; causes de perte ;
   export CSV.
+- `src/game/sim/variants.ts` : **variantes** comparées dans un même lot (mêmes cartes, mêmes
+  graines) — dotation et armure par emplacement, statistiques d'armures et d'armes de tir,
+  coûts en PA (`RULES.salvagerCosts`), ajustements du contrat (tours supplémentaires,
+  renforts, PC bonus, taille des Échos, ennemis actifs, palier). Les catalogues sont modifiés
+  le temps d'une partie puis restaurés (`withStatOverrides`).
+- Page : graphiques (issues, comparaison des variantes avec IC 95 %, durées par issue, taux
+  par contrat / carte / profil d'IA, armes, corps-à-corps, survie, ennemis, causes de perte),
+  tableaux repliables sous chaque graphique.
 - Page : mode **rapide** sur un pool de Web Workers (`src/workers/simWorker.ts`, cœurs − 1,
   8 au plus) et mode **visionnage** sur le rendu canvas du jeu. Les rapports s'enregistrent
   dans `dev_sim_reports`.
+
+## Plan d'expérience
+
+On pose une hypothèse (« moins de renforts et plus de tours rendent la Purge jouable ») sous
+forme de **facteurs** (paramètres) et de **niveaux** (valeurs testées). Le plan factoriel
+complet joue toutes les combinaisons sur les mêmes cartes et graines (comparaison appariée).
+
+- `src/game/sim/experiment.ts` : catalogue des facteurs (contrat, coûts en PA, armures, armes,
+  dotation / armure par emplacement), construction des cellules, échantillons compacts
+  (`packSamples`, ~20 octets par partie pour tenir dans `dev_sim_reports`) et analyse :
+  - **effets principaux** : moyenne et IC 95 % par niveau ;
+  - **η²** : part de la variance de la métrique expliquée par chaque facteur (classement
+    d'impact) ; **écart** meilleur / pire niveau ; **corrélation** r pour les facteurs
+    numériques (sens de l'effet) ; écart **significatif** si les IC des niveaux extrêmes
+    sont disjoints ;
+  - **interactions** deux à deux : η² de l'écart au modèle additif, et carte de chaleur du
+    couple ;
+  - classement des combinaisons.
+- Métriques : taux de victoire, pertes, durée, abattages ; filtre par type de contrat.
+- Hypothèses prêtes : Purge et Boîte Noire (cartes à tronçons du type visé + 4 facteurs).
+- **Facteurs de génération** (`minSpawnDistance`, Échos initiaux, brèches d'entrée) : la carte
+  est régénérée (même graine) avec le profil modifié (`GenerationOverrides`, passé à
+  `buildProceduralMissionDetailed` et à `generateSegmentMap` via `profileOverrides`).
+  - Tronçons : le placement des Échos et l'orientation finale utilisent des tirages dérivés
+    (`rng.fork`) ; changer la distance ou le nombre d'Échos garde **la même disposition**, seuls
+    les Échos initiaux bougent (les brèches font partie de la disposition). Le nombre de
+    brèches, lui, change la carte. Vrai aussi pour les contrats du jeu, qui sont des cartes à
+    tronçons.
+  - Sur les tronçons, les Échos initiaux sont posés en priorité sur les brèches, déjà loin du
+    déploiement : une distance inférieure à celle des brèches n'a donc pas d'effet (l'encadré
+    l'indique).
+  - L'encadré « Effet sur les cartes » régénère les cartes du plan et indique, pour chaque
+    réglage, si la disposition est identique, le nombre d'Échos placés, les distances réelles
+    au déploiement et les éventuels contrats de secours.
+- Plafonds : 400 combinaisons, 20 000 parties par plan. Les ajustements « Contrat » et de
+  génération sont sans effet sur les cartes de l'éditeur.
+- Les plans s'enregistrent dans `dev_sim_reports` (`data.experiment`) et s'exportent /
+  s'importent en JSON ; le banc de simulation les ignore dans sa liste de rapports.
 
 ## Éditeur d'épaves
 
@@ -93,6 +146,19 @@ creusés à la volée (`carve.ts`).
   simulation (« Tronçons de l'éditeur »).
 - Pas de partie jouable depuis l'éditeur : le lancement d'un contrat passe par l'économie
   serveur, qui ne connaît pas ces cartes.
+
+## Crédits de test
+
+Dans les Paramètres (section « Outils d'administration »), un admin connecté peut :
+
+- **+10 000 ¤** : `POST /api/admin/economy/grant` (`packs` de 1 à 10, 1 par défaut) ;
+- **Remettre à zéro** son solde (avec confirmation) : `POST /api/admin/economy/reset`.
+
+Côté serveur (`server/pb_hooks/admin.pb.js`, `lib/admin.cjs`) : rôle relu en base, toujours
+sur le portefeuille du compte connecté (jamais celui d'un autre joueur), transaction et clé
+d'idempotence comme les achats, trace dans `ledger` avec les motifs `admin_grant` /
+`admin_reset` (migration `1765238400_admin_credits.js`). Les crédits admin ne comptent pas
+dans `totalEarned` (gains de jeu).
 
 ## Contrôle d'accès
 
@@ -121,7 +187,7 @@ creusés à la volée (`carve.ts`).
 - `src/hooks/useAdminAccess.ts` : magasin partagé, recalculé à chaque changement de session.
 - `src/router/AdminGuard.tsx` : un non-admin voit la 404 standard ; le titre et le fil
   d'Ariane de la page ne sont pas révélés (`resolveRouteMeta(path, { isAdmin })`).
-- Les liens « Simulation » et « Éditeur » de la navigation n'apparaissent qu'aux admins
+- Les liens « Simulation », « Hypothèses » et « Éditeur » de la navigation n'apparaissent qu'aux admins
   (`withAdminNavItems`).
 - Sans backend (`VITE_PB_URL` vide, mode 100 % local), les outils sont invisibles.
 
@@ -147,8 +213,8 @@ PocketBase (`/_/`).
 - Vitest : `src/router/__tests__/adminAccess.test.ts` (décision d'accès, garde de route,
   masquage des liens et des métadonnées, contenu de la migration et des hooks),
   `src/game/__tests__/wideDoors.test.ts`, `segmentGenerator.test.ts` (déterminisme,
-  invariants sur 150 graines, sas de 2 cases, non-régression de la campagne),
-  `salvagerAi.test.ts`, `simulation.test.ts`, `src/editor/__tests__/mapEditor.test.ts`.
+  invariants sur 150 graines, sas de 2 cases, non-régression des contrats 1 à 20),
+  `salvagerAi.test.ts`, `simulation.test.ts`, `experiment.test.ts`, `src/editor/__tests__/mapEditor.test.ts`.
 - Intégration serveur (PocketBase lancé) :
 
 ```bash

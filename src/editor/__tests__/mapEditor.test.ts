@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildBoardFromMission, getDoorGroupKeys, getEdgeKey } from '../../game/board';
 import { generateSegmentMission } from '../../game/generator';
-import { CLASSIC_MISSIONS } from '../../game/missions';
+
 import {
   applyTool,
   commit,
@@ -21,6 +21,7 @@ import {
   validateEditorSegment,
   type EditorMap,
 } from '../mapEditor';
+import { REFERENCE_MISSIONS } from '../../game/__fixtures__/referenceMissions';
 
 /** Couloir horizontal de coursive sur la ligne `y`, de `x0` à `x1`. */
 function corridor(m: EditorMap, y: number, x0: number, x1: number): EditorMap {
@@ -134,8 +135,8 @@ describe('éditeur de cartes : conversion et validation', () => {
   });
 
   it('un contrat classique se charge dans l’éditeur', () => {
-    const edited = fromMission(CLASSIC_MISSIONS[0]);
-    expect(edited.map.length).toBe(CLASSIC_MISSIONS[0].map.length);
+    const edited = fromMission(REFERENCE_MISSIONS[0]);
+    expect(edited.map.length).toBe(REFERENCE_MISSIONS[0].map.length);
     expect(edited.salvagers.length).toBeLessThanOrEqual(5);
   });
 

@@ -15,12 +15,15 @@ import {
   getVisibleControlIds,
 } from '../../utils/uxHelpers';
 import { RoleWeaponIcon } from '../RoleWeaponIcon';
+import { REFERENCE_MISSIONS } from '../../game/__fixtures__/referenceMissions';
 
 const fixedRng = () => 0.5;
 
 describe('dynamic filtering of tactical buttons (getVisibleControlIds)', () => {
   it('shows door/breach when facing a closed door, and hides fire/door when in an empty corridor without targets', () => {
-    const m1 = startMission(createInitialState(0), 0, false, { rng: fixedRng }).state;
+    const m1 = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, false, {
+      rng: fixedRng,
+    }).state;
     // Lask démarre en (4,8) face à la porte fermée (4,8)|(5,8), avec 4 PA et 4 PC
     const atClosedDoor = getVisibleControlIds(m1, false);
     expect(atClosedDoor.has('door')).toBe(true);
@@ -48,7 +51,9 @@ describe('dynamic filtering of tactical buttons (getVisibleControlIds)', () => {
   });
 
   it('never shows Overwatch on Torch Purger, Shears or Ram, and hides Overwatch/Guard once already active', () => {
-    const m1 = startMission(createInitialState(0), 0, false, { rng: fixedRng }).state;
+    const m1 = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, false, {
+      rng: fixedRng,
+    }).state;
 
     // Zora (m2, Chalumeau Purgeur) : Alerte toujours masquée, Chalumeau affiché
     const zoraSelected = applyGameAction(m1, { type: 'SELECT_SALVAGER', salvagerId: 'm2' }).state;
@@ -57,7 +62,9 @@ describe('dynamic filtering of tactical buttons (getVisibleControlIds)', () => {
     expect(zoraBtns.has('fire')).toBe(true);
 
     // Doubles Cisailles (Mission II, m4) sans ennemi au contact : ni Tirer ni Alerte
-    const m2 = startMission(createInitialState(1), 1, false, { rng: fixedRng }).state;
+    const m2 = startMission(createInitialState(1, REFERENCE_MISSIONS[1]), 1, false, {
+      rng: fixedRng,
+    }).state;
     const shearsSelected = applyGameAction(m2, { type: 'SELECT_SALVAGER', salvagerId: 'm4' }).state;
     const shearsBtns = getVisibleControlIds(shearsSelected, false);
     expect(shearsBtns.has('overwatch')).toBe(false);
@@ -71,7 +78,9 @@ describe('dynamic filtering of tactical buttons (getVisibleControlIds)', () => {
   });
 
   it('hides all Salvager buttons during the Spored turn (outside reactions) and shows only skip-ai', () => {
-    const m1 = startMission(createInitialState(0), 0, false, { rng: fixedRng }).state;
+    const m1 = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, false, {
+      rng: fixedRng,
+    }).state;
     const sporedTurn = initAiTurn(m1);
     const btns = getVisibleControlIds(sporedTurn, true);
     expect(Array.from(btns)).toEqual(['skip-ai']);
@@ -79,7 +88,9 @@ describe('dynamic filtering of tactical buttons (getVisibleControlIds)', () => {
 
   it('shows CEM Operator powers only when usable (hides Analyze at 0 cpSpent and all powers after use)', () => {
     // Contrat III : Nori (m5) est Opérateur CEM
-    const m3 = startMission(createInitialState(2), 2, false, { rng: fixedRng }).state;
+    const m3 = startMission(createInitialState(2, REFERENCE_MISSIONS[2]), 2, false, {
+      rng: fixedRng,
+    }).state;
     const cemState = applyGameAction(m3, { type: 'SELECT_SALVAGER', salvagerId: 'm5' }).state;
 
     const initialCemBtns = getVisibleControlIds(cemState, false);

@@ -5,7 +5,8 @@
  * variantes ; couleurs d'état réservées aux issues (victoire / défaite / interrompue),
  * toujours accompagnées d'un libellé.
  */
-import { useRef, useState, type ReactNode, type MouseEvent } from 'react';
+import type { ReactNode } from 'react';
+import { useChartTip, type ChartTip } from './chartTip';
 import type { RateWithCi } from '../../game/sim/aggregate';
 import { pct } from './adminFormat';
 import { OUTCOME_COLORS } from './simChartColors';
@@ -17,34 +18,27 @@ const TRACK = 'rgba(148, 163, 184, 0.12)';
 // Infobulle
 // ---------------------------------------------------------------------------
 
-interface Tip {
-  x: number;
-  y: number;
-  content: ReactNode;
-}
-
-function useTip() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [tip, setTip] = useState<Tip | null>(null);
-  const show = (e: MouseEvent, content: ReactNode) => {
-    const box = ref.current?.getBoundingClientRect();
-    if (!box) return;
-    setTip({ x: e.clientX - box.left, y: e.clientY - box.top, content });
-  };
-  const hide = () => setTip(null);
-  const layer = tip && (
+/** Infobulle positionnée dans le conteneur du graphique. */
+export function TipLayer({ tip, width }: { tip: ChartTip | null; width: number }) {
+  if (!tip) return null;
+  return (
     <div
       role="tooltip"
       className="pointer-events-none absolute z-20 max-w-[260px] rounded-lg border border-[var(--border-default)] bg-[var(--surface-elevated)] px-2 py-1.5 text-[11px] leading-snug text-[var(--text-primary)] shadow-lg sh-tabular"
       style={{
         left: tip.x + 12,
         top: tip.y + 12,
-        transform: tip.x > (ref.current?.clientWidth ?? 0) * 0.6 ? 'translateX(-110%)' : undefined,
+        transform: tip.x > width * 0.6 ? 'translateX(-110%)' : undefined,
       }}
     >
       {tip.content}
     </div>
   );
+}
+
+function useTip() {
+  const { ref, tip, show, hide } = useChartTip();
+  const layer = <TipLayer tip={tip} width={ref.current?.clientWidth ?? 0} />;
   return { ref, show, hide, layer };
 }
 

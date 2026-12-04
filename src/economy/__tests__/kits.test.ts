@@ -16,11 +16,17 @@ import {
 } from '../kits';
 import { calculateMissionReward } from '../catalogMeta';
 import { isRoleUnlockedForKits } from '../rules';
-import { getActiveSlotCodes, getMissionLentKits, planSquadDeployment, survivingKitsOf } from '../deployment';
+import {
+  getActiveSlotCodes,
+  getMissionLentKits,
+  planSquadDeployment,
+  survivingKitsOf,
+} from '../deployment';
 import { computeDifficultyProfile } from '../../game/generator/difficulty';
-import { MISSIONS } from '../../game/missions';
+
 import { getRoleUnlockRule } from '../../game/unlocks';
 import type { LoadoutId, MissionDef } from '../../game/types';
+import { REFERENCE_MISSIONS } from '../../game/__fixtures__/referenceMissions';
 
 describe('dotations : catalogue', () => {
   it("l'équipement standard n'est jamais consommable", () => {
@@ -31,7 +37,13 @@ describe('dotations : catalogue', () => {
 
   it('assainit stock et listes (clés inconnues, négatifs, flottants, longueur)', () => {
     expect(
-      sanitizeKitStock({ TORCH_PURGER: 2.7, BREACH_SAW: -1, HEAVY_RIVETER: 4, X: 9, CEM_OPERATOR: '3' }),
+      sanitizeKitStock({
+        TORCH_PURGER: 2.7,
+        BREACH_SAW: -1,
+        HEAVY_RIVETER: 4,
+        X: 9,
+        CEM_OPERATOR: '3',
+      }),
     ).toEqual({ TORCH_PURGER: 2 });
     expect(sanitizeKitStock(null)).toEqual({});
     expect(sanitizeKitList(['TORCH_PURGER', 'HEAVY_RIVETER', 42, 'BREACH_SAW'])).toEqual([
@@ -43,7 +55,9 @@ describe('dotations : catalogue', () => {
 
   it('retrait / dépôt / manquants', () => {
     const stock = { TORCH_PURGER: 2, BREACH_SAW: 1 };
-    expect(missingKits(stock, ['TORCH_PURGER', 'BREACH_SAW', 'BREACH_SAW'])).toEqual(['BREACH_SAW']);
+    expect(missingKits(stock, ['TORCH_PURGER', 'BREACH_SAW', 'BREACH_SAW'])).toEqual([
+      'BREACH_SAW',
+    ]);
     expect(withdrawKits(stock, ['TORCH_PURGER', 'BREACH_SAW'])).toEqual({ TORCH_PURGER: 1 });
     expect(depositKits({}, ['CEM_OPERATOR', 'CEM_OPERATOR'])).toEqual({ CEM_OPERATOR: 2 });
   });
@@ -150,8 +164,11 @@ describe('dotations : équilibrage', () => {
 });
 
 describe('dotations : déploiement', () => {
-  const mission = MISSIONS.find((m) => !m.isTutorial && m.winType !== 'PURGE_ROOM') as MissionDef;
-  const purge = MISSIONS.find((m) => m.winType === 'PURGE_ROOM') as MissionDef | undefined;
+  const mission = REFERENCE_MISSIONS.find(
+    (m) => !m.isTutorial && m.winType !== 'PURGE_ROOM',
+  ) as MissionDef;
+  const purge = REFERENCE_MISSIONS.find((m) => m.winType === 'PURGE_ROOM') as
+    MissionDef | undefined;
   const all: LoadoutId[] = [...STANDARD_ISSUE_LOADOUTS, ...KIT_CATALOG.map((k) => k.loadoutId)];
   const codes = getActiveSlotCodes(mission);
   const squad = Object.fromEntries(
@@ -173,20 +190,30 @@ describe('dotations : déploiement', () => {
   });
 
   it('applyKitBudget consomme le prêt avant le stock', () => {
-    const r = applyKitBudget({ A: 'TORCH_PURGER', B: 'BREACH_SAW' }, ['A', 'B'], { BREACH_SAW: 1, TORCH_PURGER: 3 }, { TORCH_PURGER: 1 });
+    const r = applyKitBudget(
+      { A: 'TORCH_PURGER', B: 'BREACH_SAW' },
+      ['A', 'B'],
+      { BREACH_SAW: 1, TORCH_PURGER: 3 },
+      { TORCH_PURGER: 1 },
+    );
     expect(r.lentCodes).toEqual(['A']);
     expect(r.deployed).toEqual(['BREACH_SAW']);
   });
 
-  it.runIf(purge !== undefined)('contrat Purge : le Chalumeau Purgeur imposé est prêté, même sans stock', () => {
-    const p = purge as MissionDef;
-    expect(getMissionLentKits(p)).toEqual({ TORCH_PURGER: 1 });
-    const plan = planSquadDeployment(p, null, all, {});
-    const torchCodes = Object.entries(plan.loadouts ?? {}).filter(([, id]) => id === 'TORCH_PURGER');
-    expect(torchCodes).toHaveLength(1);
-    expect(plan.lentCodes).toEqual([torchCodes[0][0]]);
-    expect(plan.deployedKits).not.toContain('TORCH_PURGER');
-  });
+  it.runIf(purge !== undefined)(
+    'contrat Purge : le Chalumeau Purgeur imposé est prêté, même sans stock',
+    () => {
+      const p = purge as MissionDef;
+      expect(getMissionLentKits(p)).toEqual({ TORCH_PURGER: 1 });
+      const plan = planSquadDeployment(p, null, all, {});
+      const torchCodes = Object.entries(plan.loadouts ?? {}).filter(
+        ([, id]) => id === 'TORCH_PURGER',
+      );
+      expect(torchCodes).toHaveLength(1);
+      expect(plan.lentCodes).toEqual([torchCodes[0][0]]);
+      expect(plan.deployedKits).not.toContain('TORCH_PURGER');
+    },
+  );
 
   it('survivants : exclut morts, prêts et équipement standard', () => {
     expect(

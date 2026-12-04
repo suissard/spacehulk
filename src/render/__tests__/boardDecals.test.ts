@@ -1,15 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { buildBoardFromMission, DIR_DX, DIR_DY, getEdgeKey } from '../../game/board';
-import { generateMission } from '../../game/generator';
-import {
-  DECAL_LIMITS,
-  computeDecalIntensity,
-  generateBoardDecals,
-} from '../boardDecals';
+import { buildProceduralMission } from '../../game/generator';
+import { DECAL_LIMITS, computeDecalIntensity, generateBoardDecals } from '../boardDecals';
 
 describe('procedural board decals (determinism, readability bounds, intensity scaling)', () => {
   it('generates identical decals deterministically for the same mission seed', () => {
-    const mission = generateMission(12);
+    const mission = buildProceduralMission(12);
     const board = buildBoardFromMission(mission);
 
     const first = generateBoardDecals({
@@ -33,7 +29,7 @@ describe('procedural board decals (determinism, readability bounds, intensity sc
 
   it('respects opacity, density, and exclusion rules (no wall, entry, Black Box, or double-door tiles)', () => {
     for (const seed of [1, 5, 20, 50]) {
-      const mission = generateMission(seed);
+      const mission = buildProceduralMission(seed);
       const board = buildBoardFromMission(mission);
       const decals = generateBoardDecals({
         mission,

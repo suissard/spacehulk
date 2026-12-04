@@ -39,8 +39,20 @@ export const ENEMY_ROSTER_WEIGHTS: Readonly<Record<number, Readonly<Record<strin
   1: { spored: 1 },
   2: { spored: 8, spored_creeper: 1, spored_grappler: 1 },
   3: { spored: 6, spored_creeper: 2, spored_grappler: 1, spored_brute: 1 },
-  4: { spored: 5, spored_creeper: 2, spored_creeper_veiled: 1, spored_grappler: 1, spored_brute: 1 },
-  5: { spored: 4, spored_creeper: 2, spored_creeper_veiled: 2, spored_grappler: 1, spored_brute: 2 },
+  4: {
+    spored: 5,
+    spored_creeper: 2,
+    spored_creeper_veiled: 1,
+    spored_grappler: 1,
+    spored_brute: 1,
+  },
+  5: {
+    spored: 4,
+    spored_creeper: 2,
+    spored_creeper_veiled: 2,
+    spored_grappler: 1,
+    spored_brute: 2,
+  },
 };
 
 export interface DifficultyProfile extends MissionBalanceConfig {
@@ -73,6 +85,39 @@ export interface MissionValidationResult {
     tJunctionCount: number;
     crossroadCount: number;
   };
+}
+
+/** Réglages du profil modifiables à la génération (banc d'équilibrage). */
+export type GenerationOverrides = Partial<
+  Pick<DifficultyProfile, 'minSpawnDistance' | 'initialBlipCount' | 'entryPointCount'>
+>;
+
+/** Bornes appliquées aux surcharges (au-delà, le générateur ne peut plus placer). */
+export const GENERATION_OVERRIDE_BOUNDS = {
+  minSpawnDistance: [2, 24],
+  initialBlipCount: [0, DIFFICULTY_BOUNDS.MAX_INITIAL_BLIPS],
+  entryPointCount: [1, DIFFICULTY_BOUNDS.MAX_ENTRY_POINTS],
+} as const;
+
+/** Applique des surcharges bornées à un profil (pur ; sans surcharge, renvoie le profil). */
+export function applyGenerationOverrides(
+  profile: DifficultyProfile,
+  overrides?: GenerationOverrides,
+): DifficultyProfile {
+  if (!overrides) return profile;
+  const out = { ...profile };
+  for (const key of Object.keys(GENERATION_OVERRIDE_BOUNDS) as (keyof GenerationOverrides)[]) {
+    const v = overrides[key];
+    if (v === undefined || !Number.isFinite(v)) continue;
+    const [lo, hi] = GENERATION_OVERRIDE_BOUNDS[key];
+    out[key] = Math.max(lo, Math.min(hi, Math.round(v)));
+  }
+  return out;
+}
+
+/** Vrai si au moins une surcharge de génération est renseignée. */
+export function hasGenerationOverrides(o?: GenerationOverrides): o is GenerationOverrides {
+  return !!o && Object.values(o).some((v) => v !== undefined && Number.isFinite(v));
 }
 
 /**

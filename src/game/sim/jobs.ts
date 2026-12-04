@@ -2,16 +2,23 @@
  * Lots de simulation : description sérialisable (envoyée aux Web Workers), découpage en
  * parties élémentaires à graine déterministe, et résolution des cartes.
  */
-import { generateSegmentMission, type SegmentDef, type SegmentMapOptions } from '../generator';
-import { CLASSIC_MISSIONS, getProceduralMission } from '../missions';
+import {
+  computeBfsDistances,
+  buildProceduralMissionDetailed,
+  generateSegmentMap,
+  hasGenerationOverrides,
+  type GenerationOverrides,
+  type SegmentDef,
+  type SegmentMapOptions,
+} from '../generator';
+import { getProceduralMission } from '../missions';
 import { mixSeed } from '../rng';
 import { SALVAGER_AI_PROFILES, type SalvagerAiProfileId } from '../salvagerAi';
 import type { ArmorId, LoadoutId, MissionDef } from '../types';
 import { runMatch, type MatchResult } from './runMatch';
-import type { SimVariant } from './variants';
+import { applyMissionOverrides, type SimVariant } from './variants';
 
 export type MapSource =
-  | { kind: 'classic'; index: number }
   | { kind: 'campaign'; number: number }
   | ({ kind: 'segments' } & Omit<SegmentMapOptions, 'customSegments'>)
   | { kind: 'mission'; mission: MissionDef };
@@ -34,6 +41,8 @@ export interface SimJob {
   /** Tronçons de l'éditeur utilisés par les cartes `segments`. */
   customSegments?: readonly SegmentDef[];
   turnLimit?: number;
+  /** Plafond de parties du lot (défaut `MAX_TASKS_PER_JOB`). */
+  maxTasks?: number;
 }
 
 export interface SimTask {
@@ -59,11 +68,12 @@ export function expandJob(job: SimJob): SimTask[] {
   const tasks: SimTask[] = [];
   const games = Math.max(1, Math.floor(job.gamesPerMap));
   const variants = jobVariants(job).length;
+  const cap = job.maxTasks ?? MAX_TASKS_PER_JOB;
   job.maps.forEach((_, mapIndex) => {
     for (let variant = 0; variant < variants; variant++) {
       for (const policy of job.policies) {
         for (let g = 0; g < games; g++) {
-          if (tasks.length >= MAX_TASKS_PER_JOB) return;
+          if (tasks.length >= cap) return;
           const index = tasks.length;
           tasks.push({
             index,
@@ -83,8 +93,6 @@ export function expandJob(job: SimJob): SimTask[] {
 /** Libellé court d'une source de carte. */
 export function describeMapSource(source: MapSource): string {
   switch (source.kind) {
-    case 'classic':
-      return CLASSIC_MISSIONS[source.index]?.code ?? `Classique #${source.index}`;
     case 'campaign':
       return `Contrat #${source.number}`;
     case 'segments':
@@ -94,37 +102,108 @@ export function describeMapSource(source: MapSource): string {
   }
 }
 
+/** Vrai si les réglages de génération peuvent modifier cette source (cartes générées). */
+export function isGeneratedSource(source: MapSource): boolean {
+  return source.kind === 'campaign' || source.kind === 'segments';
+}
+
+export interface ResolvedMap {
+  mission: MissionDef;
+  /** Contrat de secours (le générateur n'a pas trouvé de carte valide). */
+  fallback: boolean;
+  attempts: number;
+}
+
+/** Construit la carte d'une source avec son diagnostic de génération. */
+export function resolveMapDetailed(
+  source: MapSource,
+  customSegments: readonly SegmentDef[] = [],
+  generation?: GenerationOverrides,
+): ResolvedMap {
+  const gen = hasGenerationOverrides(generation) ? generation : undefined;
+  switch (source.kind) {
+    case 'campaign':
+      return gen
+        ? buildProceduralMissionDetailed(source.number, gen)
+        : { mission: getProceduralMission(source.number), fallback: false, attempts: 1 };
+    case 'segments': {
+      const { kind: _kind, ...opts } = source;
+      void _kind;
+      const r = generateSegmentMap({ ...opts, customSegments, profileOverrides: gen });
+      return { mission: r.mission, fallback: r.fallback, attempts: r.attempts };
+    }
+    case 'mission':
+      return { mission: source.mission, fallback: false, attempts: 1 };
+  }
+}
+
 /** Construit la carte d'une source (pur ; les tronçons de l'éditeur complètent la bibliothèque). */
 export function resolveMap(
   source: MapSource,
   customSegments: readonly SegmentDef[] = [],
+  generation?: GenerationOverrides,
 ): MissionDef {
-  switch (source.kind) {
-    case 'classic':
-      return CLASSIC_MISSIONS[source.index] ?? CLASSIC_MISSIONS[0];
-    case 'campaign':
-      return getProceduralMission(source.number);
-    case 'segments': {
-      const { kind: _kind, ...opts } = source;
-      void _kind;
-      return generateSegmentMission({ ...opts, customSegments });
-    }
-    case 'mission':
-      return source.mission;
-  }
+  return resolveMapDetailed(source, customSegments, generation).mission;
+}
+
+/** Mesures d'apparition d'une carte : Échos initiaux, brèches et distances au déploiement. */
+export function spawnMetrics(mission: MissionDef): {
+  blips: number;
+  breaches: number;
+  minBlipDistance: number | null;
+  minBreachDistance: number | null;
+} {
+  const dist = computeBfsDistances(
+    mission.map,
+    mission.salvagers.map((s) => ({ x: s.x, y: s.y })),
+  );
+  const minOf = (pts: readonly { x: number; y: number }[]) => {
+    const ds = pts
+      .map((p) => dist.get(`${p.x},${p.y}`))
+      .filter((d): d is number => d !== undefined);
+    return ds.length ? Math.min(...ds) : null;
+  };
+  const breaches: { x: number; y: number }[] = [];
+  mission.map.forEach((row, y) => row.forEach((t, x) => t === 5 && breaches.push({ x, y })));
+  return {
+    blips: mission.initialBlips.length,
+    breaches: breaches.length,
+    minBlipDistance: minOf(mission.initialBlips),
+    minBreachDistance: minOf(breaches),
+  };
+}
+
+/** Part des cases identiques entre deux cartes (0 si les dimensions diffèrent). */
+export function mapSimilarity(a: MissionDef, b: MissionDef): number {
+  if (a.map.length !== b.map.length || a.map[0]?.length !== b.map[0]?.length) return 0;
+  let same = 0;
+  let total = 0;
+  a.map.forEach((row, y) =>
+    row.forEach((t, x) => {
+      total++;
+      if (t === b.map[y][x]) same++;
+    }),
+  );
+  return total ? same / total : 0;
 }
 
 /** Joue une partie élémentaire. `cache` évite de régénérer une même carte. */
-export function runTask(job: SimJob, task: SimTask, cache?: Map<number, MissionDef>): MatchResult {
-  let mission = cache?.get(task.mapIndex);
-  if (!mission) {
-    mission = resolveMap(job.maps[task.mapIndex], job.customSegments);
-    cache?.set(task.mapIndex, mission);
-  }
+export function runTask(job: SimJob, task: SimTask, cache?: Map<string, MissionDef>): MatchResult {
   const variants = jobVariants(job);
   const variant = variants[task.variant] ?? variants[0];
+  const source = job.maps[task.mapIndex];
+  const generation =
+    isGeneratedSource(source) && hasGenerationOverrides(variant.generation)
+      ? variant.generation
+      : undefined;
+  const key = generation ? `${task.mapIndex}|${JSON.stringify(generation)}` : `${task.mapIndex}`;
+  let mission = cache?.get(key);
+  if (!mission) {
+    mission = resolveMap(source, job.customSegments, generation);
+    cache?.set(key, mission);
+  }
   const result = runMatch({
-    mission,
+    mission: applyMissionOverrides(mission, variant.mission),
     seed: task.seed,
     policy: SALVAGER_AI_PROFILES[task.policy],
     reactions: job.reactions,
@@ -133,5 +212,5 @@ export function runTask(job: SimJob, task: SimTask, cache?: Map<number, MissionD
     stats: variant.stats,
     turnLimit: job.turnLimit,
   });
-  return { ...result, variant: variant.label };
+  return { ...result, variant: variant.label, variantIndex: task.variant };
 }

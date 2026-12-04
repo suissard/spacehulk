@@ -10,7 +10,7 @@ import {
   resolveDefaultArmorForLoadout,
 } from '../game/armors';
 import { composeUnitSpec, resolveLoadoutToUnitSpec } from '../game/catalog';
-import { MISSIONS, SQUAD_SLOTS } from '../game/missions';
+import { getProceduralMission, SQUAD_SLOTS } from '../game/missions';
 import {
   applyWeaponFinishToPalette,
   getPurchasedConsortiumPresets,
@@ -96,7 +96,7 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
     openShop();
   };
 
-  const targetMission = squadEditorMission.isTutorial ? MISSIONS[0] : squadEditorMission;
+  const targetMission = squadEditorMission.isTutorial ? getProceduralMission(1) : squadEditorMission;
 
   const [paintDraft, setPaintDraft] = useState<SquadPaintConfig>(() =>
     cloneSquadPaintConfig(paintConfig),

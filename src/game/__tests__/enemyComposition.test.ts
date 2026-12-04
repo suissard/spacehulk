@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { checkSalvagerAction } from '../actions';
-import { convertBlipToSpored, initAiTurn, resolveSporedFireStep, runAiTurnToCompletion } from '../ai';
+import {
+  convertBlipToSpored,
+  initAiTurn,
+  resolveSporedFireStep,
+  runAiTurnToCompletion,
+} from '../ai';
 import { computeSporedReach } from '../aiPlanning';
 import { getEdgeKey } from '../board';
 import { composeUnitSpec } from '../catalog';
@@ -26,6 +31,7 @@ import { runMatch } from '../sim/runMatch';
 import type { EnemyComposition, GameState, MissionDef, Spored } from '../types';
 import { hitsNeeded } from '../weapons';
 import { parseSavedGame, serializeGame } from '../../utils/savegame';
+import { REFERENCE_MISSIONS } from '../__fixtures__/referenceMissions';
 
 function makeRng(rolls: number[]): () => number {
   let idx = 0;
@@ -34,7 +40,9 @@ function makeRng(rolls: number[]): () => number {
 
 /** Contrat 1 : Lask (m1) en (4,8) face à l'est, coursive y=8 dégagée, sas ouverts. */
 function corridor(): GameState {
-  const base = startMission(createInitialState(0), 0, true, { rng: makeRng([3]) }).state;
+  const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
+    rng: makeRng([3]),
+  }).state;
   const d1 = getEdgeKey(4, 8, 5, 8);
   const d2 = getEdgeKey(7, 8, 8, 8);
   return {
@@ -96,7 +104,9 @@ describe('profil ennemi calculé depuis le catalogue', () => {
 
   it('les nouveaux corps et appendices donnent des statistiques propres', () => {
     const creeper = profileOf('spored_creeper');
-    expect([creeper.ap, creeper.meleeDice, creeper.backCost, creeper.hitsToKill]).toEqual([8, 2, 1, 1]);
+    expect([creeper.ap, creeper.meleeDice, creeper.backCost, creeper.hitsToKill]).toEqual([
+      8, 2, 1, 1,
+    ]);
     expect(creeper.sporeVeilRange).toBeNull();
 
     expect(profileOf('spored_creeper_veiled').sporeVeilRange).toBe(6);
@@ -129,7 +139,10 @@ describe('profil ennemi calculé depuis le catalogue', () => {
     expect(p.presetId).toBeNull();
     expect(p.meleeBonus).toBe(0);
     expect(p.grapple).toBe(true);
-    const broken = getEnemyProfileOf({ bodyId: 'spored_host', equipment: { right: 'fungal_scythes_right' } });
+    const broken = getEnemyProfileOf({
+      bodyId: 'spored_host',
+      equipment: { right: 'fungal_scythes_right' },
+    });
     expect(broken.ap).toBe(RULES.sporedAp);
   });
 });
@@ -154,11 +167,23 @@ describe('règles appliquées par profil', () => {
       () => 1,
     );
     expect(flank.sporedScore).toBe(4);
-    expect(getSporedMeleeDice({ salvager, salvagerAttacks: true, salvagerFront: true, enemy: profileOf('spored_creeper') })).toBe(2);
+    expect(
+      getSporedMeleeDice({
+        salvager,
+        salvagerAttacks: true,
+        salvagerFront: true,
+        enemy: profileOf('spored_creeper'),
+      }),
+    ).toBe(2);
   });
 
   it('les cotes de mêlée dépendent du profil (Rampant plus faible, Souche plus forte)', () => {
-    const ctx = { salvager, salvagerAttacks: true, salvagerFront: true, sporedFront: true } as const;
+    const ctx = {
+      salvager,
+      salvagerAttacks: true,
+      salvagerFront: true,
+      sporedFront: true,
+    } as const;
     const base = getMeleeOdds(ctx).win;
     expect(getMeleeOdds({ ...ctx, enemy: profileOf('spored_creeper') }).win).toBeGreaterThan(base);
     expect(getMeleeOdds({ ...ctx, enemy: profileOf('spored_brute') }).win).toBeLessThan(base);
@@ -285,9 +310,14 @@ describe('IA de la Verdure et simulation', () => {
     const start = { x: 12, y: 8, dir: 1 as const };
     const brute = profileOf('spored_brute');
     const creeper = profileOf('spored_creeper');
-    const reachBrute = computeSporedReach(base, start, brute.ap, false, { backCost: brute.backCost });
-    const reachCreeper = computeSporedReach(base, start, creeper.ap, false, { backCost: creeper.backCost });
-    const farthest = (nodes: { x: number }[]) => Math.max(...nodes.map((n) => Math.abs(n.x - start.x)));
+    const reachBrute = computeSporedReach(base, start, brute.ap, false, {
+      backCost: brute.backCost,
+    });
+    const reachCreeper = computeSporedReach(base, start, creeper.ap, false, {
+      backCost: creeper.backCost,
+    });
+    const farthest = (nodes: { x: number }[]) =>
+      Math.max(...nodes.map((n) => Math.abs(n.x - start.x)));
     expect(farthest(reachBrute)).toBeLessThan(farthest(reachCreeper));
     // Reculer d'une case (vers l'ouest, unité tournée vers l'est) : 2 PA pour le Sporulé, 1 pour le Rampant.
     const backStep = (nodes: { x: number; y: number; ap: number }[]) =>

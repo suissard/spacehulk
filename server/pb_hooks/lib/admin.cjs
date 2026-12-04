@@ -45,4 +45,37 @@ function bodyTouchesRole(e) {
   return Boolean(b && typeof b === 'object' && Object.prototype.hasOwnProperty.call(b, 'role'));
 }
 
-module.exports = { DEV_COLLECTIONS, isAdminRecord, isAdminNow, requireAdmin, bodyTouchesRole };
+/** Montant d'un paquet de crédits d'administration. */
+const ADMIN_GRANT_AMOUNT = 10000;
+/** Nombre maximal de paquets par requête. */
+const ADMIN_GRANT_MAX_PACKS = 10;
+
+/** Nombre de paquets demandé (entier borné, 1 par défaut). */
+function grantPacksOf(body) {
+  const n = Math.floor(Number(body && body.packs));
+  if (!Number.isFinite(n) || n < 1) return 1;
+  return Math.min(ADMIN_GRANT_MAX_PACKS, n);
+}
+
+/**
+ * Crédits d'administration : réservés à un compte joueur au rôle admin, toujours sur son
+ * propre portefeuille (jamais celui d'un autre joueur).
+ */
+function requireAdminPlayer(e) {
+  if (!e.auth || !isAdminNow(e.app, e.auth)) {
+    throw new ForbiddenError('Réservé aux administrateurs du jeu.');
+  }
+  return e.auth.id;
+}
+
+module.exports = {
+  DEV_COLLECTIONS,
+  ADMIN_GRANT_AMOUNT,
+  ADMIN_GRANT_MAX_PACKS,
+  isAdminRecord,
+  isAdminNow,
+  requireAdmin,
+  requireAdminPlayer,
+  grantPacksOf,
+  bodyTouchesRole,
+};

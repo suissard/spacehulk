@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { ADMIN_NAV_ITEMS } from '../domain/routes';
 import { useAdminAccess } from '../hooks/useAdminAccess';
+import { AdminCreditsPanel } from './AdminCreditsPanel';
 
 /** Liens vers les outils d'administration, rendus uniquement pour un admin confirmé par le serveur. */
 export function AdminToolsLinks() {
@@ -24,6 +25,7 @@ export function AdminToolsLinks() {
           </Link>
         ))}
       </div>
+      <AdminCreditsPanel />
     </section>
   );
 }

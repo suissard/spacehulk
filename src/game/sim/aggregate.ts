@@ -135,8 +135,8 @@ const WIN_TYPE_LABELS: Readonly<Record<WinType, string>> = {
 };
 
 const ORIGIN_LABELS: Readonly<Record<string, string>> = {
-  classic: 'Contrats classiques',
-  campaign: 'Campagne procédurale',
+  classic: 'Contrats classiques (retirés)',
+  campaign: 'Contrats du jeu',
   segments: 'Générateur à tronçons',
   editor: 'Cartes de l’éditeur',
 };

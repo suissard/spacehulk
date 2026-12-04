@@ -128,9 +128,31 @@ def main():
             st, _ = call("DELETE", f"/collections/{col}/records/{rec.get('id')}", AT)
             check(f"{col} : un admin supprime", st == 204)
 
+        # Crédits d'administration (+10 000 par paquet, remise à zéro) : propre portefeuille uniquement.
+        st, _ = call("POST", "/admin/economy/grant", PT, {"idempotencyKey": "grant-joueur-0001"})
+        check("crédits admin : un joueur est refusé", st == 403)
+        st, _ = call("POST", "/admin/economy/grant", None, {"idempotencyKey": "grant-anonyme-01"})
+        check("crédits admin : anonyme refusé", st == 401)
+        st, g = call("POST", "/admin/economy/grant", AT, {"idempotencyKey": "grant-admin-0001"})
+        check("crédits admin : +10 000", st == 200 and g["state"]["balance"] == 10000)
+        st, g = call("POST", "/admin/economy/grant", AT, {"idempotencyKey": "grant-admin-0001"})
+        check("crédits admin : requête rejouée sans double crédit", st == 200 and g["state"]["balance"] == 10000)
+        st, g = call("POST", "/admin/economy/grant", AT, {"idempotencyKey": "grant-admin-0002", "packs": 3})
+        check("crédits admin : 3 paquets", st == 200 and g["state"]["balance"] == 40000)
+        check("crédits admin : hors gains de jeu", g["state"].get("totalEarned", 0) == 0)
+        st, _ = call("POST", "/admin/economy/reset", PT, {"idempotencyKey": "reset-joueur-001"})
+        check("remise à zéro : un joueur est refusé", st == 403)
+        st, r = call("POST", "/admin/economy/reset", AT, {"idempotencyKey": "reset-admin-0001"})
+        check("remise à zéro du solde", st == 200 and r["state"]["balance"] == 0)
+        st, led = call("GET", f"/collections/ledger/records?filter=(user='{a['id']}')&sort=created", SU)
+        reasons = [row.get("reason") for row in led.get("items", [])] if st == 200 else []
+        check("ledger : crédits et remise tracés", reasons == ["admin_grant", "admin_grant", "admin_reset"])
+
         call("PATCH", f"/collections/users/records/{a['id']}", SU, {"role": "player"})
         st, _ = call("POST", "/collections/dev_maps/records", AT, {"name": "x", "data": {"a": 1}, "author": a["id"]})
         check("révocation immédiate (jeton encore valide)", st >= 400)
+        st, _ = call("POST", "/admin/economy/grant", AT, {"idempotencyKey": "grant-revoque-01"})
+        check("crédits admin : refusés après révocation", st == 403)
     finally:
         for uid in created:
             call("DELETE", f"/collections/users/records/{uid}", SU)

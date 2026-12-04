@@ -21,7 +21,7 @@ import {
   type PurchaseErrorCode,
   type ShopItemMeta,
 } from './catalogMeta';
-import { CLASSIC_MISSION_META, TUTORIAL_MISSION_META } from './missionMeta';
+import { TUTORIAL_MISSION_META } from './missionMeta';
 import { PROGRESSION_SCHEMA_VERSION, type ProgressionData } from '../utils/progression';
 import { isLoadoutUnlocked } from '../game/unlocks';
 import type { ArmorId, LoadoutId } from '../game/types';
@@ -38,8 +38,6 @@ export const ECONOMY_LIMITS = {
     tutorialShort: 10_000,
     /** Modules de combat (Tuto II à IV). */
     tutorial: 20_000,
-    /** Contrats classiques (I à IV). */
-    classic: 45_000,
     /** Contrats procéduraux par palier (tier 1..5). */
     proceduralByTier: [35_000, 45_000, 55_000, 65_000, 75_000] as readonly number[],
   },
@@ -61,7 +59,7 @@ export const ECONOMY_LIMITS = {
 // Contrats
 // ---------------------------------------------------------------------------
 
-export type MissionKind = 'tutorial' | 'procedural' | 'classic';
+export type MissionKind = 'tutorial' | 'procedural';
 
 export interface ParsedMissionKey {
   key: string;
@@ -71,9 +69,12 @@ export interface ParsedMissionKey {
 }
 
 const TUTORIAL_BY_ID = new Map(TUTORIAL_MISSION_META.map((m) => [m.id, m]));
-const CLASSIC_BY_ID = new Map(CLASSIC_MISSION_META.map((m) => [m.id, m]));
 
-/** Valide une clé de contrat (`tuto:<id>`, `classic:<id>`, `proc:<n>`). */
+/**
+ * Valide une clé de contrat (`tuto:<id>`, `proc:<n>`). Les anciens contrats faits main
+ * (`classic:<id>`) ont été retirés du jeu : leurs clés ne sont plus récompensées (celles
+ * déjà validées restent dans la progression).
+ */
 export function parseMissionKey(raw: unknown): ParsedMissionKey | null {
   if (typeof raw !== 'string' || raw.length > 64) return null;
   const sep = raw.indexOf(':');
@@ -82,9 +83,6 @@ export function parseMissionKey(raw: unknown): ParsedMissionKey | null {
   const rest = raw.slice(sep + 1);
   if (prefix === 'tuto') {
     return TUTORIAL_BY_ID.has(rest) ? { key: raw, kind: 'tutorial', tier: 1 } : null;
-  }
-  if (prefix === 'classic') {
-    return CLASSIC_BY_ID.has(rest) ? { key: raw, kind: 'classic', tier: 1 } : null;
   }
   if (prefix === 'proc') {
     if (!/^[1-9][0-9]{0,5}$/.test(rest)) return null;
@@ -156,9 +154,6 @@ export function minRunDurationMs(mission: ParsedMissionKey): number {
       def.reinforcePerTurn === 0;
     return hasNoEnemies ? ECONOMY_LIMITS.minRunMs.tutorialShort : ECONOMY_LIMITS.minRunMs.tutorial;
   }
-  if (mission.kind === 'classic') {
-    return ECONOMY_LIMITS.minRunMs.classic;
-  }
   const byTier = ECONOMY_LIMITS.minRunMs.proceduralByTier;
   const idx = Math.max(0, Math.min(byTier.length - 1, Math.floor(mission.tier) - 1));
   return byTier[idx];
@@ -201,32 +196,6 @@ export function missionOutcomeBounds(mission: ParsedMissionKey): MissionOutcomeB
       maxKills: Math.min(ECONOMY_LIMITS.maxKills, maxKills),
       maxSquad,
       maxTurns: 60,
-    };
-  }
-
-  if (mission.kind === 'classic') {
-    const def = CLASSIC_BY_ID.get(mission.key.slice(8));
-    if (!def) {
-      return {
-        maxKills: ECONOMY_LIMITS.maxKills,
-        maxSquad: ECONOMY_LIMITS.maxSquad,
-        maxTurns: 120,
-      };
-    }
-    const maxSquad = Math.min(ECONOMY_LIMITS.maxSquad, Math.max(1, def.salvagerCount));
-    let maxKills: number;
-    if (def.winType === 'KILL_COUNT') {
-      maxKills = def.winTarget + 5;
-    } else if (def.winType === 'SURVIVE_TURNS') {
-      maxKills = def.initialBlipCount * 3 + def.winTarget * 4 + (def.myceliumMother ? 1 : 0) + 5;
-    } else {
-      maxKills = def.initialBlipCount * 3 + 24;
-    }
-    const maxTurns = def.winType === 'SURVIVE_TURNS' ? def.winTarget + 4 : 120;
-    return {
-      maxKills: Math.min(ECONOMY_LIMITS.maxKills, maxKills),
-      maxSquad,
-      maxTurns: Math.min(ECONOMY_LIMITS.maxTurns, maxTurns),
     };
   }
 

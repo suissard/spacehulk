@@ -74,8 +74,6 @@ export interface GameContextValue {
   setMissionsTab: (tab: MissionsTab) => void;
   missionsProcNumber: number;
   setMissionsProcNumber: (num: number) => void;
-  missionsClassicIdx: number;
-  setMissionsClassicIdx: (idx: number) => void;
   missionsTutorialIdx: number;
   setMissionsTutorialIdx: (idx: number) => void;
   toast: ToastMessage | null;
@@ -170,26 +168,20 @@ function deriveInitialTabs(saved: GameState | null): UiOverlayInitialTabs {
     return {
       missionsTab: 'procedural',
       missionsProcNumber: 1,
-      missionsClassicIdx: 0,
       missionsTutorialIdx: 0,
     };
   }
   const missionsTab: MissionsTab =
-    saved.started && saved.mission.isTutorial
-      ? 'tutorial'
-      : saved.started && !saved.mission.isProcedural
-        ? 'classic'
-        : 'procedural';
+    saved.started && saved.mission.isTutorial ? 'tutorial' : 'procedural';
   const missionsProcNumber =
     saved.started && saved.mission.isProcedural && saved.mission.missionNumber
       ? saved.mission.missionNumber
       : 1;
-  const missionsClassicIdx = saved.missionIndex >= 0 && saved.missionIndex < 4 ? saved.missionIndex : 0;
   const missionsTutorialIdx =
     saved.mission.isTutorial && saved.mission.tutorialStep
       ? Math.max(0, Math.min(TUTORIAL_MISSIONS.length - 1, saved.mission.tutorialStep - 1))
       : 0;
-  return { missionsTab, missionsProcNumber, missionsClassicIdx, missionsTutorialIdx };
+  return { missionsTab, missionsProcNumber, missionsTutorialIdx };
 }
 
 export function GameProvider({ children }: { children: ReactNode }) {
@@ -254,8 +246,6 @@ export function useGame(): GameContextValue {
       setMissionsTab: ui.setMissionsTab,
       missionsProcNumber: ui.missionsProcNumber,
       setMissionsProcNumber: ui.setMissionsProcNumber,
-      missionsClassicIdx: ui.missionsClassicIdx,
-      setMissionsClassicIdx: ui.setMissionsClassicIdx,
       missionsTutorialIdx: ui.missionsTutorialIdx,
       setMissionsTutorialIdx: ui.setMissionsTutorialIdx,
       toast: ui.toast,

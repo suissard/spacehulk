@@ -13,7 +13,7 @@ import {
   spendCommandPoint,
   startMission,
 } from '../engine';
-import { MISSIONS, SQUAD_SLOTS } from '../missions';
+import { SQUAD_SLOTS } from '../missions';
 import { createRng } from '../rng';
 import {
   LOADOUT_ORDER,
@@ -21,11 +21,7 @@ import {
   generateRandomSquadLoadout,
   validateSquadLoadout,
 } from '../squad';
-import {
-  TUTORIAL_MISSIONS,
-  getNextTutorialMission,
-  getTutorialCoachTip,
-} from '../tutorial';
+import { TUTORIAL_MISSIONS, getNextTutorialMission, getTutorialCoachTip } from '../tutorial';
 import {
   ROLE_UNLOCK_SCHEDULE,
   getNewlyUnlockedLoadouts,
@@ -41,6 +37,7 @@ import {
   getMissionProgressKey,
   recordMissionVictory,
 } from '../../utils/progression';
+import { REFERENCE_MISSIONS } from '../__fixtures__/referenceMissions';
 
 const fixedRng = () => 0.5;
 
@@ -138,9 +135,10 @@ describe('progressive Salvager role unlocking', () => {
     const starterUnlocked = getUnlockedLoadoutList(createEmptyProgression()); // HEAVY_RIVETER + FOREMAN_CUTTER
 
     // Sur Contrat II (KILL_COUNT), les rôles verrouillés retombent sur HEAVY_RIVETER
-    const m2 = applyGameAction(createInitialState(1), {
+    const m2 = applyGameAction(createInitialState(1, REFERENCE_MISSIONS[1]), {
       type: 'START_MISSION',
       missionIndex: 1,
+      mission: REFERENCE_MISSIONS[1],
       timerEnabled: false,
       seed: 7,
       customLoadouts: {
@@ -157,9 +155,10 @@ describe('progressive Salvager role unlocking', () => {
     expect(m2.salvagers.slice(1).every((m) => m.loadout === 'HEAVY_RIVETER')).toBe(true);
 
     // Sur Contrat I (PURGE_ROOM), 1 Chalumeau Purgeur est prêté automatiquement à Zora
-    const m1 = applyGameAction(createInitialState(0), {
+    const m1 = applyGameAction(createInitialState(0, REFERENCE_MISSIONS[0]), {
       type: 'START_MISSION',
       missionIndex: 0,
+      mission: REFERENCE_MISSIONS[0],
       timerEnabled: false,
       seed: 7,
       unlockedLoadouts: starterUnlocked,
@@ -169,16 +168,26 @@ describe('progressive Salvager role unlocking', () => {
     expect(m1.salvagers[2].loadout).toBe('HEAVY_RIVETER');
 
     // Validation refuse un rôle verrouillé non obligatoire, mais autorise le prêt unique sur PURGE_ROOM
-    const validLoan = enforceMissionSquadRequirements(null, MISSIONS[0], starterUnlocked);
-    expect(validateSquadLoadout(validLoan, MISSIONS[0], starterUnlocked).valid).toBe(true);
+    const validLoan = enforceMissionSquadRequirements(null, REFERENCE_MISSIONS[0], starterUnlocked);
+    expect(validateSquadLoadout(validLoan, REFERENCE_MISSIONS[0], starterUnlocked).valid).toBe(
+      true,
+    );
     expect(
-      validateSquadLoadout({ ...validLoan, G: 'CEM_OPERATOR' }, MISSIONS[0], starterUnlocked).valid,
+      validateSquadLoadout(
+        { ...validLoan, G: 'CEM_OPERATOR' },
+        REFERENCE_MISSIONS[0],
+        starterUnlocked,
+      ).valid,
     ).toBe(false);
 
     // Le générateur aléatoire ne tire jamais de rôles verrouillés (hors prêt obligatoire)
     for (let s = 1; s <= 25; s++) {
       const rng = createRng(s);
-      const rnd = generateRandomSquadLoadout(MISSIONS[1], () => rng.next(), starterUnlocked);
+      const rnd = generateRandomSquadLoadout(
+        REFERENCE_MISSIONS[1],
+        () => rng.next(),
+        starterUnlocked,
+      );
       for (const slot of SQUAD_SLOTS) {
         expect(starterUnlocked).toContain(rnd[slot.code]);
       }
@@ -303,9 +312,7 @@ describe('4-part guided playable tutorial', () => {
     s = {
       ...s,
       doors: { ...s.doors, [d2]: { ...s.doors[d2], open: true } },
-      salvagers: s.salvagers.map((m) =>
-        m.id === 'm2' ? { ...m, x: 7, y: 3, dir: 1, ap: 4 } : m,
-      ),
+      salvagers: s.salvagers.map((m) => (m.id === 'm2' ? { ...m, x: 7, y: 3, dir: 1, ap: 4 } : m)),
     };
     expect(getTutorialCoachTip(s)?.stepNumber).toBe(3);
 
@@ -327,7 +334,9 @@ describe('4-part guided playable tutorial', () => {
 
     const jammed = {
       ...s,
-      salvagers: s.salvagers.map((m, i) => (i === 0 ? { ...m, jammed: true, overwatch: false } : m)),
+      salvagers: s.salvagers.map((m, i) =>
+        i === 0 ? { ...m, jammed: true, overwatch: false } : m,
+      ),
     };
     expect(getTutorialCoachTip(jammed)?.stepNumber).toBe(3);
   });

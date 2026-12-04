@@ -33,7 +33,7 @@ import {
   type SegmentKind,
 } from '../../game/generator';
 import { aggregateResults } from '../../game/sim/aggregate';
-import { CLASSIC_MISSIONS, getProceduralMission } from '../../game/missions';
+import { getProceduralMission } from '../../game/missions';
 import type { Direction, MissionDef, Point, TileType } from '../../game/types';
 import { useSimulationRunner } from '../../hooks/useSimulationRunner';
 import {
@@ -493,7 +493,6 @@ function MapEditor({
               aria-label="Charger un contrat existant"
               onChange={(e) => {
                 const v = e.target.value;
-                if (v.startsWith('c:')) loadMission(CLASSIC_MISSIONS[Number(v.slice(2))]);
                 if (v.startsWith('p:')) loadMission(getProceduralMission(Number(v.slice(2))));
                 e.target.value = '';
               }}
@@ -501,14 +500,9 @@ function MapEditor({
               <option value="" disabled>
                 Charger un contrat…
               </option>
-              {CLASSIC_MISSIONS.map((m, i) => (
-                <option key={m.id} value={`c:${i}`}>
-                  {m.code} · {m.title}
-                </option>
-              ))}
               {[1, 2, 3, 4, 5, 10, 20, 40].map((n) => (
                 <option key={n} value={`p:${n}`}>
-                  Campagne #{n}
+                  Contrat #{n}
                 </option>
               ))}
             </select>

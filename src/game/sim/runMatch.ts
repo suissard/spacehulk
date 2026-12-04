@@ -92,6 +92,8 @@ export interface MatchResult {
   policy: string;
   /** Libellé de la variante (composition / statistiques) jouée. */
   variant?: string;
+  /** Index de la variante dans le lot (cellule d'un plan d'expérience). */
+  variantIndex?: number;
   outcome: MatchOutcome;
   endMessage: string;
   turns: number;

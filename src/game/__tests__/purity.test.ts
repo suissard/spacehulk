@@ -3,6 +3,7 @@ import { initAiTurn } from '../ai';
 import { getEdgeKey } from '../board';
 import { TURN_COST, applyAiStep, applyGameAction, createInitialState } from '../engine';
 import type { GameAction, GameState } from '../types';
+import { REFERENCE_MISSIONS } from '../__fixtures__/referenceMissions';
 
 /** Gèle récursivement : toute mutation lève une TypeError (modules ESM en mode strict). */
 function deepFreeze<T>(value: T): T {
@@ -14,9 +15,10 @@ function deepFreeze<T>(value: T): T {
 }
 
 function started(seed = 42): GameState {
-  return applyGameAction(createInitialState(0), {
+  return applyGameAction(createInitialState(0, REFERENCE_MISSIONS[0]), {
     type: 'START_MISSION',
     missionIndex: 0,
+    mission: REFERENCE_MISSIONS[0],
     timerEnabled: true,
     seed,
   }).state;
@@ -72,10 +74,15 @@ describe('reducer purity (applyGameAction / applyAiStep)', () => {
   }
 
   it('START_MISSION est déterministe pour une même graine et varie selon la graine', () => {
-    const init = deepFreeze(createInitialState(0));
+    const init = deepFreeze(createInitialState(0, REFERENCE_MISSIONS[0]));
     const act = (seed: number) =>
-      applyGameAction(init, { type: 'START_MISSION', missionIndex: 0, timerEnabled: true, seed })
-        .state;
+      applyGameAction(init, {
+        type: 'START_MISSION',
+        missionIndex: 0,
+        mission: REFERENCE_MISSIONS[0],
+        timerEnabled: true,
+        seed,
+      }).state;
     expect(act(7)).toEqual(act(7));
     const signature = (s: GameState) => [s.cp, ...s.blips.map((b) => b.count)].join(',');
     const signatures = new Set([1, 2, 3, 4, 5, 6, 7, 8].map((seed) => signature(act(seed))));

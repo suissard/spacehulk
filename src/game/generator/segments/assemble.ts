@@ -24,10 +24,12 @@ import type {
   WinType,
 } from '../../types';
 import {
+  applyGenerationOverrides,
   computeDifficultyProfile,
   CORRIDOR_BOUNDS,
   MAX_GEN_ATTEMPTS,
   type DifficultyProfile,
+  type GenerationOverrides,
 } from '../difficulty';
 import { buildGuaranteedFallbackMission } from '../fallback';
 import { computeBfsDistances, findLongestUnbrokenRun, getDoorBounds } from '../gridAnalysis';
@@ -86,6 +88,8 @@ export interface SegmentMapOptions {
   customChance?: number;
   /** Tronçons supplémentaires (éditeur), ajoutés à la bibliothèque intégrée. */
   customSegments?: readonly SegmentDef[];
+  /** Surcharges du profil de difficulté (distance d'apparition, Échos, brèches). */
+  profileOverrides?: GenerationOverrides;
 }
 
 export interface SegmentLayoutCell {
@@ -141,7 +145,10 @@ function clampInt(v: number, lo: number, hi: number): number {
 export function generateSegmentMap(options: SegmentMapOptions): SegmentMapResult {
   const seed = Math.trunc(options.seed) >>> 0;
   const level = Math.max(1, Math.floor(options.level ?? 6));
-  const profile = computeDifficultyProfile(level);
+  const profile = applyGenerationOverrides(
+    computeDifficultyProfile(level),
+    options.profileOverrides,
+  );
   const grid = options.cells ?? defaultSegmentGrid(profile.tier);
   const cells = {
     cols: clampInt(grid.cols, SEGMENT_GRID_BOUNDS.MIN_COLS, SEGMENT_GRID_BOUNDS.MAX_COLS),
@@ -500,6 +507,11 @@ function buildCandidate(
     spored: [],
     blips: [],
   };
+  // Tirages isolés : le placement des Échos (distance d'apparition, nombre d'Échos) et
+  // l'orientation finale ne décalent pas le flux principal. Modifier ces réglages du profil
+  // garde donc la même carte, au placement des Échos près (banc d'équilibrage).
+  const blipRng = rng.fork(0xb11b);
+  const finishRng = rng.fork(0xf1a5);
   const dist = computeBfsDistances(map, spawns);
   const entries = board.entryPoints;
   const blipCandidates: { pt: Point; priority: number }[] = [];
@@ -521,7 +533,7 @@ function buildCandidate(
       blipCandidates.push({ pt: { x, y }, priority: t === 5 ? 0 : nearEntry ? 1 : 2 });
     }
   }
-  const ordered = rng.shuffle(blipCandidates).sort((a, b) => a.priority - b.priority);
+  const ordered = blipRng.shuffle(blipCandidates).sort((a, b) => a.priority - b.priority);
   const initialBlips: Point[] = [];
   for (const spacing of [3, 1]) {
     for (const c of ordered) {
@@ -533,8 +545,8 @@ function buildCandidate(
   }
 
   // 8. Orientation finale (miroirs), objectif et textes.
-  const flipX = rng.chance(0.5);
-  const flipY = rng.chance(0.5);
+  const flipX = finishRng.chance(0.5);
+  const flipY = finishRng.chance(0.5);
   const tp = (p: Point): Point => ({ x: flipX ? W - 1 - p.x : p.x, y: flipY ? H - 1 - p.y : p.y });
   const td = (d: Direction): Direction => {
     let r = d;
@@ -567,7 +579,7 @@ function buildCandidate(
       for (let x = 0; x < W; x++) if (finalMap[y][x] === 4) extractionZone.push({ x, y });
   }
 
-  const meta = makeMissionTitle(level, winType, rng);
+  const meta = makeMissionTitle(level, winType, finishRng);
   const winTarget =
     winType === 'KILL_COUNT'
       ? profile.killTarget

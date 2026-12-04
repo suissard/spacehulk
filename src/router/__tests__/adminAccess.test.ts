@@ -42,16 +42,45 @@ function renderRoute(path: string): string {
 describe('rôle admin côté client', () => {
   it('reconnaît uniquement role === "admin"', () => {
     expect(isAdminRecord({ id: 'u1', role: 'admin' })).toBe(true);
-    for (const r of [null, undefined, {}, { role: 'player' }, { role: '' }, { role: 'ADMIN' }, 'admin']) {
+    for (const r of [
+      null,
+      undefined,
+      {},
+      { role: 'player' },
+      { role: '' },
+      { role: 'ADMIN' },
+      'admin',
+    ]) {
       expect(isAdminRecord(r)).toBe(false);
     }
   });
 
   it('refuse sans backend, sans session ou sans rôle, sans attendre le serveur', () => {
     const admin = { id: 'u1', role: 'admin' };
-    expect(resolveAdminAccess({ backendEnabled: false, authValid: true, record: admin, serverVerdict: true })).toBe('denied');
-    expect(resolveAdminAccess({ backendEnabled: true, authValid: false, record: admin, serverVerdict: true })).toBe('denied');
-    expect(resolveAdminAccess({ backendEnabled: true, authValid: true, record: { role: 'player' }, serverVerdict: true })).toBe('denied');
+    expect(
+      resolveAdminAccess({
+        backendEnabled: false,
+        authValid: true,
+        record: admin,
+        serverVerdict: true,
+      }),
+    ).toBe('denied');
+    expect(
+      resolveAdminAccess({
+        backendEnabled: true,
+        authValid: false,
+        record: admin,
+        serverVerdict: true,
+      }),
+    ).toBe('denied');
+    expect(
+      resolveAdminAccess({
+        backendEnabled: true,
+        authValid: true,
+        record: { role: 'player' },
+        serverVerdict: true,
+      }),
+    ).toBe('denied');
   });
 
   it('attend le verdict du serveur pour un rôle admin local, et suit ce verdict', () => {
@@ -67,7 +96,7 @@ describe('routes et liens des outils admin', () => {
   it('déclare les pages admin comme adminOnly et les monte dans l’arbre de routes', () => {
     const adminMetas = PAGE_LAYOUT_MATRIX.filter((m) => m.adminOnly);
     expect(adminMetas.map((m) => m.path).sort()).toEqual(
-      [ROUTES.adminEditor, ROUTES.adminSimulation].sort(),
+      [ROUTES.adminEditor, ROUTES.adminSimulation, ROUTES.adminExperiments].sort(),
     );
     const routes = createAppRouteObjects();
     for (const meta of adminMetas) {
@@ -82,8 +111,12 @@ describe('routes et liens des outils admin', () => {
   it('ne révèle les métadonnées (titre, fil d’Ariane) qu’à un admin', () => {
     expect(resolveRouteMeta(ROUTES.adminSimulation).pageId).toBe('NotFoundPage');
     expect(resolveRouteMeta(ROUTES.adminEditor, { isAdmin: false }).pageId).toBe('NotFoundPage');
-    expect(resolveRouteMeta(ROUTES.adminSimulation, { isAdmin: true }).pageId).toBe('SimulationPage');
-    expect(resolveRouteMeta(`${ROUTES.adminEditor}/`, { isAdmin: true }).pageId).toBe('MapEditorPage');
+    expect(resolveRouteMeta(ROUTES.adminSimulation, { isAdmin: true }).pageId).toBe(
+      'SimulationPage',
+    );
+    expect(resolveRouteMeta(`${ROUTES.adminEditor}/`, { isAdmin: true }).pageId).toBe(
+      'MapEditorPage',
+    );
   });
 
   it('n’ajoute les liens admin à la navigation que si l’accès est accordé', () => {
@@ -122,11 +155,12 @@ describe('garde de route des pages admin', () => {
   });
 
   it('sans backend (tests), les URL admin rendent une 404 sans titre ni lien admin', () => {
-    for (const path of [ROUTES.adminSimulation, ROUTES.adminEditor]) {
+    for (const path of [ROUTES.adminSimulation, ROUTES.adminEditor, ROUTES.adminExperiments]) {
       const html = renderRoute(path);
       expect(html).toContain('404');
       expect(html).not.toContain('BANC DE SIMULATION');
       expect(html).not.toContain('ÉDITEUR D’ÉPAVES');
+      expect(html).not.toContain('PLAN D’EXPÉRIENCE');
       for (const item of ADMIN_NAV_ITEMS) expect(html).not.toContain(`href="${item.to}"`);
     }
   });
@@ -140,7 +174,9 @@ describe('contrôle d’accès côté serveur (migration et hooks)', () => {
     expect(migration).toContain("name: 'role'");
     expect(migration).toContain("values: ['player', 'admin']");
     expect(migration).toMatch(/users\.createRule = ROLE_UNTOUCHED/);
-    expect(migration).toMatch(/users\.updateRule = `id = @request\.auth\.id && \$\{ROLE_UNTOUCHED\}`/);
+    expect(migration).toMatch(
+      /users\.updateRule = `id = @request\.auth\.id && \$\{ROLE_UNTOUCHED\}`/,
+    );
     expect(migration).toContain("'@request.body.role:isset = false'");
   });
 

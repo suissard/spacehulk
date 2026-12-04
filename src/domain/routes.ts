@@ -26,6 +26,7 @@ export const ROUTES = {
   /** Outils d'administration (rôle `admin` vérifié côté serveur). */
   adminSimulation: '/admin/simulation',
   adminEditor: '/admin/editeur',
+  adminExperiments: '/admin/hypotheses',
 } as const;
 
 export type LayoutName = 'RootLayout' | 'PageLayout' | 'GameLayout' | 'ModalLayout';
@@ -75,7 +76,7 @@ export const PAGE_LAYOUT_MATRIX: readonly RouteMeta[] = [
     pageId: 'MissionsPage',
     title: 'CONTRATS & ÉPAVES',
     eyebrow: 'Lidar Orbital',
-    subtitle: 'Tutoriel progressif, Épaves procédurales & Contrats classiques',
+    subtitle: 'Tutoriel progressif & Épaves procédurales',
     layouts: ['RootLayout', 'PageLayout'],
     breadcrumbs: [{ label: 'Accueil', to: ROUTES.home }, { label: 'Contrats' }],
   },
@@ -136,7 +137,7 @@ export const PAGE_LAYOUT_MATRIX: readonly RouteMeta[] = [
     path: ROUTES.gameMissions,
     pageId: 'MissionsPage (Modal)',
     title: 'CONTRATS & ÉPAVES',
-    subtitle: 'Tutoriel progressif, Épaves procédurales & Contrats classiques',
+    subtitle: 'Tutoriel progressif & Épaves procédurales',
     layouts: ['GameLayout', 'ModalLayout'],
     breadcrumbs: [{ label: 'Opération', to: ROUTES.game }, { label: 'Contrats' }],
     modalMaxWidth: 'max-w-xl',
@@ -199,7 +200,26 @@ export const PAGE_LAYOUT_MATRIX: readonly RouteMeta[] = [
     eyebrow: 'Outils admin · Équilibrage',
     subtitle: 'Parties IA contre IA en série, statistiques par contrat, carte et arme',
     layouts: ['RootLayout', 'PageLayout'],
-    breadcrumbs: [{ label: 'Accueil', to: ROUTES.home }, { label: 'Admin' }, { label: 'Simulation' }],
+    breadcrumbs: [
+      { label: 'Accueil', to: ROUTES.home },
+      { label: 'Admin' },
+      { label: 'Simulation' },
+    ],
+    pageMaxWidth: 'max-w-6xl',
+    adminOnly: true,
+  },
+  {
+    path: ROUTES.adminExperiments,
+    pageId: 'ExperimentPage',
+    title: 'PLAN D’EXPÉRIENCE',
+    eyebrow: 'Outils admin · Équilibrage',
+    subtitle: 'Croiser plusieurs paramètres et mesurer leur impact sur le taux de victoire',
+    layouts: ['RootLayout', 'PageLayout'],
+    breadcrumbs: [
+      { label: 'Accueil', to: ROUTES.home },
+      { label: 'Admin' },
+      { label: 'Hypothèses' },
+    ],
     pageMaxWidth: 'max-w-6xl',
     adminOnly: true,
   },
@@ -219,6 +239,7 @@ export const PAGE_LAYOUT_MATRIX: readonly RouteMeta[] = [
 /** Entrées de navigation des outils d'administration (affichées aux seuls admins). */
 export const ADMIN_NAV_ITEMS: readonly { to: string; label: string; icon: string }[] = [
   { to: ROUTES.adminSimulation, label: 'Simulation', icon: '🧪' },
+  { to: ROUTES.adminExperiments, label: 'Hypothèses', icon: '🔬' },
   { to: ROUTES.adminEditor, label: 'Éditeur', icon: '🧱' },
 ];
 

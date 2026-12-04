@@ -12,6 +12,7 @@ import {
   getIndividualLoadoutBonus,
 } from '../individuals';
 import { LOADOUT_CATALOG } from '../squad';
+import { REFERENCE_MISSIONS } from '../__fixtures__/referenceMissions';
 
 describe('individus aléatoires et affinités d’armes', () => {
   it('génère un individu de manière 100 % déterministe à partir d’une graine', () => {
@@ -57,9 +58,10 @@ describe('individus aléatoires et affinités d’armes', () => {
   });
 
   it('applique les affinités de tir et de mêlée dans le moteur de combat', () => {
-    const base = applyGameAction(createInitialState(0), {
+    const base = applyGameAction(createInitialState(0, REFERENCE_MISSIONS[0]), {
       type: 'START_MISSION',
       missionIndex: 0,
+      mission: REFERENCE_MISSIONS[0],
       timerEnabled: false,
       seed: 42,
     }).state;
@@ -74,9 +76,7 @@ describe('individus aléatoires et affinités d’armes', () => {
     // Rivetier touche normalement sur 6+ (non soutenu). Avec affinityHitMod = +1, un jet de 5 touche.
     const withBonus = {
       ...armed,
-      salvagers: armed.salvagers.map((u, i) =>
-        i === 0 ? { ...u, affinityHitMod: 1 } : u,
-      ),
+      salvagers: armed.salvagers.map((u, i) => (i === 0 ? { ...u, affinityHitMod: 1 } : u)),
     };
     const fixedFive = () => 0.7; // rollD6 -> floor(0.7 * 6) + 1 = 5
     const hitRes = fireRiveterAt(withBonus, shooter.id, 's1', false, { rng: fixedFive });
@@ -86,8 +86,12 @@ describe('individus aléatoires et affinités d’armes', () => {
     expect(noBonusRes.state.spored.find((s) => s.id === 's1')?.alive).toBe(true);
 
     // Mêlée : affinityMeleeMod s'ajoute au bonus de mêlée de face
-    expect(getSalvagerMeleeProfile({ meleeBonus: 0, guard: false, affinityMeleeMod: 1 }, true).bonus).toBe(1);
-    expect(getSalvagerMeleeProfile({ meleeBonus: 1, guard: false, affinityMeleeMod: -1 }, true).bonus).toBe(0);
+    expect(
+      getSalvagerMeleeProfile({ meleeBonus: 0, guard: false, affinityMeleeMod: 1 }, true).bonus,
+    ).toBe(1);
+    expect(
+      getSalvagerMeleeProfile({ meleeBonus: 1, guard: false, affinityMeleeMod: -1 }, true).bonus,
+    ).toBe(0);
   });
 
   it('génère un vivier qui tourne de façon déterministe selon le cycle', () => {

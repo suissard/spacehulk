@@ -11,6 +11,7 @@ import {
   storeReducer,
   type StoreState,
 } from '../gameStore';
+import { REFERENCE_MISSIONS } from '../../game/__fixtures__/referenceMissions';
 
 const NOW = 50_000;
 
@@ -19,9 +20,10 @@ function play(store: StoreState, action: GameAction, now = NOW): StoreState {
 }
 
 function startedStore(seed = 3): StoreState {
-  return play(createStore(createInitialState(0)), {
+  return play(createStore(createInitialState(0, REFERENCE_MISSIONS[0])), {
     type: 'START_MISSION',
     missionIndex: 0,
+    mission: REFERENCE_MISSIONS[0],
     timerEnabled: true,
     seed,
   });

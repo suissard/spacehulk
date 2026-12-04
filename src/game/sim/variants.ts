@@ -7,8 +7,16 @@
  * restaurées : le moteur lit toutes ces valeurs via `ARMOR_CATALOG` / `RANGED_WEAPONS`.
  */
 import { ARMOR_CATALOG, type ArmorDef } from '../armors';
+import type { GenerationOverrides } from '../generator';
+import { RULES } from '../rules';
 import { RANGED_WEAPONS, type RangedWeaponDef } from '../weapons';
-import type { ArmorId, LoadoutId, RangedWeaponId } from '../types';
+import type {
+  ArmorId,
+  LoadoutId,
+  MissionBalanceConfig,
+  MissionDef,
+  RangedWeaponId,
+} from '../types';
 
 /** Statistiques d'armure modifiables. */
 export const ARMOR_STAT_KEYS = ['ap', 'meleeBonus', 'defenseDiceMod'] as const;
@@ -45,9 +53,83 @@ export type WeaponStatOverrides = Partial<
   Record<RangedWeaponId, Partial<Record<WeaponStatKey, number>>>
 >;
 
+/** Coûts en PA des actions des Ferrailleurs modifiables (`RULES.salvagerCosts`). */
+export const COST_KEYS = [
+  'torch',
+  'shoot',
+  'melee',
+  'door',
+  'overwatch',
+  'guard',
+  'give',
+  'forward',
+  'turn',
+] as const;
+export type CostKey = (typeof COST_KEYS)[number];
+
+export const COST_LABELS: Readonly<Record<CostKey, string>> = {
+  torch: 'Jet de Chalumeau',
+  shoot: 'Tir',
+  melee: 'Corps-à-corps',
+  door: 'Porte',
+  overwatch: 'Alerte',
+  guard: 'Garde',
+  give: 'Transmettre la Boîte Noire',
+  forward: 'Avancer',
+  turn: 'Pivoter',
+};
+
 export interface StatOverrides {
   armors?: ArmorStatOverrides;
   weapons?: WeaponStatOverrides;
+  /** Coûts en PA des actions des Ferrailleurs. */
+  costs?: Partial<Record<CostKey, number>>;
+}
+
+/** Réglages d'équilibrage lus par le moteur pendant la partie (hors génération de carte). */
+export const BALANCE_KEYS = [
+  'reinforcePerTurn',
+  'reinforceRampTurn',
+  'cpBonus',
+  'maxBlipSize',
+  'maxActiveSpored',
+  'tier',
+] as const;
+export type BalanceKey = (typeof BALANCE_KEYS)[number];
+
+export const BALANCE_LABELS: Readonly<Record<BalanceKey, string>> = {
+  reinforcePerTurn: 'Renforts par tour',
+  reinforceRampTurn: 'Tour d’accélération des renforts',
+  cpBonus: 'PC bonus par tour',
+  maxBlipSize: 'Taille max. d’un Écho',
+  maxActiveSpored: 'Ennemis actifs max.',
+  tier: 'Palier (composition ennemie)',
+};
+
+/** Ajustements du contrat joué (sans effet sur les contrats sans équilibrage). */
+export interface MissionOverrides {
+  /** Tours ajoutés (ou retirés) à la limite de tours du contrat, s'il en a une. */
+  turnsDelta?: number;
+  balance?: Partial<Pick<MissionBalanceConfig, BalanceKey>>;
+}
+
+/** Applique les ajustements de contrat d'une variante (pur). */
+export function applyMissionOverrides(mission: MissionDef, o?: MissionOverrides): MissionDef {
+  if (!o) return mission;
+  let out = mission;
+  if (o.turnsDelta && typeof mission.maxTurns === 'number') {
+    const maxTurns = Math.max(1, mission.maxTurns + o.turnsDelta);
+    out = {
+      ...out,
+      maxTurns,
+      ...(out.balance ? { balance: { ...out.balance, maxTurns } } : {}),
+    };
+  }
+  const entries = Object.entries(o.balance ?? {}).filter(([, v]) => Number.isFinite(v));
+  if (entries.length && out.balance) {
+    out = { ...out, balance: { ...out.balance, ...Object.fromEntries(entries) } };
+  }
+  return out;
 }
 
 export interface SimVariant {
@@ -57,6 +139,12 @@ export interface SimVariant {
   /** Armures imposées par emplacement. */
   squadArmors?: Partial<Record<string, ArmorId>>;
   stats?: StatOverrides;
+  mission?: MissionOverrides;
+  /**
+   * Réglages de génération : la carte (campagne, tronçons) est régénérée avec ce profil.
+   * Sur les tronçons, distance d'apparition et nombre d'Échos gardent la même carte.
+   */
+  generation?: GenerationOverrides;
 }
 
 /** Nombre de statistiques surchargées (pour l'affichage). */
@@ -64,6 +152,7 @@ export function countStatOverrides(stats?: StatOverrides): number {
   let n = 0;
   for (const o of Object.values(stats?.armors ?? {})) n += Object.keys(o ?? {}).length;
   for (const o of Object.values(stats?.weapons ?? {})) n += Object.keys(o ?? {}).length;
+  n += Object.keys(stats?.costs ?? {}).length;
   return n;
 }
 
@@ -96,6 +185,7 @@ export function withStatOverrides<T>(stats: StatOverrides | undefined, fn: () =>
       const def = (RANGED_WEAPONS as Record<string, RangedWeaponDef>)[id];
       if (def && values) patch(def, values);
     }
+    if (stats.costs) patch(RULES.salvagerCosts, stats.costs);
     return fn();
   } finally {
     for (let i = restore.length - 1; i >= 0; i--) restore[i]();

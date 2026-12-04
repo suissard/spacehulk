@@ -96,6 +96,11 @@ var DIFFICULTY_BOUNDS = {
   MAX_KILL_TARGET: 18,
   MAX_SURVIVE_TURNS: 9
 };
+var GENERATION_OVERRIDE_BOUNDS = {
+  minSpawnDistance: [2, 24],
+  initialBlipCount: [0, DIFFICULTY_BOUNDS.MAX_INITIAL_BLIPS],
+  entryPointCount: [1, DIFFICULTY_BOUNDS.MAX_ENTRY_POINTS]
+};
 function computeDifficultyProfile(missionNumber) {
   const n = Math.max(1, Math.floor(missionNumber));
   const rawBudget = 18 + 82 * (1 - Math.exp(-(n - 1) / 22));
@@ -563,40 +568,6 @@ var TUTORIAL_MISSION_META = [
     maxBlipSize: 2
   }
 ];
-var CLASSIC_MISSION_META = [
-  {
-    id: "mission1",
-    winType: "PURGE_ROOM",
-    winTarget: 1,
-    salvagerCount: 5,
-    initialBlipCount: 2,
-    myceliumMother: false
-  },
-  {
-    id: "mission2",
-    winType: "KILL_COUNT",
-    winTarget: 10,
-    salvagerCount: 5,
-    initialBlipCount: 3,
-    myceliumMother: false
-  },
-  {
-    id: "mission3",
-    winType: "BOX_RETRIEVAL",
-    winTarget: 1,
-    salvagerCount: 5,
-    initialBlipCount: 3,
-    myceliumMother: false
-  },
-  {
-    id: "mission4",
-    winType: "SURVIVE_TURNS",
-    winTarget: 6,
-    salvagerCount: 5,
-    initialBlipCount: 3,
-    myceliumMother: true
-  }
-];
 
 // src/economy/kits.ts
 var KIT_LIMITS = {
@@ -1007,8 +978,6 @@ var ECONOMY_LIMITS = {
     tutorialShort: 1e4,
     /** Modules de combat (Tuto II à IV). */
     tutorial: 2e4,
-    /** Contrats classiques (I à IV). */
-    classic: 45e3,
     /** Contrats procéduraux par palier (tier 1..5). */
     proceduralByTier: [35e3, 45e3, 55e3, 65e3, 75e3]
   },
@@ -1026,7 +995,6 @@ var ECONOMY_LIMITS = {
   legacyImportCap: 500
 };
 var TUTORIAL_BY_ID = new Map(TUTORIAL_MISSION_META.map((m) => [m.id, m]));
-var CLASSIC_BY_ID = new Map(CLASSIC_MISSION_META.map((m) => [m.id, m]));
 function parseMissionKey(raw) {
   if (typeof raw !== "string" || raw.length > 64) return null;
   const sep = raw.indexOf(":");
@@ -1035,9 +1003,6 @@ function parseMissionKey(raw) {
   const rest = raw.slice(sep + 1);
   if (prefix === "tuto") {
     return TUTORIAL_BY_ID.has(rest) ? { key: raw, kind: "tutorial", tier: 1 } : null;
-  }
-  if (prefix === "classic") {
-    return CLASSIC_BY_ID.has(rest) ? { key: raw, kind: "classic", tier: 1 } : null;
   }
   if (prefix === "proc") {
     if (!/^[1-9][0-9]{0,5}$/.test(rest)) return null;
@@ -1090,9 +1055,6 @@ function minRunDurationMs(mission) {
     const hasNoEnemies = def !== void 0 && def.initialBlipCount === 0 && def.maxActiveSpored === 0 && def.reinforcePerTurn === 0;
     return hasNoEnemies ? ECONOMY_LIMITS.minRunMs.tutorialShort : ECONOMY_LIMITS.minRunMs.tutorial;
   }
-  if (mission.kind === "classic") {
-    return ECONOMY_LIMITS.minRunMs.classic;
-  }
   const byTier = ECONOMY_LIMITS.minRunMs.proceduralByTier;
   const idx = Math.max(0, Math.min(byTier.length - 1, Math.floor(mission.tier) - 1));
   return byTier[idx];
@@ -1124,31 +1086,6 @@ function missionOutcomeBounds(mission) {
       maxKills: Math.min(ECONOMY_LIMITS.maxKills, maxKills),
       maxSquad,
       maxTurns: 60
-    };
-  }
-  if (mission.kind === "classic") {
-    const def = CLASSIC_BY_ID.get(mission.key.slice(8));
-    if (!def) {
-      return {
-        maxKills: ECONOMY_LIMITS.maxKills,
-        maxSquad: ECONOMY_LIMITS.maxSquad,
-        maxTurns: 120
-      };
-    }
-    const maxSquad = Math.min(ECONOMY_LIMITS.maxSquad, Math.max(1, def.salvagerCount));
-    let maxKills;
-    if (def.winType === "KILL_COUNT") {
-      maxKills = def.winTarget + 5;
-    } else if (def.winType === "SURVIVE_TURNS") {
-      maxKills = def.initialBlipCount * 3 + def.winTarget * 4 + (def.myceliumMother ? 1 : 0) + 5;
-    } else {
-      maxKills = def.initialBlipCount * 3 + 24;
-    }
-    const maxTurns = def.winType === "SURVIVE_TURNS" ? def.winTarget + 4 : 120;
-    return {
-      maxKills: Math.min(ECONOMY_LIMITS.maxKills, maxKills),
-      maxSquad,
-      maxTurns: Math.min(ECONOMY_LIMITS.maxTurns, maxTurns)
     };
   }
   const profile = computeDifficultyProfile((_a = mission.missionNumber) != null ? _a : 1);

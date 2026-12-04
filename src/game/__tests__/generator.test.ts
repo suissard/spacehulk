@@ -3,10 +3,10 @@ import { createInitialState, startMission } from '../engine';
 import {
   CORRIDOR_BOUNDS,
   DIFFICULTY_BOUNDS,
-  MAP_BOUNDS,
+  SEGMENT_MAP_BOUNDS,
   computeBfsDistances,
   computeDifficultyProfile,
-  generateMission,
+  buildProceduralMission,
   validateGeneratedMission,
 } from '../generator';
 import { createRng, hashMission } from '../rng';
@@ -21,15 +21,17 @@ describe('procedural mission generator (PRNG, invariants 1..200, difficulty curv
     }
 
     for (const seed of [1, 5, 17, 42, 123, 500]) {
-      const mA = generateMission(seed);
-      const mB = generateMission(seed);
+      const mA = buildProceduralMission(seed);
+      const mB = buildProceduralMission(seed);
       expect(hashMission(mA)).toBe(hashMission(mB));
       expect(mA).toEqual(mB);
     }
 
     // Des seeds différentes produisent des cartes différentes
-    expect(hashMission(generateMission(1))).not.toBe(hashMission(generateMission(2)));
-    expect(hashMission(generateMission(10))).not.toBe(hashMission(generateMission(11)));
+    expect(hashMission(buildProceduralMission(1))).not.toBe(hashMission(buildProceduralMission(2)));
+    expect(hashMission(buildProceduralMission(10))).not.toBe(
+      hashMission(buildProceduralMission(11)),
+    );
   });
 
   it('guarantees all structural, safety, reachability and distance invariants for seeds 1..200', () => {
@@ -37,9 +39,18 @@ describe('procedural mission generator (PRNG, invariants 1..200, difficulty curv
     const seenHashes = new Set<string>();
 
     for (let seed = 1; seed <= 200; seed++) {
-      const mission = generateMission(seed);
-      const profile = computeDifficultyProfile(seed);
-      const validation = validateGeneratedMission(mission, profile);
+      const mission = buildProceduralMission(seed);
+      // Contrats à tronçons : taille fixée par la grille de tronçons (bornes dédiées).
+      const W = mission.map[0].length;
+      const H = mission.map.length;
+      const profile = {
+        ...computeDifficultyProfile(seed),
+        colsRange: [W, W] as const,
+        rowsRange: [H, H] as const,
+      };
+      const validation = validateGeneratedMission(mission, profile, {
+        mapBounds: SEGMENT_MAP_BOUNDS,
+      });
 
       expect(
         validation.violations,
@@ -48,10 +59,13 @@ describe('procedural mission generator (PRNG, invariants 1..200, difficulty curv
       expect(validation.valid).toBe(true);
 
       // Bornes de taille
-      expect(validation.metrics.cols).toBeGreaterThanOrEqual(MAP_BOUNDS.MIN_COLS);
-      expect(validation.metrics.cols).toBeLessThanOrEqual(MAP_BOUNDS.MAX_COLS);
-      expect(validation.metrics.rows).toBeGreaterThanOrEqual(MAP_BOUNDS.MIN_ROWS);
-      expect(validation.metrics.rows).toBeLessThanOrEqual(MAP_BOUNDS.MAX_ROWS);
+      expect(validation.metrics.cols).toBeGreaterThanOrEqual(SEGMENT_MAP_BOUNDS.MIN_COLS);
+      expect(validation.metrics.cols).toBeLessThanOrEqual(SEGMENT_MAP_BOUNDS.MAX_COLS);
+      expect(validation.metrics.rows).toBeGreaterThanOrEqual(SEGMENT_MAP_BOUNDS.MIN_ROWS);
+      expect(validation.metrics.rows).toBeLessThanOrEqual(SEGMENT_MAP_BOUNDS.MAX_ROWS);
+      expect(mission.id).toBe(`proc-${seed}`);
+      expect(mission.isProcedural).toBe(true);
+      expect(mission.generator).toBeUndefined();
 
       // Distance minimale BFS (à travers les murs) >= seuil du palier
       expect(validation.metrics.minEntryBfsDist).toBeGreaterThanOrEqual(profile.minSpawnDistance);
@@ -81,7 +95,7 @@ describe('procedural mission generator (PRNG, invariants 1..200, difficulty curv
 
   it('enforces a safe starting deployment where no enemy can reach or see Salvagers on turn 1', () => {
     for (const seed of [1, 2, 3, 5, 10, 20, 50, 100]) {
-      const mission = generateMission(seed);
+      const mission = buildProceduralMission(seed);
       const init = createInitialState(0, mission);
       const started = startMission(init, 0, true, { rng: () => 0.5 }, mission).state;
 
@@ -135,7 +149,7 @@ describe('procedural mission generator (PRNG, invariants 1..200, difficulty curv
 
   it('starts and plays procedural missions cleanly through the game engine', () => {
     for (const seed of [1, 2, 3, 4, 25]) {
-      const mission = generateMission(seed);
+      const mission = buildProceduralMission(seed);
       const state = startMission(
         createInitialState(0, mission),
         0,
@@ -152,7 +166,7 @@ describe('procedural mission generator (PRNG, invariants 1..200, difficulty curv
   });
 
   it('rejects maps that violate spawn distance, deployment safety, reachability or corridor bounds', () => {
-    const validMission = generateMission(7);
+    const validMission = buildProceduralMission(7);
     const profile = computeDifficultyProfile(7);
 
     // 1. Écho initial trop proche du déploiement -> rejeté

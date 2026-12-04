@@ -10,7 +10,7 @@ Base Vite et PWA : `/terra-nullius/` (voir `vite.config.ts` et `src/pwa/pwaConfi
 | :--- | :--- | :--- | :--- |
 | `/` | `showcase` | `Terra Nullius` | Vitrine 2300, aperçu tactique et lancement rapide |
 | `/camp` | `subpage` | `CHANTIER D’INSTRUCTION` | Didacticiel, sélection du contrat et débriefings |
-| `/missions` | `subpage` | `CONTRATS & ÉPAVES` | 4 contrats scénarisés + générateur procédural |
+| `/missions` | `subpage` | `CONTRATS & ÉPAVES` | Formation + contrats procéduraux (générateur à tronçons) |
 | `/boutique` | `subpage` | `COMPTOIR DU CONSORTIUM` | Crédits de Salvage (`¤`), dotations, livrées & Conteneurs scellés |
 | `/escouade` | `subpage` | `ATELIER D'ÉQUIPAGE` | Composition des Ferrailleurs (`5` slots) & livrées SVG |
 | `/codex` | `subpage` | `MANUEL — RÈGLES STRICTES` | Règles PA/PC, armes, menace fongique, raccourcis |

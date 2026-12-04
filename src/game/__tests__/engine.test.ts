@@ -15,12 +15,15 @@ import {
   tickTimer,
 } from '../engine';
 import type { GameState } from '../types';
+import { REFERENCE_MISSIONS } from '../__fixtures__/referenceMissions';
 
 const fixedRng = () => 0.5; // rollD6 -> 4
 
 describe('engine: PA/PC management, doors, timer and victory conditions', () => {
   it('enforces PA costs for door opening, forward/backward movement, turning, guard, overwatch and CP spending', () => {
-    const init = startMission(createInitialState(0), 0, true, { rng: fixedRng }).state;
+    const init = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
+      rng: fixedRng,
+    }).state;
     // Chef Lask (m1) commence en (4,8) face Est, 4 PA, CP = 4
     expect(init.cp).toBe(4);
     expect(init.salvagers[0].ap).toBe(4);
@@ -62,7 +65,9 @@ describe('engine: PA/PC management, doors, timer and victory conditions', () => 
   });
 
   it('unjams a jammed heavy riveter for 1 PA', () => {
-    const base = startMission(createInitialState(0), 0, true, { rng: fixedRng }).state;
+    const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
+      rng: fixedRng,
+    }).state;
     const jammed: GameState = {
       ...base,
       salvagers: base.salvagers.map((m) => (m.id === 'm1' ? { ...m, jammed: true, ap: 2 } : m)),
@@ -74,7 +79,9 @@ describe('engine: PA/PC management, doors, timer and victory conditions', () => 
   });
 
   it('triggers Contract I victory when Zora purges the Reactor Bay and defeat if Zora dies', () => {
-    const base = startMission(createInitialState(0), 0, true, { rng: fixedRng }).state;
+    const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
+      rng: fixedRng,
+    }).state;
     const doorKey = getEdgeKey(15, 2, 15, 3);
     const ready: GameState = {
       ...base,
@@ -96,7 +103,9 @@ describe('engine: PA/PC management, doors, timer and victory conditions', () => 
   });
 
   it('handles Contract III Black Box pickup, drop on death, and extraction victory', () => {
-    const base = startMission(createInitialState(2), 2, true, { rng: fixedRng }).state;
+    const base = startMission(createInitialState(2, REFERENCE_MISSIONS[2]), 2, true, {
+      rng: fixedRng,
+    }).state;
     // Placer Lask (m1) juste à côté de la Boîte Noire (14,6) -> en (13,6) face Est
     const nearBox: GameState = {
       ...base,
@@ -133,9 +142,11 @@ describe('engine: PA/PC management, doors, timer and victory conditions', () => 
   });
 
   it('defaults createInitialState timerEnabled to false (unlimited) and auto-ends Salvager turn immediately when timed turn hits zero', () => {
-    expect(createInitialState(0).timerEnabled).toBe(false);
+    expect(createInitialState(0, REFERENCE_MISSIONS[0]).timerEnabled).toBe(false);
 
-    const base = startMission(createInitialState(0), 0, true, { rng: fixedRng }).state;
+    const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
+      rng: fixedRng,
+    }).state;
     // Aucune modale bloquante de début de tour : le sablier tourne immédiatement dès le début du tour.
     expect(base.commandPhase).toBe(false);
     const almostOut: GameState = { ...base, timeLeft: 1 };
@@ -146,7 +157,9 @@ describe('engine: PA/PC management, doors, timer and victory conditions', () => 
   });
 
   it('triggers Contract II victory when reaching 10 Spored kills', () => {
-    const base = startMission(createInitialState(1), 1, true, { rng: fixedRng }).state;
+    const base = startMission(createInitialState(1, REFERENCE_MISSIONS[1]), 1, true, {
+      rng: fixedRng,
+    }).state;
     const doorKey = getEdgeKey(2, 6, 3, 6);
     const state: GameState = {
       ...base,
@@ -166,10 +179,11 @@ describe('engine: PA/PC management, doors, timer and victory conditions', () => 
 
   it('applies custom Salvager names on mission start and live mid-game without disrupting state', () => {
     const started = dispatchGameAction(
-      createInitialState(0),
+      createInitialState(0, REFERENCE_MISSIONS[0]),
       {
         type: 'START_MISSION',
         missionIndex: 0,
+        mission: REFERENCE_MISSIONS[0],
         timerEnabled: true,
         customNames: { L: 'Chef Varek', Z: 'Sora-9' },
       },

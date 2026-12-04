@@ -192,12 +192,22 @@ export function createInitialState(
   };
 }
 
+/**
+ * Contrat d'un index sans carte fournie : celui déjà affiché par l'état s'il correspond à cet
+ * index (aperçu, partie en cours), sinon le contrat procédural `index + 1`.
+ */
+function resolveStateMission(state: GameState, missionIndex: number): MissionDef {
+  return state.mission && state.missionIndex === missionIndex
+    ? state.mission
+    : getMissionByIndex(missionIndex);
+}
+
 export function previewMission(
   state: GameState,
   missionIndex: number,
   missionOverride?: MissionDef,
 ): GameState {
-  const mission = missionOverride ?? getMissionByIndex(missionIndex);
+  const mission = missionOverride ?? resolveStateMission(state, missionIndex);
   const board = buildBoardFromMission(mission);
   return {
     ...state,
@@ -229,7 +239,7 @@ export function startMission(
 ): ActionResult {
   const rng = deps.rng ?? Math.random;
   const turnTimeLimit = clampTimerSeconds(timerSeconds);
-  const mission = missionOverride ?? getMissionByIndex(missionIndex);
+  const mission = missionOverride ?? resolveStateMission(state, missionIndex);
   const board = buildBoardFromMission(mission);
   const maxBlipSize = mission.balance?.maxBlipSize ?? RULES.maxBlipSize;
 

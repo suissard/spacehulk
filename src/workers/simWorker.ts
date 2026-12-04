@@ -18,7 +18,7 @@ const ctx = self as unknown as DedicatedWorkerGlobalScope;
 ctx.onmessage = (e: MessageEvent<SimWorkerRequest>) => {
   if (e.data.type !== 'run') return;
   const { job, tasks } = e.data;
-  const cache = new Map<number, MissionDef>();
+  const cache = new Map<string, MissionDef>();
   for (const task of tasks) {
     try {
       const result = runTask(job, task, cache);

@@ -37,7 +37,7 @@ export interface LocatorPing {
 export type AppScreen = 'home' | 'game';
 /** Onglets du comptoir : `armures` = châssis consommables, `dotations` = armes consommables, `armes` = finitions cosmétiques. */
 export type ShopCategoryTab = 'armures' | 'dotations' | 'roles' | 'armes' | 'apparences';
-export type MissionsTab = 'tutorial' | 'procedural' | 'classic';
+export type MissionsTab = 'tutorial' | 'procedural';
 
 const ONBOARDING_STORAGE_KEY = 'terranullius_onboarding_seen_v1';
 
@@ -59,8 +59,6 @@ export interface UiOverlayContextValue {
   setMissionsTab: (tab: MissionsTab) => void;
   missionsProcNumber: number;
   setMissionsProcNumber: (num: number) => void;
-  missionsClassicIdx: number;
-  setMissionsClassicIdx: (idx: number) => void;
   missionsTutorialIdx: number;
   setMissionsTutorialIdx: (idx: number) => void;
   toast: ToastMessage | null;
@@ -114,7 +112,6 @@ const UiOverlayContext = createContext<UiOverlayContextValue | null>(null);
 export interface UiOverlayInitialTabs {
   missionsTab?: MissionsTab;
   missionsProcNumber?: number;
-  missionsClassicIdx?: number;
   missionsTutorialIdx?: number;
 }
 
@@ -144,9 +141,6 @@ export function UiOverlayProvider({
   );
   const [missionsProcNumber, setMissionsProcNumber] = useState<number>(
     () => initialTabs?.missionsProcNumber ?? 1,
-  );
-  const [missionsClassicIdx, setMissionsClassicIdx] = useState<number>(
-    () => initialTabs?.missionsClassicIdx ?? 0,
   );
   const [missionsTutorialIdx, setMissionsTutorialIdx] = useState<number>(
     () => initialTabs?.missionsTutorialIdx ?? 0,
@@ -334,8 +328,6 @@ export function UiOverlayProvider({
       setMissionsTab,
       missionsProcNumber,
       setMissionsProcNumber,
-      missionsClassicIdx,
-      setMissionsClassicIdx,
       missionsTutorialIdx,
       setMissionsTutorialIdx,
       toast,
@@ -387,7 +379,6 @@ export function UiOverlayProvider({
       shopCategory,
       missionsTab,
       missionsProcNumber,
-      missionsClassicIdx,
       missionsTutorialIdx,
       toast,
       turnBanner,

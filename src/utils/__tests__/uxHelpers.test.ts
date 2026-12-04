@@ -11,7 +11,7 @@ import {
   handleCanvasClick,
   startMission,
 } from '../../game/engine';
-import { CLASSIC_MISSIONS, getProceduralMission } from '../../game/missions';
+import { getProceduralMission } from '../../game/missions';
 import type { GameState } from '../../game/types';
 import {
   explainActionUnavailable,
@@ -24,13 +24,21 @@ import {
   getSquadRemainingAp,
   toggleControlAccordion,
 } from '../uxHelpers';
+import { REFERENCE_MISSIONS } from '../../game/__fixtures__/referenceMissions';
 
 const fixedRng = () => 0.5;
 
 function makeMissionState(missionIndex = 0): GameState {
-  return startMission(createInitialState(missionIndex), missionIndex, true, {
-    rng: fixedRng,
-  }).state;
+  const mission = REFERENCE_MISSIONS[missionIndex];
+  return startMission(
+    createInitialState(missionIndex, mission),
+    missionIndex,
+    true,
+    {
+      rng: fixedRng,
+    },
+    mission,
+  ).state;
 }
 
 describe('uxHelpers: presentation and feedback diagnostics', () => {
@@ -59,7 +67,9 @@ describe('uxHelpers: presentation and feedback diagnostics', () => {
     expect(ow.canvasSymbol).toBe('A');
     expect(guard.canvasSymbol).toBe('G');
     expect(box.canvasSymbol).toBe('B');
-    expect(new Set([jammed.canvasSymbol, ow.canvasSymbol, guard.canvasSymbol, box.canvasSymbol]).size).toBe(4);
+    expect(
+      new Set([jammed.canvasSymbol, ow.canvasSymbol, guard.canvasSymbol, box.canvasSymbol]).size,
+    ).toBe(4);
     expect(spent.tone).toBe('spent');
     expect(ready.tone).toBe('ready');
   });
@@ -152,10 +162,12 @@ describe('uxHelpers: presentation and feedback diagnostics', () => {
     expect(explainActionUnavailable('FWD', base, lask)).toContain('Sas fermé');
     expect(explainActionUnavailable('OVERWATCH', base, zora)).toContain('Chalumeau');
     expect(explainActionUnavailable('FIRE', base, lask)).toContain('Aucun Sporulé');
-    expect(explainActionUnavailable('SPEND_CP', { ...base, cp: 0 }, lask)).toContain('Points de Commandement');
-    expect(
-      explainActionUnavailable('FIRE', base, { ...lask, jammed: true, ap: 0 }),
-    ).toContain('désenrayer');
+    expect(explainActionUnavailable('SPEND_CP', { ...base, cp: 0 }, lask)).toContain(
+      'Points de Commandement',
+    );
+    expect(explainActionUnavailable('FIRE', base, { ...lask, jammed: true, ap: 0 })).toContain(
+      'désenrayer',
+    );
   });
 });
 
@@ -192,7 +204,7 @@ describe('toggleControlAccordion', () => {
 
 describe('BOX_RETRIEVAL extraction zone and focus transitions', () => {
   it('defines extractionZone on classic and procedural BOX_RETRIEVAL missions only', () => {
-    for (const m of CLASSIC_MISSIONS) {
+    for (const m of REFERENCE_MISSIONS) {
       if (m.winType === 'BOX_RETRIEVAL') {
         expect(m.extractionZone).toBeDefined();
         expect(m.extractionZone!.length).toBeGreaterThan(0);
@@ -274,9 +286,14 @@ describe('actionable doors enumeration, directional labels, hit-testing and targ
     const frontKey = getEdgeKey(4, 8, 5, 8);
     const destroyedState: GameState = {
       ...base,
-      doors: { ...base.doors, [frontKey]: { ...base.doors[frontKey], destroyed: true, open: true } },
+      doors: {
+        ...base.doors,
+        [frontKey]: { ...base.doors[frontKey], destroyed: true, open: true },
+      },
     };
-    expect(getActionableDoorsForSalvager(destroyedState, destroyedState.salvagers[0])).toHaveLength(0);
+    expect(getActionableDoorsForSalvager(destroyedState, destroyedState.salvagers[0])).toHaveLength(
+      0,
+    );
 
     const fireState: GameState = {
       ...base,
@@ -332,7 +349,10 @@ describe('actionable doors enumeration, directional labels, hit-testing and targ
     expect(edgeHits[0].key).toBe(seKey);
 
     // L'action appliquée avec doorKey ouvre uniquement le sas choisi
-    const after = dispatchGameAction(multiState, { type: 'TOGGLE_DOOR', doorKey: chosen.key }).state;
+    const after = dispatchGameAction(multiState, {
+      type: 'TOGGLE_DOOR',
+      doorKey: chosen.key,
+    }).state;
     expect(after.doors[seKey].open).toBe(true);
     expect(after.doors[neKey].open).toBe(false);
     expect(after.doors[frontKey].open).toBe(true);

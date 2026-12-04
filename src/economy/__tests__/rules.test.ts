@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { buildSync } from 'esbuild';
 import committedBundle from '../../../server/pb_hooks/lib/economy.cjs?raw';
-import { MISSIONS } from '../../game/missions';
+
 import { SHOP_CATALOG } from '../../game/shop';
 import { TUTORIAL_MISSIONS } from '../../game/tutorial';
 import { SHOP_CATALOG_META } from '../catalogMeta';
-import { CLASSIC_MISSION_META, TUTORIAL_MISSION_META } from '../missionMeta';
+import { TUTORIAL_MISSION_META } from '../missionMeta';
 import {
   BOOSTERS,
   ECONOMY_LIMITS,
@@ -25,11 +25,12 @@ import {
 describe('parseMissionKey', () => {
   it('accepte uniquement des missions existantes', () => {
     expect(parseMissionKey('tuto:tuto1')?.kind).toBe('tutorial');
-    expect(parseMissionKey('classic:mission1')?.kind).toBe('classic');
     expect(parseMissionKey('proc:12')).toMatchObject({ kind: 'procedural', missionNumber: 12 });
     for (const bad of [
       'tuto:nope',
       'classic:x',
+      // Anciens contrats faits main retirés du jeu : plus récompensés.
+      'classic:mission1',
       'proc:0',
       'proc:-1',
       'proc:1.5',
@@ -54,16 +55,14 @@ describe('checkMissionEligibility', () => {
 });
 
 describe('minRunDurationMs & missionOutcomeBounds', () => {
-  it('adapte minRunMs par type de mission (tuto court, tuto combat, classique, procédural)', () => {
+  it('adapte minRunMs par type de mission (tuto court, tuto combat, procédural)', () => {
     const tutoShort = minRunDurationMs(parseMissionKey('tuto:tuto1')!);
     const tutoCombat = minRunDurationMs(parseMissionKey('tuto:tuto2')!);
-    const classic = minRunDurationMs(parseMissionKey('classic:mission1')!);
     const procT1 = minRunDurationMs(parseMissionKey('proc:1')!);
     const procT5 = minRunDurationMs(parseMissionKey('proc:50')!);
 
     expect(tutoShort).toBe(10_000);
     expect(tutoCombat).toBe(20_000);
-    expect(classic).toBe(45_000);
     expect(procT1).toBe(35_000);
     expect(procT5).toBe(75_000);
     expect(tutoShort).toBeLessThan(tutoCombat);
@@ -95,31 +94,18 @@ describe('minRunDurationMs & missionOutcomeBounds', () => {
       turns: 1,
     });
 
-    // Contrat classique II (Extermination : objectif 10 kills + marge 5 = 15, équipe 5)
-    const mission2 = parseMissionKey('classic:mission2')!;
+    // Contrat procédural (bornes issues du profil de difficulté du numéro)
+    const proc4 = parseMissionKey('proc:4')!;
+    const b4 = missionOutcomeBounds(proc4);
     expect(
-      sanitizeOutcome({ kills: 1e6, salvagersAlive: 99, squadTotal: 99, turns: 999 }, mission2),
-    ).toEqual({
-      kills: 15,
-      salvagersAlive: 5,
-      squadTotal: 5,
-      turns: 120,
-    });
-
-    // Contrat classique IV (Survie 6 tours : tours bornés à 10)
-    const mission4 = parseMissionKey('classic:mission4')!;
-    expect(sanitizeOutcome({ kills: 999, salvagersAlive: 4, squadTotal: 5, turns: 99 }, mission4)).toEqual({
-      kills: missionOutcomeBounds(mission4).maxKills,
-      salvagersAlive: 4,
-      squadTotal: 5,
-      turns: 10,
-    });
+      sanitizeOutcome({ kills: 1e6, salvagersAlive: 99, squadTotal: 99, turns: 999 }, proc4),
+    ).toEqual({ kills: b4.maxKills, salvagersAlive: 5, squadTotal: 5, turns: b4.maxTurns });
 
     // Valeurs négatives / non numériques : ramenées aux minimums sans exception
     expect(
       sanitizeOutcome(
         { kills: -10, salvagersAlive: -2, squadTotal: Number.NaN, turns: 'oops' },
-        mission2,
+        proc4,
       ),
     ).toEqual({
       kills: 0,
@@ -157,12 +143,10 @@ describe('computeServerReward', () => {
 
 describe('evaluatePurchase', () => {
   it('applique solde, possession et prérequis validés serveur', () => {
-    expect(evaluatePurchase('skin:laiton-lourd', 10, [], []).errorCode).toBe(
-      'INSUFFICIENT_FUNDS',
+    expect(evaluatePurchase('skin:laiton-lourd', 10, [], []).errorCode).toBe('INSUFFICIENT_FUNDS');
+    expect(evaluatePurchase('skin:laiton-lourd', 500, ['skin:laiton-lourd'], []).errorCode).toBe(
+      'ALREADY_OWNED',
     );
-    expect(
-      evaluatePurchase('skin:laiton-lourd', 500, ['skin:laiton-lourd'], []).errorCode,
-    ).toBe('ALREADY_OWNED');
     expect(evaluatePurchase('skin:chrome-directoire', 500, [], []).errorCode).toBe(
       'PREREQUISITE_MISSING',
     );
@@ -212,7 +196,9 @@ describe('conteneurs scellés', () => {
 
     // Une fois 5 contrats validés + Opérateur CEM débloqué, ils réapparaissent dans le pool
     const veteranKeys = ['proc:1', 'proc:2', 'proc:3', 'proc:4', 'proc:5', 'proc:6'];
-    const veteranIds = boosterWeights(booster, veteranKeys, ['role:CEM_OPERATOR']).map((w) => w.itemId);
+    const veteranIds = boosterWeights(booster, veteranKeys, ['role:CEM_OPERATOR']).map(
+      (w) => w.itemId,
+    );
     expect(veteranIds).toContain('skin:chrome-directoire');
     expect(veteranIds).toContain('weapon:bobine-cem');
   });
@@ -336,7 +322,7 @@ describe('bundle serveur', () => {
     expect(committedBundle.length).toBeLessThan(55_000);
   });
 
-  it('les métadonnées légères (missionMeta, catalogMeta) sont alignées sur MISSIONS, TUTORIAL_MISSIONS et SHOP_CATALOG (M10)', () => {
+  it('les métadonnées légères (missionMeta, catalogMeta) sont alignées sur TUTORIAL_MISSIONS et SHOP_CATALOG (M10)', () => {
     expect(TUTORIAL_MISSION_META).toEqual(
       TUTORIAL_MISSIONS.map((m) => ({
         id: m.id,
@@ -347,16 +333,6 @@ describe('bundle serveur', () => {
         reinforcePerTurn: m.balance?.reinforcePerTurn ?? 0,
         maxActiveSpored: m.balance?.maxActiveSpored ?? 0,
         maxBlipSize: m.balance?.maxBlipSize ?? 3,
-      })),
-    );
-    expect(CLASSIC_MISSION_META).toEqual(
-      MISSIONS.map((m) => ({
-        id: m.id,
-        winType: m.winType,
-        winTarget: m.winTarget,
-        salvagerCount: m.salvagers.length,
-        initialBlipCount: m.initialBlips.length,
-        myceliumMother: Boolean(m.myceliumMother),
       })),
     );
     expect(SHOP_CATALOG_META).toEqual(

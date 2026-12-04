@@ -6,18 +6,11 @@ import {
   type GroupStats,
   type SimAggregate,
 } from '../../game/sim/aggregate';
-import {
-  describeMapSource,
-  MAX_TASKS_PER_JOB,
-  resolveMap,
-  type MapSource,
-  type SimJob,
-} from '../../game/sim/jobs';
+import { describeMapSource, MAX_TASKS_PER_JOB, resolveMap, type SimJob } from '../../game/sim/jobs';
 import type { MatchResult } from '../../game/sim/runMatch';
 import { SALVAGER_AI_PROFILES, type SalvagerAiProfileId } from '../../game/salvagerAi';
 import type { SegmentDef } from '../../game/generator';
-import { CLASSIC_MISSIONS } from '../../game/missions';
-import type { MissionDef, WinType } from '../../game/types';
+import type { MissionDef } from '../../game/types';
 import { useSimulationRunner } from '../../hooks/useSimulationRunner';
 import {
   describeDevError,
@@ -48,25 +41,10 @@ import {
 } from './simCharts';
 import { OUTCOME_COLORS, SERIES_COLORS } from './simChartColors';
 import type { SimVariant } from '../../game/sim/variants';
+import { MapPicker } from './SimMapPicker';
+import { DEFAULT_MAP_FORM, buildMaps, type MapForm } from './simMapForm';
 
-type SegWinType = Exclude<WinType, 'REACH_EXIT'> | 'ANY';
-
-interface SimForm {
-  classic: number[];
-  campaignOn: boolean;
-  campaignFrom: number;
-  campaignTo: number;
-  segmentsOn: boolean;
-  segFrom: number;
-  segTo: number;
-  segLevel: number;
-  segCellsAuto: boolean;
-  segCols: number;
-  segRows: number;
-  segWinType: SegWinType;
-  segWide: number;
-  useCustomSegments: boolean;
-  editorMaps: string[];
+interface SimForm extends MapForm {
   gamesPerMap: number;
   policies: SalvagerAiProfileId[];
   reactions: boolean;
@@ -76,21 +54,7 @@ interface SimForm {
 }
 
 const DEFAULT_FORM: SimForm = {
-  classic: [],
-  campaignOn: true,
-  campaignFrom: 1,
-  campaignTo: 6,
-  segmentsOn: true,
-  segFrom: 1,
-  segTo: 6,
-  segLevel: 6,
-  segCellsAuto: true,
-  segCols: 3,
-  segRows: 2,
-  segWinType: 'ANY',
-  segWide: 35,
-  useCustomSegments: true,
-  editorMaps: [],
+  ...DEFAULT_MAP_FORM,
   gamesPerMap: 4,
   policies: ['prudent'],
   reactions: true,
@@ -98,39 +62,6 @@ const DEFAULT_FORM: SimForm = {
   turnLimit: 40,
   variants: [{ label: 'Contrat' }],
 };
-
-const WIN_TYPE_OPTIONS: readonly { value: SegWinType; label: string }[] = [
-  { value: 'ANY', label: 'Tiré par la graine' },
-  { value: 'PURGE_ROOM', label: 'Purge de la Baie' },
-  { value: 'BOX_RETRIEVAL', label: 'Boîte Noire' },
-  { value: 'KILL_COUNT', label: 'Abattages' },
-  { value: 'SURVIVE_TURNS', label: 'Survie' },
-];
-
-function buildMaps(form: SimForm, editorMaps: DevRecord<MissionDef>[]): MapSource[] {
-  const maps: MapSource[] = form.classic.map((index) => ({ kind: 'classic', index }));
-  if (form.campaignOn) {
-    for (let n = form.campaignFrom; n <= form.campaignTo; n++)
-      maps.push({ kind: 'campaign', number: n });
-  }
-  if (form.segmentsOn) {
-    for (let seed = form.segFrom; seed <= form.segTo; seed++) {
-      maps.push({
-        kind: 'segments',
-        seed,
-        level: form.segLevel,
-        ...(form.segCellsAuto ? {} : { cells: { cols: form.segCols, rows: form.segRows } }),
-        ...(form.segWinType === 'ANY' ? {} : { winType: form.segWinType }),
-        wideChance: form.segWide / 100,
-      });
-    }
-  }
-  for (const rec of editorMaps) {
-    if (form.editorMaps.includes(rec.id))
-      maps.push({ kind: 'mission', mission: { ...rec.data, generator: 'editor' } });
-  }
-  return maps;
-}
 
 const groupColumns: Column<GroupStats>[] = [
   { key: 'label', label: 'Groupe', render: (r) => r.label },
@@ -521,7 +452,7 @@ export function SimulationPage() {
         if (!alive) return;
         setEditorMaps(m);
         setSegments(s);
-        setReports(r);
+        setReports(r.filter((x) => Array.isArray(x.data?.results)));
       })
       .catch((err) => alive && setMessage(describeDevError(err)));
     return () => {
@@ -581,7 +512,8 @@ export function SimulationPage() {
         config: { ...job, customSegments: job.customSegments?.map((s) => s.id) },
       });
       setMessage(`Rapport « ${name} » enregistré sur le serveur.`);
-      setReports(await listDevRecords('dev_sim_reports', 30));
+      const all = await listDevRecords<{ results: MatchResult[] }>('dev_sim_reports', 30);
+      setReports(all.filter((x) => Array.isArray(x.data?.results)));
     } catch (err) {
       setMessage(describeDevError(err));
     }
@@ -599,181 +531,12 @@ export function SimulationPage() {
       )}
 
       <AdminPanel title="Cartes à simuler">
-        <div className="grid gap-4 lg:grid-cols-2">
-          <fieldset className="space-y-2">
-            <legend className="text-xs font-semibold text-[var(--text-primary)]">
-              Contrats classiques
-            </legend>
-            <div className="flex flex-wrap gap-x-4">
-              {CLASSIC_MISSIONS.map((m, i) => (
-                <AdminCheck
-                  key={m.id}
-                  checked={form.classic.includes(i)}
-                  onChange={(v) =>
-                    set('classic', v ? [...form.classic, i] : form.classic.filter((x) => x !== i))
-                  }
-                >
-                  {m.code}
-                </AdminCheck>
-              ))}
-            </div>
-            <AdminCheck checked={form.campaignOn} onChange={(v) => set('campaignOn', v)}>
-              Campagne procédurale
-            </AdminCheck>
-            {form.campaignOn && (
-              <div className="grid grid-cols-2 gap-2">
-                <AdminField label="Du contrat n°">
-                  <input
-                    className={adminInputClass}
-                    type="number"
-                    min={1}
-                    max={500}
-                    value={form.campaignFrom}
-                    onChange={(e) => set('campaignFrom', parseIntIn(e.target.value, 1, 500, 1))}
-                  />
-                </AdminField>
-                <AdminField label="Au contrat n°">
-                  <input
-                    className={adminInputClass}
-                    type="number"
-                    min={1}
-                    max={500}
-                    value={form.campaignTo}
-                    onChange={(e) =>
-                      set(
-                        'campaignTo',
-                        parseIntIn(e.target.value, form.campaignFrom, 500, form.campaignFrom),
-                      )
-                    }
-                  />
-                </AdminField>
-              </div>
-            )}
-            {editorMaps.length > 0 && (
-              <>
-                <div className="text-xs font-semibold text-[var(--text-primary)] pt-1">
-                  Cartes de l’éditeur
-                </div>
-                <div className="flex flex-wrap gap-x-4">
-                  {editorMaps.map((m) => (
-                    <AdminCheck
-                      key={m.id}
-                      checked={form.editorMaps.includes(m.id)}
-                      onChange={(v) =>
-                        set(
-                          'editorMaps',
-                          v
-                            ? [...form.editorMaps, m.id]
-                            : form.editorMaps.filter((x) => x !== m.id),
-                        )
-                      }
-                    >
-                      {m.name}
-                    </AdminCheck>
-                  ))}
-                </div>
-              </>
-            )}
-          </fieldset>
-          <fieldset className="space-y-2">
-            <AdminCheck checked={form.segmentsOn} onChange={(v) => set('segmentsOn', v)}>
-              Générateur à tronçons
-            </AdminCheck>
-            {form.segmentsOn && (
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                <AdminField label="Graine de">
-                  <input
-                    className={adminInputClass}
-                    type="number"
-                    value={form.segFrom}
-                    onChange={(e) => set('segFrom', parseIntIn(e.target.value, 0, 2 ** 31, 1))}
-                  />
-                </AdminField>
-                <AdminField label="à">
-                  <input
-                    className={adminInputClass}
-                    type="number"
-                    value={form.segTo}
-                    onChange={(e) =>
-                      set(
-                        'segTo',
-                        parseIntIn(e.target.value, form.segFrom, form.segFrom + 999, form.segFrom),
-                      )
-                    }
-                  />
-                </AdminField>
-                <AdminField label="Niveau" hint="équivalent n° de contrat">
-                  <input
-                    className={adminInputClass}
-                    type="number"
-                    min={1}
-                    max={200}
-                    value={form.segLevel}
-                    onChange={(e) => set('segLevel', parseIntIn(e.target.value, 1, 200, 6))}
-                  />
-                </AdminField>
-                <AdminField label="Type de contrat">
-                  <select
-                    className={adminInputClass}
-                    value={form.segWinType}
-                    onChange={(e) => set('segWinType', e.target.value as SegWinType)}
-                  >
-                    {WIN_TYPE_OPTIONS.map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </select>
-                </AdminField>
-                <AdminField label="Raccords larges (%)">
-                  <input
-                    className={adminInputClass}
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={form.segWide}
-                    onChange={(e) => set('segWide', parseIntIn(e.target.value, 0, 100, 35))}
-                  />
-                </AdminField>
-                <div className="flex flex-col justify-end gap-1">
-                  <AdminCheck checked={form.segCellsAuto} onChange={(v) => set('segCellsAuto', v)}>
-                    Taille auto
-                  </AdminCheck>
-                  <AdminCheck
-                    checked={form.useCustomSegments}
-                    onChange={(v) => set('useCustomSegments', v)}
-                  >
-                    Tronçons de l’éditeur ({segments.length})
-                  </AdminCheck>
-                </div>
-                {!form.segCellsAuto && (
-                  <>
-                    <AdminField label="Tronçons en largeur">
-                      <input
-                        className={adminInputClass}
-                        type="number"
-                        min={2}
-                        max={6}
-                        value={form.segCols}
-                        onChange={(e) => set('segCols', parseIntIn(e.target.value, 2, 6, 3))}
-                      />
-                    </AdminField>
-                    <AdminField label="Tronçons en hauteur">
-                      <input
-                        className={adminInputClass}
-                        type="number"
-                        min={2}
-                        max={5}
-                        value={form.segRows}
-                        onChange={(e) => set('segRows', parseIntIn(e.target.value, 2, 5, 2))}
-                      />
-                    </AdminField>
-                  </>
-                )}
-              </div>
-            )}
-          </fieldset>
-        </div>
+        <MapPicker
+          form={form}
+          set={(k, v) => setForm((f) => ({ ...f, [k]: v }))}
+          editorMaps={editorMaps}
+          segments={segments}
+        />
       </AdminPanel>
 
       <AdminPanel title="Composition d’équipe et statistiques">

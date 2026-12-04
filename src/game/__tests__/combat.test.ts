@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { getEdgeKey } from '../board';
 import { selectSelectedMoveOptions } from '../derived';
-import {
-  fireRiveterAt,
-  fireTorchAt,
-  getMeleeWinChance,
-  resolveCloseAssault,
-} from '../combat';
+import { fireRiveterAt, fireTorchAt, getMeleeWinChance, resolveCloseAssault } from '../combat';
 import {
   applyGameAction,
   createInitialState,
@@ -25,6 +20,7 @@ import {
 import { computeSalvagerDistanceField, planSpored } from '../aiPlanning';
 import type { GameState } from '../types';
 import { enemyCompositionOf, MOTHER_ENEMY_PRESET_ID } from '../enemyProfile';
+import { REFERENCE_MISSIONS } from '../__fixtures__/referenceMissions';
 
 function makeRng(rolls: number[]): () => number {
   let idx = 0;
@@ -36,7 +32,9 @@ function makeRng(rolls: number[]): () => number {
 }
 
 function makeOpenCorridorState(): GameState {
-  const base = startMission(createInitialState(0), 0, true, { rng: makeRng([3]) }).state;
+  const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
+    rng: makeRng([3]),
+  }).state;
   const d1 = getEdgeKey(4, 8, 5, 8);
   const d2 = getEdgeKey(7, 8, 8, 8);
   return {
@@ -129,7 +127,15 @@ describe('combat resolution (riveter, torch, close assault)', () => {
     expect(res.state.kills).toBe(4); // 1 sporulé + 3 de l'écho
 
     // Le Chalumeau Purgeur ne peut pas embraser sa propre section.
-    const own = fireTorchAt({ ...state, salvagers: state.salvagers.map((m) => (m.id === 'm2' ? { ...m, x: 5, y: 8 } : m)) }, 'm2', 6, 8);
+    const own = fireTorchAt(
+      {
+        ...state,
+        salvagers: state.salvagers.map((m) => (m.id === 'm2' ? { ...m, x: 5, y: 8 } : m)),
+      },
+      'm2',
+      6,
+      8,
+    );
     expect(own.toast).toContain('section où se trouve');
   });
 
@@ -189,15 +195,22 @@ describe('combat resolution (riveter, torch, close assault)', () => {
       salvagers: base.salvagers.map((m, idx) =>
         idx === 0 ? { ...m, x: 5, y: 8, dir: 1 } : { ...m, alive: false },
       ),
-      spored: [
-        { id: 's_norm', x: 7, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true },
-      ],
+      spored: [{ id: 's_norm', x: 7, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
     };
     expect(computeSalvagerDistanceField(sporedTestState).cost[8 * base.cols + 7]).toBeLessThan(10);
     const aiInit = initAiTurn({
       ...sporedTestState,
       spored: [
-        { id: 's_mother', x: 7, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true, composition: enemyCompositionOf(MOTHER_ENEMY_PRESET_ID) },
+        {
+          id: 's_mother',
+          x: 7,
+          y: 8,
+          dir: 3,
+          ap: 6,
+          actedThisTurn: false,
+          alive: true,
+          composition: enemyCompositionOf(MOTHER_ENEMY_PRESET_ID),
+        },
       ],
     });
     const motherStep = stepAiTurn(aiInit, { rng: makeRng([6]) }).state;
@@ -237,7 +250,13 @@ describe('combat resolution (riveter, torch, close assault)', () => {
     expect(burnedFire.state.kills).toBe(1);
 
     // Vérifie qu'un START_MISSION / FIRE_BUTTON reste pur et fonctionnel
-    const m1 = applyGameAction(createInitialState(0), { type: 'START_MISSION', missionIndex: 0, timerEnabled: false, seed: 5 }).state;
+    const m1 = applyGameAction(createInitialState(0, REFERENCE_MISSIONS[0]), {
+      type: 'START_MISSION',
+      missionIndex: 0,
+      mission: REFERENCE_MISSIONS[0],
+      timerEnabled: false,
+      seed: 5,
+    }).state;
     expect(m1.salvagers[1].ammo).toBe(6);
   });
 
@@ -305,7 +324,16 @@ describe('combat resolution (riveter, torch, close assault)', () => {
       ...base,
       salvagers: base.salvagers.map((m) => (m.id === 'm5' ? { ...m, x: 5, y: 8, dir: 1 } : m)),
       spored: [
-        { id: 's1', x: 6, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true, composition: enemyCompositionOf(MOTHER_ENEMY_PRESET_ID) },
+        {
+          id: 's1',
+          x: 6,
+          y: 8,
+          dir: 3,
+          ap: 6,
+          actedThisTurn: false,
+          alive: true,
+          composition: enemyCompositionOf(MOTHER_ENEMY_PRESET_ID),
+        },
       ],
     };
     // Nori 5 vs Mycète-Mère [6,4,2] -> 6 + 2 = 8 : le Ferrailleur meurt.
@@ -421,9 +449,7 @@ describe('combat resolution (riveter, torch, close assault)', () => {
     // Même avec le Rivetier enrayé, MELEE_BUTTON permet toujours d'engager le corps-à-corps
     const jammedState: GameState = {
       ...adjacentState,
-      salvagers: adjacentState.salvagers.map((m) =>
-        m.id === 'm1' ? { ...m, jammed: true } : m,
-      ),
+      salvagers: adjacentState.salvagers.map((m) => (m.id === 'm1' ? { ...m, jammed: true } : m)),
     };
     const meleeRes = dispatchGameAction(
       jammedState,
@@ -442,9 +468,7 @@ describe('combat resolution (riveter, torch, close assault)', () => {
 
     const getBurst = (s: GameState) => {
       const ev = s.fx.find((f) => f.kind === 'EFFECT');
-      return ev && ev.kind === 'EFFECT' && ev.effect.type === 'LASER'
-        ? ev.effect.burst
-        : undefined;
+      return ev && ev.kind === 'EFFECT' && ev.effect.type === 'LASER' ? ev.effect.burst : undefined;
     };
 
     let missCalls = 0;

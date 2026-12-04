@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { initAiTurn, runAiTurnToCompletion } from '../ai';
 import { getEdgeKey } from '../board';
 import { applyGameAction, createInitialState } from '../engine';
-import { CLASSIC_MISSIONS, getProceduralMission } from '../missions';
+import { getProceduralMission } from '../missions';
 import { computeAllEnemyThreats } from '../pathfinding';
 import { createRngStream } from '../rng';
 import {
@@ -15,6 +15,7 @@ import {
   type SalvagerAiPolicy,
 } from '../salvagerAi';
 import type { GameAction, GameState, MissionDef } from '../types';
+import { REFERENCE_MISSIONS } from '../__fixtures__/referenceMissions';
 
 const prudent = SALVAGER_AI_PROFILES.prudent;
 const offensif = SALVAGER_AI_PROFILES.offensif;
@@ -83,7 +84,7 @@ function playGame(
 }
 
 const BATCH: MissionDef[] = [
-  ...CLASSIC_MISSIONS,
+  ...REFERENCE_MISSIONS,
   getProceduralMission(1),
   getProceduralMission(2),
   getProceduralMission(3),
@@ -124,7 +125,7 @@ describe('IA des Ferrailleurs — parties complètes', () => {
   }, 30_000);
 
   it('gagne au moins une partie sur un lot de contrats faciles (contre runAiTurnToCompletion)', () => {
-    const easy = [CLASSIC_MISSIONS[1], getProceduralMission(2), getProceduralMission(4)];
+    const easy = [REFERENCE_MISSIONS[1], getProceduralMission(2), getProceduralMission(4)];
     let wins = 0;
     for (const mission of easy) {
       for (const seed of [1, 2]) {
@@ -137,7 +138,7 @@ describe('IA des Ferrailleurs — parties complètes', () => {
 
 describe('IA des Ferrailleurs — prudence', () => {
   it('ne quitte pas sa position quand le contrat demande de tenir (aucune raison d’avancer)', () => {
-    const g = playGame(CLASSIC_MISSIONS[3], 1, prudent, { maxTurns: 4 });
+    const g = playGame(REFERENCE_MISSIONS[3], 1, prudent, { maxTurns: 4 });
     expect(g.actions.filter((a) => a.type === 'MOVE_SALVAGER')).toEqual([]);
     expect(g.actions.some((a) => a.type === 'OVERWATCH')).toBe(true);
   }, 30_000);
@@ -146,7 +147,7 @@ describe('IA des Ferrailleurs — prudence', () => {
     // Contrats sans limite de tours : aucune pression de délai ne justifie la prise de risque.
     // Le coureur d'un contrat à déplacement compte les PC de l'équipe dans sa réserve.
     let checked = 0;
-    for (const mission of CLASSIC_MISSIONS.slice(0, 3)) {
+    for (const mission of REFERENCE_MISSIONS.slice(0, 3)) {
       let state = start(mission, 3);
       for (let turn = 0; turn < 6 && state.phase !== 'GAMEOVER'; turn++) {
         let guard = 0;
@@ -175,7 +176,7 @@ describe('IA des Ferrailleurs — prudence', () => {
 describe('IA des Ferrailleurs — contrats à déplacement', () => {
   /** Contrat III (Boîte Noire) sans ennemi, Chef Lask seul en (5,6) tourné vers l'est. */
   function boxRun(extra: Partial<GameState> = {}): GameState {
-    const base = start(CLASSIC_MISSIONS[2], 11);
+    const base = start(REFERENCE_MISSIONS[2], 11);
     return {
       ...base,
       cpRerollAvailable: false,
@@ -255,7 +256,7 @@ describe('IA des Ferrailleurs — contrats à déplacement', () => {
 describe('IA des Ferrailleurs — décisions ponctuelles', () => {
   /** Chef Lask face au sas ouvert, Zora en retrait, les autres hors de la carte de test. */
   function duel(): GameState {
-    const base = start(CLASSIC_MISSIONS[0], 42);
+    const base = start(REFERENCE_MISSIONS[0], 42);
     const d1 = getEdgeKey(4, 8, 5, 8);
     return {
       ...base,
@@ -264,7 +265,7 @@ describe('IA des Ferrailleurs — décisions ponctuelles', () => {
   }
 
   it('embrase une section chargée au Chalumeau (visée puis tir)', () => {
-    const base = start(CLASSIC_MISSIONS[0], 5);
+    const base = start(REFERENCE_MISSIONS[0], 5);
     const d = getEdgeKey(7, 8, 8, 8);
     let state: GameState = {
       ...base,
