@@ -228,7 +228,7 @@ export function convertBlipToSpored(
   if (remaining > 0 && chooser === 'SPORED') {
     const candidates = getPlacementCandidates(next, origin)
       .filter((p) => !isTileWatchedBySalvager(next, p))
-      .sort((a, b) => fieldAt(field, a.x, a.y) - fieldAt(field, b.x, b.y));
+      .sort((a, b) => fieldAt(field, a.x, a.y) - fieldAt(field, b.x, b.y) || a.y - b.y || a.x - b.x);
     for (const p of candidates) {
       if (remaining === 0) break;
       next = makeSpored(next, p, origin, faceFor(p), canActThisTurn, {
@@ -237,13 +237,14 @@ export function convertBlipToSpored(
       remaining--;
     }
   } else if (remaining > 0) {
-    const candidates = getPlacementCandidates(next, origin);
-    if (candidates.length > 0) {
-      next = {
-        ...next,
-        placement: { origin, remaining, canAct: canActThisTurn, dir: faceFor(origin), candidates },
-      };
-      remaining = 0;
+    while (remaining > 0) {
+      const candidates = getPlacementCandidates(next, origin);
+      const chosen = pickAutoPlacementTile(next, candidates);
+      if (!chosen) break;
+      next = makeSpored(next, chosen, origin, faceFor(chosen), canActThisTurn, {
+        idleTurns: blip.idleTurns ?? 0,
+      }).state;
+      remaining--;
     }
   }
 
@@ -251,16 +252,38 @@ export function convertBlipToSpored(
   next = appendLog(
     next,
     chooser === 'SPORED'
-      ? `📡 Révélation volontaire : ${spawned} Sporulé(s) ${canActThisTurn ? 'prêts à charger' : 'déployés'} !`
-      : next.placement
-        ? `📡 Écho détecté : ${blip.count} Sporulé(s) — placez les ${next.placement.remaining} hôte(s) adjacent(s).`
-        : `📡 Écho détecté : ${spawned} Sporulé(s) surgissent !`,
+      ? `📡 Révélation volontaire : ${spawned} Sporulé${spawned > 1 ? 's' : ''} ${canActThisTurn ? 'prêts à charger' : 'déployés'} !`
+      : `📡 Écho révélé : ${spawned} Sporulé${spawned > 1 ? 's' : ''} !`,
     'fungal',
   );
   if (remaining > 0) {
     next = appendLog(next, `🚫 ${remaining} Sporulé(s) dispersés faute de place.`, 'fungalMuted');
   }
   return { state: next, sounds: ['SCREECH'] };
+}
+
+/**
+ * Sélection déterministe d'une case pour le placement automatique d'un Sporulé :
+ * écarte en priorité les Sporulés de la ligne de vue des Ferrailleurs, puis privilégie
+ * la distance maximale et enfin l'ordre (y, x) croissant.
+ */
+function pickAutoPlacementTile(state: GameState, candidates: Point[]): Point | null {
+  if (candidates.length === 0) return null;
+  const aliveSalvagers = state.salvagers.filter((m) => m.alive);
+  const scored = candidates.map((c) => ({
+    c,
+    watchers: aliveSalvagers.filter((m) =>
+      hasLineOfSight(state, m.x, m.y, m.dir, c.x, c.y, RULES.riveterRange),
+    ).length,
+    dist:
+      aliveSalvagers.length > 0
+        ? Math.min(...aliveSalvagers.map((m) => chebyshev(m.x, m.y, c.x, c.y)))
+        : 0,
+  }));
+  scored.sort(
+    (a, b) => a.watchers - b.watchers || b.dist - a.dist || a.c.y - b.c.y || a.c.x - b.c.x,
+  );
+  return scored[0].c;
 }
 
 /** Place un hôte du placement en cours sur (x, y). */
@@ -281,21 +304,15 @@ export function placePendingSpored(state: GameState, x: number, y: number): Game
 }
 
 /**
- * Placement automatique pour le joueur : cases les plus exposées aux Ferrailleurs
- * (vues par le plus d'équipiers), puis les plus éloignées d'eux.
+ * Placement automatique déterministe : écarte les Sporulés de la vue des Ferrailleurs,
+ * puis choisit les cases les plus éloignées.
  */
 export function autoPlaceSpored(state: GameState): GameState {
   let next = state;
   while (next.placement) {
-    const scored = next.placement.candidates.map((c) => ({
-      c,
-      watchers: next.salvagers.filter(
-        (m) => m.alive && hasLineOfSight(next, m.x, m.y, m.dir, c.x, c.y, RULES.riveterRange),
-      ).length,
-      dist: Math.min(...next.salvagers.filter((m) => m.alive).map((m) => chebyshev(m.x, m.y, c.x, c.y))),
-    }));
-    scored.sort((a, b) => b.watchers - a.watchers || b.dist - a.dist || a.c.y - b.c.y || a.c.x - b.c.x);
-    const placed = placePendingSpored(next, scored[0].c.x, scored[0].c.y);
+    const chosen = pickAutoPlacementTile(next, next.placement.candidates);
+    if (!chosen) break;
+    const placed = placePendingSpored(next, chosen.x, chosen.y);
     if (!placed) break;
     next = placed;
   }

@@ -63,30 +63,6 @@ export function TacticalPrompts() {
     );
   }
 
-  const placement = state.placement;
-  if (placement) {
-    return (
-      <div role="status" aria-live="polite" className={`${PANEL} bg-lime-950/95 border-lime-400 text-lime-50`}>
-        <span className="text-xs sm:text-sm font-bold leading-tight">
-          📡 Écho révélé : placez {placement.remaining} Sporulé
-          {placement.remaining > 1 ? 's' : ''} sur les cases vertes adjacentes (vous choisissez,
-          le contaminé choisit son orientation).
-        </span>
-        <div className="flex gap-2 justify-end">
-          <ActionButton
-            variant="neutre"
-            size="md"
-            onClick={() => dispatch({ type: 'AUTO_PLACE_SPORED' })}
-            data-tooltip="Placer automatiquement les Sporulés révélés hors de vue des Ferrailleurs"
-            className="font-orbitron shrink-0"
-          >
-            Placement auto
-          </ActionButton>
-        </div>
-      </div>
-    );
-  }
-
   const reaction = state.reaction;
   if (reaction?.stage === 'CP') {
     return (

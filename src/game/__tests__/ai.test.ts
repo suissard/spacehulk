@@ -12,7 +12,7 @@ import {
 } from '../ai';
 import { computeSalvagerDistanceField, planSpored, sporedStepCost } from '../aiPlanning';
 import { getEdgeKey, getStepDirection } from '../board';
-import { createInitialState, placeSpored, salvagerFireButton, startMission } from '../engine';
+import { createInitialState, salvagerFireButton, startMission } from '../engine';
 import type { GameState } from '../types';
 import { REFERENCE_MISSIONS } from '../__fixtures__/referenceMissions';
 
@@ -39,20 +39,41 @@ describe('Spored AI & strict Blip revelation rules', () => {
 
     const res = checkSalvagerRevealBlips(state);
     expect(res.state.blips.find((b) => b.id === 'b10')!.alive).toBe(false);
-    expect(res.state.spored.filter((s) => s.alive).map((s) => [s.x, s.y])).toEqual([[6, 8]]);
-    expect(res.state.spored[0].dir).toBe(3); // la Verdure l'oriente vers les Ferrailleurs
+    // Placement automatique : aucun blocage, les 3 Sporulés sont immédiatement sur le plateau.
+    expect(res.state.placement).toBeNull();
+    expect(canSalvagerAct(res.state)).toBe(true);
+    const aliveSpored = res.state.spored.filter((s) => s.alive);
+    expect(aliveSpored).toHaveLength(3);
+    expect([aliveSpored[0].x, aliveSpored[0].y]).toEqual([6, 8]);
+    expect(aliveSpored[0].dir).toBe(3); // la Verdure l'oriente vers les Ferrailleurs
     expect(res.sounds).toContain('SCREECH');
-    // Les 2 autres : cases vides adjacentes (diagonales comprises) choisies par le joueur Ferrailleur.
-    expect(res.state.placement?.remaining).toBe(2);
-    expect(res.state.placement?.candidates).toHaveLength(8);
-    expect(canSalvagerAct(res.state)).toBe(false);
+    expect(res.state.logs.some((l) => l.msg.includes('3 Sporulés'))).toBe(true);
 
-    const first = placeSpored(res.state, 7, 8).state;
-    expect(first.placement?.remaining).toBe(1);
-    const done = placeSpored(first, 7, 7).state;
-    expect(done.placement).toBeNull();
-    expect(done.spored.filter((s) => s.alive)).toHaveLength(3);
-    expect(placeSpored(res.state, 9, 8).toast).toContain('surbrillance');
+    // Déterminisme : un second appel sur le même état produit exactement les mêmes cases.
+    const res2 = checkSalvagerRevealBlips(state);
+    expect(res2.state.spored.map((s) => [s.x, s.y, s.dir])).toEqual(
+      res.state.spored.map((s) => [s.x, s.y, s.dir]),
+    );
+  });
+
+  it('automatically resolves multiple consecutive blips in a single reveal pass without blocking', () => {
+    const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
+      rng: () => 0.5,
+    }).state;
+    const d1 = getEdgeKey(4, 8, 5, 8);
+    const state: GameState = {
+      ...base,
+      doors: { ...base.doors, [d1]: { ...base.doors[d1], open: true } },
+      blips: [
+        { id: 'b20', x: 6, y: 7, count: 2, alive: true },
+        { id: 'b21', x: 6, y: 9, count: 2, alive: true },
+      ],
+    };
+    const res = checkSalvagerRevealBlips(state);
+    expect(res.state.placement).toBeNull();
+    expect(res.state.blips.every((b) => !b.alive)).toBe(true);
+    expect(res.state.spored.filter((s) => s.alive)).toHaveLength(4);
+    expect(canSalvagerAct(res.state)).toBe(true);
   });
 
   it('loses the extra Spored when no adjacent tile is free (not counted as kills)', () => {
@@ -168,7 +189,8 @@ describe('Spored AI & strict Blip revelation rules', () => {
     const fireRes = salvagerFireButton(maskedState, { rng: makeRng([6, 1]) });
     expect(fireRes.state.spored.find((s) => s.id === 's_mask')!.alive).toBe(false);
     expect(fireRes.state.blips.find((b) => b.id === 'b_behind')!.alive).toBe(false);
-    expect(fireRes.state.spored.filter((s) => s.alive)).toHaveLength(1);
+    expect(fireRes.state.placement).toBeNull();
+    expect(fireRes.state.spored.filter((s) => s.alive)).toHaveLength(2);
   });
 
   it('triggers Overwatch fire automatically when a Spored advances into line of sight', () => {
