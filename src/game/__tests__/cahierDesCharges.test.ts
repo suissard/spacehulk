@@ -149,32 +149,49 @@ describe('Fenêtre de réaction pendant le tour Sporulé', () => {
     expect(canSalvagerAct(shot)).toBe(false);
   });
 
-  it('laisse choisir les tireurs quand plusieurs Alertes voient la cible', () => {
+  it('résout automatiquement les tirs d’Alerte de tous les tireurs éligibles sans sélection manuelle (et exclut ceux sans LdV)', () => {
     const base = reactionState();
+    // 3 Ferrailleurs en Alerte :
+    // - m1 en (6,8) face Est (plus proche, LdV vers (9,8))
+    // - m5 en (5,7) face Est (plus loin, LdV dégagée vers (9,8))
+    // - m4 en (5,9) face Ouest (pas de LdV vers (9,8))
     const armed: GameState = {
       ...base,
-      cp: 1,
-      salvagers: base.salvagers.map((m) => (m.alive ? { ...m, overwatch: true } : m)),
-      spored: [{ ...base.spored[0], x: 9, y: 8 }],
+      cp: 0,
+      reactionsEnabled: true,
+      salvagers: base.salvagers.map((m) => {
+        if (m.id === 'm1') return { ...m, x: 6, y: 8, dir: 1, alive: true, overwatch: true };
+        if (m.id === 'm5') return { ...m, x: 5, y: 7, dir: 1, alive: true, overwatch: true };
+        if (m.id === 'm4') return { ...m, x: 5, y: 9, dir: 3, alive: true, overwatch: true };
+        return { ...m, alive: false };
+      }),
+      spored: [{ ...base.spored[0], x: 9, y: 8, dir: 3 }],
     };
     const ai = initAiTurn(armed);
     let s: GameState = {
       ...ai,
-      ai: { ...ai.ai!, stage: 'SPORED', overwatchTargetId: 's1' },
-      reaction: { sporedId: 's1', stage: 'CP', overwatchIds: [], selectedIds: [] },
+      ai: { ...ai.ai!, stage: 'SPORED', sporedQueue: ['s1'] },
     };
-    // Le joueur renonce à dépenser un PC : choix des tireurs (Alertes croisées).
-    s = act(s, { type: 'REACTION_PASS' });
-    expect(s.reaction?.stage).toBe('OVERWATCH');
-    expect(s.reaction?.overwatchIds).toEqual(['m1', 'm5']);
-    s = act(s, { type: 'REACTION_TOGGLE_SHOOTER', salvagerId: 'm5' });
-    expect(s.reaction?.selectedIds).toEqual(['m1']);
-    s = act(s, { type: 'REACTION_CONFIRM_SHOOTERS' });
+
+    // Le Sporulé agit (avance en (8,8)) : aucune fenêtre OVERWATCH ne doit s'ouvrir.
+    s = stepAiTurn(s, { rng: makeRng([1, 2]) }).state;
     expect(s.reaction).toBeNull();
-    expect(s.ai?.overwatchQueue).toEqual(['m1']);
-    // Seul Lask tire : [1,2] manque, la cible reste en vie.
-    const shot = stepAiTurn(s, { rng: makeRng([1, 2]) }).state;
-    expect(shot.logs[0].msg).toContain(shot.salvagers[0].name);
+    // Ordre déterministe : m1 (plus proche) puis m5 (plus loin) ; m4 sans LdV absent.
+    expect(s.ai?.overwatchQueue).toEqual(['m1', 'm5']);
+
+    // 1er tir : m1 manque ([1, 2]), pas de consommation de PA/PC.
+    const shot1 = stepAiTurn(s, { rng: makeRng([1, 2]) }).state;
+    expect(shot1.reaction).toBeNull();
+    expect(shot1.cp).toBe(0);
+    expect(shot1.logs[0].msg).toContain(shot1.salvagers.find((u) => u.id === 'm1')!.name);
+
+    // 2e tir : m5 manque ([1, 2]), m4 ne tire jamais.
+    const shot2 = stepAiTurn(shot1, { rng: makeRng([1, 2]) }).state;
+    expect(shot2.reaction).toBeNull();
+    expect(shot2.logs[0].msg).toContain(shot2.salvagers.find((u) => u.id === 'm5')!.name);
+    expect(shot2.ai?.overwatchQueue).toEqual([]);
+    const m4Name = shot2.salvagers.find((u) => u.id === 'm4')!.name;
+    expect(shot2.logs.some((l) => l.msg.includes(m4Name))).toBe(false);
   });
 
   it('sans réactions activées, le tour se joue sans pause', () => {

@@ -85,47 +85,6 @@ export function TacticalPrompts() {
       </div>
     );
   }
-  if (reaction?.stage === 'OVERWATCH') {
-    return (
-      <div role="status" aria-live="polite" className={`${PANEL} bg-sky-950/95 border-sky-400 text-sky-50`}>
-        <span className="text-xs sm:text-sm font-bold leading-tight">
-          👁 Alertes croisées : déclarez les Ferrailleurs qui tirent avant les dés (un double enraye
-          la Riveteuse).
-        </span>
-        <div className="flex flex-wrap gap-1.5 justify-end">
-          {reaction.overwatchIds.map((id) => {
-            const m = state.salvagers.find((u) => u.id === id);
-            if (!m) return null;
-            const on = reaction.selectedIds.includes(id);
-            return (
-              <ActionButton
-                key={id}
-                variant={on ? 'defense' : 'neutre'}
-                size="md"
-                active={on}
-                aria-pressed={on}
-                data-tooltip={`Activer ou désactiver le tir d'Alerte de ${m.name} sur cette cible`}
-                onClick={() => dispatch({ type: 'REACTION_TOGGLE_SHOOTER', salvagerId: id })}
-                className="font-orbitron shrink-0"
-              >
-                {on ? '✓' : '○'} {m.name}
-              </ActionButton>
-            );
-          })}
-          <ActionButton
-            variant="combat"
-            size="md"
-            data-tooltip="Résoudre les tirs d'Alerte sélectionnés [Espace]"
-            onClick={() => dispatch({ type: 'REACTION_CONFIRM_SHOOTERS' })}
-            className="font-orbitron shrink-0"
-          >
-            Feu ! [Espace]
-          </ActionButton>
-        </div>
-      </div>
-    );
-  }
-
   const mode = state.targetMode;
   if (state.phase === 'SALVAGERS' && (mode === 'CEM_BARRIER' || mode === 'CEM_SURGE' || mode === 'CEM_SURGE_SECTION')) {
     const label =

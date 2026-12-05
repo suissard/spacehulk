@@ -348,7 +348,7 @@ export function checkSalvagerRevealBlips(state: GameState): { state: GameState; 
 // Tours
 // ---------------------------------------------------------------------------
 
-function getEligibleOverwatchSalvagers(state: GameState, spored: Spored): string[] {
+export function getEligibleOverwatchSalvagers(state: GameState, spored: Spored): string[] {
   return state.salvagers
     .filter(
       (m) =>
@@ -364,6 +364,14 @@ function getEligibleOverwatchSalvagers(state: GameState, spored: Spored): string
           targetRangeAgainst(spored, weaponOverwatchRange(getRangedWeapon(m))),
         ),
     )
+    .sort((a, b) => {
+      const chebDiff = chebyshev(a.x, a.y, spored.x, spored.y) - chebyshev(b.x, b.y, spored.x, spored.y);
+      if (chebDiff !== 0) return chebDiff;
+      const manhA = Math.abs(a.x - spored.x) + Math.abs(a.y - spored.y);
+      const manhB = Math.abs(b.x - spored.x) + Math.abs(b.y - spored.y);
+      if (manhA !== manhB) return manhA - manhB;
+      return a.code.localeCompare(b.code) || a.id.localeCompare(b.id);
+    })
     .map((m) => m.id);
 }
 
@@ -468,15 +476,12 @@ function sortByDistance(state: GameState, units: (Point & { id: string })[]): st
 // Fenêtre de réaction (PC et Alertes croisées)
 // ---------------------------------------------------------------------------
 
-/** Clôt la phase PC de la réaction : choix des tireurs si plusieurs Alertes, sinon reprise. */
+/** Clôt la phase PC de la réaction : tous les tireurs en Alerte éligibles tirent automatiquement. */
 export function endCpReaction(state: GameState): GameState {
   const r = state.reaction;
   if (!r || !state.ai) return { ...state, reaction: null };
   const target = state.spored.find((s) => s.id === r.sporedId && s.alive);
   const ow = target ? getEligibleOverwatchSalvagers(state, target) : [];
-  if (state.reactionsEnabled && ow.length >= 2) {
-    return { ...state, reaction: { ...r, stage: 'OVERWATCH', overwatchIds: ow, selectedIds: ow } };
-  }
   return { ...state, reaction: null, ai: { ...state.ai, overwatchQueue: ow } };
 }
 
@@ -590,12 +595,12 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
     ai.overwatchTargetId = sporedId;
     ai.pendingMeleeSalvagerId = meleeSalvagerId;
     ai.overwatchQueue = ow;
-    if (current.reactionsEnabled && (current.cp > 0 || ow.length >= 2)) {
+    if (current.reactionsEnabled && current.cp > 0) {
       current = {
         ...current,
         reaction: {
           sporedId,
-          stage: current.cp > 0 ? 'CP' : 'OVERWATCH',
+          stage: 'CP',
           overwatchIds: ow,
           selectedIds: ow,
         },
