@@ -41,6 +41,7 @@
 - **Description** : côté client, `getCompletedLevelsCount` exclut les tutoriels (`!key.startsWith('tuto:')`). Côté serveur, la route `POST /api/economy/armors/buy` calcule `const completedLevels = s.validatedMissionKeys(txApp, userId).length;`, qui inclut les clés `tuto:*`.
 - **Conséquence concrète** : un joueur ayant terminé des tutoriels mais 0 contrat peut acheter `SUPER_HEAVY` via l'API serveur alors que l'interface client l'affiche verrouillée ; le comportement de déblocage diverge entre mode connecté et mode hors ligne.
 - **Correctif proposé** : exposer un helper partagé `countCompletedContracts(keys)` dans `src/economy/rules.ts` (bundlé dans `economy.cjs` via `npm run build:hooks`) qui filtre `!k.startsWith('tuto:')`, et l'utiliser côté client comme côté serveur. **Effort : petit**.
+- → [x] corrigé — `771e24e` (test rouge : `a9dc00c`)
 
 #### A4 — Chantier en cours : reliquats du passage aux individus aléatoires et champ `Individual.palette` mort
 - **Gravité** : `mineur`
@@ -66,6 +67,7 @@
 - **Description** : `planSquadDeployment` calcule `plan.deployedKits` (lignes 218-221) avant `planSquadArmorDeployment` (lignes 226-231). Si une armure lourde manque en stock (`armorPlan.downgradedArmorCodes`), les lignes 234-240 rétrogradent l'arme incompatible en `HEAVY_RIVETER` dans `finalLoadouts`, mais ligne 256 envoie tout de même `plan.deployedKits` (contenant encore la dotation lourde) à `serverEconomyRef.current.startMission(...)`.
 - **Conséquence concrète** : le serveur débite la dotation lourde du stock au démarrage du contrat ; le Ferrailleur ayant été déployé à la Riveteuse standard, `survivingKitsOf` ne mentionne jamais cette dotation en fin de mission, et **le joueur perd définitivement son arme lourde même s'il survit sans aucune perte**.
 - **Correctif proposé** : recalculer `deployedKits` à partir de `finalLoadouts` (en excluant les prêts `lentCodes`) après la rétrogradation d'armure, ou planifier les armures avant les dotations. Couvrir ce scénario par un test unitaire. **Effort : petit**.
+- → [x] corrigé — `18a1252` (test rouge : `0df4837`)
 
 #### A7 — Course asynchrone dans `useCloudSync.syncAll()` lors d'une déconnexion en vol
 - **Gravité** : `majeur`
@@ -73,6 +75,7 @@
 - **Description** : `syncAll()` lit `const u = userRef.current` en entrée (ligne 108) mais ne revérifie jamais `userRef.current?.id === u.id` après les `await fetchRemoteDoc` (ligne 120) et `await pushRemoteDoc` (ligne 130).
 - **Conséquence concrète** : si le joueur clique sur « Déconnexion » pendant une synchronisation lente, `logout()` purge le `localStorage`, puis la promesse en vol se résout, réapplique les données du compte déconnecté en mémoire (ligne 125), réécrit `meta.userId = u.id` dans `localStorage` (ligne 148) et repasse le statut à `'synced'`.
 - **Correctif proposé** : introduire un compteur de session (`authEpochRef`) incrémenté sur chaque changement de compte / `logout()`, et interrompre `syncAll()` (sans écrire ni changer le statut) dès que `authEpochRef.current !== epoch` ou `userRef.current?.id !== u.id` après chaque `await`. **Effort : petit**.
+- → [x] corrigé — `223bbdc` (test rouge : `721a1aa`)
 
 #### A8 — Bugs latents dans les individus aléatoires (`SquadPage` brouillon vs écriture immédiate, affinité initiale)
 - **Gravité** : `mineur`
@@ -111,6 +114,7 @@
 - **Description** : la suite Vitest est passée de 2,8 s (`audit-v2`) à **29,23 s** en exécution isolée (59 fichiers, 518 tests). Lors de notre première exécution (en parallèle du build), `enemyComposition.test.ts:337` (`runMatch({ mission: getProceduralMission(40), seed: 3 })`) a **échoué sur timeout 5 000 ms** ; même seul, ce test prend **4 538 ms** pour une limite par défaut de 5 000 ms (moins de 500 ms de marge). `simulation.test.ts:52-130` lance également plusieurs `runMatch` complets sans timeout dédié.
 - **Conséquence concrète** : faux positifs aléatoires en CI (`ubuntu-latest`, 2 vCPU) et boucle de retour développeur dégradée.
 - **Correctif proposé** : utiliser un contrat plus compact (ex. `getProceduralMission(10)` ou une carte de référence à 2–3 tours) pour tester le comptage par type d'ennemi dans `enemyComposition.test.ts:337`, borner `maxTurns` dans les tests de simulation qui n'ont pas besoin d'une partie complète, et séparer les tests de simulation lourds dans un script dédié (`test:sim`) si besoin. **Effort : petit**.
+- → [x] corrigé — `635a375`
 
 #### A12 — Couverture API et CI incomplète : `admin_api_test.py` absent de la CI et achat d'armures non testé
 - **Gravité** : `majeur`
@@ -118,6 +122,7 @@
 - **Description** : le job `pocketbase-api` de la CI exécute uniquement `server/tests/economy_api_test.py` et n'exécute jamais `server/tests/admin_api_test.py` (qui couvre `/api/admin/whoami`, `/api/admin/economy/grant`, `/api/admin/economy/reset` et les collections `dev_*`). Par ailleurs, `economy_api_test.py` ne couvre ni `POST /api/economy/armors/buy` ni la restitution `survivingArmors` sur run `pending` (ce qui explique que `A3` et `A15` soient passés inaperçus).
 - **Conséquence concrète** : les régressions sur les hooks admin et sur l'économie des armures ne sont jamais détectées automatiquement avant fusion.
 - **Correctif proposé** : exécuter `python3 -I server/tests/admin_api_test.py` dans le job `pocketbase-api` de `ci.yml`, et ajouter dans `economy_api_test.py` des tests pour `/api/economy/armors/buy` (prérequis hors tutoriels, solde, stock max, idempotence) et `survivingArmors` en statut `pending`. **Effort : petit**.
+- → [x] corrigé — `635a375` (complété par `a9dc00c` pour `A3`/`A17`)
 
 #### A13 — Absence persistante de tests DOM/E2E et zones nouvelles à 0 % de couverture *(reliquat `N10`)*
 - **Gravité** : `mineur`
@@ -136,6 +141,7 @@
 - **Description** : bien que les 3 pages admin soient en `React.lazy` (`src/router/routeObjects.ts:17-25`), `vite.config.ts:128-130` précache `**/*.{js,css,html,woff2,svg}` en n'excluant que `vendor-tone-*.js` et `manifest.webmanifest`. Le build actuel génère 26 entrées de précache (**1 532,29 KiB**, contre 1 061 KiB dans `audit-v2`), incluant `assets/simWorker-*.js` (**256,05 Ko**) et les 6 chunks admin (`ExperimentPage`, `adminFormat`, `MapEditorPage`, `SimMapPicker`, `SimulationPage`, `MatchViewer` ≈ **143 Ko**).
 - **Conséquence concrète** : chaque joueur télécharge et stocke en cache ~399 Ko de code d'administration inutilisable dès sa première visite, en contradiction directe avec `docs/outils-admin.md:11-12`.
 - **Correctif proposé** : nommer explicitement les chunks admin/worker via un préfixe commun (ex. `admin-*` dans `manualChunks` / `worker.rollupOptions`) et ajouter `**/admin-*.js` et `**/simWorker-*.js` dans `workbox.globIgnores` de `vite.config.ts:130`. **Effort : petit**.
+- → [x] corrigé — `4cc1526`, `1740d22` (test rouge : `38824a8`)
 
 #### A15 — Bundle principal de 667 Ko sans découpage des routes joueurs *(reliquat `N4` aggravé)*
 - **Gravité** : `mineur`
@@ -163,6 +169,7 @@
 - **Description** : lors d'une victoire différée (`422 RUN_TOO_FAST` ou `429 HOURLY_LIMIT`), `storedOutcome` (ligne 159) ne fige que `{ ...outcome, survivingKits }` en omettant `survivingArmors`. Lors de la validation finale, ligne 220 lit `b.outcome.survivingArmors` au lieu de `rawOutcome.survivingArmors`. De même, `/api/economy/missions/fail` (ligne 279) omet `survivingArmors` dans l'enregistrement d'audit `run.outcome`.
 - **Conséquence concrète** : double défaut — (1) sur une relance d'un run `pending`, le client peut substituer librement `survivingArmors` alors que le résultat est censé être figé ; (2) si une relance automatique n'envoie pas `survivingArmors` dans `b.outcome`, toutes les armures déployées sont silencieusement perdues.
 - **Correctif proposé** : assainir `survivingArmors` depuis `rawOutcome` dès la ligne 159, l'inclure dans `storedOutcome` (et dans `/missions/fail` ligne 279), puis passer cette variable à `s.settleRunArmors` ligne 222. **Effort : petit**.
+- → [x] corrigé — `771e24e` (test rouge : `a9dc00c`)
 
 #### A18 — Clé d'idempotence partagée entre 6 routes sans filtrage par motif et `snapshot` hors transaction *(reliquats `m1`, `m2`)*
 - **Gravité** : `majeur`
@@ -170,6 +177,7 @@
 - **Description** : `previousResult` (`server.cjs:109-121`) interroge `ledger` sur `(user, idempotencyKey)` sans filtrer sur `reason`. Or 6 routes utilisent désormais ce mécanisme (`/kits/buy`, `/armors/buy`, `/shop/buy`, `/boosters/open`, `/admin/economy/grant`, `/admin/economy/reset`). Par ailleurs, `s.snapshot(e.app, userId)` est toujours appelé hors de `runInTransaction` dans tous les handlers, et `logAuthId` n'est pas activé pour l'audit des requêtes.
 - **Conséquence concrète** : réutiliser une clé d'idempotence d'une route sur une autre court-circuite l'opération et renvoie un format JSON incohérent ; en cas de requêtes concurrentes, le `snapshot` renvoyé peut refléter un état intermédiaire.
 - **Correctif proposé** : préfixer `idempotencyKey` par la route (ou filtrer par `reason` dans `previousResult`), et calculer `snapshot(txApp, userId)` à l'intérieur de `runInTransaction`. **Effort : petit**.
+- → [x] corrigé — `7a8e105` (test rouge : `c99ae85`)
 
 #### A19 — Règles inter-admins permissives et absence de rate-limit sur `/api/admin/*` et `dev_*`
 - **Gravité** : `mineur`
@@ -206,6 +214,7 @@
 - **Description** : `SQUAD_SLOTS` (`src/game/missions.ts:35-41`) définit les 5 emplacements de bordée avec les codes **`['L', 'Z', 'G', 'D', 'N']`** (Chef Lask, Zora, Gordo, Dax, Nori). Or `DEFAULT_SLOT_CODES` (`src/game/individuals.ts:354`), passé directement par `loadIndividualsState()` (`src/storage/individualStorage.ts:13-18`), vaut **`['L', 'Z', 'G', 'A', 'C']`**.
 - **Conséquence concrète** : les emplacements `D` (Dax) et `N` (Nori) ne reçoivent jamais d'individu migré ni d'affinités en partie (`buildAffinitiesByCode`, `individuals.ts:563-579`), leurs noms personnalisés hérités de `paintConfig` ne sont pas migrés (`individuals.ts:463-473`), et deux emplacements fantômes `A` et `C` sont créés en `localStorage`.
 - **Correctif proposé** : importer `SQUAD_SLOTS.map((s) => s.code)` comme source unique pour `DEFAULT_SLOT_CODES` (en ajoutant une migration `version: 1 → 2` qui remappe proprement `A → D` et `C → N` pour les utilisateurs ayant déjà une clé `terranullius_individuals_v1` en `localStorage`), et ajouter un test d'invariant vérifiant l'égalité exacte entre `DEFAULT_SLOT_CODES` et `SQUAD_SLOTS`. **Effort : petit**.
+- → [x] corrigé — `449b982` (test rouge : `af22e11`)
 
 #### A23 — Fuite inter-comptes à la déconnexion sur 3 nouvelles clés `localStorage`
 - **Gravité** : `majeur`
@@ -213,6 +222,7 @@
 - **Description** : `SESSION_STORAGE_KEYS` (`syncMerge.ts:73-83`), purgé par `logout()`, n'a pas été mis à jour lors de l'ajout des individus et des armures. Il omet `terranullius_individuals_v1`, `SQUAD_ARMOR_STORAGE_KEY` et `terranullius_armor_stock_v1`.
 - **Conséquence concrète** : sur un navigateur partagé, après déconnexion du compte A, le compte B hérite du vivier d'individus (y compris les noms personnalisés), de la configuration d'armures et du stock local d'armures de A.
 - **Correctif proposé** : ajouter ces 3 clés dans `SESSION_STORAGE_KEYS` et ajouter un test automatisé vérifiant que toutes les clés `localStorage` de session déclarées dans `src/` y figurent. **Effort : petit**.
+- → [x] corrigé — `223bbdc` (test rouge : `721a1aa`)
 
 #### A24 — Prêts gratuits de mission perdus au rechargement d'une partie sauvegardée
 - **Gravité** : `majeur`
@@ -265,6 +275,7 @@
 - **Description** : `const BASE = normalizeBase(process.env.VITE_APP_BASE ?? '/terra-nullius/')` est évalué au niveau module (ligne 26) **avant** `const env = loadEnv(mode, process.cwd(), 'VITE_')` (ligne 32). Si un déploiement définit `VITE_APP_BASE=/spacehulk/` ou `VITE_APP_BASE=/` dans `.env` ou `.env.local` (sans l'exporter dans le shell), Vite l'ignore silencieusement et génère des chemins `/terra-nullius/` (assets, manifest PWA, `navigateFallback`). De plus, `.env.example` ne documente pas `VITE_APP_BASE`, et `index.html:16` (`%BASE_URL%fonts/fonts.css`) émet un avertissement à chaque build.
 - **Conséquence concrète** : risque élevé de build cassé ou de Service Worker au mauvais scope lors d'un basculement entre l'environnement tailnet (`/spacehulk/`) et la prod Caddy (`/`).
 - **Correctif proposé** : déplacer le calcul de `BASE` à l'intérieur de la fonction `defineConfig(({ command, mode }) => { ... })` en lisant `env.VITE_APP_BASE ?? process.env.VITE_APP_BASE ?? '/terra-nullius/'`, documenter `VITE_APP_BASE` dans `.env.example`, et importer `fonts.css` depuis `src/` (ou supprimer l'avertissement via une règle propre) tout en préservant les deux bases `/spacehulk/` et `/`. **Effort : petit**.
+- → [x] corrigé — `4cc1526`, `1740d22` (test rouge : `38824a8`)
 
 #### A29 — Scripts d'exploitation (`dev.sh`, `prod.sh`, `lib.sh`, `grant-admin.sh`) : mot de passe CLI visible, divergences d'URL et bugs mineurs
 - **Gravité** : `mineur`
@@ -334,3 +345,21 @@
 7. **Ne pas remplacer le bundling esbuild `src/economy/rules.ts → server/pb_hooks/lib/economy.cjs`** : l'augmentation récente de taille (28 Ko → 44,9 Ko) vient uniquement de l'ajout légitime des règles de kits et d'armures, pas d'une fuite d'imports UI ; la source unique vérifiée par `rules.test.ts` et la CI reste une excellente architecture.
 8. **Ne pas monter toutes les dépendances majeures d'un coup (`Vite 8`, `Vitest 5`, `TypeScript 7`, `ESLint 10`)** : les changements de configuration cumulés créeraient un bruit inutile ; procéder un outil par commit une fois la Vague 1 stabilisée.
 9. **Ne pas ajouter de flux de réinitialisation de mot de passe** : aucun serveur SMTP n'est prévu dans l'infrastructure actuelle.
+
+---
+
+## 5. Suivi d'exécution
+
+### Vague 1 — Branche `fix/audit-vague-1` (base `main` = `3e57907`)
+
+| Entrée du plan | Constats | Commits | Statut | Reste à faire |
+|---|---|---|---|---|
+| E1 — Config Vite (`loadEnv`) + exclusion admin/simWorker du précache SW | `A28`, `A14` | `38824a8` (test rouge), `4cc1526` (correctif), `1740d22` (neutralité IP) | `[x]` corrigé | Avertissement cosmétique `fonts/fonts.css` au build (hors périmètre E1) |
+| E2 — Stabilisation `enemyComposition.test.ts` + CI `admin_api_test.py` et tests armures | `A11`, `A12` | `635a375` | `[x]` corrigé | Optionnel (Vague 3) : isoler les tests de simulation longs dans `test:sim` |
+| E3 — Alignement `DEFAULT_SLOT_CODES` sur `SQUAD_SLOTS` + migration v1→v2 | `A22` | `af22e11` (test rouge), `449b982` (correctif) | `[x]` corrigé | — |
+| E4 — Purge complète au `logout()` + garde d'époque `authEpochRef` dans `syncAll()` | `A23`, `A7` | `721a1aa` (test rouge), `223bbdc` (correctif) | `[x]` corrigé | — |
+| E5 — Décompte `tuto:*` partagé sur `/armors/buy` + `survivingArmors` figé en `pending` | `A3`, `A17` | `a9dc00c` (test rouge), `771e24e` (correctif) | `[x]` corrigé | — |
+| E6 — Recalcul de `deployedKits` après rétrogradation d'armure | `A6` | `0df4837` (test rouge), `18a1252` (correctif) | `[x]` corrigé | — |
+| E7 — Idempotence serveur scopée par motif + `snapshot(txApp)` en transaction | `A18` | `c99ae85` (test rouge), `7a8e105` (correctif) | `[x]` corrigé | Optionnel : activation `logAuthId` PocketBase (hors périmètre E7) |
+
+Compte rendu détaillé : [`docs/comptes-rendus/2026-12-06-audit-vague-1.md`](comptes-rendus/2026-12-06-audit-vague-1.md).
