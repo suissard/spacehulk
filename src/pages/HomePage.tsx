@@ -1,8 +1,9 @@
 import { useMemo, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { ActionButton } from '../components/ActionButton';
-import { UnlockTimeline } from '../components/UnlockTimeline';
-import { buildUnlockTimeline, getTimelinePreviewItems } from '../economy/unlockTimeline';
+import { UnlockTimelineRail } from '../components/UnlockTimelineRail';
+import { groupTimelineMilestones } from '../components/unlockTimelineRailLayout';
+import { buildUnlockTimeline } from '../economy/unlockTimeline';
 import { computeDifficultyProfile } from '../game/generator';
 import { getProceduralMission } from '../game/missions';
 import {
@@ -52,13 +53,13 @@ export function HomePage() {
     [economy, shopProgression, economyMode],
   );
 
-  const timelinePreview = useMemo(() => {
+  const timelineMilestones = useMemo(() => {
     const items = buildUnlockTimeline({
       completedContracts: completedLevels,
       unlockedLoadouts: new Set(unlockedLoadouts),
       purchasedShopIds: new Set(economy.purchasedIds),
     });
-    return getTimelinePreviewItems(items, 6);
+    return groupTimelineMilestones(items);
   }, [completedLevels, unlockedLoadouts, economy.purchasedIds]);
 
   const sectionCards = [
@@ -248,31 +249,23 @@ export function HomePage() {
         ))}
       </section>
 
-      {/* Chronologie compacte : 6 prochains éléments */}
+      {/* Frise compacte des déblocages */}
       <section
-        aria-labelledby="home-timeline-title"
-        className="rounded-xl bg-[var(--surface-panel)] border border-[var(--border-default)] p-3 sm:p-4 space-y-2.5 min-w-0"
+        aria-label="Chronologie des déblocages"
+        className="flex items-center gap-2 min-w-0"
       >
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <h2
-            id="home-timeline-title"
-            className="font-orbitron text-xs sm:text-sm font-bold uppercase tracking-wide text-[var(--text-primary)]"
-          >
-            📅 Prochains déblocages
-          </h2>
-          <Link
-            to={ROUTES.timeline}
-            className="min-h-[44px] inline-flex items-center px-2.5 rounded-lg text-xs font-orbitron font-bold text-cyan-300 hover:text-cyan-200 underline-offset-2 hover:underline"
-          >
-            Voir toute la chronologie →
-          </Link>
+        <div className="flex-1 min-w-0">
+          <UnlockTimelineRail
+            milestones={timelineMilestones}
+            completedContracts={completedLevels}
+          />
         </div>
-
-        <UnlockTimeline
-          items={timelinePreview}
-          completedContracts={completedLevels}
-          showPlayerMarker={false}
-        />
+        <Link
+          to={ROUTES.timeline}
+          className="shrink-0 min-h-[44px] inline-flex items-center px-1.5 text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] underline-offset-2 hover:underline"
+        >
+          Chronologie
+        </Link>
       </section>
 
       {/* Accès aux sections principales (liens réels de routage avec stagger & hover) */}

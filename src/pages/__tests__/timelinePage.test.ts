@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
+import { groupTimelineMilestones } from '../../components/unlockTimelineRailLayout';
 import { buildUnlockTimeline } from '../../economy/unlockTimeline';
 import { GameProvider } from '../../hooks/useGame';
 import { PwaProvider } from '../../pwa/usePwa';
@@ -22,32 +23,42 @@ function renderRoute(route: string): string {
   );
 }
 
-describe('Intégration Chronologie (Accueil, /chronologie, Équipe, Contrats)', () => {
-  it('HomePage affiche la section compacte de 6 prochains déblocages et le lien vers /chronologie', () => {
+describe('Intégration Chronologie compacte (Accueil, /chronologie, Équipe, Contrats)', () => {
+  it('HomePage affiche la barre compacte sans panneau ni titre et le lien discret vers /chronologie', () => {
+    const expectedMilestones = groupTimelineMilestones(
+      buildUnlockTimeline({ completedContracts: 0 }),
+    ).length;
+
     const html = renderRoute(ROUTES.home);
-    expect(html).toContain('Prochains déblocages');
-    expect(html).toContain('Voir toute la chronologie');
+    expect(html).toContain('aria-label="Chronologie des déblocages"');
     expect(html).toContain(`href="${ROUTES.timeline}"`);
-    const timelineSection = html.split('id="home-timeline-title"')[1]?.split('</section>')[0] ?? '';
-    const cardButtons = timelineSection.match(/<button\b/g) ?? [];
-    expect(cardButtons).toHaveLength(6);
+    expect(html).toContain('>Chronologie</a>');
+    expect(html).not.toContain('Prochains déblocages');
+    expect(html).not.toContain('Vous êtes ici');
+
+    const section =
+      html.split('aria-label="Chronologie des déblocages"')[1]?.split('</section>')[0] ?? '';
+    const nodeButtons = section.match(/data-milestone-node="/g) ?? [];
+    expect(nodeButtons).toHaveLength(expectedMilestones);
   });
 
-  it('TimelinePage (/chronologie) affiche les 65 objets du catalogue, les filtres et le compteur', () => {
-    const expectedCount = buildUnlockTimeline({ completedContracts: 0 }).length;
-    expect(expectedCount).toBe(65);
+  it('TimelinePage (/chronologie) affiche le rail en tête et la liste détaillée repliée', () => {
+    const allItems = buildUnlockTimeline({ completedContracts: 0 });
+    const expectedMilestones = groupTimelineMilestones(allItems).length;
+    expect(allItems).toHaveLength(65);
+    expect(expectedMilestones).toBe(13);
 
     const html = renderRoute(ROUTES.timeline);
     expect(html).toContain('CHRONOLOGIE DE DÉBLOCAGE');
-    expect(html).toContain('Contrats remplis');
-    expect(html).toContain(`Frise du matériel (${expectedCount})`);
-    expect(html).toContain('aria-label="Chronologie de déblocage du matériel"');
-    expect(html).toContain('Filtrer par état');
-    expect(html).toContain('Filtrer par catégorie');
+    expect(html).toContain('aria-label="Chronologie de déblocage par paliers"');
+    expect(html).toContain('<details');
+    expect(html).not.toContain('<details open');
+    expect(html).toContain(`Liste détaillée (${expectedMilestones} paliers · ${allItems.length} éléments)`);
+    expect(html).not.toContain('Filtrer par état');
 
     const railHtml = html.split('class="sh-timeline-rail')[1]?.split('</ul>')[0] ?? '';
-    const cardButtons = railHtml.match(/<button\b/g) ?? [];
-    expect(cardButtons).toHaveLength(expectedCount);
+    const nodeButtons = railHtml.match(/data-milestone-node="/g) ?? [];
+    expect(nodeButtons).toHaveLength(expectedMilestones);
   });
 
   it('SquadPage et MissionsPage renvoient vers la chronologie sans dupliquer le texte Prochain rôle débloqué', () => {

@@ -133,17 +133,11 @@
   scrollbar-width: thin;
 }
 
-.sh-timeline-item {
-  animation: shCardReveal 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  animation-delay: calc(min(var(--stagger-index, 0), 18) * 28ms);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .sh-page-enter,
   .sh-scrim-enter,
   .sh-modal-enter,
-  .sh-stagger-item,
-  .sh-timeline-item {
+  .sh-stagger-item {
     animation: none !important;
     opacity: 1 !important;
     transform: none !important;
