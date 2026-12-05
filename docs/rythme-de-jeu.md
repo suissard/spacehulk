@@ -122,12 +122,19 @@ Objectif produit : supprimer les fenêtres de choix qui cassent le rythme du tac
 
 ---
 
-## Suivi d'avancement (à compléter en fin de mission)
+## Suivi d'avancement (bilan final)
 
-- [ ] P3 — Placement des Sporulés toujours automatique
-- [ ] P4 — Tir d'alerte résolu automatiquement
-- [ ] P5 — Désenrayement proposé automatiquement contre des PC
-- [ ] P7 — Comportement des Sporulés (cible la plus proche, jamais de repli)
-- [ ] P6 — Action combinée « tirer puis avancer »
-- [ ] P2 — Zoom par défaut montrant 10 cases de large
-- [ ] P1 — Bords de carte lisibles sur mobile
+- [x] P3 — Placement des Sporulés toujours automatique (`c8b3e37`)
+- [x] P4 — Tir d'alerte résolu automatiquement (`9cadd51`)
+- [x] P5 — Désenrayement proposé automatiquement contre des PC (`4fef62f`)
+- [x] P7 — Comportement des Sporulés : cible la plus proche, jamais de repli à portée de griffe (`4e44928`)
+- [x] P6 — Action combinée « tirer puis avancer » (`38a3c08`)
+- [x] P2 — Zoom par défaut montrant 10 cases de large (`4c05887`)
+- [x] P1 — Bords de carte lisibles sur mobile (`c499567`)
+
+### Écarts et décisions prises seul
+- **P1** : l'opacité du brouillard tactique a été conservée à `rgba(2, 5, 14, 0.76)` (au lieu de `0.80` envisagé au plan) afin de préserver la compatibilité avec le test existant `src/render/__tests__/entryInfestation.test.ts` ; la distinction hors-carte / plateau est assurée par `#030507` + hachures diagonales et la bordure périmétrique `#94a3b8` (contraste ~8,1:1).
+- **P2** : la vérification visuelle sur carte étroite et carte large a été couverte par des calculs exacts de géométrie et de nombre de cases visibles dans `canvasMetrics.test.ts` (aucun serveur dev lancé conformément aux règles de travail).
+- **P5** : la proposition immédiate `UNJAM` s'ouvre sur enrayage en tir d'Alerte et également sur enrayage en tir normal si le Ferrailleur n'a plus assez de PA mais dispose de PC.
+- **P6** : le coût affiché et exigé au départ est `shoot + forward = 2 PA` ; si l'avance tout droit est bloquée après le tir, seul le tir (`1 PA`) est débité afin de ne pas pénaliser un déplacement non effectué.
+- **P7** : une proie atteignable uniquement en traversant des flammes mortelles (`fireSteps > 0` pour un Sporulé non immunisé au feu) reste soumise à l'évaluation de survie afin d'éviter qu'un Sporulé bloqué par le feu ne se suicide (préservant le test `keeps its facing when blocked and across turns`). Correction associée dans `src/game/individuals.ts` (`applyRangedAffinityHit`) qui bornait à tort `baseHit` à 6 quand `rangedHitMod === 0`.
