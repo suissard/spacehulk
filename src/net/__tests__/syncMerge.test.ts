@@ -196,4 +196,57 @@ describe('purgeSessionStorage', () => {
     expect(store.get('terranullius_clean_mode_v1')).toBe('on');
     expect(store.get('terranullius_onboarding_seen_v1')).toBe('1');
   });
+
+  it('purge aussi le vivier d’individus, les armures d’équipe et le stock d’armures (A23)', () => {
+    const store = new Map<string, string>([
+      ['terranullius_individuals_v1', '{"version":2,"assignedByCode":{}}'],
+      ['terranullius_squad_armor_v1', '{"L":"HEAVY"}'],
+      ['terranullius_armor_stock_v1', '{"HEAVY":3}'],
+      ['terranullius_audio_enabled_v1', 'true'],
+    ]);
+
+    purgeSessionStorage({
+      removeItem: (key: string) => {
+        store.delete(key);
+      },
+    });
+
+    expect(store.has('terranullius_individuals_v1')).toBe(false);
+    expect(store.has('terranullius_squad_armor_v1')).toBe(false);
+    expect(store.has('terranullius_armor_stock_v1')).toBe(false);
+    expect(store.get('terranullius_audio_enabled_v1')).toBe('true');
+  });
+
+  it('couvre l’intégralité des clés localStorage de session déclarées dans src/ (A23)', () => {
+    const RAW_SRC = import.meta.glob<string>('/src/**/*.{ts,tsx}', {
+      query: '?raw',
+      import: 'default',
+      eager: true,
+    });
+    // Clés volontairement conservées hors session (préférences d'appareil ou économie locale hors ligne).
+    const ALLOWED_NON_SESSION_KEYS = new Set([
+      'terranullius_ai_speed_v1',
+      'terranullius_timer_seconds_v1',
+      'terranullius_timer_enabled_v1',
+      'terranullius_clean_mode_v1',
+      'terranullius_onboarding_seen_v1',
+      'terranullius_audio_enabled_v1',
+      'terranullius_economy_v1',
+    ]);
+
+    const discovered = new Set<string>();
+    const keyRe = /['"](terranullius[_ .][a-z0-9_.-]+)['"]/gi;
+    for (const [file, content] of Object.entries(RAW_SRC)) {
+      if (file.includes('__tests__')) continue;
+      for (const match of content.matchAll(keyRe)) {
+        discovered.add(match[1]);
+      }
+    }
+
+    const sessionSet = new Set(SESSION_STORAGE_KEYS);
+    const unclassified = [...discovered].filter(
+      (k) => !sessionSet.has(k) && !ALLOWED_NON_SESSION_KEYS.has(k),
+    );
+    expect(unclassified).toEqual([]);
+  });
 });
