@@ -99,11 +99,11 @@
       }
     ],
     "timing": {
-      "totalMs": 161809.6,
-      "avgMsPerMatch": 505.66,
-      "medianMs": 352.74,
-      "minMs": 40.47,
-      "maxMs": 1837.01
+      "totalMs": 161741.23,
+      "avgMsPerMatch": 505.44,
+      "medianMs": 345.7,
+      "minMs": 40.42,
+      "maxMs": 1842.24
     }
   },
   "byContract": [
@@ -148,11 +148,11 @@
         }
       ],
       "timing": {
-        "totalMs": 21188.58,
-        "avgMsPerMatch": 529.71,
-        "medianMs": 496.81,
-        "minMs": 370.93,
-        "maxMs": 823.39
+        "totalMs": 21311.62,
+        "avgMsPerMatch": 532.79,
+        "medianMs": 516.97,
+        "minMs": 370.83,
+        "maxMs": 835.41
       },
       "winType": "PURGE_ROOM",
       "tier": 1,
@@ -191,11 +191,11 @@
         }
       ],
       "timing": {
-        "totalMs": 25725.69,
-        "avgMsPerMatch": 643.14,
-        "medianMs": 631.3,
-        "minMs": 507.08,
-        "maxMs": 977.1
+        "totalMs": 25775.35,
+        "avgMsPerMatch": 644.38,
+        "medianMs": 631.88,
+        "minMs": 507.57,
+        "maxMs": 979.65
       },
       "winType": "KILL_COUNT",
       "tier": 1,
@@ -246,11 +246,11 @@
         }
       ],
       "timing": {
-        "totalMs": 38819.7,
-        "avgMsPerMatch": 970.49,
-        "medianMs": 850.19,
-        "minMs": 550.88,
-        "maxMs": 1827.4
+        "totalMs": 38895.65,
+        "avgMsPerMatch": 972.39,
+        "medianMs": 844.51,
+        "minMs": 551.63,
+        "maxMs": 1842.24
       },
       "winType": "BOX_RETRIEVAL",
       "tier": 1,
@@ -289,11 +289,11 @@
         }
       ],
       "timing": {
-        "totalMs": 5441.89,
-        "avgMsPerMatch": 136.05,
-        "medianMs": 135.02,
-        "minMs": 106.02,
-        "maxMs": 161.52
+        "totalMs": 5330.66,
+        "avgMsPerMatch": 133.27,
+        "medianMs": 132.89,
+        "minMs": 104.26,
+        "maxMs": 158.86
       },
       "winType": "SURVIVE_TURNS",
       "tier": 2,
@@ -332,11 +332,11 @@
         }
       ],
       "timing": {
-        "totalMs": 6273.65,
-        "avgMsPerMatch": 156.84,
-        "medianMs": 155.26,
-        "minMs": 116.84,
-        "maxMs": 206.07
+        "totalMs": 6268.82,
+        "avgMsPerMatch": 156.72,
+        "medianMs": 154.55,
+        "minMs": 125.94,
+        "maxMs": 205.63
       },
       "winType": "SURVIVE_TURNS",
       "tier": 2,
@@ -383,11 +383,11 @@
         }
       ],
       "timing": {
-        "totalMs": 52155.99,
-        "avgMsPerMatch": 1303.9,
-        "medianMs": 1306.74,
-        "minMs": 817.02,
-        "maxMs": 1837.01
+        "totalMs": 52054.6,
+        "avgMsPerMatch": 1301.37,
+        "medianMs": 1298.64,
+        "minMs": 829.44,
+        "maxMs": 1822.25
       },
       "winType": "PURGE_ROOM",
       "tier": 2,
@@ -426,11 +426,11 @@
         }
       ],
       "timing": {
-        "totalMs": 8862.37,
-        "avgMsPerMatch": 221.56,
-        "medianMs": 207.67,
-        "minMs": 144.27,
-        "maxMs": 334.55
+        "totalMs": 8760.26,
+        "avgMsPerMatch": 219.01,
+        "medianMs": 206.26,
+        "minMs": 143.94,
+        "maxMs": 320.57
       },
       "winType": "KILL_COUNT",
       "tier": null,
@@ -469,11 +469,11 @@
         }
       ],
       "timing": {
-        "totalMs": 3341.72,
-        "avgMsPerMatch": 83.54,
-        "medianMs": 82.93,
-        "minMs": 40.47,
-        "maxMs": 143.99
+        "totalMs": 3344.28,
+        "avgMsPerMatch": 83.61,
+        "medianMs": 80.83,
+        "minMs": 40.42,
+        "maxMs": 143.67
       },
       "winType": "SURVIVE_TURNS",
       "tier": null,
