@@ -42,6 +42,16 @@ export function D100TargetPreview({ info }: D100TargetPreviewProps) {
             hors portée
           </span>
         )}
+        {info.mode === 'RANGED' && info.cover.level !== 'NONE' && (
+          <span
+            data-d100-cover={info.cover.level}
+            className="text-[11px] px-1.5 py-0.5 rounded bg-slate-800 border border-amber-500/50 text-amber-200 whitespace-nowrap"
+          >
+            {info.cover.level === 'FULL'
+              ? `Couvert lourd -${info.cover.penalty}%`
+              : `Couvert -${info.cover.penalty}%`}
+          </span>
+        )}
         {info.targetStatuses.map((s) => (
           <span
             key={s.key}

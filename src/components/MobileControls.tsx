@@ -91,7 +91,7 @@ export function MobileControls() {
 
   const d100RangedPreview =
     combatModel === 'd100' && m && closest && weaponDef?.mode === 'DIRECT'
-      ? buildD100TargetPreview(m, closest, 'RANGED')
+      ? buildD100TargetPreview(m, closest, 'RANGED', { board: state })
       : null;
   const d100MeleeTarget =
     combatModel === 'd100' && m && (fireMode === 'MELEE' || visible.has('melee-alt'))

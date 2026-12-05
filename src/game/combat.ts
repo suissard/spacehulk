@@ -39,6 +39,7 @@ import {
   applyStatusEffects,
   buildSalvagerSnapshot,
   buildSporedSnapshot,
+  computeCover,
   computeKnockbackImpactDamage,
   createInitialSalvagerD100State,
   createInitialSporedD100State,
@@ -1570,6 +1571,7 @@ function explodeAutocannonD100(
         launcher: blastLauncher,
         ammo: blastAmmo,
         distance: d,
+        coverPenalty: computeCover(next, salvager, v, { isArea: true }).penalty,
       },
       rng,
     );
@@ -1591,6 +1593,7 @@ function explodeAutocannonD100(
         launcher: blastLauncher,
         ammo: blastAmmo,
         distance: d,
+        coverPenalty: computeCover(next, salvager, st, { isArea: true }).penalty,
       },
       rng,
     );
@@ -1607,6 +1610,7 @@ function explodeAutocannonD100(
         launcher: blastLauncher,
         ammo: blastAmmo,
         distance: d,
+        coverPenalty: computeCover(next, salvager, b, { isArea: true }).penalty,
       },
       rng,
     );
@@ -1655,6 +1659,7 @@ function resolveWeaponSpecialD100(
           launcher: singleLauncher,
           ammo,
           distance: 1,
+          coverPenalty: computeCover(next, target, jump, { isArea: true }).penalty,
         },
         rng,
       );
@@ -1695,6 +1700,7 @@ function resolveWeaponSpecialD100(
           launcher: singleLauncher,
           ammo,
           distance: dist,
+          coverPenalty: computeCover(next, salvager, behind).penalty,
         },
         rng,
       );
@@ -1756,6 +1762,7 @@ function resolveWeaponSpecialD100(
             launcher: singleLauncher,
             ammo,
             distance: dist,
+            coverPenalty: computeCover(next, salvager, st, { isArea: true }).penalty,
           },
           rng,
         );
@@ -1782,6 +1789,7 @@ function resolveWeaponSpecialD100(
             launcher: singleLauncher,
             ammo,
             distance: dist,
+            coverPenalty: computeCover(next, salvager, b, { isArea: true }).penalty,
           },
           rng,
         );
@@ -1802,6 +1810,7 @@ function resolveWeaponSpecialD100(
             launcher: singleLauncher,
             ammo,
             distance: dist,
+            coverPenalty: computeCover(next, salvager, ally, { isArea: true }).penalty,
           },
           rng,
         );
@@ -1847,6 +1856,7 @@ function fireRiveterAtD100(
   const distance = Math.max(Math.abs(target.x - salvager.x), Math.abs(target.y - salvager.y));
   const attacker = buildSalvagerSnapshot(salvager);
   const defender = buildSporedSnapshot(target);
+  const cover = computeCover(state, salvager, target);
 
   const result = resolveAttack(
     {
@@ -1856,7 +1866,7 @@ function fireRiveterAtD100(
       launcher,
       ammo,
       distance,
-      coverPenalty: 0,
+      coverPenalty: cover.penalty,
     },
     rng,
   );
@@ -1923,6 +1933,7 @@ function fireRiveterAtD100(
   if (hits === 0 && burst.some((b) => b.hitWall)) sounds.push('RICOCHET');
 
   const tag = isOverwatch ? ' (Alerte)' : sustained ? ' (Tir Soutenu)' : '';
+  const coverTag = cover.penalty > 0 ? `, couvert -${cover.penalty}%` : '';
   const dmgRounded = Math.round(result.totalHpDamage);
   let targetKilled = killed;
   let skipRepel = false;
@@ -1961,7 +1972,7 @@ function fireRiveterAtD100(
   } else {
     next = appendLog(
       next,
-      `• ${salvager.name}${tag} manque sa cible [${rollsShown}] (seuil ${Math.round(result.preview.hitThreshold)}%).`,
+      `• ${salvager.name}${tag} manque sa cible [${rollsShown}] (seuil ${Math.round(result.preview.hitThreshold)}%${coverTag}).`,
       'muted',
     );
     next = appendFloatingText(next, target.x, target.y, 'MANQUÉ', '#94a3b8');
@@ -2062,6 +2073,7 @@ function fireTorchAtD100(
         launcher,
         ammo,
         distance: dist,
+        coverPenalty: computeCover(next, salvager, st, { isArea: true }).penalty,
       },
       rng,
     );
@@ -2085,6 +2097,7 @@ function fireTorchAtD100(
         launcher,
         ammo,
         distance: dist,
+        coverPenalty: computeCover(next, salvager, b, { isArea: true }).penalty,
       },
       rng,
     );
@@ -2105,6 +2118,7 @@ function fireTorchAtD100(
         launcher,
         ammo,
         distance: dist,
+        coverPenalty: computeCover(next, salvager, ally, { isArea: true }).penalty,
       },
       rng,
     );
@@ -2373,6 +2387,7 @@ function resolveCemSurgeD100(
         launcher,
         ammo,
         distance: dist,
+        coverPenalty: computeCover(next, salvager, st, { isArea: true }).penalty,
       },
       rng,
     );
@@ -2395,6 +2410,7 @@ function resolveCemSurgeD100(
         launcher,
         ammo,
         distance: dist,
+        coverPenalty: computeCover(next, salvager, b, { isArea: true }).penalty,
       },
       rng,
     );

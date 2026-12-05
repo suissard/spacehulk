@@ -133,7 +133,7 @@ export function Hud() {
       } else {
         const rangedTarget = getVisibleSporedForSalvager(state, sel)[0] ?? null;
         if (rangedTarget) {
-          d100Preview = buildD100TargetPreview(sel, rangedTarget, 'RANGED');
+          d100Preview = buildD100TargetPreview(sel, rangedTarget, 'RANGED', { board: state });
         }
       }
     }

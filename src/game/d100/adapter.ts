@@ -17,6 +17,7 @@ import {
   D100_LAUNCHERS,
   D100_MELEE_WEAPONS,
 } from './catalogs';
+import { computeCover, type CoverBoardState, type CoverInfo } from './cover';
 import { getHitPreview } from './resolver';
 import { getVisibleStatusBadges } from './statuses';
 import type {
@@ -36,6 +37,7 @@ export interface D100TargetPreviewInfo {
   readonly ammoName: string | null;
   readonly targetName: string;
   readonly distance: number;
+  readonly cover: CoverInfo;
   readonly targetStatuses: readonly StatusBadgeInfo[];
 }
 
@@ -277,7 +279,11 @@ export function buildD100TargetPreview(
   salvager: Salvager,
   target: Spored,
   mode: 'RANGED' | 'MELEE',
-  options?: { readonly coverPenalty?: number },
+  options?: {
+    readonly board?: CoverBoardState;
+    readonly coverPenalty?: number;
+    readonly isArea?: boolean;
+  },
 ): D100TargetPreviewInfo {
   const attacker = buildSalvagerSnapshot(salvager);
   const profile = getEnemyProfile(target);
@@ -287,6 +293,7 @@ export function buildD100TargetPreview(
 
   if (mode === 'MELEE') {
     const weapon = resolveMeleeWeaponForSalvager(salvager);
+    const cover: CoverInfo = { level: 'NONE', penalty: 0, reason: null };
     const preview = getHitPreview({
       kind: 'MELEE',
       attacker,
@@ -302,10 +309,23 @@ export function buildD100TargetPreview(
       ammoName: null,
       targetName: profile.name,
       distance,
+      cover,
       targetStatuses,
     };
   }
 
+  const cover: CoverInfo = options?.board
+    ? computeCover(options.board, salvager, target, { isArea: options.isArea })
+    : {
+        level:
+          options?.coverPenalty && options.coverPenalty > 0
+            ? options.coverPenalty >= 20
+              ? 'FULL'
+              : 'PARTIAL'
+            : 'NONE',
+        penalty: options?.coverPenalty ?? 0,
+        reason: null,
+      };
   const { launcher, ammo } = resolveRangedPairForSalvager(salvager, {
     sustained: salvager.sustainedTarget === target.id,
   });
@@ -316,7 +336,7 @@ export function buildD100TargetPreview(
     launcher,
     ammo,
     distance,
-    coverPenalty: options?.coverPenalty ?? 0,
+    coverPenalty: cover.penalty,
   });
   return {
     mode: 'RANGED',
@@ -326,6 +346,7 @@ export function buildD100TargetPreview(
     ammoName: ammo.name,
     targetName: profile.name,
     distance,
+    cover,
     targetStatuses,
   };
 }

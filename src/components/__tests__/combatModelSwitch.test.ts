@@ -200,4 +200,27 @@ describe('commutateur combatModel et prévisualisation d100', () => {
     const d6Html = renderWithGameState({ ...withBleed, combatModel: 'd6' }, 'd6', createElement(SquadBar));
     expect(d6Html).not.toContain('data-d100-statuses');
   });
+
+  it('affiche le couvert de la cible dans le HUD en d100 et le masque à découvert ou en D6', () => {
+    const base = buildCombatState('RANGED');
+    // À découvert sur (7, 8) → pas de badge couvert
+    const openHud = renderWithGameState(base, 'd100', createElement(Hud));
+    expect(openHud).not.toContain('data-d100-cover');
+
+    // Ajout d'une porte fermée latérale au nord de la cible (7,8)|(7,7) → couvert partiel -10%
+    const sideDoorKey = getEdgeKey(7, 8, 7, 7);
+    const covered: GameState = {
+      ...base,
+      doors: {
+        ...base.doors,
+        [sideDoorKey]: { x1: 7, y1: 8, x2: 7, y2: 7, open: false },
+      },
+    };
+    const coveredHud = renderWithGameState(covered, 'd100', createElement(Hud));
+    expect(coveredHud).toContain('data-d100-cover="PARTIAL"');
+    expect(coveredHud).toContain('Couvert -10%');
+
+    const d6CoveredHud = renderWithGameState(covered, 'd6', createElement(Hud));
+    expect(d6CoveredHud).not.toContain('data-d100-cover');
+  });
 });
