@@ -31,6 +31,7 @@ export const ROUTES = {
   adminSimulation: '/admin/simulation',
   adminEditor: '/admin/editeur',
   adminExperiments: '/admin/hypotheses',
+  adminDuel: '/admin/duel',
 } as const;
 
 export type LayoutName = 'RootLayout' | 'PageLayout' | 'GameLayout' | 'ModalLayout';
@@ -278,12 +279,24 @@ export const PAGE_LAYOUT_MATRIX: readonly RouteMeta[] = [
     pageMaxWidth: 'max-w-6xl',
     adminOnly: true,
   },
+  {
+    path: ROUTES.adminDuel,
+    pageId: 'DuelPage',
+    title: 'DUEL EN COULOIR',
+    eyebrow: 'Outils admin · Équilibrage',
+    subtitle: 'Rencontre frontale en couloir droit entre troupes et monstruosités',
+    layouts: ['RootLayout', 'PageLayout'],
+    breadcrumbs: [{ label: 'Accueil', to: ROUTES.home }, { label: 'Admin' }, { label: 'Duel' }],
+    pageMaxWidth: 'max-w-6xl',
+    adminOnly: true,
+  },
 ] as const;
 
 /** Entrées de navigation des outils d'administration (affichées aux seuls admins). */
 export const ADMIN_NAV_ITEMS: readonly { to: string; label: string; icon: string }[] = [
   { to: ROUTES.adminSimulation, label: 'Simulation', icon: '🧪' },
   { to: ROUTES.adminExperiments, label: 'Hypothèses', icon: '🔬' },
+  { to: ROUTES.adminDuel, label: 'Duel', icon: '⚔️' },
   { to: ROUTES.adminEditor, label: 'Éditeur', icon: '🧱' },
 ];
 

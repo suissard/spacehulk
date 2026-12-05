@@ -96,7 +96,7 @@ describe('routes et liens des outils admin', () => {
   it('déclare les pages admin comme adminOnly et les monte dans l’arbre de routes', () => {
     const adminMetas = PAGE_LAYOUT_MATRIX.filter((m) => m.adminOnly);
     expect(adminMetas.map((m) => m.path).sort()).toEqual(
-      [ROUTES.adminEditor, ROUTES.adminSimulation, ROUTES.adminExperiments].sort(),
+      [ROUTES.adminEditor, ROUTES.adminSimulation, ROUTES.adminExperiments, ROUTES.adminDuel].sort(),
     );
     const routes = createAppRouteObjects();
     for (const meta of adminMetas) {
@@ -155,12 +155,18 @@ describe('garde de route des pages admin', () => {
   });
 
   it('sans backend (tests), les URL admin rendent une 404 sans titre ni lien admin', () => {
-    for (const path of [ROUTES.adminSimulation, ROUTES.adminEditor, ROUTES.adminExperiments]) {
+    for (const path of [
+      ROUTES.adminSimulation,
+      ROUTES.adminEditor,
+      ROUTES.adminExperiments,
+      ROUTES.adminDuel,
+    ]) {
       const html = renderRoute(path);
       expect(html).toContain('404');
       expect(html).not.toContain('BANC DE SIMULATION');
       expect(html).not.toContain('ÉDITEUR D’ÉPAVES');
       expect(html).not.toContain('PLAN D’EXPÉRIENCE');
+      expect(html).not.toContain('DUEL EN COULOIR');
       for (const item of ADMIN_NAV_ITEMS) expect(html).not.toContain(`href="${item.to}"`);
     }
   });

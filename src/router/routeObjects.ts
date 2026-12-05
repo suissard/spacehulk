@@ -25,6 +25,9 @@ const LazyExperimentPage = lazy(() =>
 const LazyMapEditorPage = lazy(() =>
   import('../pages/admin/MapEditorPage').then((m) => ({ default: m.MapEditorPage })),
 );
+const LazyDuelPage = lazy(() =>
+  import('../pages/admin/DuelPage').then((m) => ({ default: m.DuelPage })),
+);
 
 /**
  * Arborescence déclarative des routes de l'application (routes imbriquées + layouts).
@@ -62,6 +65,10 @@ export function createAppRouteObjects(): RouteObject[] {
             {
               path: 'admin/editeur',
               element: createElement(AdminGuard, null, createElement(LazyMapEditorPage)),
+            },
+            {
+              path: 'admin/duel',
+              element: createElement(AdminGuard, null, createElement(LazyDuelPage)),
             },
             { path: '*', element: createElement(NotFoundPage) },
           ],
