@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { ActionButton } from '../components/ActionButton';
+import { ROUTES } from '../domain/routes';
 import { SquadArmorySection } from '../components/ux/SquadArmorySection';
 import { SquadRosterSection } from '../components/ux/SquadRosterSection';
 import { isLoadoutCompatibleWithArmor, resolveDefaultArmorForLoadout } from '../game/armors';
@@ -12,14 +14,12 @@ import {
   type WeaponFinishDef,
 } from '../game/shop';
 import {
-  LOADOUT_CATALOG,
   enforceMissionSquadRequirements,
   generateRandomSquadLoadout,
   getMissionSquadConstraints,
   validateSquadLoadout,
 } from '../game/squad';
 import type { ArmorId, LoadoutId } from '../game/types';
-import { getNextRoleUnlock } from '../game/unlocks';
 import { kitsValue, getKitDef } from '../economy/kits';
 import { planSquadDeployment } from '../economy/deployment';
 import { useEconomy, useGame, useUiOverlay } from '../hooks/useGame';
@@ -128,7 +128,6 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
   const activeLoadoutId: LoadoutId = loadoutDraft[activeCode] ?? 'HEAVY_RIVETER';
   const activeArmorId: ArmorId =
     armorDraft[activeCode] ?? resolveDefaultArmorForLoadout(activeLoadoutId);
-  const nextUnlock = getNextRoleUnlock(progression, purchasedLoadouts);
   const completedLevels = getCompletedLevelsCount(progression);
 
   const catalogComposition = useMemo(
@@ -384,24 +383,14 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
                 {isCustomLoadout ? 'Dotation personnalisée' : 'Dotation auto'}
               </span>
             </div>
-            {nextUnlock ? (
-              <p className="text-xs text-[var(--text-secondary)] leading-snug">
-                🔓 Prochain rôle débloqué :{' '}
-                <strong className="text-[var(--amber-300)]">
-                  {LOADOUT_CATALOG[nextUnlock.loadoutId].icon}{' '}
-                  {LOADOUT_CATALOG[nextUnlock.loadoutId].roleLabel}
-                </strong>{' '}
-                (
-                {nextUnlock.altTutorialId
-                  ? `Tuto IV ou ${nextUnlock.levelsCompleted}/${nextUnlock.targetLevels} niv.`
-                  : `${nextUnlock.levelsCompleted}/${nextUnlock.targetLevels} niv. réussis`}
-                )
-              </p>
-            ) : (
-              <p className="text-xs text-cyan-300 leading-snug">
-                ✓ Équipement complet : tous les rôles de Ferrailleur sont débloqués !
-              </p>
-            )}
+            <p className="text-xs text-[var(--text-secondary)] leading-snug">
+              <Link
+                to={inModal ? ROUTES.gameTimeline : ROUTES.timeline}
+                className="inline-flex items-center gap-1 font-semibold text-cyan-300 hover:text-cyan-200 underline-offset-2 hover:underline"
+              >
+                📅 Consulter les prochains déblocages dans la chronologie →
+              </Link>
+            </p>
             {constraints.notes.length > 0 && (
               <p className="text-xs text-amber-200/95 leading-snug">
                 ⚠ {constraints.notes.join(' · ')}

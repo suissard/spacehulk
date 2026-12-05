@@ -1,5 +1,7 @@
 import { useMemo, useState, type CSSProperties, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { ActionButton } from '../components/ActionButton';
+import { ROUTES } from '../domain/routes';
 import { RoleWeaponIcon } from '../components/RoleWeaponIcon';
 import { computeDifficultyProfile } from '../game/generator';
 import { getProceduralMission } from '../game/missions';
@@ -7,7 +9,7 @@ import { estimateNextMissionReward } from '../game/shop';
 import { LOADOUT_CATALOG, resolveSquadTemplates } from '../game/squad';
 import { TUTORIAL_MISSIONS } from '../game/tutorial';
 import type { MissionDef, WinType } from '../game/types';
-import { ROLE_UNLOCK_SCHEDULE, getNextRoleUnlock, isLoadoutUnlocked } from '../game/unlocks';
+import { ROLE_UNLOCK_SCHEDULE, isLoadoutUnlocked } from '../game/unlocks';
 import { getIndividualLoadoutBonus } from '../game/individuals';
 import { useGame } from '../hooks/useGame';
 import { formatTextWithSalvagerNames } from '../paint/storage';
@@ -112,7 +114,6 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
 
   const levelsCompletedCount = getCompletedLevelsCount(progression);
   const tutorialsCompletedCount = getCompletedTutorialsCount(progression);
-  const nextUnlock = getNextRoleUnlock(progression, purchasedLoadouts);
   const estReward = useMemo(
     () => estimateNextMissionReward(cur, progression),
     [cur, progression],
@@ -192,15 +193,12 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
           <span className="font-orbitron font-bold text-[var(--amber-300)] sh-tabular">
             🔓 {unlockedLoadouts.length}/{ROLE_UNLOCK_SCHEDULE.length} équipements
           </span>
-          {nextUnlock && (
-            <span className="text-[var(--text-secondary)]">
-              · Prochain :{' '}
-              <strong className="text-[var(--text-primary)]">
-                {LOADOUT_CATALOG[nextUnlock.loadoutId].icon}{' '}
-                {LOADOUT_CATALOG[nextUnlock.loadoutId].roleLabel}
-              </strong>
-            </span>
-          )}
+          <Link
+            to={inModal ? ROUTES.gameTimeline : ROUTES.timeline}
+            className="inline-flex items-center gap-1 font-semibold text-cyan-300 hover:text-cyan-200 underline-offset-2 hover:underline"
+          >
+            📅 Chronologie des déblocages →
+          </Link>
         </div>
         <div className="flex items-center gap-1.5">
           <ActionButton

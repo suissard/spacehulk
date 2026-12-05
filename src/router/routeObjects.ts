@@ -10,6 +10,7 @@ import { NotFoundPage } from '../pages/NotFoundPage';
 import { SettingsPage } from '../pages/SettingsPage';
 import { ShopPage } from '../pages/ShopPage';
 import { SquadPage } from '../pages/SquadPage';
+import { TimelinePage } from '../pages/TimelinePage';
 import { AdminGuard } from './AdminGuard';
 import { AppGameLayout, AppModalLayout, AppPageLayout, AppRootLayout } from './AppLayouts';
 import { ROUTES } from './routes';
@@ -48,6 +49,7 @@ export function createAppRouteObjects(): RouteObject[] {
             { path: 'escouade', element: createElement(SquadPage) },
             { path: 'codex', element: createElement(CodexPage) },
             { path: 'encyclopedie', element: createElement(EncyclopediaPage) },
+            { path: 'chronologie', element: createElement(TimelinePage) },
             { path: 'parametres', element: createElement(SettingsPage) },
             {
               path: 'admin/simulation',
@@ -83,6 +85,7 @@ export function createAppRouteObjects(): RouteObject[] {
             { path: 'escouade', element: createElement(SquadPage, { inModal: true }) },
             { path: 'codex', element: createElement(CodexPage, { inModal: true }) },
             { path: 'encyclopedie', element: createElement(EncyclopediaPage, { inModal: true }) },
+            { path: 'chronologie', element: createElement(TimelinePage, { inModal: true }) },
             { path: 'parametres', element: createElement(SettingsPage, { inModal: true }) },
             { path: 'journal', element: createElement(LogPage) },
           ],

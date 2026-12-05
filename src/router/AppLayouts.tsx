@@ -51,6 +51,7 @@ export function AppRootLayout() {
           { to: ROUTES.shop, label: 'Comptoir', icon: '🛒', badgeCount: buyableCount },
           { to: ROUTES.squad, label: 'Équipe', icon: '⚒️' },
           { to: ROUTES.encyclopedia, label: 'Encyclopédie', icon: '📚', mobileNav: false },
+          { to: ROUTES.timeline, label: 'Chronologie', icon: '📅', mobileNav: false },
           { to: ROUTES.codex, label: 'Manuel', icon: '📖', mobileNav: false },
         ],
         isAdmin,
@@ -78,6 +79,14 @@ export function AppRootLayout() {
         className="sh-btn sh-btn--neutre sh-btn--icon md:hidden"
       >
         <span aria-hidden="true">📚</span>
+      </Link>
+      <Link
+        to={ROUTES.timeline}
+        aria-label="Ouvrir la chronologie de déblocage"
+        data-tooltip="Voir la chronologie complète des déblocages"
+        className="sh-btn sh-btn--neutre sh-btn--icon md:hidden"
+      >
+        <span aria-hidden="true">📅</span>
       </Link>
       <Link
         to={ROUTES.codex}
