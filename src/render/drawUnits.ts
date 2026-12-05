@@ -47,6 +47,7 @@ import {
   type UnitSpriteStore,
 } from './sprites';
 import { drawSelectedUnitHealthBar } from './unitStatusBar';
+import { drawUnitWounds } from './unitWounds';
 import {
   drawProceduralComposedUnit,
   makeUnitCompositionAngleKeys,
@@ -326,8 +327,7 @@ export function drawSalvager(
     ctx.fill();
     ctx.restore();
 
-    // Initiale du Ferrailleur (L, Z, G, D, N) — masquée en mode épuré
-    if (!cleanMode) {
+    if (!cleanMode && m.code) {
       ctx.fillStyle = '#ffffff';
       ctx.font = `bold ${Math.max(9, Math.floor(tileSize * 0.34))}px Orbitron`;
       ctx.textAlign = 'center';
@@ -335,6 +335,20 @@ export function drawSalvager(
       ctx.fillText(m.code, 0, 1);
     }
   }
+
+  // Marques de blessure procédurales sur le corps (avant les pastilles HUD)
+  drawUnitWounds(
+    ctx,
+    {
+      unitId: m.id,
+      faction: 'salvager',
+      rx,
+      ry,
+      tileSize,
+      d100: m.d100,
+    },
+    true,
+  );
 
   // Pictogramme d'équipement (coin inférieur gauche) — masqué en mode épuré
   const glyph = ROLE_GLYPHS[m.role];
@@ -626,6 +640,14 @@ export function renderGameCanvas(
     const pos = anim.positions[s.id] ?? { x: s.x, y: s.y };
     if (getEnemyProfile(s).alpha) drawMotherAura(ctx, pos.x, pos.y, tileSize, now, reducedMotion);
     drawSpored(ctx, pos.x, pos.y, tileSize, s.dir, sprites, getSporedSpriteKey(s));
+    drawUnitWounds(ctx, {
+      unitId: s.id,
+      faction: 'spored',
+      rx: pos.x,
+      ry: pos.y,
+      tileSize,
+      d100: s.d100,
+    });
     drawD100StatusPips(ctx, pos.x, pos.y, tileSize, s.d100, cleanMode);
   }
 
