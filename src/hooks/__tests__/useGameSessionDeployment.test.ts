@@ -205,4 +205,33 @@ describe('useGameSession — déploiement dotations après rétrogradation d’a
     expect(deployedArmors).toEqual([]);
     expect(deployedKits).toEqual(['BREACH_SAW']);
   });
+
+  it('ne débite que la dotation lourde effectivement couverte par une armure en stock partiel', async () => {
+    const { startMissionServerMock } = await runStartMissionScenario({
+      mission: STANDARD_MISSION,
+      squadLoadouts: {
+        L: 'FOREMAN_CUTTER',
+        Z: 'HEAVY_RIVETER',
+        G: 'ROTARY_AUTOCANNON',
+        D: 'ROTARY_AUTOCANNON',
+        N: 'HEAVY_RIVETER',
+      },
+      squadArmors: { G: 'HEAVY', D: 'HEAVY' },
+      kitStock: { ROTARY_AUTOCANNON: 2 },
+      armorStock: { HEAVY: 1 },
+    });
+
+    const [, deployedKits, deployedArmors] = startMissionServerMock.mock.calls[0] as [
+      string,
+      LoadoutId[],
+      ArmorId[],
+    ];
+
+    expect(deployedArmors).toEqual(['HEAVY']);
+    expect(deployedKits).toEqual(['ROTARY_AUTOCANNON']);
+    expect(settleKits(deployedKits, ['ROTARY_AUTOCANNON'], 5)).toEqual({
+      returned: ['ROTARY_AUTOCANNON'],
+      lost: [],
+    });
+  });
 });

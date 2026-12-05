@@ -14,13 +14,10 @@ import { useNavigate } from 'react-router-dom';
 import { ROUTES } from '../domain/routes';
 import { getActionableDoorsForSalvager, getSelectedSalvager, type ActionableDoor } from '../game/board';
 import {
-  planSquadArmorDeployment,
-  planSquadDeployment,
+  planSquadFullDeployment,
   survivingArmorsOf,
   survivingKitsOf,
 } from '../economy/deployment';
-import { isLoadoutCompatibleWithArmor } from '../game/armors';
-import { enforceMissionSquadRequirements } from '../game/squad';
 import { createInitialState } from '../game/engine';
 import { buildAffinitiesByCode } from '../game/individuals';
 import { getMissionByIndex, getProceduralMission } from '../game/missions';
@@ -212,49 +209,35 @@ export function GameSessionProvider({
         roleProgressionRef.current,
         getPurchasedLoadoutIds(economyRef.current),
       );
-      // Dotations : chaque spécialiste engagé consomme une arme du stock (perdue s'il meurt).
-      const plan = planSquadDeployment(
+      // Dotations & armures : planification conjointe (recalcule les dotations après rétrogradation d'armure).
+      const deployment = planSquadFullDeployment(
         targetMission,
         squadLoadouts,
+        squadArmors,
         unlockedLoadouts,
         kitStockRef.current,
-      );
-      lentCodesRef.current = plan.lentCodes;
-      const effectiveLoadouts =
-        plan.loadouts ??
-        enforceMissionSquadRequirements(squadLoadouts, targetMission, unlockedLoadouts);
-      const armorPlan = planSquadArmorDeployment(
-        targetMission,
-        effectiveLoadouts,
-        squadArmors,
         armorStockRef.current,
       );
-      lentArmorCodesRef.current = armorPlan.lentArmorCodes;
-      // Si une armure lourde manque en stock et est rétrogradée en Standard, adapter toute arme incompatible
-      const finalLoadouts: Partial<Record<string, LoadoutId>> = { ...effectiveLoadouts };
-      for (const code of armorPlan.downgradedArmorCodes) {
-        const lid = finalLoadouts[code] ?? 'HEAVY_RIVETER';
-        if (!isLoadoutCompatibleWithArmor(lid, armorPlan.armors[code])) {
-          finalLoadouts[code] = 'HEAVY_RIVETER';
-        }
-      }
-      if (plan.downgradedCodes.length > 0) {
+      lentCodesRef.current = deployment.lentCodes;
+      lentArmorCodesRef.current = deployment.lentArmorCodes;
+      const finalLoadouts = deployment.loadouts;
+      if (deployment.downgradedKitCodes.length > 0) {
         notify(
-          `⚠️ Dotations insuffisantes : ${plan.downgradedCodes.length} Ferrailleur${plan.downgradedCodes.length > 1 ? 's' : ''} déployé${plan.downgradedCodes.length > 1 ? 's' : ''} à la Riveteuse standard (rachat au Comptoir › Armes).`,
+          `⚠️ Dotations insuffisantes : ${deployment.downgradedKitCodes.length} Ferrailleur${deployment.downgradedKitCodes.length > 1 ? 's' : ''} déployé${deployment.downgradedKitCodes.length > 1 ? 's' : ''} à la Riveteuse standard (rachat au Comptoir › Armes).`,
           'warning',
         );
       }
-      if (armorPlan.downgradedArmorCodes.length > 0) {
+      if (deployment.downgradedArmorCodes.length > 0) {
         notify(
-          `⚠️ Armures insuffisantes : ${armorPlan.downgradedArmorCodes.length} Ferrailleur${armorPlan.downgradedArmorCodes.length > 1 ? 's' : ''} déployé${armorPlan.downgradedArmorCodes.length > 1 ? 's' : ''} en Scaphandre Standard (rachat au Comptoir › Armures).`,
+          `⚠️ Armures insuffisantes : ${deployment.downgradedArmorCodes.length} Ferrailleur${deployment.downgradedArmorCodes.length > 1 ? 's' : ''} déployé${deployment.downgradedArmorCodes.length > 1 ? 's' : ''} en Scaphandre Standard (rachat au Comptoir › Armures).`,
           'warning',
         );
       }
-      reserveLocalArmors(armorPlan.deployedArmors);
+      reserveLocalArmors(deployment.deployedArmors);
       serverEconomyRef.current.startMission(
         getMissionProgressKey(targetMission),
-        plan.deployedKits,
-        armorPlan.deployedArmors,
+        deployment.deployedKits,
+        deployment.deployedArmors,
       );
       setEndDismissed(false);
       setPaintTargetMission(null);
@@ -275,7 +258,7 @@ export function GameSessionProvider({
           mission,
           customNames: getSalvagerNamesByCode(paintConfig),
           customLoadouts: finalLoadouts,
-          customArmors: armorPlan.armors,
+          customArmors: deployment.armors,
           customAffinities,
           unlockedLoadouts,
           seed: newGameSeed(),

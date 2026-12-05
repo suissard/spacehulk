@@ -165,6 +165,75 @@ export function planSquadArmorDeployment(
   };
 }
 
+export interface FullDeploymentPlan {
+  loadouts: Partial<Record<string, LoadoutId>>;
+  armors: Record<string, ArmorId>;
+  deployedKits: LoadoutId[];
+  deployedArmors: ArmorId[];
+  lentCodes: string[];
+  lentArmorCodes: string[];
+  downgradedKitCodes: string[];
+  downgradedArmorCodes: string[];
+}
+
+/**
+ * Planifie conjointement dotations et armures d'une mission (A6) :
+ * si une armure manquante rétrograde une arme lourde en `HEAVY_RIVETER`, les dotations
+ * engagées et les prêts de mission sont recalculés sur les dotations finales afin de
+ * ne jamais débiter une arme qui n'a pas été déployée.
+ */
+export function planSquadFullDeployment(
+  mission: DeployableMission,
+  customLoadouts: SquadLoadoutMap | null | undefined,
+  customArmors: SquadArmorMap | null | undefined,
+  unlockedLoadouts: readonly LoadoutId[],
+  kitStock: KitStock | null,
+  armorStock: ArmorStock | null,
+): FullDeploymentPlan {
+  const kitPlan = planSquadDeployment(mission, customLoadouts, unlockedLoadouts, kitStock);
+  const effectiveLoadouts =
+    kitPlan.loadouts ??
+    enforceMissionSquadRequirements(customLoadouts, mission, unlockedLoadouts);
+  const armorPlan = planSquadArmorDeployment(mission, effectiveLoadouts, customArmors, armorStock);
+
+  const finalLoadouts: Record<string, LoadoutId> = {};
+  for (const [code, lid] of Object.entries(effectiveLoadouts)) {
+    if (lid) finalLoadouts[code] = lid;
+  }
+  let weaponDowngradedByArmor = false;
+  for (const code of armorPlan.downgradedArmorCodes) {
+    const lid = finalLoadouts[code] ?? 'HEAVY_RIVETER';
+    if (!isLoadoutCompatibleWithArmor(lid, armorPlan.armors[code])) {
+      finalLoadouts[code] = 'HEAVY_RIVETER';
+      weaponDowngradedByArmor = true;
+    }
+  }
+
+  let deployedKits = kitPlan.deployedKits;
+  let lentCodes = kitPlan.lentCodes;
+  if (weaponDowngradedByArmor && !mission.isTutorial && kitStock !== null) {
+    const finalKitBudget = applyKitBudget(
+      finalLoadouts,
+      getActiveSlotCodes(mission),
+      kitStock,
+      getMissionLentKits(mission),
+    );
+    deployedKits = finalKitBudget.deployed;
+    lentCodes = finalKitBudget.lentCodes;
+  }
+
+  return {
+    loadouts: finalLoadouts,
+    armors: armorPlan.armors,
+    deployedKits,
+    deployedArmors: armorPlan.deployedArmors,
+    lentCodes,
+    lentArmorCodes: armorPlan.lentArmorCodes,
+    downgradedKitCodes: kitPlan.downgradedCodes,
+    downgradedArmorCodes: armorPlan.downgradedArmorCodes,
+  };
+}
+
 /** Armures consommables portées par les Ferrailleurs survivants (hors prêts de contrat). */
 export function survivingArmorsOf(
   salvagers: readonly Pick<Salvager, 'alive' | 'armor' | 'code'>[],
