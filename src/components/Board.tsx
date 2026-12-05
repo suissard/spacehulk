@@ -29,12 +29,13 @@ import {
 } from '../render/effects';
 import { preloadSquadSalvagerVariants, preloadUnitSprites } from '../render/sprites';
 import { resolveCleanMode } from '../utils/preferences';
-import { explainCanvasClick, hasTacticalPrompt } from '../utils/uxHelpers';
+import { explainCanvasClick, hasTacticalPrompt, shouldOpenSelectedUnitDetail } from '../utils/uxHelpers';
 import { ActionButton } from './ActionButton';
 import { TacticalPrompts } from './TacticalPrompts';
 import { Toasts } from './Toasts';
 import { KillStreak } from './KillStreak';
 import { EnemyInfoCard } from './EnemyInfoCard';
+import { UnitDetailSheet } from './UnitDetailSheet';
 
 export function Board() {
   const {
@@ -59,6 +60,7 @@ export function Board() {
   const reducedMotion = useReducedMotion();
   // `null` = suit automatiquement le cran par défaut (~10 cases de large) de la carte active
   const [zoomLevel, setZoomLevel] = useState<number | null>(null);
+  const [detailSalvagerId, setDetailSalvagerId] = useState<string | null>(null);
   const [zoomPresets, setZoomPresets] = useState<ZoomPresetConfig>({
     scales: [...ZOOM_SCALES],
     defaultLevel: 0,
@@ -568,6 +570,24 @@ export function Board() {
       }
     }
 
+    // 2b. Tap consultatif sur l'unité déjà sélectionnée -> ouvre la fiche de détail sans altérer l'état
+    if (
+      sel &&
+      shouldOpenSelectedUnitDetail(current, pt.x, pt.y, {
+        doorPickerOpen: Boolean(doorPickerChoices && doorPickerChoices.length > 0),
+      })
+    ) {
+      clickFeedbackRef.current = {
+        x: pt.x,
+        y: pt.y,
+        accepted: true,
+        start: now,
+        expires: now + 380,
+      };
+      setDetailSalvagerId(sel.id);
+      return;
+    }
+
     // 3. Diagnostic et résolution par case (inclut le cas des portes ambiguës bordant la case)
     const diag = explainCanvasClick(current, pt.x, pt.y);
     if (diag.doorChoices && diag.doorChoices.length > 1) {
@@ -819,6 +839,16 @@ export function Board() {
       )}
 
       <Toasts />
+
+      <UnitDetailSheet
+        state={state}
+        salvager={
+          detailSalvagerId
+            ? (state.salvagers.find((m) => m.id === detailSalvagerId && m.alive) ?? null)
+            : null
+        }
+        onClose={() => setDetailSalvagerId(null)}
+      />
     </section>
   );
 }

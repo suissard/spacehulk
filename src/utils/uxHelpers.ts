@@ -22,6 +22,7 @@ import {
   type SalvagerActionKind,
 } from '../game/actions';
 import { getRangedWeapon } from '../game/combat';
+import { buildD100TargetPreview, type D100TargetPreviewInfo } from '../game/d100';
 import {
   getWeaponDef,
   isAreaWeapon,
@@ -32,6 +33,7 @@ import {
 import { checkCemModule, resolveClickIntent } from '../game/engine';
 import {
   getMeleeTargetForSalvager,
+  getVisibleSporedForSalvager,
   hasLineOfSight,
   isInFrontArc,
 } from '../game/pathfinding';
@@ -784,4 +786,39 @@ export function toggleControlAccordion(
   target: ControlAccordionId,
 ): ControlAccordionId | null {
   return current === target ? null : target;
+}
+
+/**
+ * Détermine si un tap sur la case `(x, y)` doit ouvrir la fiche consultative
+ * de l'unité déjà sélectionnée, sans perturber les modes de ciblage ou de placement.
+ */
+export function shouldOpenSelectedUnitDetail(
+  state: GameState,
+  x: number,
+  y: number,
+  options?: { readonly doorPickerOpen?: boolean },
+): boolean {
+  if (!state.started || state.gameOver) return false;
+  if (state.targetMode || state.placement || options?.doorPickerOpen) return false;
+  const sel = getSelectedSalvager(state);
+  return Boolean(sel && sel.alive && sel.x === x && sel.y === y);
+}
+
+/**
+ * Construit un aperçu d100 contextuel pour la fiche d'unité
+ * (mêlée au contact, sinon tir sur la première cible en ligne de vue).
+ */
+export function getSalvagerContextualPreview(
+  state: GameState,
+  salvager: Salvager,
+): D100TargetPreviewInfo | null {
+  if (!salvager.alive) return null;
+  const meleeTarget = getMeleeTargetForSalvager(state, salvager);
+  if (meleeTarget) {
+    return buildD100TargetPreview(salvager, meleeTarget, 'MELEE');
+  }
+  if (getRangedWeapon(salvager) === null) return null;
+  const rangedTarget = getVisibleSporedForSalvager(state, salvager)[0] ?? null;
+  if (!rangedTarget) return null;
+  return buildD100TargetPreview(salvager, rangedTarget, 'RANGED', { board: state });
 }
