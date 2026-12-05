@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
+import { getSelectedSalvager } from '../game/board';
+import { buildD100TargetPreview } from '../game/d100';
+import { getMeleeTargetForSalvager, getVisibleSporedForSalvager } from '../game/pathfinding';
 import { useGame } from '../hooks/useGame';
 import { usePwa } from '../pwa/usePwa';
 import { getHudLayoutConfig, resolveHudLayoutMode } from '../utils/hudLayout';
 import { formatTabularCounter } from '../utils/layoutStability';
 import { getBoxRetrievalFocus, getObjectiveSummary } from '../utils/uxHelpers';
 import { ActionButton } from './ActionButton';
+import { D100TargetPreview } from './D100TargetPreview';
 
 const MENU_ITEM_CLS =
   'min-h-[44px] w-full px-2.5 py-1.5 rounded-md flex items-center justify-between gap-2 text-left text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition cursor-pointer';
@@ -27,6 +31,7 @@ export function Hud() {
     aiSpeed,
     cycleAiSpeed,
     abandonMission,
+    combatModel,
   } = useGame();
   const { isOnline, needRefresh } = usePwa();
 
@@ -117,6 +122,22 @@ export function Hud() {
     setMoreOpen(false);
     action();
   };
+
+  let d100Preview = null;
+  if (combatModel === 'd100' && inPlay) {
+    const sel = getSelectedSalvager(state);
+    if (sel) {
+      const meleeTarget = getMeleeTargetForSalvager(state, sel);
+      if (meleeTarget) {
+        d100Preview = buildD100TargetPreview(sel, meleeTarget, 'MELEE');
+      } else {
+        const rangedTarget = getVisibleSporedForSalvager(state, sel)[0] ?? null;
+        if (rangedTarget) {
+          d100Preview = buildD100TargetPreview(sel, rangedTarget, 'RANGED');
+        }
+      }
+    }
+  }
 
   return (
     <header
@@ -625,6 +646,8 @@ export function Hud() {
           </nav>
         </div>
       </div>
+
+      {d100Preview && <D100TargetPreview info={d100Preview} />}
     </header>
   );
 }

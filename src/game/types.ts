@@ -483,6 +483,9 @@ export interface AiTurnState {
   reactionDone?: boolean;
 }
 
+/** Modèle de résolution / prévisualisation de combat (`'d6'` par défaut). */
+export type CombatModel = 'd6' | 'd100';
+
 export interface GameState {
   started: boolean;
   missionIndex: number;
@@ -551,6 +554,8 @@ export interface GameState {
   enemySeed?: number;
   gameOver: GameOverInfo | null;
   ai: AiTurnState | null;
+  /** Modèle de combat actif (absent ou `'d6'` par défaut). */
+  combatModel?: CombatModel;
 }
 
 export interface EngineDeps {

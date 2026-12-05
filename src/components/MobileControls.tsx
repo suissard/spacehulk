@@ -10,7 +10,8 @@ import {
   getRangedHitChance,
   getRangedWeapon,
 } from '../game/combat';
-import { getVisibleSporedForSalvager } from '../game/pathfinding';
+import { buildD100TargetPreview, formatD100DamageRange } from '../game/d100';
+import { getMeleeTargetForSalvager, getVisibleSporedForSalvager } from '../game/pathfinding';
 import { getEnemyProfile } from '../game/enemyProfile';
 import {
   getWeaponDef,
@@ -60,6 +61,7 @@ export function MobileControls() {
     openMissions,
     requestEndTurn,
     requestToggleDoor,
+    combatModel,
   } = useGame();
 
   const m = getSelectedSalvager(state);
@@ -86,9 +88,25 @@ export function MobileControls() {
     : weapon === 'HEAVY_RIVETER' || !weaponDef
       ? '🔥 Tirer'
       : `🔥 ${weaponDef.shortName}`;
-  const shootCost = closest
-    ? `${pa('SHOOT')} · ${getRangedHitChance(weapon, isSustained, getEnemyProfile(closest).hitsToKill)}%${ammoLabel}`
-    : `${pa('SHOOT')}${ammoLabel}`;
+
+  const d100RangedPreview =
+    combatModel === 'd100' && m && closest && weaponDef?.mode === 'DIRECT'
+      ? buildD100TargetPreview(m, closest, 'RANGED')
+      : null;
+  const d100MeleeTarget =
+    combatModel === 'd100' && m && (fireMode === 'MELEE' || visible.has('melee-alt'))
+      ? getMeleeTargetForSalvager(state, m)
+      : null;
+  const d100MeleePreview =
+    combatModel === 'd100' && m && d100MeleeTarget
+      ? buildD100TargetPreview(m, d100MeleeTarget, 'MELEE')
+      : null;
+
+  const shootCost = d100RangedPreview
+    ? `${pa('SHOOT')} · ${Math.round(d100RangedPreview.preview.hitThreshold)}% (${formatD100DamageRange(d100RangedPreview.preview)})${ammoLabel}`
+    : closest
+      ? `${pa('SHOOT')} · ${getRangedHitChance(weapon, isSustained, getEnemyProfile(closest).hitsToKill)}%${ammoLabel}`
+      : `${pa('SHOOT')}${ammoLabel}`;
 
   let fireWarn = false;
   let fireTitle = shootTitle;
@@ -99,7 +117,9 @@ export function MobileControls() {
     fireCost = pa('UNJAM');
   } else if (fireMode === 'MELEE' && m) {
     fireTitle = '⚔ Assaut';
-    fireCost = `${pa('MELEE')} · ${getMeleeWinChance(m)}%`;
+    fireCost = d100MeleePreview
+      ? `${pa('MELEE')} · ${Math.round(d100MeleePreview.preview.hitThreshold)}% (${formatD100DamageRange(d100MeleePreview.preview)})`
+      : `${pa('MELEE')} · ${getMeleeWinChance(m)}%`;
   } else if (fireMode === 'TORCH' && m) {
     fireTitle = cancelTorch ? '✕ Annuler' : '🔥 Chalumeau';
     fireCost = `${pa('TORCH')}${ammoLabel}`;
@@ -138,9 +158,11 @@ export function MobileControls() {
   }
 
   if (visible.has('shoot-and-move') && m) {
-    const comboChance = closest
-      ? ` · ${getRangedHitChance(weapon, isSustained, getEnemyProfile(closest).hitsToKill)}%`
-      : '';
+    const comboChance = d100RangedPreview
+      ? ` · ${Math.round(d100RangedPreview.preview.hitThreshold)}%`
+      : closest
+        ? ` · ${getRangedHitChance(weapon, isSustained, getEnemyProfile(closest).hitsToKill)}%`
+        : '';
     contextualActions.push({
       key: 'shoot-and-move',
       label: '🔥→ Tir & Avance',
@@ -179,7 +201,9 @@ export function MobileControls() {
     contextualActions.push({
       key: 'melee-alt',
       label: '⚔ Assaut',
-      sublabel: `${pa('MELEE')} · ${getMeleeWinChance(m)}%`,
+      sublabel: d100MeleePreview
+        ? `${pa('MELEE')} · ${Math.round(d100MeleePreview.preview.hitThreshold)}%`
+        : `${pa('MELEE')} · ${getMeleeWinChance(m)}%`,
       variant: getActionVariant('melee-alt'),
       tooltip: `Engager un assaut au corps-à-corps contre le Sporulé devant vous même si l'arme est enrayée (${pa('MELEE')})`,
       onClick: () => dispatch({ type: 'MELEE_BUTTON' }),

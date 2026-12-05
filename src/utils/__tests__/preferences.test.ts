@@ -6,8 +6,10 @@ import {
   CLEAN_MODE_TILE_MIN,
   CLEAN_MODE_VIEWPORT_MAX,
   loadCleanMode,
+  loadCombatModel,
   resolveCleanMode,
   saveCleanMode,
+  saveCombatModel,
 } from '../preferences';
 import { REFERENCE_MISSIONS } from '../../game/__fixtures__/referenceMissions';
 
@@ -62,6 +64,29 @@ describe('preferences: clean mode resolution and persistence', () => {
       expect(loadCleanMode()).toBe('on');
       saveCleanMode('off');
       expect(loadCleanMode()).toBe('off');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('defaults combatModel to d6, persists d100, and falls back to d6 on invalid values', () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          store.set(k, v);
+        },
+      },
+    });
+    try {
+      expect(loadCombatModel()).toBe('d6');
+      saveCombatModel('d100');
+      expect(loadCombatModel()).toBe('d100');
+      store.set('terranullius_combat_model_v1', 'invalid');
+      expect(loadCombatModel()).toBe('d6');
+      saveCombatModel('d6');
+      expect(loadCombatModel()).toBe('d6');
     } finally {
       vi.unstubAllGlobals();
     }

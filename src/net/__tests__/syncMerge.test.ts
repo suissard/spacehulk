@@ -229,6 +229,7 @@ describe('purgeSessionStorage', () => {
       'terranullius_timer_seconds_v1',
       'terranullius_timer_enabled_v1',
       'terranullius_clean_mode_v1',
+      'terranullius_combat_model_v1',
       'terranullius_onboarding_seen_v1',
       'terranullius_audio_enabled_v1',
       'terranullius_economy_v1',

@@ -7,7 +7,14 @@ import type { SquadArmorMap } from '../game/armors';
 import type { SquadIndividualsState } from '../game/individuals';
 import type { SquadLoadoutMap } from '../game/squad';
 import { TUTORIAL_MISSIONS } from '../game/tutorial';
-import type { GameAction, GameState, LoadoutId, MissionDef, ToastTone } from '../game/types';
+import type {
+  CombatModel,
+  GameAction,
+  GameState,
+  LoadoutId,
+  MissionDef,
+  ToastTone,
+} from '../game/types';
 import type { BoosterResult } from '../net/economyApi';
 import type { SquadPaintConfig } from '../paint/storage';
 import type { VisualTimeline } from '../render/effects';
@@ -99,6 +106,7 @@ export interface GameContextValue {
   timerEnabled: boolean;
   timerSeconds: number;
   cleanModePref: CleanModePref;
+  combatModel: CombatModel;
   doorPickerChoices: ActionableDoor[] | null;
   dispatch: (action: GameAction) => void;
   pingSalvagerLocator: (salvagerId: string) => void;
@@ -116,6 +124,7 @@ export interface GameContextValue {
   setTimerEnabled: (enabled: boolean) => void;
   setTimerSeconds: (seconds: number) => void;
   setCleanModePref: (pref: CleanModePref) => void;
+  setCombatModel: (model: CombatModel) => void;
   toggleAudio: () => void;
   goHome: () => void;
   resumeGame: () => void;
@@ -269,6 +278,7 @@ export function useGame(): GameContextValue {
       timerEnabled: prefs.timerEnabled,
       timerSeconds: prefs.timerSeconds,
       cleanModePref: prefs.cleanModePref,
+      combatModel: prefs.combatModel,
       doorPickerChoices: gameState.doorPickerChoices,
       dispatch: gameDispatch.dispatch,
       pingSalvagerLocator: ui.pingSalvagerLocator,
@@ -286,6 +296,7 @@ export function useGame(): GameContextValue {
       setTimerEnabled: prefs.setTimerEnabled,
       setTimerSeconds: prefs.setTimerSeconds,
       setCleanModePref: prefs.setCleanModePref,
+      setCombatModel: prefs.setCombatModel,
       toggleAudio: prefs.toggleAudio,
       goHome: ui.goHome,
       resumeGame: ui.resumeGame,
