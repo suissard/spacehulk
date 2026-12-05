@@ -1,12 +1,17 @@
 import { useRef, useState, type CSSProperties } from 'react';
-import { ActionButton } from './ActionButton';
-import { RoleWeaponIcon } from './RoleWeaponIcon';
-import { KIT_CATALOG, KIT_LIMITS, kitCount, type KitDef } from '../economy/kits';
+import { KIT_CATALOG, KIT_LIMITS, evaluateKitPurchase, kitCount, type KitDef } from '../economy/kits';
+import { CURRENCY_SYMBOL } from '../game/shop';
 import { LOADOUT_CATALOG } from '../game/squad';
-import { useEconomy } from '../hooks/useEconomyContext';
+import { describeLoadoutUnlockRequirement } from '../game/unlocks';
+import { useEconomy, useGame } from '../hooks/useGame';
 import { usePreferences } from '../hooks/usePreferencesContext';
 import { celebratePurchase, haptic, nope } from '../utils/juice';
 import { formatCurrencyAmount } from '../utils/layoutStability';
+import { ROLE_WEAPON_ACCENT } from '../utils/uxHelpers';
+import { ActionButton } from './ActionButton';
+import { RoleWeaponIcon } from './RoleWeaponIcon';
+import { WeaponDetailModal } from './ux/WeaponDetailModal';
+import { getLoadoutCardBadges } from './ux/equipmentStats';
 
 const QUANTITIES = [1, 3] as const;
 
@@ -15,13 +20,16 @@ export interface KitArmoryProps {
 }
 
 /**
- * Arsenal des dotations d'armes consommables : une dotation par spécialiste
- * déployé, rendue s'il survit, perdue s'il tombe (voir `src/economy/kits.ts`).
+ * Arsenal des dotations d'armes consommables : consultation des statistiques et
+ * confirmation d'achat dans la modale de détail (jamais de dépense sur un tap direct).
  */
 export function KitArmory({ onFeedback }: KitArmoryProps) {
   const { economy, economyMode, economyBusy, kitStock, unlockedLoadouts, buyKit } = useEconomy();
+  const { progression, purchasedLoadouts } = useGame();
   const { playSounds } = usePreferences();
-  const [pending, setPending] = useState<{ kit: KitDef; quantity: number } | null>(null);
+
+  const [selectedKit, setSelectedKit] = useState<KitDef | null>(null);
+  const [selectedQty, setSelectedQty] = useState<1 | 3>(1);
   const [justBought, setJustBought] = useState<{ id: string; qty: number; n: number } | null>(null);
   const cardRefs = useRef(new Map<string, HTMLElement>());
 
@@ -33,34 +41,51 @@ export function KitArmory({ onFeedback }: KitArmoryProps) {
         ? null
         : 'Connectez-vous (Paramètres) pour acheter des dotations.';
 
-  const confirm = async () => {
-    if (!pending || economyBusy) return;
-    const { kit, quantity } = pending;
-    const res = await buyKit(kit.loadoutId, quantity);
-    const card = cardRefs.current.get(kit.loadoutId);
+  const openKitModal = (kit: KitDef) => {
+    playSounds(['PING']);
+    setSelectedKit(kit);
+    setSelectedQty(1);
+  };
+
+  const confirmPurchase = async () => {
+    if (!selectedKit || economyBusy) return;
+    const res = await buyKit(selectedKit.loadoutId, selectedQty);
+    const card = cardRefs.current.get(selectedKit.loadoutId);
     if (res.ok) {
       playSounds(['PURCHASE']);
       celebratePurchase(card);
-      setJustBought((j) => ({ id: kit.loadoutId, qty: quantity, n: (j?.n ?? 0) + 1 }));
+      setJustBought((j) => ({ id: selectedKit.loadoutId, qty: selectedQty, n: (j?.n ?? 0) + 1 }));
+      setSelectedKit(null);
     } else {
       playSounds(['JAM']);
       haptic(30);
       nope(card);
     }
     onFeedback(res.message, res.ok ? 'success' : 'warn');
-    setPending(null);
   };
 
+  const detailUnlocked = selectedKit ? unlockedLoadouts.includes(selectedKit.loadoutId) : false;
+  const detailStock = selectedKit ? kitCount(kitStock, selectedKit.loadoutId) : 0;
+  const detailEval = selectedKit
+    ? evaluateKitPurchase(
+        selectedKit.loadoutId,
+        selectedQty,
+        economy.balance,
+        kitStock,
+        detailUnlocked,
+      )
+    : null;
+
   return (
-    <div className="space-y-2.5">
-      <section
-        aria-label="Fonctionnement des dotations"
-        className="p-3 rounded-xl border border-amber-500/50 bg-amber-950/30 text-xs text-[var(--text-secondary)] leading-relaxed space-y-1"
-      >
-        <p className="font-orbitron font-bold text-[var(--amber-300)]">
-          Dotations d’armes : chaque spécialiste engagé en emporte une
-        </p>
-        <ul className="list-disc pl-4 space-y-0.5">
+    <div className="space-y-3">
+      <details className="rounded-xl border border-amber-500/50 bg-amber-950/30 text-xs text-[var(--text-secondary)]">
+        <summary className="min-h-[44px] px-3 py-2 cursor-pointer font-orbitron font-bold text-[var(--amber-300)] flex items-center justify-between gap-2">
+          <span>ℹ️ Dotations d’armes — règles de réserve</span>
+          <span className="font-sans text-[11px] font-semibold text-[var(--text-muted)]">
+            Afficher
+          </span>
+        </summary>
+        <ul className="list-disc pl-7 pr-3 pb-3 pt-1 space-y-1 leading-relaxed border-t border-amber-500/30">
           <li>
             Ferrailleur <strong className="text-[var(--text-primary)]">survivant</strong> : la
             dotation revient à la soute.
@@ -70,12 +95,12 @@ export function KitArmory({ onFeedback }: KitArmoryProps) {
             relancé : la dotation est perdue, il faut la racheter.
           </li>
           <li>
-            Riveteuse lourde et Chef d'équipe : équipement standard illimité. Arme imposée par un
-            contrat (Chalumeau Purgeur en Purge) : prêtée gratuitement.
+            Riveteuse lourde et Chef d&apos;équipe : équipement standard illimité. Arme imposée par
+            un contrat (Chalumeau Purgeur en Purge) : prêtée gratuitement.
           </li>
           <li>Sans dotation, le Ferrailleur part à la Riveteuse. Le jeu hors ligne reste libre.</li>
         </ul>
-      </section>
+      </details>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         {KIT_CATALOG.map((kit, idx) => {
@@ -83,53 +108,62 @@ export function KitArmory({ onFeedback }: KitArmoryProps) {
           const stock = kitCount(kitStock, kit.loadoutId);
           const unlocked = unlockedLoadouts.includes(kit.loadoutId);
           const room = KIT_LIMITS.maxStockPerKit - stock;
-          const isConfirming = pending?.kit.loadoutId === kit.loadoutId;
-          const reason = !unlocked
-            ? 'Rôle verrouillé : débloquez-le par vos victoires ou dans l’onglet Rôles.'
+          const badges = getLoadoutCardBadges(kit.loadoutId);
+          const affordable = economy.balance >= kit.price;
+
+          const stateLabel = !unlocked
+            ? 'Verrouillé'
             : room <= 0
-              ? `Arsenal plein (${KIT_LIMITS.maxStockPerKit} max).`
-              : (blockedReason ?? `En stock : ${stock}/${KIT_LIMITS.maxStockPerKit}.`);
+              ? 'Stock plein'
+              : !canTransact
+                ? economyMode === 'offline'
+                  ? 'Hors ligne'
+                  : 'Connexion req.'
+                : affordable
+                  ? 'Achetable'
+                  : 'Solde bas';
 
           return (
-            <article
+            <button
               key={kit.loadoutId}
+              type="button"
+              data-kit-card={kit.loadoutId}
               ref={(el) => {
                 if (el) cardRefs.current.set(kit.loadoutId, el);
                 else cardRefs.current.delete(kit.loadoutId);
               }}
+              onClick={() => openKitModal(kit)}
               style={{ '--stagger-index': idx } as CSSProperties}
-              className={`sh-stagger-item sh-menu-card min-h-[176px] p-3 rounded-xl border flex flex-col justify-between gap-2 ${
-                isConfirming
-                  ? 'bg-emerald-950/35 border-emerald-400 sh-juice-confirming'
-                  : 'bg-slate-900/85 border-[var(--border-default)]'
-              }`}
+              className="sh-stagger-item sh-menu-card min-h-[112px] p-3 rounded-xl border border-[var(--border-default)] bg-slate-900/85 flex flex-col justify-between gap-2 text-left cursor-pointer"
             >
               {justBought?.id === kit.loadoutId && (
                 <span key={justBought.n} aria-hidden="true" className="sh-juice-stamp">
                   +{justBought.qty} EN STOCK
                 </span>
               )}
+
               <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-start gap-2.5 min-w-0">
                   <span
                     aria-hidden="true"
-                    className="w-9 h-9 rounded-lg border border-[var(--border-default)] bg-slate-950 flex items-center justify-center shrink-0"
+                    className={`w-10 h-10 rounded-lg border border-[var(--border-default)] bg-slate-950 flex items-center justify-center shrink-0 ${ROLE_WEAPON_ACCENT[kit.loadoutId]}`}
                   >
-                    <RoleWeaponIcon loadout={kit.loadoutId} className="w-5 h-5 text-amber-300" />
+                    <RoleWeaponIcon loadout={kit.loadoutId} className="w-5 h-5" />
                   </span>
                   <div className="min-w-0">
-                    <h3 className="font-orbitron text-xs sm:text-sm font-bold text-[var(--text-primary)] truncate">
+                    <h3 className="font-orbitron text-xs sm:text-sm font-bold text-[var(--text-primary)] leading-tight break-words">
                       {kit.name}
                     </h3>
-                    <div className="text-[11px] font-semibold text-[var(--amber-300)] truncate">
+                    <div className="text-xs font-semibold text-[var(--amber-300)] leading-snug">
                       {meta.roleLabel}
                     </div>
                   </div>
                 </div>
+
                 <span
                   key={`${kit.loadoutId}:${stock}`}
                   aria-label={`${stock} en stock`}
-                  className={`${justBought?.id === kit.loadoutId ? 'sh-juice-bump ' : ''}min-w-[64px] px-2 py-0.5 rounded-md border text-[11px] font-bold text-center shrink-0 sh-tabular ${
+                  className={`${justBought?.id === kit.loadoutId ? 'sh-juice-bump ' : ''}min-w-[58px] px-2 py-0.5 rounded-md border text-[11px] font-bold text-center shrink-0 sh-tabular ${
                     stock > 0
                       ? 'bg-emerald-950 border-emerald-500/80 text-emerald-200'
                       : unlocked
@@ -141,70 +175,136 @@ export function KitArmory({ onFeedback }: KitArmoryProps) {
                 </span>
               </div>
 
-              <p className="text-[11px] text-[var(--text-muted)] leading-snug min-h-[1.1rem]">
-                {reason}
-              </p>
+              <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold text-[var(--text-secondary)]">
+                {badges.map((badge) => (
+                  <span
+                    key={badge}
+                    className="px-1.5 py-0.5 rounded bg-slate-950/85 border border-slate-800 sh-tabular"
+                  >
+                    {badge}
+                  </span>
+                ))}
+              </div>
 
-              <div className="pt-1.5 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 flex-wrap">
+              <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
                 <span className="font-orbitron text-xs sm:text-sm font-black text-[var(--amber-300)] sh-tabular">
                   {formatCurrencyAmount(kit.price)} / unité
                 </span>
-                {isConfirming && pending ? (
-                  <div className="flex items-center gap-1.5">
-                    <ActionButton variant="neutre" size="sm" onClick={() => setPending(null)}>
-                      Annuler
-                    </ActionButton>
-                    <ActionButton
-                      variant="valider"
-                      size="sm"
-                      onClick={() => void confirm()}
-                      disabled={economyBusy}
-                      aria-busy={economyBusy}
-                    >
-                      {economyBusy
-                        ? 'Validation…'
-                        : `✓ Confirmer ${pending.quantity} × · ${pending.quantity * kit.price} ¤`}
-                    </ActionButton>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-1.5">
-                    {QUANTITIES.map((q) => {
-                      const total = q * kit.price;
-                      const ok =
-                        canTransact && unlocked && q <= room && economy.balance >= total;
-                      return (
-                        <ActionButton
-                          key={q}
-                          variant={ok ? 'valider' : 'neutre'}
-                          size="sm"
-                          ariaDisabled={!ok}
-                          onClick={(e) => {
-                            if (ok) {
-                              playSounds(['PING']);
-                              setPending({ kit, quantity: q });
-                              return;
-                            }
-                            nope(e.currentTarget);
-                            haptic(20);
-                            onFeedback(
-                              !canTransact || !unlocked || q > room
-                                ? reason
-                                : `Solde insuffisant : il manque ${total - economy.balance} ¤.`,
-                              'warn',
-                            );
-                          }}
-                        >
-                          +{q} · {total} ¤
-                        </ActionButton>
-                      );
-                    })}
-                  </div>
-                )}
+                <span
+                  className={`text-xs font-bold ${
+                    unlocked && canTransact && room > 0 && affordable
+                      ? 'text-cyan-300'
+                      : 'text-[var(--text-muted)]'
+                  }`}
+                >
+                  {stateLabel} · Détail →
+                </span>
               </div>
-            </article>
+            </button>
           );
         })}
       </div>
+
+      <WeaponDetailModal
+        open={selectedKit !== null}
+        loadoutId={selectedKit?.loadoutId ?? null}
+        onClose={() => setSelectedKit(null)}
+        statusBadge={
+          selectedKit
+            ? {
+                label: detailUnlocked
+                  ? `En stock : ${detailStock}/${KIT_LIMITS.maxStockPerKit}`
+                  : 'Rôle verrouillé',
+                className: detailUnlocked
+                  ? 'bg-cyan-950 border-cyan-500/70 text-cyan-200'
+                  : 'bg-slate-900 border-slate-600 text-slate-300',
+              }
+            : null
+        }
+        priceLabel={selectedKit ? `${selectedKit.price} ${CURRENCY_SYMBOL} / unité` : null}
+        unlockInfo={
+          selectedKit
+            ? {
+                unlocked: detailUnlocked,
+                requirementText: describeLoadoutUnlockRequirement(
+                  selectedKit.loadoutId,
+                  progression,
+                  purchasedLoadouts,
+                ),
+              }
+            : null
+        }
+        stockInfo={
+          selectedKit
+            ? {
+                enforced: true,
+                stock: detailStock,
+                maxStock: KIT_LIMITS.maxStockPerKit,
+                isConsumable: true,
+                unitPrice: selectedKit.price,
+              }
+            : null
+        }
+        footer={
+          selectedKit && (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2" role="group" aria-label="Quantité à acheter">
+                  {QUANTITIES.map((qty) => {
+                    const active = selectedQty === qty;
+                    return (
+                      <button
+                        key={qty}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setSelectedQty(qty)}
+                        className={`min-h-[44px] px-3 rounded-lg border font-orbitron text-xs font-bold cursor-pointer transition sh-tabular ${
+                          active
+                            ? 'bg-amber-950 border-amber-400 text-white'
+                            : 'bg-slate-900 border-[var(--border-default)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                        }`}
+                      >
+                        +{qty} · {qty * selectedKit.price} {CURRENCY_SYMBOL}
+                      </button>
+                    );
+                  })}
+                </div>
+                <span className="text-xs text-[var(--text-secondary)] sh-tabular">
+                  Solde : <strong className="text-amber-300">{economy.balance} {CURRENCY_SYMBOL}</strong>
+                </span>
+              </div>
+
+              {(!canTransact || (detailEval && !detailEval.ok)) && (
+                <p className="text-xs font-semibold text-amber-200 leading-snug">
+                  {!canTransact ? blockedReason : detailEval?.message}
+                </p>
+              )}
+
+              <ActionButton
+                variant={canTransact && detailEval?.ok ? 'valider' : 'neutre'}
+                size="lg"
+                fullWidth
+                disabled={!canTransact || economyBusy || !detailEval?.ok}
+                aria-busy={economyBusy}
+                onClick={() => void confirmPurchase()}
+                className="font-orbitron"
+              >
+                {economyBusy
+                  ? 'Validation en cours…'
+                  : !canTransact
+                    ? (blockedReason ?? 'Achat indisponible')
+                    : !detailEval?.ok
+                      ? (detailEval?.errorCode === 'INSUFFICIENT_FUNDS'
+                          ? `Solde insuffisant (${selectedQty * selectedKit.price} ${CURRENCY_SYMBOL})`
+                          : detailEval?.errorCode === 'ROLE_LOCKED'
+                            ? 'Rôle verrouillé'
+                            : 'Armurerie pleine')
+                      : `✓ Confirmer l’achat ×${selectedQty} · ${selectedQty * selectedKit.price} ${CURRENCY_SYMBOL}`}
+              </ActionButton>
+            </div>
+          )
+        }
+      />
     </div>
   );
 }
