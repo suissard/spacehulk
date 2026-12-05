@@ -107,30 +107,52 @@ describe('vite.config.ts — A28 (VITE_APP_BASE après loadEnv)', () => {
 });
 
 describe('vite.config.ts — A14 (exclusion admin et simWorker du précache SW)', () => {
-  it('regroupe les modules exclusivement admin dans des chunks préfixés admin-', async () => {
+  it('préfixe admin- uniquement les chunks exclusivement admin sans affecter les chunks joueurs', async () => {
     const dir = makeTempEnvDir({});
     const config = await loadViteConfigInDir(dir);
     const output = config.build?.rollupOptions?.output;
-    const manualChunks =
-      output && !Array.isArray(output) && typeof output.manualChunks === 'function'
-        ? output.manualChunks
+    const chunkFileNames =
+      output && !Array.isArray(output) && typeof output.chunkFileNames === 'function'
+        ? output.chunkFileNames
         : null;
 
-    expect(manualChunks).not.toBeNull();
-    const callChunk = (id: string) =>
-      manualChunks!(id, {
-        getModuleInfo: () => null,
-        getModuleIds: () => [][Symbol.iterator](),
+    expect(chunkFileNames).not.toBeNull();
+    const resolveName = (moduleIds: string[], isEntry = false) =>
+      chunkFileNames!({
+        name: 'chunk',
+        isEntry,
+        isDynamicEntry: !isEntry,
+        isImplicitEntry: false,
+        facadeModuleId: moduleIds[0] ?? null,
+        moduleIds,
+        exports: [],
+        type: 'chunk',
       });
 
-    expect(callChunk('/repo/src/pages/admin/SimulationPage.tsx')).toMatch(/^admin-/);
-    expect(callChunk('/repo/src/pages/admin/ExperimentPage.tsx')).toMatch(/^admin-/);
-    expect(callChunk('/repo/src/pages/admin/MapEditorPage.tsx')).toMatch(/^admin-/);
-    expect(callChunk('/repo/src/pages/admin/adminFormat.ts')).toMatch(/^admin-/);
-    expect(callChunk('/repo/src/hooks/useSimulationRunner.ts')).toMatch(/^admin-/);
-    expect(callChunk('/repo/src/game/sim/runMatch.ts')).toMatch(/^admin-/);
-    expect(callChunk('/repo/src/net/devTools.ts')).toMatch(/^admin-/);
-    expect(callChunk('/repo/src/pages/HomePage.tsx')).toBeUndefined();
+    expect(resolveName(['/repo/src/pages/admin/SimulationPage.tsx'])).toBe(
+      'assets/admin-[name]-[hash].js',
+    );
+    expect(
+      resolveName(['/repo/src/pages/admin/ExperimentPage.tsx', '/repo/src/game/sim/runMatch.ts']),
+    ).toBe('assets/admin-[name]-[hash].js');
+    expect(
+      resolveName([
+        '/repo/src/pages/admin/MapEditorPage.tsx',
+        '/repo/src/editor/mapEditor.ts',
+        '/repo/src/net/devTools.ts',
+      ]),
+    ).toBe('assets/admin-[name]-[hash].js');
+    expect(resolveName(['/repo/src/hooks/useSimulationRunner.ts'])).toBe(
+      'assets/admin-[name]-[hash].js',
+    );
+    // Un chunk mixte ou joueur ne doit JAMAIS être exclu du précache SW.
+    expect(
+      resolveName(['/repo/src/pages/admin/SimulationPage.tsx', '/repo/src/game/engine.ts']),
+    ).toBe('assets/[name]-[hash].js');
+    expect(resolveName(['/repo/src/pages/HomePage.tsx'])).toBe('assets/[name]-[hash].js');
+    expect(resolveName(['/repo/src/pages/admin/SimulationPage.tsx'], true)).toBe(
+      'assets/[name]-[hash].js',
+    );
   });
 
   it('exclut les chunks admin et simWorker dans workbox.globIgnores', () => {
