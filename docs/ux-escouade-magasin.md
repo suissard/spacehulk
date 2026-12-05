@@ -142,3 +142,13 @@ Toutes les modales de détail s’appuient sur `ModalDialog` (`src/components/Mo
 - **Contrats fonctionnels existants** : toutes les capacités actuelles de `SquadPage` (renommage, rotation du vivier, comparaison, affectation, aléatoire, défaut, peinture Consortium, finitions, validation mission) et de `ShopPage` (5 catégories, BoosterPanel, application immédiate des cosmétiques possédés) sont préservées.
 - **`EndDialog.tsx`** : conserve son contenu et ses animations ; il bénéficie automatiquement du renforcement de `ModalDialog` sans régression visuelle.
 - **Dépendances & serveur** : aucun ajout de paquet npm, aucun lancement de serveur de développement.
+
+---
+
+## 6. État réalisé (mise à jour de fin de mission)
+
+- **Primitive modale (`ModalDialog.tsx`, `src/components/ux/modalA11y.ts`, `src/styles/modals.css`)** : présentation feuille glissante pleine largeur sur mobile (`sheet`, `max-h-[92dvh]`, coins supérieurs arrondis) et modale centrée bornée sur desktop (`sm:`), verrouillage du défilement du `body`, défilement interne `overscroll-contain`, piège à focus `Tab`/`Shift+Tab`, fermeture sur `Escape` et clic fond, et restitution systématique du focus au déclencheur. Couvert par `src/components/__tests__/ModalDialog.test.ts`.
+- **Modales de détail partagées (`src/components/ux/WeaponDetailModal.tsx`, `ArmorDetailModal.tsx`, `CosmeticDetailModal.tsx`, `equipmentStats.ts`)** : statistiques complètes des 18 rôles/armes et 4 châssis d’armure, affinités d’équipage chiffrées, disponibilité/prérequis/stock, et action principale contextuelle (équiper ou acheter avec raison explicite si bloqué).
+- **Escouade (`src/pages/SquadPage.tsx`, `SquadRosterSection.tsx`, `SquadArmorySection.tsx`)** : parcours mobile en une colonne à `390 px` (1. L’équipe 5 emplacements → Ferrailleur actif → 2. Vivier de recrues & comparaison → 3. Armurerie châssis & armes → Livrée Consortium optionnelle), zéro troncature sur les libellés critiques, cibles ≥ `44 px`, toutes les actions existantes conservées.
+- **Comptoir (`src/pages/ShopPage.tsx`, `src/components/ArmorArmory.tsx`, `src/components/KitArmory.tsx`)** : compteur `CurrencyCounter` (`Solde disponible`) toujours visible en en-tête (mode page et mode modale), onglets défilables sans troncature à `390 px`, aides repliables (`<details>`), cartes compactes ouvrant la modale de détail au tap (zéro achat involontaire au tap direct), sélecteur de quantité `×1`/`×3` et bouton de confirmation désactivé avec motif explicite si impossible.
+- **Vérification (`src/pages/__tests__/uxSquadShop.test.ts` + contrôle Chromium headless à `390×844`, `768×1024`, `1280×800`)** : `overflowX = 0` (`scrollWidth === clientWidth`), aucune cible `< 44 px` dans le périmètre, aucun chevauchement et aucune troncature détectée.
