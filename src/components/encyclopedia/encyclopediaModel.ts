@@ -11,12 +11,15 @@ import { ENEMY_PRESETS, enemyCompositionOf, getEnemyProfileOf } from '../../game
 import { ENEMY_ROSTER_WEIGHTS } from '../../game/generator/difficulty';
 import { RULES } from '../../game/rules';
 import { LOADOUT_CATALOG, LOADOUT_ORDER } from '../../game/squad';
-import type { ArmorId, LoadoutId, MeleeWeapon, RangedWeaponId } from '../../game/types';
+import type { ArmorId, LoadoutId } from '../../game/types';
 import {
+  MELEE_WEAPONS_CATALOG,
+  RANGED_TO_LOADOUT,
   RANGED_WEAPONS,
   describeWeaponRules,
   describeWeaponSummary,
   type JamRule,
+  type MeleeWeaponMeta,
   type RangedWeaponDef,
   type WeaponSpecial,
 } from '../../game/weapons';
@@ -112,111 +115,7 @@ const SPECIAL_LABELS: Readonly<Record<WeaponSpecial, string>> = {
   ANTI_ALPHA: 'Anti-Alpha (haute pénétration)',
 };
 
-const RANGED_TO_LOADOUT: Readonly<Record<RangedWeaponId, LoadoutId>> = {
-  HEAVY_RIVETER: 'HEAVY_RIVETER',
-  ROTARY_AUTOCANNON: 'ROTARY_AUTOCANNON',
-  TORCH_PURGER: 'TORCH_PURGER',
-  PULSE_CARBINE: 'PULSE_CARBINE',
-  ARC_PROJECTOR: 'ARC_PROJECTOR',
-  CRYO_FLECHETTE: 'CRYO_FLECHETTE',
-  COHERENT_BEAM: 'COHERENT_BEAM',
-  SONIC_CANNON: 'SONIC_CANNON',
-  HELIO_PLASMA: 'HELIO_PLASMA',
-  THERMAL_LANCE: 'THERMAL_LANCE',
-  SWARM_MISSILES: 'SWARM_MISSILES',
-  MAG_RAIL: 'MAG_RAIL',
-  GRAVITY_LANCE: 'GRAVITY_LANCE',
-};
-
-interface MeleeCatalogMeta {
-  id: MeleeWeapon;
-  equipmentId: string;
-  loadoutId: LoadoutId;
-  name: string;
-  shortName: string;
-  dice: number;
-  frontBonus: number;
-  parry: boolean;
-  doorBonus: boolean;
-  shieldFrontDefense: boolean;
-  cemMax?: number;
-}
-
-const MELEE_WEAPONS_META: readonly MeleeCatalogMeta[] = [
-  {
-    id: 'HYDRAULIC_CLAW',
-    equipmentId: 'hydraulic_claw',
-    loadoutId: 'HEAVY_RIVETER',
-    name: 'Pince Hydraulique',
-    shortName: 'Pince',
-    dice: 1,
-    frontBonus: 0,
-    parry: false,
-    doorBonus: false,
-    shieldFrontDefense: false,
-  },
-  {
-    id: 'PLASMA_CUTTER',
-    equipmentId: 'plasma_cutter',
-    loadoutId: 'FOREMAN_CUTTER',
-    name: 'Découpeur Plasma',
-    shortName: 'Découpeur',
-    dice: 1,
-    frontBonus: 1,
-    parry: true,
-    doorBonus: false,
-    shieldFrontDefense: false,
-  },
-  {
-    id: 'BREACH_SAW',
-    equipmentId: 'breach_saw',
-    loadoutId: 'BREACH_SAW',
-    name: 'Scie de Brèche',
-    shortName: 'Scie',
-    dice: 1,
-    frontBonus: 0,
-    parry: false,
-    doorBonus: true,
-    shieldFrontDefense: false,
-  },
-  {
-    id: 'DUAL_SHEARS',
-    equipmentId: 'dual_shear_right',
-    loadoutId: 'DUAL_SHEARS',
-    name: 'Doubles Cisailles',
-    shortName: 'Cisailles',
-    dice: 2,
-    frontBonus: 1,
-    parry: false,
-    doorBonus: false,
-    shieldFrontDefense: false,
-  },
-  {
-    id: 'PNEUMATIC_RAM',
-    equipmentId: 'pneumatic_ram',
-    loadoutId: 'RAM_SHIELD',
-    name: 'Bélier Pneumatique & Bouclier',
-    shortName: 'Bélier',
-    dice: 1,
-    frontBonus: 1,
-    parry: false,
-    doorBonus: false,
-    shieldFrontDefense: true,
-  },
-  {
-    id: 'CEM_PIKE',
-    equipmentId: 'cem_pike',
-    loadoutId: 'CEM_OPERATOR',
-    name: 'Pique CEM',
-    shortName: 'Pique CEM',
-    dice: 1,
-    frontBonus: 1,
-    parry: false,
-    doorBonus: false,
-    shieldFrontDefense: false,
-    cemMax: RULES.cemOpEnergy,
-  },
-];
+const MELEE_WEAPONS_META = MELEE_WEAPONS_CATALOG;
 
 const SHOWCASE_LOADOUT_BY_ARMOR: Readonly<Record<ArmorId, LoadoutId>> = {
   LIGHT: 'PULSE_CARBINE',
@@ -379,7 +278,7 @@ function buildRangedWeaponEntry(def: RangedWeaponDef, sortOrder: number): Encycl
   };
 }
 
-function buildMeleeWeaponEntry(meta: MeleeCatalogMeta, sortOrder: number): EncyclopediaEntry {
+function buildMeleeWeaponEntry(meta: MeleeWeaponMeta, sortOrder: number): EncyclopediaEntry {
   const minArmorId = getMinArmorForLoadout(meta.loadoutId);
   const minArmor = ARMOR_CATALOG[minArmorId];
   const { priceCredits, priceLabel } = formatLoadoutPrice(meta.loadoutId);
