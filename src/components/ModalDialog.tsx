@@ -1,7 +1,20 @@
 import { useEffect, useRef, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { activateModalSession, handleModalKeyDown } from './ux/modalA11y';
 
 export type ModalPresentation = 'sheet' | 'dialog';
+
+/**
+ * Cible du portail : `document.body`. Sans portail, une modale rendue dans un
+ * ancêtre transformé (animations d'entrée de page) voyait son `position: fixed`
+ * se résoudre par rapport à cet ancêtre : grand vide au-dessus de la feuille et
+ * double défilement. Rendue côté serveur (tests de rendu), on retombe sur un
+ * rendu en ligne pour rester testable.
+ */
+function getPortalTarget(): HTMLElement | null {
+  if (typeof document === 'undefined') return null;
+  return document.body ?? null;
+}
 
 export interface ModalDialogProps {
   open: boolean;
@@ -85,7 +98,7 @@ export function ModalDialog({
     ? 'sh-modal-surface--sheet sh-sheet-enter'
     : 'sh-modal-surface--dialog sh-modal-enter';
 
-  return (
+  const overlay = (
     <div
       data-modal-scrim="true"
       data-presentation={presentation}
@@ -152,4 +165,7 @@ export function ModalDialog({
       </div>
     </div>
   );
+
+  const target = getPortalTarget();
+  return target ? createPortal(overlay, target) : overlay;
 }
