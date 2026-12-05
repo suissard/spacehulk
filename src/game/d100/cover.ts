@@ -5,8 +5,8 @@ export type CoverLevel = 'NONE' | 'PARTIAL' | 'FULL';
 
 export const COVER_PENALTIES: Readonly<Record<CoverLevel, number>> = {
   NONE: 0,
-  PARTIAL: 10,
-  FULL: 20,
+  PARTIAL: 5,
+  FULL: 12,
 };
 
 export interface CoverInfo {
@@ -184,12 +184,22 @@ export function computeCover(
   let anyDoor = false;
 
   for (const tile of rayTiles) {
+    const prevX = tile.x - sx;
+    const prevY = tile.y - sy;
     const doorA = isDoorClosedBetween(board, tile.x, tile.y, tile.x + px, tile.y + py);
-    const sideA = isObstacleCell(board, tile.x + px, tile.y + py) || doorA;
+    const cellA = isObstacleCell(board, tile.x + px, tile.y + py);
+    const rawA = cellA || doorA;
     const doorB = isDoorClosedBetween(board, tile.x, tile.y, tile.x - px, tile.y - py);
-    const sideB = isObstacleCell(board, tile.x - px, tile.y - py) || doorB;
+    const cellB = isObstacleCell(board, tile.x - px, tile.y - py);
+    const rawB = cellB || doorB;
 
-    if (sideA && sideB) continue; // Couloir droit symétrique d'1 case : pas de couvert
+    if (rawA && rawB) continue; // Couloir droit symétrique d'1 case : pas de couvert
+
+    // Une cloison latérale asymétrique ne donne couvert que si le côté était dégagé
+    // juste avant (angle / pilier saillant), évitant les faux positifs aux carrefours en T.
+    const sideA = doorA || (cellA && !isObstacleCell(board, prevX + px, prevY + py));
+    const sideB = doorB || (cellB && !isObstacleCell(board, prevX - px, prevY - py));
+
     if (sideA) {
       leftBlocked = true;
       if (doorA) anyDoor = true;

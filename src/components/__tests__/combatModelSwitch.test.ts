@@ -218,7 +218,7 @@ describe('commutateur combatModel et prévisualisation d100', () => {
     };
     const coveredHud = renderWithGameState(covered, 'd100', createElement(Hud));
     expect(coveredHud).toContain('data-d100-cover="PARTIAL"');
-    expect(coveredHud).toContain('Couvert -10%');
+    expect(coveredHud).toContain('Couvert -5%');
 
     const d6CoveredHud = renderWithGameState(covered, 'd6', createElement(Hud));
     expect(d6CoveredHud).not.toContain('data-d100-cover');

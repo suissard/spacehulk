@@ -59,6 +59,15 @@ describe('couvert automatique d100 (source unique aperçu / résolution)', () =>
       penalty: 0,
       reason: null,
     });
+
+    // Carrefour en T (embranchement ouvert en (4,3)) : reste un tir de couloir dégagé (NONE)
+    corridor.grid[3][4] = 1;
+    corridor.grid[2][4] = 1;
+    expect(computeCover(corridor, { x: 1, y: 4 }, { x: 6, y: 4 })).toEqual({
+      level: 'NONE',
+      penalty: 0,
+      reason: null,
+    });
   });
 
   it('applique PARTIAL (-10) pour un mur/pilier adjacent asymétrique et FULL (-20) pour une chicane', () => {
@@ -109,13 +118,13 @@ describe('couvert automatique d100 (source unique aperçu / résolution)', () =>
     board.grid[4][3] = 0;
     const oneCorner = computeCover(board, { x: 2, y: 2 }, { x: 4, y: 4 });
     expect(oneCorner.level).toBe('PARTIAL');
-    expect(oneCorner.penalty).toBe(10);
+    expect(oneCorner.penalty).toBe(COVER_PENALTIES.PARTIAL);
 
-    // Ajout d'un second obstacle d'angle le long du rayon en (3,2) → FULL -20
+    // Ajout d'un second obstacle d'angle le long du rayon en (3,2) → FULL -12
     board.grid[2][3] = 0;
     const twoCorners = computeCover(board, { x: 2, y: 2 }, { x: 4, y: 4 });
     expect(twoCorners.level).toBe('FULL');
-    expect(twoCorners.penalty).toBe(20);
+    expect(twoCorners.penalty).toBe(COVER_PENALTIES.FULL);
   });
 
   it('ignore totalement le couvert sur les tirs de zone (isArea: true)', () => {
@@ -172,9 +181,9 @@ describe('couvert automatique d100 (source unique aperçu / résolution)', () =>
     const directCover = computeCover(armedState, salvager, target);
 
     expect(previewWithBoard.cover).toEqual(directCover);
-    expect(previewWithBoard.preview.coverPenalty).toBe(10);
+    expect(previewWithBoard.preview.coverPenalty).toBe(COVER_PENALTIES.PARTIAL);
     expect(previewWithBoard.preview.hitThreshold).toBe(
-      previewNoCover.preview.hitThreshold - 10,
+      previewNoCover.preview.hitThreshold - COVER_PENALTIES.PARTIAL,
     );
 
     const exactThreshold = Math.round(previewWithBoard.preview.hitThreshold);

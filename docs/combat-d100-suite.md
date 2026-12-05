@@ -29,8 +29,8 @@ Contraintes transverses :
      - Côté Sporulé : incrémente `kills`, émet `ENEMY_DOWN`, libère la case, journalise et déclenche `evaluateEndConditions(next, { type: 'KILL' })`. Si la partie bascule en `GAMEOVER` avant le début de la file IA, la phase Sporulée s'interrompt proprement.
      - Côté Ferrailleur : appelle `killSalvager` (lâche la Boîte Noire B-09 le cas échéant, émet `SALVAGER_DOWN`, vérifie `GAMEOVER`).
 4. **Règle de cumul**
-   - **Empilement borné (`STACK`, max `2`)** pour `BLEED` et `BURN` : cumuler deux tirs ou deux griffures augmente la pression (`×2` dégâts/tour) tout en plafonnant à `2` cumuls pour éviter toute dérive exponentielle en rafale (`burstCount = 3..4`). Chaque nouvelle application rafraîchit la durée au maximum.
-   - **Rafraîchissement (`REFRESH`, max `1`)** pour `SEVERE_BURN`, `STUN`, `SERVO_LOCK` et `ANNIHILATION` : prolonge la durée sans empiler l'effet (exclut tout blocage permanent de PA par `STUN` ou cumul explosif de `SEVERE_BURN`).
+   - **Empilement borné (`STACK`, max `2`)** pour `BURN` : cumuler deux tirs augmente la pression (`×2` dégâts/tour) tout en plafonnant à `2` cumuls pour éviter toute dérive exponentielle en rafale (`burstCount = 3..4`). Chaque nouvelle application rafraîchit la durée au maximum.
+   - **Rafraîchissement (`REFRESH`, max `1`)** pour `BLEED`, `SEVERE_BURN`, `STUN`, `SERVO_LOCK` et `ANNIHILATION` : prolonge la durée sans empiler l'effet (évite la surmortalité par saignement cumulé sur les contrats longs, tout blocage permanent de PA par `STUN` ou cumul explosif de `SEVERE_BURN`).
    - **Hiérarchie thermique** : `SEVERE_BURN` remplace un `BURN` actif (pas de double brûlure simultanée) ; recevoir `BURN` alors que `SEVERE_BURN` est déjà actif rafraîchit `SEVERE_BURN` sans le rétrograder.
    - **Effet instantané (`INSTANT`)** pour `KNOCKBACK` : résolu immédiatement à l'impact, non stocké dans `statuses`.
 
@@ -38,7 +38,7 @@ Contraintes transverses :
 
 | Statut | Effet par tick / immédiat | Durée (tours) | Cumul | Résistance à l'application | Modulation du tick | Contre-mesures & remarques |
 | :--- | :--- | :---: | :--- | :--- | :--- | :--- |
-| **`BLEED`** (Saignement) | **`3` PV / tour / cumul** | `2` | Empilement jusqu'à **`2`** (max `6` PV/tour) | `body.statusResistances.BLEED` (Ferrailleurs `10–15%`, Souche `40%`, Mère `50%`) | Atténué si `typeResistances.KINETIC > 0` : `× max(0, 1 - max(0, R_KINETIC)/100)` (les vulnérabilités ne doublent pas le saignement) | Blindage `HEAVY` (`-20%`), `SUPER_HEAVY` (`-30%`), résistance biologique. |
+| **`BLEED`** (Saignement) | **`2` PV / tour** | `2` | Rafraîchissement (`max 1`) | `body.statusResistances.BLEED` (Ferrailleurs `10–15%`, Souche `40%`, Mère `50%`) | Atténué si `typeResistances.KINETIC > 0` : `× max(0, 1 - max(0, R_KINETIC)/100)` (les vulnérabilités ne doublent pas le saignement) | Blindage `HEAVY` (`-20%`), `SUPER_HEAVY` (`-30%`), résistance biologique. |
 | **`BURN`** (Brûlure) | **`4` PV / tour / cumul** | `2` | Empilement jusqu'à **`2`** (max `8` PV/tour) | `body.statusResistances.BURN` (Ferrailleurs `10–15%`, Mère `100%`) | Modulé par `typeResistances.FIRE` : `× max(0, 1 - R_FIRE/100)` (ex. Sporulé `-15%` → `4,6` PV) | Armures résistantes au feu (`HEAVY` `-25%`, `SUPER_HEAVY` `-35%`), immunité `FIRE: 100` (Mycète-Mère). |
 | **`SEVERE_BURN`** (Brûlure grave) | **`6` PV / tour** + **`4` usure d'intégrité / tour** | `2` | Rafraîchissement (`max 1`), remplace `BURN` | `body.statusResistances.SEVERE_BURN` (Mère `100%`) | PV modulés par `typeResistances.FIRE` ; usure d'intégrité fixe (`4`) | Surclasse `BURN`. Armures ignifugées ou immunité feu. |
 | **`STUN`** (Étourdissement) | **`-2` PA** au début du tour du porteur (plancher **`1` PA** garanti) | `1` | Rafraîchissement (`max 1`) | `body.statusResistances.STUN` (Ferrailleurs `15–25%`, Souche `50%`, Mère `80%`) | Aucune (0 dégât PV) | Plancher à `1` PA : empêche le « tour blanc » complet tout en privant la cible d'actions. |
@@ -47,7 +47,7 @@ Contraintes transverses :
 | **`ANNIHILATION`** (Annihilation) | **`3` usure d'intégrité / tour** + **bloque tout soin/régénération** (`isHealingBlocked`) | `3` | Rafraîchissement (`max 1`) | `body.statusResistances.ANNIHILATION` | Usure fixe sur le blindage | Contrôle l'intégrité restante sur les cibles blindées (armures / Souches / Mycète-Mère). Note : aucun soin actif n'existant encore en mission, le verrou anti-soin est exposé comme prédicat pur pour les évolutions futures. |
 
 ### A.3 Impact attendu sur l'équilibre
-- **Côté Verdure** : les armes fongiques (`fungal_claws` 20 %, `fungal_creeper_claws` 15 %, `fungal_thorn_spurs` 30 %, `fungal_scythes` 40 %) appliquent désormais réellement `BLEED` aux Ferrailleurs survivants d'une mêlée (`3–6` PV/tour sur 2 tours). Cela rend l'enchaînement des assauts ennemis plus punitif pour les armures légères/moyennes.
+- **Côté Verdure** : les armes fongiques (`fungal_claws` 20 %, `fungal_creeper_claws` 15 %, `fungal_thorn_spurs` 30 %, `fungal_scythes` 40 %) appliquent désormais réellement `BLEED` aux Ferrailleurs survivants d'une mêlée (`2` PV/tour sur 2 tours). Cela rend l'enchaînement des assauts ennemis plus punitif pour les armures légères/moyennes.
 - **Côté Ferrailleurs** : `BURN` (`TORCH_PURGER` 55 %, `COHERENT_BEAM` 30 %, `SWARM_MISSILES` 40 %), `SEVERE_BURN` (`HELIO_PLASMA` 35 %, `PLASMA_CUTTER` 25 %, `THERMAL_LANCE` 60 %), `STUN` (`PNEUMATIC_RAM` 35 %, `CEM_PIKE` 40 %, `CEM_SURGE` 70 %) et `BLEED` (`DUAL_SHEARS` 35 %, `BREACH_SAW` 30 %) deviennent effectifs, aidant notamment face aux Souches Noueuses (`65` PV) et dans les contrats `PURGE_ROOM`.
 - **Équilibre net estimé** : variation modérée (`-2` à `+2` points), à mesurer exactement à l'Étape 4.
 
@@ -59,10 +59,10 @@ Contraintes transverses :
 
 Une unique fonction pure `computeCover(board, from, to, options?)` dans `src/game/d100/cover.ts` calcule le couvert pour **l'aperçu UI** (`buildD100TargetPreview` → `getHitPreview`) **et** pour **la résolution** (`fireRiveterAtD100` et `resolveWeaponSpecialD100` pour `PIERCE`). Aucune seconde implémentation n'est autorisée.
 
-Paliers retenus (`COVER_PENALTIES`) :
-- **`NONE` (`0` point)** : tir à découvert, cible à bout portant (`distance <= 1`), couloir rectiligne d'1 case de large (parois symétriques des deux côtés = couloir dégagé sans angle ni pilier), ou **tir de zone**.
-- **`PARTIAL` (`10` points de malus sur $S_{\text{touche}}$)** : couvert léger / angle / embrasure.
-- **`FULL` (`20` points de malus sur $S_{\text{touche}}$)** : couvert lourd / double angle / chicane / obstacle direct sur la ligne de tir.
+Paliers retenus (`COVER_PENALTIES`, ajustés après mesure sur `corpus-v1`) :
+- **`NONE` (`0` point)** : tir à découvert, cible à bout portant (`distance <= 1`), couloir rectiligne d'1 case de large (y compris devant un carrefour en T, sans paroi saillante), ou **tir de zone**.
+- **`PARTIAL` (`5` points de malus sur $S_{\text{touche}}$)** : couvert léger / angle / embrasure / porte latérale fermée.
+- **`FULL` (`12` points de malus sur $S_{\text{touche}}$)** : couvert lourd / double angle / chicane / obstacle direct sur la ligne de tir.
 
 ### B.2 Règle dérivée du plateau
 
@@ -74,20 +74,20 @@ Paliers retenus (`COVER_PENALTIES`) :
    - Toujours `NONE` (`0` pt) : à 1 case ou en mêlée, aucun couvert de terrain ne s'interpose.
 3. **Rayon géométrique (DDA rationnelle identique à `hasLineOfSight`)** :
    - Un obstacle de plateau est une cloison (`grid[y][x] === 0`), une case hors bornes, une Barrière CEM (`barrierTiles`) ou un sas fermé (`isDoorClosedBetween`).
-   - **Obstruction directe** : si le rayon traverse directement une case ou un sas fermé (hors cas normal de LdV déjà vérifiée), renvoie `FULL` (`20`).
+   - **Obstruction directe** : si le rayon traverse directement une case ou un sas fermé (hors cas normal de LdV déjà vérifiée), renvoie `FULL` (`12`).
    - **Tir oblique (`|dx| > 0 && |dy| > 0`)** :
      - À chaque pas diagonal exact par un coin de grille, tout côté obstrué parmi les deux cases latérales (cloison ou sas fermé) est enregistré dans l'ensemble dédoublonné des obstacles rasés.
      - On ajoute au même ensemble les deux faces de la cible orientées vers le tireur : `(to.x - sx, to.y)` et `(to.x, to.y - sy)` si elles sont obstruées (par une case opaque ou un sas fermé entre la cible et cette case).
-     - Résultat : `0` obstacle → `NONE` (`0`), `1` obstacle → `PARTIAL` (`10`, libellé `'Porte fermée'` ou `'Angle'`), `≥ 2` obstacles distincts → `FULL` (`20`, libellé `'Couvert lourd'`).
+     - Résultat : `0` obstacle → `NONE` (`0`), `1` obstacle → `PARTIAL` (`5`, libellé `'Porte fermée'` ou `'Angle'`), `≥ 2` obstacles distincts → `FULL` (`12`, libellé `'Couvert lourd'`).
    - **Tir axial (`dx === 0 || dy === 0`)** :
      - Pour chaque case parcourue après la case du tireur (`intermediate` + `to`), on inspecte les deux cases latérales perpendiculaires `A` et `B` (incluant un éventuel sas fermé sur l'arête latérale).
      - Si `A` et `B` sont toutes deux obstruées au même pas, il s'agit des deux parois symétriques d'un couloir d'1 case de large : pas de couvert ajouté.
-     - Si un seul côté est obstrué (pilier, angle de baie, embrasure de porte, embranchement en T), on mémorise ce côté (`left` ou `right`).
-     - Résultat : `0` côté asymétrique → `NONE` (`0`), un seul côté → `PARTIAL` (`10`, libellé `'Porte fermée'` ou `'Paroi adjacente'`), les deux côtés opposés sur des cases distinctes (chicane) → `FULL` (`20`, libellé `'Couvert lourd'`).
+     - Si un seul côté est obstrué, une cloison ne compte que si le côté correspondant était dégagé à la case précédente (pilier ou angle saillant, évitant les faux positifs aux carrefours en T), tandis qu'un sas fermé latéral compte toujours.
+     - Résultat : `0` côté asymétrique → `NONE` (`0`), un seul côté → `PARTIAL` (`5`, libellé `'Porte fermée'` ou `'Paroi adjacente'`), les deux côtés opposés sur des cases distinctes (chicane) → `FULL` (`12`, libellé `'Couvert lourd'`).
 
 ### B.3 Impact attendu sur l'équilibre
 - Seuls les Ferrailleurs effectuent des tirs à distance (la Verdure combat uniquement au corps à corps).
-- L'exclusion explicite des couloirs symétriques d'1 case évite de pénaliser artificiellement 80 % des tirs de coursive. Le malus ne s'applique qu'aux véritables angles de baie, sorties de sas et piliers (`-10` pts le plus souvent, `-20` pts en double angle).
+- L'exclusion explicite des couloirs symétriques d'1 case et des carrefours en T évite de pénaliser artificiellement les tirs droits de coursive. Le malus ne s'applique qu'aux véritables angles de baie, sorties de sas et piliers saillants (`-5` pts le plus souvent, `-12` pts en double angle).
 - Impact estimé : baisse modérée de `1` à `3` points du taux de victoire si aucune compensation n'est nécessaire ; à mesurer sur `corpus-v1`.
 
 ---

@@ -26,8 +26,8 @@ function d100Float(roll: number): number {
 
 describe('moteur de statuts d100 — logique pure', () => {
   it('définit des durées et modes de cumul cohérents pour les 7 statuts', () => {
-    expect(STATUS_DEFINITIONS.BLEED.stacking).toBe('STACK');
-    expect(STATUS_DEFINITIONS.BLEED.maxStacks).toBe(2);
+    expect(STATUS_DEFINITIONS.BLEED.stacking).toBe('REFRESH');
+    expect(STATUS_DEFINITIONS.BLEED.maxStacks).toBe(1);
     expect(STATUS_DEFINITIONS.BURN.stacking).toBe('STACK');
     expect(STATUS_DEFINITIONS.SEVERE_BURN.stacking).toBe('REFRESH');
     expect(STATUS_DEFINITIONS.STUN.stacking).toBe('REFRESH');
@@ -41,9 +41,11 @@ describe('moteur de statuts d100 — logique pure', () => {
     const r1 = applyStatusEffects(initial, ['BLEED']);
     expect(r1.statuses).toEqual([{ type: 'BLEED', remainingTurns: 2, stacks: 1 }]);
 
-    // Empilement à 2 + rafraîchissement
+    // Rafraîchissement BLEED (max 1) et empilement BURN jusqu'à 2
     const r2 = applyStatusEffects(r1.statuses, ['BLEED', 'BLEED']);
-    expect(r2.statuses).toEqual([{ type: 'BLEED', remainingTurns: 2, stacks: 2 }]);
+    expect(r2.statuses).toEqual([{ type: 'BLEED', remainingTurns: 2, stacks: 1 }]);
+    const b2 = applyStatusEffects([], ['BURN', 'BURN', 'BURN']);
+    expect(b2.statuses).toEqual([{ type: 'BURN', remainingTurns: 2, stacks: 2 }]);
 
     // STUN ne s'empile pas
     const s1 = applyStatusEffects([], ['STUN', 'STUN']);
@@ -67,13 +69,13 @@ describe('moteur de statuts d100 — logique pure', () => {
     const neutralArmor = { typeResistances: {} };
 
     const t1 = tickUnitStatuses(active, neutralArmor);
-    expect(t1.hpDamage).toBe(7); // 3 BLEED + 4 BURN
+    expect(t1.hpDamage).toBe(6); // 2 BLEED + 4 BURN
     expect(t1.expired).toEqual([]);
     expect(t1.nextStatuses.map((s) => s.remainingTurns)).toEqual([1, 1]);
 
     active = [...t1.nextStatuses];
     const t2 = tickUnitStatuses(active, neutralArmor);
-    expect(t2.hpDamage).toBe(7);
+    expect(t2.hpDamage).toBe(6);
     expect(t2.expired).toEqual(['BLEED', 'BURN']);
     expect(t2.nextStatuses).toEqual([]);
 
@@ -117,8 +119,8 @@ describe('moteur de statuts d100 — logique pure', () => {
     // Armure SUPER_HEAVY : KINETIC = 30 %, FIRE = 35 %
     const bleedAndBurn = applyStatusEffects([], ['BLEED', 'BURN']).statuses;
     const heavyTick = tickUnitStatuses(bleedAndBurn, D100_ARMORS.SUPER_HEAVY);
-    // BLEED: 3 * 0.7 = 2.1 ; BURN: 4 * 0.65 = 2.6 → 4.7
-    expect(heavyTick.hpDamage).toBe(4.7);
+    // BLEED: 2 * 0.7 = 1.4 ; BURN: 4 * 0.65 = 2.6 → 4.0
+    expect(heavyTick.hpDamage).toBe(4);
     expect(computeKnockbackImpactDamage(D100_ARMORS.SUPER_HEAVY)).toBe(1.4);
   });
 

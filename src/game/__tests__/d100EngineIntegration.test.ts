@@ -307,7 +307,7 @@ describe('intégration moteur d100 et stricte identité D6', () => {
             hasBlackBox: true,
             d100: {
               ...u.d100!,
-              hp: 2,
+              hp: 1,
               statuses: [{ type: 'BLEED', remainingTurns: 2, stacks: 1 }],
             },
           };

@@ -17,7 +17,7 @@ import {
   D100_LAUNCHERS,
   D100_MELEE_WEAPONS,
 } from './catalogs';
-import { computeCover, type CoverBoardState, type CoverInfo } from './cover';
+import { COVER_PENALTIES, computeCover, type CoverBoardState, type CoverInfo } from './cover';
 import { getHitPreview } from './resolver';
 import { getVisibleStatusBadges } from './statuses';
 import type {
@@ -319,7 +319,7 @@ export function buildD100TargetPreview(
     : {
         level:
           options?.coverPenalty && options.coverPenalty > 0
-            ? options.coverPenalty >= 20
+            ? options.coverPenalty >= COVER_PENALTIES.FULL
               ? 'FULL'
               : 'PARTIAL'
             : 'NONE',
