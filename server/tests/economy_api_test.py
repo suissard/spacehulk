@@ -469,6 +469,18 @@ try:
     s, r = call("POST", "/economy/armors/buy", B, {"armorId": "SUPER_HEAVY", "quantity": 1, "idempotencyKey": idem()})
     check("armure SUPER_HEAVY verrouillée sans 2 contrats validés", s == 400 and r.get("code") == "LEVEL_LOCKED", r)
 
+    # A3 : valider un 2e tutoriel (2 tutoriels, 0 contrat) ne doit PAS débloquer SUPER_HEAVY
+    s, rt2 = call("POST", "/economy/missions/start", B, {"missionKey": "tuto:tuto2"})
+    age(rt2["token"])
+    s, rc2 = call("POST", "/economy/missions/complete", B, {"token": rt2["token"], "outcome": {}})
+    check("B valide un 2e tutoriel (tuto:tuto2)", s == 200 and "tuto:tuto2" in rc2["state"]["validatedMissions"], rc2)
+    s, r = call("POST", "/economy/armors/buy", B, {"armorId": "SUPER_HEAVY", "quantity": 1, "idempotencyKey": idem()})
+    check(
+        "A3 : 2 tutoriels seuls ne débloquent pas SUPER_HEAVY (LEVEL_LOCKED)",
+        s == 400 and r.get("code") == "LEVEL_LOCKED",
+        r,
+    )
+
     s, r = call("POST", "/economy/armors/buy", A, {"armorId": "MEDIUM", "quantity": 1, "idempotencyKey": idem()})
     check("armure standard non vendue", s == 400 and r.get("code") == "UNKNOWN_ARMOR", r)
     s, r = call("POST", "/economy/armors/buy", A, {"armorId": "HEAVY", "quantity": 6, "idempotencyKey": idem()})
@@ -556,6 +568,95 @@ try:
         and r.get("armors") == {"returned": ["HEAVY"], "lost": []}
         and r["state"]["armors"] == {"HEAVY": 7},
         r,
+    )
+    run_af = call("GET", f"/collections/mission_runs/records?filter=token='{taf}'", SU)[1]["items"][0]
+    check(
+        "A17 : /missions/fail journalise survivingArmors dans run.outcome",
+        run_af.get("outcome", {}).get("survivingArmors") == ["HEAVY", "SUPER_HEAVY"],
+        run_af.get("outcome"),
+    )
+
+    # A17 : victoire différée (`pending`) fige survivingArmors (ni modifiable ni perdue au rejeu)
+    s, r_p1 = call(
+        "POST",
+        "/economy/missions/start",
+        A,
+        {"missionKey": "proc:2", "kits": [], "armors": ["HEAVY", "HEAVY"]},
+    )
+    tp1 = r_p1["token"]
+    s, r_fast_a = call(
+        "POST",
+        "/economy/missions/complete",
+        A,
+        {
+            "token": tp1,
+            "outcome": {
+                "kills": 2,
+                "salvagersAlive": 4,
+                "squadTotal": 5,
+                "turns": 5,
+                "survivingKits": [],
+                "survivingArmors": ["HEAVY"],
+            },
+        },
+    )
+    check("A17 : victoire trop rapide passe pending", s == 422 and r_fast_a.get("code") == "RUN_TOO_FAST", r_fast_a)
+    run_p1 = call("GET", f"/collections/mission_runs/records?filter=token='{tp1}'", SU)[1]["items"][0]
+    check(
+        "A17 : survivingArmors figé dans run.outcome en pending",
+        run_p1["status"] == "pending" and run_p1.get("outcome", {}).get("survivingArmors") == ["HEAVY"],
+        run_p1.get("outcome"),
+    )
+    age(tp1)
+    # Tentative de falsification sur la 2e requête : tenter de récupérer les 2 armures alors qu'une seule était figée
+    s, r_p1_ok = call(
+        "POST",
+        "/economy/missions/complete",
+        A,
+        {
+            "token": tp1,
+            "outcome": {"survivingArmors": ["HEAVY", "HEAVY"]},
+        },
+    )
+    check(
+        "A17 : relance pending ignore survivingArmors du corps et applique la valeur figée (anti-falsification)",
+        s == 200
+        and r_p1_ok.get("armors") == {"returned": ["HEAVY"], "lost": ["HEAVY"]}
+        and r_p1_ok["state"]["armors"] == {"HEAVY": 6},
+        r_p1_ok,
+    )
+
+    # Second cas A17 : relance automatique avec outcome vide ne doit pas perdre l'armure figée
+    s, r_p2 = call(
+        "POST",
+        "/economy/missions/start",
+        A,
+        {"missionKey": "proc:2", "kits": [], "armors": ["HEAVY"]},
+    )
+    tp2 = r_p2["token"]
+    s, _ = call(
+        "POST",
+        "/economy/missions/complete",
+        A,
+        {
+            "token": tp2,
+            "outcome": {
+                "kills": 2,
+                "salvagersAlive": 5,
+                "squadTotal": 5,
+                "turns": 5,
+                "survivingArmors": ["HEAVY"],
+            },
+        },
+    )
+    age(tp2)
+    s, r_p2_ok = call("POST", "/economy/missions/complete", A, {"token": tp2, "outcome": {}})
+    check(
+        "A17 : relance pending avec outcome vide restitue l'armure figée",
+        s == 200
+        and r_p2_ok.get("armors") == {"returned": ["HEAVY"], "lost": []}
+        and r_p2_ok["state"]["armors"] == {"HEAVY": 6},
+        r_p2_ok,
     )
 
     # 7. Collections de confort : CRUD propriétaire + isolation inter-comptes

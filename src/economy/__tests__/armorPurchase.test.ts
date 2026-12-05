@@ -186,4 +186,12 @@ describe('achat d’armures (boutique ⇄ serveur PocketBase)', () => {
     expect(html).toContain('×1 (25 ¤)');
     expect(html).toContain('Prérequis : 2 contrats remplis');
   });
+
+  it('A3/A17 : le hook serveur filtre les tutoriels dans /armors/buy et fige survivingArmors en pending', () => {
+    const hookSource = Object.values(ECONOMY_HOOK)[0] ?? '';
+    expect(hookSource).toContain('countCompletedContracts');
+    expect(hookSource).not.toContain('validatedMissionKeys(txApp, userId).length');
+    expect(hookSource).toContain('survivingKits, survivingArmors');
+    expect(hookSource).not.toContain('b.outcome.survivingArmors : null,\n      );\n      const armors = s.settleRunArmors');
+  });
 });
