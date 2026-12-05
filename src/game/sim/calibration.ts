@@ -56,7 +56,7 @@ export interface CalibrationBucketStats {
   readonly avgKills: number;
   readonly lossCauses: readonly { readonly cause: string; readonly count: number }[];
   readonly defeatReasons: readonly { readonly reason: string; readonly count: number }[];
-  readonly timing: CalibrationTiming;
+  readonly timing?: CalibrationTiming;
 }
 
 export interface CalibrationContractStats extends CalibrationBucketStats {
@@ -93,8 +93,8 @@ export interface CalibrationContractDelta {
   readonly absDeltaPts: number;
   readonly wilsonOverlap: boolean;
   readonly within10Pts: boolean;
-  readonly d6AvgMs: number;
-  readonly d100AvgMs: number;
+  readonly d6AvgMs: number | null;
+  readonly d100AvgMs: number | null;
 }
 
 export interface CalibrationComparison {
@@ -106,14 +106,14 @@ export interface CalibrationComparison {
   readonly globalWilsonOverlap: boolean;
   readonly maxContractAbsDeltaPts: number;
   readonly worstContractKey: string;
-  readonly d6AvgMsPerMatch: number;
-  readonly d100AvgMsPerMatch: number;
-  readonly timeRatio: number;
+  readonly d6AvgMsPerMatch: number | null;
+  readonly d100AvgMsPerMatch: number | null;
+  readonly timeRatio: number | null;
   readonly criteria: {
     readonly globalWithin3Pts: boolean;
     readonly globalWilsonOverlaps: boolean;
     readonly allContractsWithin10Pts: boolean;
-    readonly timeWithin1_5x: boolean;
+    readonly timeWithin1_5x: boolean | null;
     readonly allPassed: boolean;
   };
   readonly byContract: readonly CalibrationContractDelta[];
@@ -321,6 +321,23 @@ function intervalsOverlap(a: RateWithCi, b: RateWithCi): boolean {
   return Math.max(a.low, b.low) <= Math.min(a.high, b.high);
 }
 
+/**
+ * Retire les mesures de temps machine (`timing`) d'un rapport pour obtenir un artefact
+ * JSON 100 % déterministe d'une machine ou exécution à l'autre.
+ */
+export function stripCalibrationTiming(report: CalibrationReport): CalibrationReport {
+  const stripBucket = <T extends CalibrationBucketStats>(bucket: T): T => {
+    const { timing: _timing, ...rest } = bucket;
+    void _timing;
+    return rest as T;
+  };
+  return {
+    ...report,
+    global: stripBucket(report.global),
+    byContract: report.byContract.map(stripBucket),
+  };
+}
+
 /** Compare deux rapports (D6 référence vs d100) selon les 3 critères d'équivalence. */
 export function compareCalibrationReports(
   d6: CalibrationReport,
@@ -346,8 +363,8 @@ export function compareCalibrationReports(
       absDeltaPts,
       wilsonOverlap: intervalsOverlap(ref.win, cand.win),
       within10Pts: absDeltaPts <= 10,
-      d6AvgMs: ref.timing.avgMsPerMatch,
-      d100AvgMs: cand.timing.avgMsPerMatch,
+      d6AvgMs: ref.timing ? ref.timing.avgMsPerMatch : null,
+      d100AvgMs: cand.timing ? cand.timing.avgMsPerMatch : null,
     });
   }
 
@@ -360,13 +377,14 @@ export function compareCalibrationReports(
     if (!worst || d.absDeltaPts > worst.absDeltaPts) worst = d;
   }
 
-  const d6Avg = d6.global.timing.avgMsPerMatch;
-  const d100Avg = d100.global.timing.avgMsPerMatch;
-  const timeRatio = d6Avg > 0 ? round2(d100Avg / d6Avg) : 0;
+  const d6Avg = d6.global.timing ? d6.global.timing.avgMsPerMatch : null;
+  const d100Avg = d100.global.timing ? d100.global.timing.avgMsPerMatch : null;
+  const timeRatio =
+    d6Avg !== null && d100Avg !== null && d6Avg > 0 ? round2(d100Avg / d6Avg) : null;
 
   const globalWithin3Pts = globalAbsDeltaPts <= 3;
   const allContractsWithin10Pts = deltas.every((d) => d.within10Pts);
-  const timeWithin1_5x = d6Avg > 0 && timeRatio <= 1.5;
+  const timeWithin1_5x = timeRatio !== null ? timeRatio <= 1.5 : null;
 
   return {
     corpusVersion: d6.corpusVersion,
@@ -389,7 +407,7 @@ export function compareCalibrationReports(
         globalWithin3Pts &&
         globalWilsonOverlap &&
         allContractsWithin10Pts &&
-        timeWithin1_5x,
+        timeWithin1_5x !== false,
     },
     byContract: deltas,
   };
@@ -403,6 +421,10 @@ function ciStr(w: RateWithCi): string {
   return `[${(w.low * 100).toFixed(1)} % ; ${(w.high * 100).toFixed(1)} %]`;
 }
 
+function msStr(value: number | null | undefined): string {
+  return typeof value === 'number' ? `${value.toFixed(1)} ms` : '—';
+}
+
 /** Formate un rapport unique en tableau Markdown lisible. */
 export function formatCalibrationMarkdown(report: CalibrationReport): string {
   const lines: string[] = [
@@ -414,13 +436,13 @@ export function formatCalibrationMarkdown(report: CalibrationReport): string {
 
   for (const c of report.byContract) {
     lines.push(
-      `| ${c.label} | ${c.winType} | ${c.games} | ${pct(c.win.rate)} (${c.victories}/${c.games}) | ${ciStr(c.win)} | ${pct(c.defeatRate)} | ${c.avgTurns.toFixed(2)} | ${c.avgLosses.toFixed(2)} | ${c.timing.avgMsPerMatch.toFixed(1)} ms |`,
+      `| ${c.label} | ${c.winType} | ${c.games} | ${pct(c.win.rate)} (${c.victories}/${c.games}) | ${ciStr(c.win)} | ${pct(c.defeatRate)} | ${c.avgTurns.toFixed(2)} | ${c.avgLosses.toFixed(2)} | ${msStr(c.timing?.avgMsPerMatch)} |`,
     );
   }
 
   const g = report.global;
   lines.push(
-    `| **Global** | — | **${g.games}** | **${pct(g.win.rate)}** (${g.victories}/${g.games}) | **${ciStr(g.win)}** | **${pct(g.defeatRate)}** | **${g.avgTurns.toFixed(2)}** | **${g.avgLosses.toFixed(2)}** | **${g.timing.avgMsPerMatch.toFixed(1)} ms** |`,
+    `| **Global** | — | **${g.games}** | **${pct(g.win.rate)}** (${g.victories}/${g.games}) | **${ciStr(g.win)}** | **${pct(g.defeatRate)}** | **${g.avgTurns.toFixed(2)}** | **${g.avgLosses.toFixed(2)}** | **${msStr(g.timing?.avgMsPerMatch)}** |`,
   );
   return lines.join('\n');
 }
@@ -437,13 +459,13 @@ export function formatComparisonMarkdown(cmp: CalibrationComparison): string {
   for (const row of cmp.byContract) {
     const sign = row.deltaPts >= 0 ? '+' : '';
     lines.push(
-      `| ${row.label} | ${pct(row.d6Rate)} | ${pct(row.d100Rate)} | ${sign}${row.deltaPts.toFixed(1)} | ${row.wilsonOverlap ? 'Oui' : 'Non'} | ${row.within10Pts ? 'OK' : 'NON'} | ${row.d6AvgMs.toFixed(1)} ms | ${row.d100AvgMs.toFixed(1)} ms |`,
+      `| ${row.label} | ${pct(row.d6Rate)} | ${pct(row.d100Rate)} | ${sign}${row.deltaPts.toFixed(1)} | ${row.wilsonOverlap ? 'Oui' : 'Non'} | ${row.within10Pts ? 'OK' : 'NON'} | ${msStr(row.d6AvgMs)} | ${msStr(row.d100AvgMs)} |`,
     );
   }
 
   const gSign = cmp.globalDeltaPts >= 0 ? '+' : '';
   lines.push(
-    `| **Global** | **${pct(cmp.globalD6Rate)}** | **${pct(cmp.globalD100Rate)}** | **${gSign}${cmp.globalDeltaPts.toFixed(1)}** | **${cmp.globalWilsonOverlap ? 'Oui' : 'Non'}** | — | **${cmp.d6AvgMsPerMatch.toFixed(1)} ms** | **${cmp.d100AvgMsPerMatch.toFixed(1)} ms** |`,
+    `| **Global** | **${pct(cmp.globalD6Rate)}** | **${pct(cmp.globalD100Rate)}** | **${gSign}${cmp.globalDeltaPts.toFixed(1)}** | **${cmp.globalWilsonOverlap ? 'Oui' : 'Non'}** | — | **${msStr(cmp.d6AvgMsPerMatch)}** | **${msStr(cmp.d100AvgMsPerMatch)}** |`,
   );
   lines.push('');
   lines.push(
@@ -452,9 +474,14 @@ export function formatComparisonMarkdown(cmp: CalibrationComparison): string {
   lines.push(
     `- Critère 2 (aucun contrat > 10 pts d'écart) : ${cmp.criteria.allContractsWithin10Pts ? 'VALIDÉ' : 'ÉCHOUÉ'} (max=${cmp.maxContractAbsDeltaPts.toFixed(1)} pts sur \`${cmp.worstContractKey}\`)`,
   );
-  lines.push(
-    `- Critère 3 (temps d100 ≤ 1,5× D6) : ${cmp.criteria.timeWithin1_5x ? 'VALIDÉ' : 'ÉCHOUÉ'} (ratio=${cmp.timeRatio.toFixed(2)}×)`,
-  );
+  const timeStatus =
+    cmp.criteria.timeWithin1_5x === null
+      ? 'NON MESURÉ (artefact sans timing)'
+      : cmp.criteria.timeWithin1_5x
+        ? 'VALIDÉ'
+        : 'ÉCHOUÉ';
+  const ratioLabel = cmp.timeRatio !== null ? `${cmp.timeRatio.toFixed(2)}×` : '—';
+  lines.push(`- Critère 3 (temps d100 ≤ 1,5× D6) : ${timeStatus} (ratio=${ratioLabel})`);
   lines.push(`- **Verdict global : ${cmp.criteria.allPassed ? 'ÉQUIVALENCE DÉMONTRÉE' : 'NON ATTEINT'}**`);
   return lines.join('\n');
 }

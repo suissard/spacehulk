@@ -6,6 +6,11 @@
  *   node scripts/calibrate-d100.mjs --model=d6
  *   node scripts/calibrate-d100.mjs --model=d100
  *   node scripts/calibrate-d100.mjs --model=both
+ *   node scripts/calibrate-d100.mjs --model=both --no-write
+ *
+ * Les fichiers JSON écrits dans `docs/calibrage/` excluent `timing` afin de rester
+ * 100 % déterministes d'une machine ou exécution à l'autre (les temps restent
+ * affichés en console et évalués dans le comparatif en mémoire).
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -31,11 +36,13 @@ function parseArgs(argv) {
     model: 'both',
     seeds: null,
     outDir: 'docs/calibrage',
+    write: true,
   };
   for (const arg of argv) {
     if (arg.startsWith('--model=')) opts.model = arg.slice('--model='.length);
     else if (arg.startsWith('--seeds=')) opts.seeds = Number(arg.slice('--seeds='.length));
     else if (arg.startsWith('--out-dir=')) opts.outDir = arg.slice('--out-dir='.length);
+    else if (arg === '--no-write') opts.write = false;
   }
   if (!['d6', 'd100', 'both'].includes(opts.model)) {
     throw new Error(`Argument --model invalide : "${opts.model}" (attendu : d6 | d100 | both).`);
@@ -80,7 +87,9 @@ async function main() {
       : mod.CALIBRATION_SEEDS;
 
   const outDir = path.resolve(process.cwd(), opts.outDir);
-  await fs.mkdir(outDir, { recursive: true });
+  if (opts.write) {
+    await fs.mkdir(outDir, { recursive: true });
+  }
 
   const models = opts.model === 'both' ? ['d6', 'd100'] : [opts.model];
   const reports = {};
@@ -98,9 +107,14 @@ async function main() {
       },
     });
     reports[model] = report;
-    const outPath = path.join(outDir, `${mod.CALIBRATION_CORPUS_VERSION}-${model}.json`);
-    await fs.writeFile(outPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
-    console.log(`\nArtefact écrit : ${path.relative(process.cwd(), outPath)}`);
+    if (opts.write) {
+      const outPath = path.join(outDir, `${mod.CALIBRATION_CORPUS_VERSION}-${model}.json`);
+      const stable = mod.stripCalibrationTiming(report);
+      await fs.writeFile(outPath, `${JSON.stringify(stable, null, 2)}\n`, 'utf8');
+      console.log(`\nArtefact écrit (sans timing machine) : ${path.relative(process.cwd(), outPath)}`);
+    } else {
+      console.log('\nMode --no-write : aucun fichier écrit.');
+    }
     console.log(`\n${mod.formatCalibrationMarkdown(report)}\n`);
   }
 

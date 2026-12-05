@@ -97,14 +97,7 @@
         "reason": "Limite de tours atteinte",
         "count": 2
       }
-    ],
-    "timing": {
-      "totalMs": 161741.23,
-      "avgMsPerMatch": 505.44,
-      "medianMs": 345.7,
-      "minMs": 40.42,
-      "maxMs": 1842.24
-    }
+    ]
   },
   "byContract": [
     {
@@ -147,13 +140,6 @@
           "count": 9
         }
       ],
-      "timing": {
-        "totalMs": 21311.62,
-        "avgMsPerMatch": 532.79,
-        "medianMs": 516.97,
-        "minMs": 370.83,
-        "maxMs": 835.41
-      },
       "winType": "PURGE_ROOM",
       "tier": 1,
       "hasMother": false
@@ -190,13 +176,6 @@
           "count": 1
         }
       ],
-      "timing": {
-        "totalMs": 25775.35,
-        "avgMsPerMatch": 644.38,
-        "medianMs": 631.88,
-        "minMs": 507.57,
-        "maxMs": 979.65
-      },
       "winType": "KILL_COUNT",
       "tier": 1,
       "hasMother": false
@@ -245,13 +224,6 @@
           "count": 2
         }
       ],
-      "timing": {
-        "totalMs": 38895.65,
-        "avgMsPerMatch": 972.39,
-        "medianMs": 844.51,
-        "minMs": 551.63,
-        "maxMs": 1842.24
-      },
       "winType": "BOX_RETRIEVAL",
       "tier": 1,
       "hasMother": false
@@ -288,13 +260,6 @@
           "count": 1
         }
       ],
-      "timing": {
-        "totalMs": 5330.66,
-        "avgMsPerMatch": 133.27,
-        "medianMs": 132.89,
-        "minMs": 104.26,
-        "maxMs": 158.86
-      },
       "winType": "SURVIVE_TURNS",
       "tier": 2,
       "hasMother": false
@@ -331,13 +296,6 @@
           "count": 8
         }
       ],
-      "timing": {
-        "totalMs": 6268.82,
-        "avgMsPerMatch": 156.72,
-        "medianMs": 154.55,
-        "minMs": 125.94,
-        "maxMs": 205.63
-      },
       "winType": "SURVIVE_TURNS",
       "tier": 2,
       "hasMother": false
@@ -382,13 +340,6 @@
           "count": 12
         }
       ],
-      "timing": {
-        "totalMs": 52054.6,
-        "avgMsPerMatch": 1301.37,
-        "medianMs": 1298.64,
-        "minMs": 829.44,
-        "maxMs": 1822.25
-      },
       "winType": "PURGE_ROOM",
       "tier": 2,
       "hasMother": false
@@ -425,13 +376,6 @@
           "count": 6
         }
       ],
-      "timing": {
-        "totalMs": 8760.26,
-        "avgMsPerMatch": 219.01,
-        "medianMs": 206.26,
-        "minMs": 143.94,
-        "maxMs": 320.57
-      },
       "winType": "KILL_COUNT",
       "tier": null,
       "hasMother": false
@@ -468,13 +412,6 @@
           "count": 29
         }
       ],
-      "timing": {
-        "totalMs": 3344.28,
-        "avgMsPerMatch": 83.61,
-        "medianMs": 80.83,
-        "minMs": 40.42,
-        "maxMs": 143.67
-      },
       "winType": "SURVIVE_TURNS",
       "tier": null,
       "hasMother": true
