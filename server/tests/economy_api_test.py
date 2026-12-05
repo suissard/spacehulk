@@ -457,6 +457,107 @@ try:
     s, r = start(A, "tuto:tuto1", ["TORCH_PURGER"])
     check("tutoriel : aucune dotation engagée", r.get("kits") == [] and kits_of(A) == {"TORCH_PURGER": 6}, r)
 
+    # 6 ter. Armures consommables : achat, solde, stock max, idempotence, déploiement/restitution (A12)
+    def armors_of(user_token):
+        return call("GET", "/economy/state", user_token)[1].get("armors", {})
+
+    s, r = call("POST", "/economy/armors/buy", B, {"armorId": "HEAVY", "quantity": 1, "idempotencyKey": idem()})
+    check("armure sans solde refusée", s == 400 and r.get("code") == "INSUFFICIENT_FUNDS", r)
+
+    wallet_b = call("GET", f"/collections/wallets/records?filter=user='{IB}'", SU)[1]["items"][0]
+    call("PATCH", f"/collections/wallets/records/{wallet_b['id']}", SU, {"balance": 200})
+    s, r = call("POST", "/economy/armors/buy", B, {"armorId": "SUPER_HEAVY", "quantity": 1, "idempotencyKey": idem()})
+    check("armure SUPER_HEAVY verrouillée sans 2 contrats validés", s == 400 and r.get("code") == "LEVEL_LOCKED", r)
+
+    s, r = call("POST", "/economy/armors/buy", A, {"armorId": "MEDIUM", "quantity": 1, "idempotencyKey": idem()})
+    check("armure standard non vendue", s == 400 and r.get("code") == "UNKNOWN_ARMOR", r)
+    s, r = call("POST", "/economy/armors/buy", A, {"armorId": "HEAVY", "quantity": 6, "idempotencyKey": idem()})
+    check("quantité d'armures hors bornes refusée", s == 400 and r.get("code") == "INVALID_QUANTITY", r)
+
+    bal = call("GET", "/economy/state", A)[1]["balance"]
+    ka = idem()
+    s, r = call("POST", "/economy/armors/buy", A, {"armorId": "HEAVY", "quantity": 2, "idempotencyKey": ka})
+    check(
+        "achat 2 armures lourdes (2 × 25 Cr)",
+        s == 200 and r["state"]["balance"] == bal - 50 and r["state"]["armors"].get("HEAVY") == 2,
+        r,
+    )
+    s, r = call("POST", "/economy/armors/buy", A, {"armorId": "HEAVY", "quantity": 2, "idempotencyKey": ka})
+    check(
+        "rejeu idempotent d'un achat d'armures sans double débit",
+        s == 200 and r["state"]["balance"] == bal - 50 and r["state"]["armors"].get("HEAVY") == 2,
+        r,
+    )
+    call("POST", "/economy/armors/buy", A, {"armorId": "HEAVY", "quantity": 5, "idempotencyKey": idem()})
+    s, r = call("POST", "/economy/armors/buy", A, {"armorId": "HEAVY", "quantity": 4, "idempotencyKey": idem()})
+    check("plafond de stock d'armures (10)", s == 400 and r.get("code") == "STOCK_FULL", r)
+    s, r = call("POST", "/economy/armors/buy", A, {"armorId": "SUPER_HEAVY", "quantity": 1, "idempotencyKey": idem()})
+    check(
+        "achat SUPER_HEAVY débloqué après 2 contrats validés",
+        s == 200 and r["state"]["armors"].get("SUPER_HEAVY") == 1,
+        r,
+    )
+    s, r = call(
+        "POST",
+        "/economy/missions/start",
+        A,
+        {"missionKey": "proc:2", "kits": [], "armors": ["HEAVY", "SUPER_HEAVY"]},
+    )
+    ta = r.get("token")
+    check(
+        "démarrage réserve les armures engagées",
+        s == 200 and ta and r.get("armors") == ["HEAVY", "SUPER_HEAVY"]
+        and armors_of(A) == {"HEAVY": 6},
+        r,
+    )
+    age(ta)
+    s, r = call(
+        "POST",
+        "/economy/missions/complete",
+        A,
+        {
+            "token": ta,
+            "outcome": {
+                "kills": 3,
+                "salvagersAlive": 4,
+                "squadTotal": 5,
+                "turns": 6,
+                "survivingKits": [],
+                "survivingArmors": ["HEAVY"],
+            },
+        },
+    )
+    check(
+        "victoire : armure survivante rendue, armure tombée perdue",
+        s == 200
+        and r.get("armors") == {"returned": ["HEAVY"], "lost": ["SUPER_HEAVY"]}
+        and r["state"]["armors"] == {"HEAVY": 7},
+        r,
+    )
+    s, r = call("POST", "/economy/missions/start", A, {"missionKey": "proc:2", "kits": [], "armors": ["HEAVY"]})
+    taf = r.get("token")
+    s, r = call(
+        "POST",
+        "/economy/missions/fail",
+        A,
+        {
+            "token": taf,
+            "outcome": {
+                "salvagersAlive": 1,
+                "squadTotal": 5,
+                "survivingKits": [],
+                "survivingArmors": ["HEAVY", "SUPER_HEAVY"],
+            },
+        },
+    )
+    check(
+        "défaite : armure engagée survivante rendue sans invention",
+        s == 200
+        and r.get("armors") == {"returned": ["HEAVY"], "lost": []}
+        and r["state"]["armors"] == {"HEAVY": 7},
+        r,
+    )
+
     # 7. Collections de confort : CRUD propriétaire + isolation inter-comptes
     s, rec = call(
         "POST",

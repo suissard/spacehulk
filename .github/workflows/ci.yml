@@ -70,3 +70,22 @@ jobs:
           SUPERUSER_EMAIL="ci-admin@terranullius.test" \
           SUPERUSER_PASSWORD="CiAdminPass123!" \
             python3 -I server/tests/economy_api_test.py
+
+      - name: Lancer PocketBase éphémère et exécuter admin_api_test.py
+        run: |
+          TMPDIR="$(mktemp -d)"
+          trap 'kill "$PB_PID" 2>/dev/null || true; rm -rf "$TMPDIR"' EXIT
+          BIN="server/bin/pocketbase-0.40.6"
+          "$BIN" superuser upsert ci-admin@terranullius.test CiAdminPass123! \
+            --dir "$TMPDIR" --migrationsDir server/pb_migrations --hooksDir server/pb_hooks
+          "$BIN" serve --http 127.0.0.1:18092 \
+            --dir "$TMPDIR" --migrationsDir server/pb_migrations --hooksDir server/pb_hooks >/tmp/pb-ci-admin.log 2>&1 &
+          PB_PID=$!
+          for i in $(seq 1 40); do
+            if curl -sf http://127.0.0.1:18092/api/health >/dev/null; then break; fi
+            sleep 0.25
+          done
+          PB_API_URL="http://127.0.0.1:18092/api" \
+          SUPERUSER_EMAIL="ci-admin@terranullius.test" \
+          SUPERUSER_PASSWORD="CiAdminPass123!" \
+            python3 -I server/tests/admin_api_test.py

@@ -335,10 +335,15 @@ describe('IA de la Verdure et simulation', () => {
   });
 
   it('la simulation compte les apparitions et abattages par type d’ennemi', () => {
-    const result = runMatch({ mission: getProceduralMission(40), seed: 3 });
+    const compactTier5: MissionDef = {
+      ...REFERENCE_MISSIONS[0],
+      balance: getProceduralMission(40).balance,
+    };
+    const result = runMatch({ mission: compactTier5, seed: 3, turnLimit: 3 });
     const spawned = result.enemies.reduce((n, e) => n + e.spawned, 0);
     const killed = result.enemies.reduce((n, e) => n + e.killed, 0);
     expect(spawned).toBeGreaterThan(0);
+    expect(result.enemies.length).toBeGreaterThanOrEqual(2);
     expect(killed).toBeLessThanOrEqual(result.kills);
     const agg = aggregateResults([result, result]);
     expect(agg.enemies?.reduce((n, e) => n + e.spawned, 0)).toBe(spawned * 2);
