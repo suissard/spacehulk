@@ -119,7 +119,7 @@ La référence historique est donc **figée dans [`docs/calibrage/corpus-v1-d6.j
   - Largeur : `Math.max(18, Math.round(tileSize * 0.78))` px, centrée sur `(rx + 0.5) * tileSize`.
   - Hauteur barre PV : `Math.max(4, Math.round(tileSize * 0.13))` px.
   - Seconde jauge d'intégrité d'armure : barre fine (`Math.max(2, Math.round(tileSize * 0.06))` px) placée 1 px sous la barre PV lorsque `maxIntegrity > 0` et `tileSize >= 20` (au zoom mobile par défaut à 390 px, `tileSize` vaut ~35 px, ce qui reste parfaitement lisible ; en très fort dézoom `< 20 px`, seule la jauge PV est dessinée pour préserver la netteté).
-  - Position verticale anti-chevauchement : placée **au-dessus** de la case (`ry * tileSize - totalHeight - 2`) afin de ne masquer ni le sprite, ni la pastille initiale (haut-gauche), ni la pastille d'état (haut-droite), ni `drawD100StatusPips` (bas-droite), ni les étiquettes de sas (sur les arêtes). Si l'unité est sur la ligne 0 (`aboveY < 2`), bascule sous la case (`(ry + 1) * tileSize + 2`), sinon clampée dans `[2, canvasHeight - totalHeight - 2]` et `[2, canvasWidth - width - 2]`.
+  - Position verticale anti-chevauchement : placée **au-dessus** de la case (`ry * tileSize - totalHeight - 3`) afin de ne masquer ni le sprite, ni la pastille initiale (haut-gauche), ni la pastille d'état (haut-droite), ni `drawD100StatusPips` (bas-droite), ni les étiquettes/charnières de sas (sur les arêtes). Si l'unité est sur la ligne 0 (`aboveY < 2`), bascule sous la case (`(ry + 1) * tileSize + 3`), sinon clampée dans `[2, canvasHeight - totalHeight - 2]` et `[2, canvasWidth - width - 2]`.
 - **Code couleur et lisibilité** :
   - Fond opaque `rgba(8, 12, 18, 0.92)` + contour externe sombre `#020617` (1 px) + liseré clair subtil, garantissant un contraste net sur les coursives claires comme sur les cloisons sombres.
   - PV sain (`ratio > 0,50`) : vert `#22c55e`.
@@ -137,14 +137,14 @@ La référence historique est donc **figée dans [`docs/calibrage/corpus-v1-d6.j
   - Ratio PV : `hpRatio = maxHp > 0 ? clamp(hp / maxHp, 0, 1) : 1`.
   - Ratio armure : `armorRatio = maxIntegrity > 0 ? clamp(integrity / maxIntegrity, 0, 1) : hpRatio`.
   - Indice combiné : `effectiveRatio = maxIntegrity > 0 ? hpRatio * 0.75 + armorRatio * 0.25 : hpRatio`.
-  - Paliers :
+  - Paliers (`hpRatio <= 0,25 || effectiveRatio <= 0,25` → palier 3 ; `≤ 0,60` → palier 2 ; sinon → palier 1) :
     - `0` (*sain*) : `hp >= maxHp && integrity >= maxIntegrity` → **0 marque**.
-    - `1` (*égratigné*) : dégâts légers (`hpRatio > 0,60 && effectiveRatio > 0,60`) → **2 marques** (éraflures fines).
-    - `2` (*amoché*) : dégâts intermédiaires (`hpRatio > 0,25 && (hpRatio ≤ 0,60 || effectiveRatio ≤ 0,60)`) → **4 marques** (éraflures, coulure sombre, trace de brûlure).
-    - `3` (*mourant / critique*) : `hpRatio ≤ 0,25` → **6 marques** (bris de plaque / fêlure, brûlure marquée, coulures prononcées, éraflures profondes).
+    - `1` (*égratigné*) : dégâts légers → **2 marques** préservées dans les paliers suivants (`scratch`, `drip`).
+    - `2` (*amoché*) : dégâts intermédiaires → **4 marques** (`scratch`, `drip`, `burn`, `crack`).
+    - `3` (*mourant / critique*) : critique → **6 marques** (`scratch`, `drip`, `burn`, `crack`, `drip`, `burn`).
 - **Rendu procédural, déterministe et sans allocation par frame** :
-  - Graine 32 bits calculée par hachage FNV-1a de `unit.id` (ex. `m1`, `s4`) combinée au palier.
-  - Les géométries normalisées (coordonnées dans `[-0.34, +0.34]` en fraction de `tileSize`) sont précalculées une seule fois et mises en cache par clé `(unit.id, faction, tier)` (cache borné LRU/Map, 128 entrées).
+  - Graine 32 bits calculée par hachage FNV-1a de `${faction}:${unit.id}` (ex. `salvager:m1`, `spored:s4`).
+  - Les géométries normalisées (coordonnées dans `[-0,26, +0,26]` en fraction de `tileSize` afin de laisser libres les coins des pastilles HUD) sont précalculées une seule fois et mises en cache par clé `(faction, unit.id, tier)` (cache borné à 128 entrées).
   - Primitives dessinées par-dessus le sprite (avant les pastilles HUD/statuts) :
     - **Éraflures** : traits obliques doubles (trait sombre + reflet clair métallique `#e2e8f0` pour Ferrailleurs ou chitine `#d9f99d` pour Sporulés).
     - **Coulures / sang / ichor** : gouttes et traînées sombres contrastées (`#991b1b` / `#ef4444` sur Ferrailleurs, `#1a2e05` / `#84cc16` sur Sporulés).
@@ -165,4 +165,11 @@ La référence historique est donc **figée dans [`docs/calibrage/corpus-v1-d6.j
   - Jauges vitales : PV (`hp / maxHp`), intégrité d'armure (`integrity / maxIntegrity`, réduction fixe, absorption %), énergie (`energy / maxEnergy` si batterie présente).
   - Statuts actifs : pastilles de `getVisibleStatusBadges(sel.d100)`.
   - Armement équipé : lanceur & munition d100 (`resolveRangedPairForSalvager`), munitions restantes, arme de mêlée (`resolveMeleeWeaponForSalvager`).
-  - Aperçu d100 en contexte : réutilisation directe de `<D100TargetPreview />` lorsqu'une cible ennemie est actuellement engagée ou en ligne de vue, et conservation de `<EnemyInfoCard />` pour l'inspection des Sporulés.
+  - Aperçu d100 en contexte : réutilisation directe de `<D100TargetPreview />` (via `getSalvagerContextualPreview` dans `src/utils/uxHelpers.ts`) lorsqu'une cible ennemie est actuellement engagée ou en ligne de vue ; `<EnemyInfoCard />` reste dédié au survol des Sporulés sur le plateau.
+
+---
+
+## 7. Synthèse de livraison
+
+- **Calibrage après suppression du D6** (`node scripts/calibrate-d100.mjs`, 320 parties sur `corpus-v1`) : **64,4 %** global (`206/320`, IC Wilson `[59,0 % ; 69,4 %]`), soit **+0,3 pt** par rapport à la référence figée (`64,1 %`), écart maximal par contrat de **10,0 pts** (`proc-1` à 25,0 % vs 35,0 %, `mission4` à 37,5 % vs 27,5 %) — verdict **ÉQUIVALENCE DÉMONTRÉE**.
+- **Poids du bundle après suppression du code mort D6** : `dist/assets/index-*.js` passe de **794,84 kB** (`225,23 kB` gzip) à **780,33 kB** (`221,74 kB` gzip) à l'issue de l'étape 1 (puis **792,90 kB** / `225,18 kB` gzip après ajout des étapes 2–4), et `simWorker` passe de **312,56 kB** à **298,55 kB** (-14,01 kB).
