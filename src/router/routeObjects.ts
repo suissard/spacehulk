@@ -2,6 +2,7 @@ import { createElement, lazy } from 'react';
 import type { RouteObject } from 'react-router-dom';
 import { CampPage } from '../pages/CampPage';
 import { CodexPage } from '../pages/CodexPage';
+import { EncyclopediaPage } from '../pages/EncyclopediaPage';
 import { HomePage } from '../pages/HomePage';
 import { LogPage } from '../pages/LogPage';
 import { MissionsPage } from '../pages/MissionsPage';
@@ -46,6 +47,7 @@ export function createAppRouteObjects(): RouteObject[] {
             { path: 'boutique', element: createElement(ShopPage) },
             { path: 'escouade', element: createElement(SquadPage) },
             { path: 'codex', element: createElement(CodexPage) },
+            { path: 'encyclopedie', element: createElement(EncyclopediaPage) },
             { path: 'parametres', element: createElement(SettingsPage) },
             {
               path: 'admin/simulation',
@@ -80,6 +82,7 @@ export function createAppRouteObjects(): RouteObject[] {
             { path: 'boutique', element: createElement(ShopPage, { inModal: true }) },
             { path: 'escouade', element: createElement(SquadPage, { inModal: true }) },
             { path: 'codex', element: createElement(CodexPage, { inModal: true }) },
+            { path: 'encyclopedie', element: createElement(EncyclopediaPage, { inModal: true }) },
             { path: 'parametres', element: createElement(SettingsPage, { inModal: true }) },
             { path: 'journal', element: createElement(LogPage) },
           ],
