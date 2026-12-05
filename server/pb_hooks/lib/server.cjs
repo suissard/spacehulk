@@ -33,6 +33,18 @@ function idempotencyKeyOf(b) {
   return k;
 }
 
+/**
+ * Préfixe la clé d'idempotence par son motif pour isoler les routes partageant
+ * `ledger.idempotencyKey` (max 64 caractères, index unique `(user, idempotencyKey)`).
+ * Hache en SHA-256 (`h:<62 hex>`) lorsque `<reason>:<key>` dépasse 64 caractères.
+ */
+function scopedIdempotencyKey(reason, key) {
+  if (!key) return '';
+  const raw = reason ? `${reason}:${key}` : key;
+  if (raw.length <= 64) return raw;
+  return `h:${$security.sha256(raw).slice(0, 62)}`;
+}
+
 function findOne(app, collection, filter, params) {
   try {
     return app.findFirstRecordByFilter(collection, filter, params);
@@ -100,17 +112,28 @@ function applyDelta(txApp, wallet, delta, entry) {
   row.set('balanceAfter', balance);
   row.set('reason', entry.reason);
   row.set('refId', entry.refId || '');
-  row.set('idempotencyKey', entry.idempotencyKey || '');
+  row.set(
+    'idempotencyKey',
+    entry.idempotencyKey ? scopedIdempotencyKey(entry.reason, entry.idempotencyKey) : '',
+  );
   if (entry.result) row.set('result', entry.result);
   txApp.save(row);
 }
 
-/** Résultat déjà produit pour cette clé d'idempotence (requête rejouée), sinon null. */
-function previousResult(app, userId, idempotencyKey) {
-  const row = findOne(app, 'ledger', 'user = {:u} && idempotencyKey = {:k}', {
-    u: userId,
-    k: idempotencyKey,
-  });
+/** Résultat déjà produit pour cette clé d'idempotence et ce motif (requête rejouée), sinon null. */
+function previousResult(app, userId, idempotencyKey, reason) {
+  const scoped = reason ? scopedIdempotencyKey(reason, idempotencyKey) : idempotencyKey;
+  const row = reason
+    ? findOne(
+        app,
+        'ledger',
+        'user = {:u} && reason = {:r} && (idempotencyKey = {:s} || idempotencyKey = {:k})',
+        { u: userId, r: reason, s: scoped, k: idempotencyKey },
+      )
+    : findOne(app, 'ledger', 'user = {:u} && idempotencyKey = {:k}', {
+        u: userId,
+        k: idempotencyKey,
+      });
   if (!row) return null;
   try {
     // Champ JSON stocké en octets bruts côté Go : getString() renvoie le texte JSON.
@@ -210,6 +233,7 @@ module.exports = {
   userIdOf,
   body,
   idempotencyKeyOf,
+  scopedIdempotencyKey,
   findOne,
   ensureWallet,
   ownedItemIds,

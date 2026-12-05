@@ -226,15 +226,10 @@ routerAdd(
         reason: 'mission',
         refId: run.id,
       });
-      out = { reward, kits, armors };
+      out = { reward, kits, armors, state: s.snapshot(txApp, userId) };
     });
     if (status !== 200) return e.json(status, out);
-    return e.json(200, {
-      reward: out.reward,
-      kits: out.kits,
-      armors: out.armors,
-      state: s.snapshot(e.app, userId),
-    });
+    return e.json(200, out);
   },
   $apis.requireAuth('users'),
 );
@@ -291,10 +286,11 @@ routerAdd(
         armors: expired
           ? { returned: [], lost: s.rules.sanitizeArmorList(s.jsonField(run, 'kits')) }
           : s.settleRunArmors(txApp, userId, run, survivingArmors, outcome.salvagersAlive),
+        state: s.snapshot(txApp, userId),
       };
     });
     if (status !== 200) return e.json(status, out);
-    return e.json(200, { kits: out.kits, armors: out.armors, state: s.snapshot(e.app, userId) });
+    return e.json(200, out);
   },
   $apis.requireAuth('users'),
 );
@@ -311,10 +307,12 @@ routerAdd(
 
     let status = 200;
     let out = null;
+    let state = null;
     e.app.runInTransaction((txApp) => {
-      const prev = s.previousResult(txApp, userId, idem);
+      const prev = s.previousResult(txApp, userId, idem, 'kit_purchase');
       if (prev) {
         out = prev;
+        state = s.snapshot(txApp, userId);
         return;
       }
       const wallet = s.ensureWallet(txApp, userId);
@@ -353,9 +351,10 @@ routerAdd(
         idempotencyKey: idem,
         result: out,
       });
+      state = s.snapshot(txApp, userId);
     });
     if (status !== 200) return e.json(status, out);
-    return e.json(200, { purchase: out, state: s.snapshot(e.app, userId) });
+    return e.json(200, { purchase: out, state });
   },
   $apis.requireAuth('users'),
 );
@@ -372,10 +371,12 @@ routerAdd(
 
     let status = 200;
     let out = null;
+    let state = null;
     e.app.runInTransaction((txApp) => {
-      const prev = s.previousResult(txApp, userId, idem);
+      const prev = s.previousResult(txApp, userId, idem, 'armor_purchase');
       if (prev) {
         out = prev;
+        state = s.snapshot(txApp, userId);
         return;
       }
       const wallet = s.ensureWallet(txApp, userId);
@@ -409,9 +410,10 @@ routerAdd(
         idempotencyKey: idem,
         result: out,
       });
+      state = s.snapshot(txApp, userId);
     });
     if (status !== 200) return e.json(status, out);
-    return e.json(200, { purchase: out, state: s.snapshot(e.app, userId) });
+    return e.json(200, { purchase: out, state });
   },
   $apis.requireAuth('users'),
 );
@@ -428,10 +430,12 @@ routerAdd(
 
     let status = 200;
     let out = null;
+    let state = null;
     e.app.runInTransaction((txApp) => {
-      const prev = s.previousResult(txApp, userId, idem);
+      const prev = s.previousResult(txApp, userId, idem, 'purchase');
       if (prev) {
         out = prev;
+        state = s.snapshot(txApp, userId);
         return;
       }
       const wallet = s.ensureWallet(txApp, userId);
@@ -464,9 +468,10 @@ routerAdd(
         idempotencyKey: idem,
         result: out,
       });
+      state = s.snapshot(txApp, userId);
     });
     if (status !== 200) return e.json(status, out);
-    return e.json(200, { purchase: out, state: s.snapshot(e.app, userId) });
+    return e.json(200, { purchase: out, state });
   },
   $apis.requireAuth('users'),
 );
@@ -485,10 +490,12 @@ routerAdd(
 
     let status = 200;
     let out = null;
+    let state = null;
     e.app.runInTransaction((txApp) => {
-      const prev = s.previousResult(txApp, userId, idem);
+      const prev = s.previousResult(txApp, userId, idem, 'booster');
       if (prev) {
         out = prev;
+        state = s.snapshot(txApp, userId);
         return;
       }
       const wallet = s.ensureWallet(txApp, userId);
@@ -517,9 +524,10 @@ routerAdd(
       } else {
         s.addInventory(txApp, userId, roll.itemId, 'booster');
       }
+      state = s.snapshot(txApp, userId);
     });
     if (status !== 200) return e.json(status, out);
-    return e.json(200, { booster: out, state: s.snapshot(e.app, userId) });
+    return e.json(200, { booster: out, state });
   },
   $apis.requireAuth('users'),
 );
@@ -547,6 +555,7 @@ routerAdd(
 
     let status = 200;
     let out = null;
+    let state = null;
     e.app.runInTransaction((txApp) => {
       const wallet = s.ensureWallet(txApp, userId);
       if (wallet.getBool('legacyImported')) {
@@ -569,9 +578,10 @@ routerAdd(
         s.applyDelta(txApp, wallet, imported.balance, { reason: 'legacy_import' });
       }
       out = imported;
+      state = s.snapshot(txApp, userId);
     });
     if (status !== 200) return e.json(status, out);
-    return e.json(200, { imported: out, state: s.snapshot(e.app, userId) });
+    return e.json(200, { imported: out, state });
   },
   $apis.requireAuth('users'),
 );

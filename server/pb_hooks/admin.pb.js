@@ -102,18 +102,21 @@ routerAdd(
     const b = s.body(e);
     const idem = s.idempotencyKeyOf(b);
     const packs = a.grantPacksOf(b);
+    let state = null;
     e.app.runInTransaction((txApp) => {
-      if (s.previousResult(txApp, userId, idem)) return;
-      const wallet = s.ensureWallet(txApp, userId);
-      const amount = packs * a.ADMIN_GRANT_AMOUNT;
-      s.applyDelta(txApp, wallet, amount, {
-        reason: 'admin_grant',
-        refId: String(packs),
-        idempotencyKey: idem,
-        result: { amount },
-      });
+      if (!s.previousResult(txApp, userId, idem, 'admin_grant')) {
+        const wallet = s.ensureWallet(txApp, userId);
+        const amount = packs * a.ADMIN_GRANT_AMOUNT;
+        s.applyDelta(txApp, wallet, amount, {
+          reason: 'admin_grant',
+          refId: String(packs),
+          idempotencyKey: idem,
+          result: { amount },
+        });
+      }
+      state = s.snapshot(txApp, userId);
     });
-    return e.json(200, { state: s.snapshot(e.app, userId) });
+    return e.json(200, { state });
   },
   $apis.requireAuth('users'),
 );
@@ -127,18 +130,22 @@ routerAdd(
     const userId = a.requireAdminPlayer(e);
     const b = s.body(e);
     const idem = s.idempotencyKeyOf(b);
+    let state = null;
     e.app.runInTransaction((txApp) => {
-      if (s.previousResult(txApp, userId, idem)) return;
-      const wallet = s.ensureWallet(txApp, userId);
-      const balance = wallet.getInt('balance');
-      if (balance === 0) return;
-      s.applyDelta(txApp, wallet, -balance, {
-        reason: 'admin_reset',
-        idempotencyKey: idem,
-        result: { amount: -balance },
-      });
+      if (!s.previousResult(txApp, userId, idem, 'admin_reset')) {
+        const wallet = s.ensureWallet(txApp, userId);
+        const balance = wallet.getInt('balance');
+        if (balance !== 0) {
+          s.applyDelta(txApp, wallet, -balance, {
+            reason: 'admin_reset',
+            idempotencyKey: idem,
+            result: { amount: -balance },
+          });
+        }
+      }
+      state = s.snapshot(txApp, userId);
     });
-    return e.json(200, { state: s.snapshot(e.app, userId) });
+    return e.json(200, { state });
   },
   $apis.requireAuth('users'),
 );
