@@ -170,15 +170,14 @@ export function targetRangeAgainst(st: Pick<Spored, 'composition'>, range: numbe
 
 /** Résumé lisible des statistiques d'un profil (Codex, infobulles). */
 export function describeEnemyStats(p: EnemyProfile): string {
-  const bonus = p.meleeBonus > 0 ? ` +${p.meleeBonus}` : '';
-  const touches = p.hitsToKill > 1 ? `${p.hitsToKill} touches simultanées` : '1 touche';
-  return `${p.ap} PA · mêlée ${p.meleeDice}D6${bonus} · ${touches}`;
+  const tough = p.hitsToKill > 1 ? 'hôte massif' : 'hôte standard';
+  return `${p.ap} PA · recul ${p.backCost} PA · ${tough}`;
 }
 
 /** Particularités d'un profil, une par ligne (Codex, infobulles). */
 export function describeEnemyTraits(p: EnemyProfile): string[] {
   const traits: string[] = [];
-  if (p.meleeScoring === 'BEST_PLUS_WORST_FRONT') traits.push('Choc violent : de face, meilleur + pire dé');
+  if (p.meleeScoring === 'BEST_PLUS_WORST_FRONT') traits.push('Choc violent : frappe lourde en mêlée frontale');
   if (p.backCost !== RULES.sporedCosts.back) traits.push(`Recule pour ${p.backCost} PA`);
   if (p.grapple) traits.push('Saisie : le Ferrailleur qu’elle affronte ne peut plus reculer');
   if (p.sporeVeilRange !== null) traits.push(`Voile de spores : visable à ${p.sporeVeilRange} cases ou moins`);

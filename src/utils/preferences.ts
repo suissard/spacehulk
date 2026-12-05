@@ -1,8 +1,4 @@
 import { RULES } from '../game/rules';
-import type { CombatModel } from '../game/types';
-
-/** Modèles de combat sélectionnables (`'d100'` par défaut après calibrage). */
-export const COMBAT_MODELS: readonly CombatModel[] = ['d6', 'd100'];
 
 /** Multiplicateur de vitesse d'animation de la phase Sporulée. */
 export type AiSpeed = 1 | 2 | 4;
@@ -26,7 +22,6 @@ const AI_SPEED_KEY = 'terranullius_ai_speed_v1';
 const TIMER_SECONDS_KEY = 'terranullius_timer_seconds_v1';
 const TIMER_ENABLED_KEY = 'terranullius_timer_enabled_v1';
 const CLEAN_MODE_KEY = 'terranullius_clean_mode_v1';
-const COMBAT_MODEL_KEY = 'terranullius_combat_model_v1';
 
 function read(key: string): string | null {
   try {
@@ -102,13 +97,4 @@ export function resolveCleanMode(
   if (pref === 'on') return true;
   if (pref === 'off') return false;
   return viewportWidth <= CLEAN_MODE_VIEWPORT_MAX || tileSize < CLEAN_MODE_TILE_MIN;
-}
-
-export function loadCombatModel(): CombatModel {
-  const v = read(COMBAT_MODEL_KEY);
-  return v === 'd6' ? 'd6' : 'd100';
-}
-
-export function saveCombatModel(model: CombatModel): void {
-  write(COMBAT_MODEL_KEY, model);
 }

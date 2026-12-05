@@ -9,7 +9,14 @@ import {
 import { computeSporedReach } from '../aiPlanning';
 import { getEdgeKey } from '../board';
 import { composeUnitSpec } from '../catalog';
-import { computeMelee, fireRiveterAt, getMeleeOdds, getSporedMeleeDice } from '../combat';
+import { fireRiveterAt } from '../combat';
+import {
+  buildSporedSnapshot,
+  createInitialSporedD100State,
+  D100_BODIES,
+  getHitPreview,
+  resolveMeleeWeaponForSpored,
+} from '../d100';
 import {
   DEFAULT_ENEMY_PRESET_ID,
   ENEMY_PRESETS,
@@ -29,13 +36,12 @@ import { RULES } from '../rules';
 import { aggregateResults } from '../sim/aggregate';
 import { runMatch } from '../sim/runMatch';
 import type { EnemyComposition, GameState, MissionDef, Spored } from '../types';
-import { hitsNeeded } from '../weapons';
 import { parseSavedGame, serializeGame } from '../../utils/savegame';
 import { REFERENCE_MISSIONS } from '../__fixtures__/referenceMissions';
 
 function makeRng(rolls: number[]): () => number {
   let idx = 0;
-  return () => ((rolls[idx++] ?? 1) - 0.5) / 6;
+  return () => ((rolls[idx++] ?? 10) - 0.5) / 100;
 }
 
 /** Contrat 1 : Lask (m1) en (4,8) face à l'est, coursive y=8 dégagée, sas ouverts. */
@@ -56,15 +62,17 @@ function corridor(): GameState {
 }
 
 function unit(id: string, x: number, y: number, presetId?: string, dir: Spored['dir'] = 3): Spored {
+  const composition = presetId ? enemyCompositionOf(presetId) : undefined;
   return {
     id,
     x,
     y,
     dir,
-    ap: 6,
+    ap: presetId ? getEnemyProfileOf(composition!).ap : 6,
     actedThisTurn: false,
     alive: true,
-    ...(presetId ? { composition: enemyCompositionOf(presetId) } : {}),
+    ...(composition ? { composition } : {}),
+    d100: createInitialSporedD100State({ composition }),
   };
 }
 
@@ -76,7 +84,6 @@ describe('profil ennemi calculé depuis le catalogue', () => {
     expect(getEnemyProfile({})).toBe(p);
     expect(p.presetId).toBe(DEFAULT_ENEMY_PRESET_ID);
     expect(p.ap).toBe(RULES.sporedAp);
-    expect(p.meleeDice).toBe(RULES.dice.sporedMeleeDice);
     expect(p.meleeBonus).toBe(0);
     expect(p.meleeScoring).toBe('BEST');
     expect(p.backCost).toBe(RULES.sporedCosts.back);
@@ -148,57 +155,42 @@ describe('profil ennemi calculé depuis le catalogue', () => {
 });
 
 describe('règles appliquées par profil', () => {
-  // Pince hydraulique, sans Garde : aucune relance ne perturbe les dés imposés.
-  const salvager = { ...corridor().salvagers[0], melee: 'HYDRAULIC_CLAW' as const, guard: false };
+  it('les cotes d100 dépendent du profil (Rampant plus fragile, Souche plus résistante)', () => {
+    const baseHost = unit('h', 9, 8);
+    const creeper = unit('c', 9, 8, 'spored_creeper');
+    const brute = unit('b', 9, 8, 'spored_brute');
 
-  it('mêlée : dés du corps, bonus des Éperons de face seulement', () => {
-    const brute = profileOf('spored_brute');
-    const front = computeMelee(
-      { salvager, salvagerAttacks: false, salvagerFront: true, sporedFront: true, enemy: brute },
-      [4],
-      [4, 2, 1],
-      () => 1,
+    expect(D100_BODIES[getEnemyProfile(creeper).bodyId].maxHP).toBeLessThan(
+      D100_BODIES[getEnemyProfile(baseHost).bodyId].maxHP,
     );
-    expect(front.sporedScore).toBe(5);
-    const flank = computeMelee(
-      { salvager, salvagerAttacks: true, salvagerFront: true, sporedFront: false, enemy: brute },
-      [3],
-      [4, 2, 1],
-      () => 1,
+    expect(D100_BODIES[getEnemyProfile(brute).bodyId].maxHP).toBeGreaterThan(
+      D100_BODIES[getEnemyProfile(baseHost).bodyId].maxHP,
     );
-    expect(flank.sporedScore).toBe(4);
-    expect(
-      getSporedMeleeDice({
-        salvager,
-        salvagerAttacks: true,
-        salvagerFront: true,
-        enemy: profileOf('spored_creeper'),
-      }),
-    ).toBe(2);
+
+    const salvagerSnap = {
+      body: D100_BODIES.salvager_standard,
+      armor: buildSporedSnapshot(baseHost).armor,
+    };
+    const creeperAtk = getHitPreview({
+      kind: 'MELEE',
+      attacker: buildSporedSnapshot(creeper),
+      defender: salvagerSnap,
+      weapon: resolveMeleeWeaponForSpored(creeper),
+    });
+    const bruteAtk = getHitPreview({
+      kind: 'MELEE',
+      attacker: buildSporedSnapshot(brute),
+      defender: salvagerSnap,
+      weapon: resolveMeleeWeaponForSpored(brute),
+    });
+    expect(bruteAtk.maxHpDamage).toBeGreaterThan(creeperAtk.maxHpDamage);
   });
 
-  it('les cotes de mêlée dépendent du profil (Rampant plus faible, Souche plus forte)', () => {
-    const ctx = {
-      salvager,
-      salvagerAttacks: true,
-      salvagerFront: true,
-      sporedFront: true,
-    } as const;
-    const base = getMeleeOdds(ctx).win;
-    expect(getMeleeOdds({ ...ctx, enemy: profileOf('spored_creeper') }).win).toBeGreaterThan(base);
-    expect(getMeleeOdds({ ...ctx, enemy: profileOf('spored_brute') }).win).toBeLessThan(base);
-    expect(getMeleeOdds({ ...ctx, enemy: getDefaultEnemyProfile() }).win).toBe(base);
-  });
-
-  it('la Souche exige 2 touches simultanées, sauf arme anti-Alpha', () => {
-    expect(hitsNeeded('HEAVY_RIVETER', 2)).toBe(2);
-    expect(hitsNeeded('GRAVITY_LANCE', 2)).toBe(1);
-    expect(hitsNeeded('HEAVY_RIVETER', 1)).toBe(1);
+  it('la Souche dispose de 65 PV d100 et résiste à une seule rafale légère', () => {
     const state: GameState = { ...corridor(), spored: [unit('s1', 9, 8, 'spored_brute')] };
-    const one = fireRiveterAt(state, 'm1', 's1', false, { rng: makeRng([6, 3]) });
+    const one = fireRiveterAt(state, 'm1', 's1', false, { rng: () => 0.1 });
     expect(one.state.spored[0].alive).toBe(true);
-    const two = fireRiveterAt(state, 'm1', 's1', false, { rng: makeRng([6, 6]) });
-    expect(two.state.spored[0].alive).toBe(false);
+    expect(one.state.spored[0].d100!.hp).toBeLessThan(D100_BODIES.spored_brute.maxHP);
   });
 
   it('feu : un Rampant brûle, le Mycète-Mère traverse', () => {
@@ -208,8 +200,8 @@ describe('règles appliquées par profil', () => {
       fireTiles: { '9,8': true },
       spored: [unit('c', 9, 8, 'spored_creeper'), unit('m', 9, 8, MOTHER_ENEMY_PRESET_ID)],
     };
-    expect(resolveSporedFireStep(state, 'c', 9, 8, makeRng([6])).killed).toBe(true);
-    expect(resolveSporedFireStep(state, 'm', 9, 8, makeRng([6])).killed).toBe(false);
+    expect(resolveSporedFireStep(state, 'c', 9, 8, () => 0.01).killed).toBe(true);
+    expect(resolveSporedFireStep(state, 'm', 9, 8, () => 0.01).killed).toBe(false);
   });
 
   it('saisie : un Ferrailleur face à un agrippeur qui le regarde ne peut plus reculer', () => {
@@ -329,7 +321,7 @@ describe('IA de la Verdure et simulation', () => {
   it('une Souche s’active avec ses 4 PA', () => {
     const base = corridor();
     const state: GameState = { ...base, blips: [], spored: [unit('b', 14, 8, 'spored_brute')] };
-    const res = runAiTurnToCompletion(initAiTurn(state), { rng: makeRng([1, 1, 1, 1, 1, 1]) });
+    const res = runAiTurnToCompletion(initAiTurn(state), { rng: () => 0.5 });
     const after = res.state.spored.find((s) => s.id === 'b')!;
     expect(Math.abs(after.x - 14) + Math.abs(after.y - 8)).toBeLessThanOrEqual(4);
   });

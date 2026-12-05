@@ -1,3 +1,7 @@
+import {
+  createInitialSalvagerD100State,
+  createInitialSporedD100State,
+} from '../game/d100';
 import { normalizeLegacySpored } from '../game/enemyProfile';
 import type { GameState } from '../game/types';
 
@@ -57,8 +61,18 @@ export function parseSavedGame(raw: string | null): GameState | null {
     typeof g.timeLeft === 'number';
   if (!valid) return null;
   const game = g as unknown as GameState;
-  // Sauvegardes antérieures aux compositions ennemies : `myceliumMother` → composition.
-  return { ...game, spored: game.spored.map(normalizeLegacySpored), fx: [] };
+  // Sauvegardes antérieures : normalisation des compositions et hydratation d100.
+  return {
+    ...game,
+    salvagers: game.salvagers.map((m) =>
+      m.d100 ? m : { ...m, d100: createInitialSalvagerD100State(m) },
+    ),
+    spored: game.spored.map((st) => {
+      const normalized = normalizeLegacySpored(st);
+      return normalized.d100 ? normalized : { ...normalized, d100: createInitialSporedD100State(normalized) };
+    }),
+    fx: [],
+  };
 }
 
 export function loadSavedGame(): GameState | null {

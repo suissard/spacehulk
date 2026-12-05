@@ -13,7 +13,7 @@ import {
   settleArmors,
   type ArmorStock,
 } from '../../economy/armors';
-import { getSalvagerMeleeProfile, getSporedMeleeDice } from '../combat';
+import { buildSalvagerSnapshot, D100_ARMORS } from '../d100';
 import { createInitialState, startMission } from '../engine';
 import { composeSalvagerSvg } from '../../paint/salvagerSvg';
 import { DEFAULT_SALVAGE_PALETTE } from '../../paint/palette';
@@ -93,17 +93,15 @@ describe('armor categories, servomotor compatibility, gameplay stats & consumabl
 
     expect(started.salvagers[2].armor).toBe('HEAVY');
     expect(started.salvagers[2].ap).toBe(4);
-    expect(getSalvagerMeleeProfile(started.salvagers[2], true).bonus).toBe(1);
+    expect(buildSalvagerSnapshot(started.salvagers[2]).armor.maxIntegrity).toBe(
+      D100_ARMORS.HEAVY.maxIntegrity,
+    );
 
     expect(started.salvagers[3].armor).toBe('SUPER_HEAVY');
     expect(started.salvagers[3].ap).toBe(3);
-    expect(
-      getSporedMeleeDice({
-        salvager: started.salvagers[3],
-        salvagerAttacks: false,
-        salvagerFront: true,
-      }),
-    ).toBe(2);
+    expect(buildSalvagerSnapshot(started.salvagers[3]).armor.fixedReduction).toBe(
+      D100_ARMORS.SUPER_HEAVY.fixedReduction,
+    );
   });
 
   it('handles consumable armor purchase, budget downgrade and survivor settlement', () => {

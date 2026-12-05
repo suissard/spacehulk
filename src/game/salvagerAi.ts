@@ -24,7 +24,16 @@ import {
   isWalkableTile,
   sameSection,
 } from './board';
-import { getMeleeOdds, getRangedHitChance, getTorchKillChance } from './combat';
+import {
+  buildD100TargetPreview,
+  buildSalvagerSnapshot,
+  buildSporedSnapshot,
+  estimateD100KillChance,
+  getD100TorchHitChance,
+  getHitPreview,
+  resolveMeleeWeaponForSalvager,
+  resolveMeleeWeaponForSpored,
+} from './d100';
 import { getEnemyProfile } from './enemyProfile';
 import { applyAiStep, applyGameAction } from './engine';
 import {
@@ -671,6 +680,15 @@ interface Shot {
   viaButton: boolean;
 }
 
+function attackEffectiveness(preview: ReturnType<typeof buildD100TargetPreview>['preview'], targetHp: number): number {
+  const kill = estimateD100KillChance(preview, targetHp);
+  const avgDmg = (preview.minHpDamage + preview.maxHpDamage) / 2;
+  const chip = Math.round(
+    preview.hitThreshold * Math.min(0.85, (avgDmg * Math.max(1, preview.burstCount)) / Math.max(1, targetHp)),
+  );
+  return Math.max(kill, chip);
+}
+
 /** Meilleur tir direct possible pour `m` dans son orientation actuelle (ou simulée). */
 function bestShot(ctx: Ctx, m: Salvager): Shot | null {
   const weapon = getRangedWeapon(m);
@@ -681,8 +699,9 @@ function bestShot(ctx: Ctx, m: Salvager): Shot | null {
   const visible = getVisibleSporedForSalvager(ctx.state, m);
   let best: Shot | null = null;
   visible.forEach((st, i) => {
-    const sustained = m.sustainedTarget === st.id;
-    const p = getRangedHitChance(weapon, sustained, getEnemyProfile(st).hitsToKill) / 100;
+    const preview = buildD100TargetPreview(m, st, 'RANGED', { board: ctx.state }).preview;
+    const targetHp = st.d100?.hp ?? 28;
+    const p = attackEffectiveness(preview, targetHp) / 100;
     let score = p * sporedValue(ctx, st);
     if (def.special === 'BLAST') {
       const allies = ctx.alive.filter(
@@ -702,16 +721,33 @@ function bestShot(ctx: Ctx, m: Salvager): Shot | null {
 function meleeScore(ctx: Ctx, m: Salvager): { score: number; target: Spored } | null {
   const st = getMeleeTargetForSalvager(ctx.state, m);
   if (!st) return null;
-  const odds = getMeleeOdds({
-    salvager: m,
-    salvagerAttacks: true,
-    salvagerFront: true,
-    sporedFront: isDirectlyInFront(ctx.state, st.x, st.y, st.dir, m.x, m.y),
-    enemy: getEnemyProfile(st),
+  const sporedFront = isDirectlyInFront(ctx.state, st.x, st.y, st.dir, m.x, m.y);
+  const attackerSnap = buildSalvagerSnapshot(m);
+  const defenderSnap = buildSporedSnapshot(st);
+  const mWeapon = resolveMeleeWeaponForSalvager(m, { guarding: m.guard });
+  const sWeapon = resolveMeleeWeaponForSpored(st);
+  const attackPreview = getHitPreview({
+    kind: 'MELEE',
+    attacker: attackerSnap,
+    defender: defenderSnap,
+    weapon: mWeapon,
+    defenderWeapon: sporedFront ? sWeapon : null,
   });
+  const counterPreview = getHitPreview({
+    kind: 'MELEE',
+    attacker: defenderSnap,
+    defender: attackerSnap,
+    weapon: sWeapon,
+    defenderWeapon: mWeapon,
+  });
+  const pKill = estimateD100KillChance(attackPreview, st.d100?.hp ?? 28) / 100;
+  const counterAvg = (counterPreview.minHpDamage + counterPreview.maxHpDamage) / 2;
+  const mHp = Math.max(1, m.d100?.hp ?? 26);
+  // Une cible qui survit frappera jusqu'à 3 fois à son activation (risque d'engagement élevé).
+  const pDie = (counterPreview.hitThreshold / 100) * Math.min(1, (counterAvg * 3) / mHp);
   return {
     target: st,
-    score: (odds.win / 100) * sporedValue(ctx, st) - (odds.lose / 100) * ctx.policy.weights.death,
+    score: pKill * sporedValue(ctx, st) - pDie * ctx.policy.weights.death,
   };
 }
 
@@ -728,7 +764,7 @@ function bestTorch(ctx: Ctx, m: Salvager): TorchShot | null {
   const weapon = getRangedWeapon(m);
   if (!isAreaWeapon(weapon) || m.ammo <= 0) return null;
   const range = weaponRange(weapon);
-  const p = getTorchKillChance(weapon) / 100;
+  const p = getD100TorchHitChance(m) / 100;
   const purge = state.mission.winType === 'PURGE_ROOM';
   const seen = new Set<number>();
   let best: TorchShot | null = null;
@@ -1379,8 +1415,8 @@ export function chooseReaction(
       const i = visible.findIndex((s) => s.id === target.id);
       const front = isDirectlyInFront(state, m.x, m.y, m.dir, target.x, target.y);
       if (i >= 0 && (i === 0 || !front)) {
-        const sustained = m.sustainedTarget === target.id;
-        const hit = getRangedHitChance(weapon, sustained, getEnemyProfile(target).hitsToKill);
+        const preview = buildD100TargetPreview(m, target, 'RANGED', { board: state }).preview;
+        const hit = attackEffectiveness(preview, target.d100?.hp ?? 28);
         if (hit >= policy.reactionMinHit && (!best || hit > best.score)) {
           best = {
             m,
@@ -1397,25 +1433,21 @@ export function chooseReaction(
     if (pendingVictimId === m.id && getMeleeTargetForSalvager(state, m)?.id === target.id) {
       if (checkSalvagerAction(state, m, 'MELEE').ok) {
         const sporedFront = isDirectlyInFront(state, target.x, target.y, target.dir, m.x, m.y);
-        const attack = getMeleeOdds({
-          salvager: m,
-          salvagerAttacks: true,
-          salvagerFront: true,
-          sporedFront,
-          enemy: getEnemyProfile(target),
+        const mSnap = buildSalvagerSnapshot(m);
+        const sSnap = buildSporedSnapshot(target);
+        const mWeapon = resolveMeleeWeaponForSalvager(m, { guarding: m.guard });
+        const sWeapon = resolveMeleeWeaponForSpored(target);
+        const atkPreview = getHitPreview({
+          kind: 'MELEE',
+          attacker: mSnap,
+          defender: sSnap,
+          weapon: mWeapon,
+          defenderWeapon: sporedFront ? sWeapon : null,
         });
-        const defend = getMeleeOdds({
-          salvager: m,
-          salvagerAttacks: false,
-          salvagerFront: true,
-          sporedFront,
-          enemy: getEnemyProfile(target),
-        });
-        if (
-          attack.win - attack.lose > defend.win - defend.lose + 5 &&
-          (!best || attack.win > best.score)
-        ) {
-          best = { m, action: { type: 'MELEE_BUTTON' }, score: attack.win };
+        const atkWin = estimateD100KillChance(atkPreview, target.d100?.hp ?? 28);
+        // Un assaut préventif en réaction consomme 1 PC et n'évite la réplique ennemie que s'il abat la cible.
+        if (atkWin >= 65 && (!best || atkWin > best.score)) {
+          best = { m, action: { type: 'MELEE_BUTTON' }, score: atkWin };
         }
       }
     }

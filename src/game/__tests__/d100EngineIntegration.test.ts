@@ -17,11 +17,11 @@ import type { GameState, MeleeWeapon, RangedWeaponId, Salvager, Spored } from '.
 import { RANGED_WEAPONS } from '../weapons';
 import { REFERENCE_MISSIONS } from '../__fixtures__/referenceMissions';
 
-function stepThroughMatch(mission: GameState['mission'], seed: number, combatModel?: 'd6' | 'd100') {
-  return runMatch({ mission, seed, combatModel });
+function stepThroughMatch(mission: GameState['mission'], seed: number) {
+  return runMatch({ mission, seed });
 }
 
-describe('intégration moteur d100 et stricte identité D6', () => {
+describe('intégration moteur d100', () => {
   it('valide la conversion complète des 13 armes de tir, 6 armes de mêlée et 4 armes ennemies', () => {
     expect(validateAllCatalogs()).toEqual([]);
     expect(Object.keys(D100_ENEMY_MELEE_WEAPONS)).toHaveLength(4);
@@ -64,49 +64,6 @@ describe('intégration moteur d100 et stricte identité D6', () => {
     }
   });
 
-  it('préserve la stricte identité D6 entre combatModel absent et combatModel="d6"', () => {
-    const missions = [getProceduralMission(1), getProceduralMission(2), REFERENCE_MISSIONS[1]];
-    for (const mission of missions) {
-      const withoutModel = stepThroughMatch(mission, 1);
-      const explicitD6 = stepThroughMatch(mission, 1, 'd6');
-      expect(explicitD6).toEqual(withoutModel);
-    }
-
-    // Rejeu action par action sur l'état complet (rngState, logs, unités sans champ d100)
-    const runRaw = (combatModel?: 'd6') => {
-      let state = applyGameAction(createInitialState(0, REFERENCE_MISSIONS[1]), {
-        type: 'START_MISSION',
-        missionIndex: 0,
-        mission: REFERENCE_MISSIONS[1],
-        timerEnabled: false,
-        seed: 7,
-        ...(combatModel ? { combatModel } : {}),
-      }).state;
-      for (let i = 0; i < 6; i++) {
-        state = applyGameAction(state, { type: 'OVERWATCH' }).state;
-        state = applyGameAction(state, { type: 'END_SALVAGER_TURN' }).state;
-        while (state.phase === 'SPORED') {
-          if (state.placement) state = applyGameAction(state, { type: 'AUTO_PLACE_SPORED' }).state;
-          if (state.reaction) state = applyGameAction(state, { type: 'REACTION_PASS' }).state;
-          state = applyAiStep(state).state;
-        }
-        if (state.phase === 'GAMEOVER') break;
-      }
-      return state;
-    };
-
-    const a = runRaw();
-    const b = runRaw('d6');
-    expect(b.rngState).toBe(a.rngState);
-    expect(b.kills).toBe(a.kills);
-    expect(b.turn).toBe(a.turn);
-    expect(b.logs).toEqual(a.logs);
-    expect(b.salvagers).toEqual(a.salvagers);
-    expect(b.spored).toEqual(a.spored);
-    expect(a.salvagers.every((s) => s.d100 === undefined)).toBe(true);
-    expect(b.salvagers.every((s) => s.d100 === undefined)).toBe(true);
-  }, 30000);
-
   it('initialise l’état d100 sur Ferrailleurs et Sporulés et résout tir, dégâts persistants et mêlée', () => {
     const start = applyGameAction(createInitialState(0, REFERENCE_MISSIONS[0]), {
       type: 'START_MISSION',
@@ -114,10 +71,8 @@ describe('intégration moteur d100 et stricte identité D6', () => {
       mission: REFERENCE_MISSIONS[0],
       timerEnabled: false,
       seed: 12,
-      combatModel: 'd100',
     }).state;
 
-    expect(start.combatModel).toBe('d100');
     expect(start.salvagers.every((s) => s.d100 && s.d100.hp > 0)).toBe(true);
 
     const doorKey = getEdgeKey(4, 8, 5, 8);
@@ -188,8 +143,8 @@ describe('intégration moteur d100 et stricte identité D6', () => {
 
   it('résout le drain d’énergie par tour et reste 100 % déterministe sur une partie complète d100', () => {
     const mission = getProceduralMission(2);
-    const a = stepThroughMatch(mission, 3, 'd100');
-    const b = stepThroughMatch(mission, 3, 'd100');
+    const a = stepThroughMatch(mission, 3);
+    const b = stepThroughMatch(mission, 3);
     expect(a).toEqual(b);
     expect(['VICTORY', 'DEFEAT']).toContain(a.outcome);
     expect(a.refusals).toBe(0);
@@ -201,7 +156,6 @@ describe('intégration moteur d100 et stricte identité D6', () => {
       mission: REFERENCE_MISSIONS[0],
       timerEnabled: false,
       seed: 1,
-      combatModel: 'd100',
     }).state;
     const med = init.salvagers.find((s) => (s.armor ?? 'MEDIUM') === 'MEDIUM')!;
     const e1 = med.d100!.energy;
@@ -226,7 +180,6 @@ describe('intégration moteur d100 et stricte identité D6', () => {
       mission: REFERENCE_MISSIONS[2],
       timerEnabled: false,
       seed: 4,
-      combatModel: 'd100',
     }).state;
     // Zora (m2) a TORCH_PURGER, Nori (m5) a CEM_OPERATOR
     const torch = base.salvagers.find((s) => s.ranged === 'TORCH_PURGER')!;
@@ -246,7 +199,6 @@ describe('intégration moteur d100 et stricte identité D6', () => {
       mission: REFERENCE_MISSIONS[0],
       timerEnabled: false,
       seed: 9,
-      combatModel: 'd100',
     }).state;
 
     // 1. Mort par tick côté Sporulé + STUN réduisant les PA d'un autre Sporulé

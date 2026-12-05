@@ -28,7 +28,14 @@ import {
   isOccupied,
   isWalkableTile,
 } from './board';
-import { getMeleeOdds, getRangedWeapon, type EnemyMeleeProfile } from './combat';
+import { getRangedWeapon } from './combat';
+import {
+  D100_ENEMY_MELEE_WEAPONS,
+  buildSalvagerSnapshot,
+  buildSporedSnapshot,
+  getHitPreview,
+  resolveMeleeWeaponForSalvager,
+} from './d100';
 import { getDefaultEnemyProfile, type EnemyProfile } from './enemyProfile';
 import { getStepNeighbors, hasLineOfSight, isDirectlyInFront } from './pathfinding';
 import { RULES } from './rules';
@@ -372,31 +379,66 @@ export interface PlanContext {
 
 /**
  * Valeur espérée d'une suite de `attacks` assauts contre `salvager` depuis `from` (orientation
- * `dir`, le Ferrailleur directement devant) : chaque assaut peut neutraliser, échouer ou coûter la vie.
+ * `dir`, le Ferrailleur directement devant) : chaque assaut peut infliger des dégâts ou abattre la cible.
  */
 export function attackValue(
   state: BoardState,
   from: Point & { dir: Direction },
   salvager: Salvager,
   attacks: number,
-  enemy?: EnemyMeleeProfile,
+  enemy?: Pick<EnemyProfile, 'bodyId'>,
 ): number {
-  const odds = getMeleeOdds({
-    salvager,
-    salvagerAttacks: false,
-    salvagerFront: isDirectlyInFront(state, salvager.x, salvager.y, salvager.dir, from.x, from.y),
-    sporedFront: true,
-    enemy,
+  const salvagerFront = isDirectlyInFront(state, salvager.x, salvager.y, salvager.dir, from.x, from.y);
+  const bodyId = enemy?.bodyId ?? 'spored_host';
+  const enemySnap = buildSporedSnapshot(
+    bodyId === 'spored_host'
+      ? {}
+      : { composition: { bodyId, equipment: {} } },
+  );
+  const enemyWeapon =
+    bodyId === 'spored_creeper'
+      ? D100_ENEMY_MELEE_WEAPONS.fungal_creeper_claws
+      : bodyId === 'spored_brute'
+        ? D100_ENEMY_MELEE_WEAPONS.fungal_thorn_spurs
+        : bodyId === 'mycelium_mother'
+          ? D100_ENEMY_MELEE_WEAPONS.fungal_scythes
+          : D100_ENEMY_MELEE_WEAPONS.fungal_claws;
+  const salvagerWeapon = resolveMeleeWeaponForSalvager(salvager, { guarding: salvager.guard });
+  const defenderWeapon = salvagerFront ? salvagerWeapon : null;
+  const salvagerSnap = buildSalvagerSnapshot(salvager);
+  const preview = getHitPreview({
+    kind: 'MELEE',
+    attacker: enemySnap,
+    defender: salvagerSnap,
+    weapon: enemyWeapon,
+    defenderWeapon,
   });
-  const pKill = odds.lose / 100;
-  const pDie = odds.win / 100;
+  const counterPreview = salvagerFront
+    ? getHitPreview({
+        kind: 'MELEE',
+        attacker: salvagerSnap,
+        defender: enemySnap,
+        weapon: salvagerWeapon,
+        defenderWeapon: enemyWeapon,
+      })
+    : null;
+  const avgDmg = (preview.minHpDamage + preview.maxHpDamage) / 2;
+  const hp = Math.max(1, salvager.d100?.hp ?? 26);
+  const pKill = (preview.hitThreshold / 100) * Math.min(1, avgDmg / hp);
+  const enemyHp = Math.max(1, enemySnap.body.maxHP);
+  const counterAvg = counterPreview
+    ? (counterPreview.minHpDamage + counterPreview.maxHpDamage) / 2
+    : 0;
+  const pDie = counterPreview
+    ? (counterPreview.hitThreshold / 100) * Math.min(1, counterAvg / enemyHp) * 0.8
+    : 0;
   let alive = 1;
   let kill = 0;
   let death = 0;
   for (let i = 0; i < attacks; i++) {
     kill += alive * pKill;
     death += alive * pDie;
-    alive *= 1 - pKill - pDie;
+    alive *= Math.max(0, 1 - pKill - pDie);
   }
   return AI_WEIGHTS.kill * kill - AI_WEIGHTS.death * death;
 }

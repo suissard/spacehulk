@@ -151,7 +151,6 @@ describe('couvert automatique d100 (source unique aperçu / résolution)', () =>
       mission,
       timerEnabled: false,
       seed: 1,
-      combatModel: 'd100',
     }).state;
 
     const salvager = start.salvagers[0];

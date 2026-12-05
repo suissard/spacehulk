@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { getEdgeKey } from '../board';
-import { fireRiveterAt, getSalvagerMeleeProfile } from '../combat';
+import {
+  buildSalvagerSnapshot,
+  D100_BODIES,
+} from '../d100';
+import { fireRiveterAt } from '../combat';
 import { applyGameAction, createInitialState } from '../engine';
 import {
   applyRangedAffinityHit,
@@ -73,25 +77,27 @@ describe('individus aléatoires et affinités d’armes', () => {
     };
 
     const shooter = armed.salvagers[0];
-    // Rivetier touche normalement sur 6+ (non soutenu). Avec affinityHitMod = +1, un jet de 5 touche.
+    const baseSnap = buildSalvagerSnapshot(shooter);
+    // Affinité +1 Tir / +1 Mêlée se traduit par +5 % sur les compétences d100.
     const withBonus = {
       ...armed,
-      salvagers: armed.salvagers.map((u, i) => (i === 0 ? { ...u, affinityHitMod: 1 } : u)),
+      salvagers: armed.salvagers.map((u, i) =>
+        i === 0 ? { ...u, affinityHitMod: 1, affinityMeleeMod: 1 } : u,
+      ),
     };
-    const fixedFive = () => 0.7; // rollD6 -> floor(0.7 * 6) + 1 = 5
-    const hitRes = fireRiveterAt(withBonus, shooter.id, 's1', false, { rng: fixedFive });
-    expect(hitRes.state.spored.find((s) => s.id === 's1')?.alive).toBe(false);
+    const bonusSnap = buildSalvagerSnapshot(withBonus.salvagers[0]);
+    expect(bonusSnap.body.rangedSkill).toBe(baseSnap.body.rangedSkill + 5);
+    expect(bonusSnap.body.meleeSkill).toBe(baseSnap.body.meleeSkill + 5);
 
-    const noBonusRes = fireRiveterAt(armed, shooter.id, 's1', false, { rng: fixedFive });
-    expect(noBonusRes.state.spored.find((s) => s.id === 's1')?.alive).toBe(true);
+    const fixedMiss = () => 0.99; // jet 100 -> échec
+    const missRes = fireRiveterAt(armed, shooter.id, 's1', false, { rng: fixedMiss });
+    expect(missRes.state.spored.find((s) => s.id === 's1')?.alive).toBe(true);
 
-    // Mêlée : affinityMeleeMod s'ajoute au bonus de mêlée de face
-    expect(
-      getSalvagerMeleeProfile({ meleeBonus: 0, guard: false, affinityMeleeMod: 1 }, true).bonus,
-    ).toBe(1);
-    expect(
-      getSalvagerMeleeProfile({ meleeBonus: 1, guard: false, affinityMeleeMod: -1 }, true).bonus,
-    ).toBe(0);
+    const fixedCrit = () => 0.01; // jet 2 -> critique
+    const hitRes = fireRiveterAt(withBonus, shooter.id, 's1', false, { rng: fixedCrit });
+    expect(hitRes.state.spored.find((s) => s.id === 's1')?.d100?.hp ?? 0).toBeLessThan(
+      D100_BODIES.spored_host.maxHP,
+    );
   });
 
   it('génère un vivier qui tourne de façon déterministe selon le cycle', () => {

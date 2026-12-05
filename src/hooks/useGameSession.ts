@@ -135,7 +135,6 @@ export function GameSessionProvider({
     squadLoadouts,
     squadArmors,
     individualsState,
-    combatModel,
     registerSessionBridge,
   } = usePreferences();
   const {
@@ -264,7 +263,6 @@ export function GameSessionProvider({
           unlockedLoadouts,
           seed: newGameSeed(),
           timerSeconds: seconds ?? timerSeconds,
-          combatModel,
         },
         now: Date.now(),
       });
@@ -291,7 +289,6 @@ export function GameSessionProvider({
       squadLoadouts,
       squadArmors,
       individualsState,
-      combatModel,
       timerEnabled,
       timerSeconds,
     ],

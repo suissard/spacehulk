@@ -288,9 +288,6 @@ export function checkSalvagerAction(
       return needAp(state, salvager, cost, `recharger le ${def.name}`);
 
     case 'RECHARGE_ENERGY': {
-      if (state.combatModel !== 'd100') {
-        return refuse(cost, 'La recharge de batterie est disponible uniquement en mode d100.');
-      }
       const rechargeCheck = canRechargeEnergy(salvager.d100);
       if (!rechargeCheck.ok) return refuse(cost, rechargeCheck.reason);
       return needAp(state, salvager, cost, 'recharger la batterie');

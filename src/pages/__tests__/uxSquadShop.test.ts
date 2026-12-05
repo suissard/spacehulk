@@ -100,8 +100,8 @@ describe('Refonte UX mobile-first Escouade & Comptoir (étape 4)', () => {
     expect(html).toContain('Châssis de Démantèlement « Colosse »');
     expect(html).toContain('3 PA par tour');
     expect(html).toContain('Servos industriels (Niv. 3)');
-    expect(html).toContain('+1 au résultat');
-    expect(html).toContain('-1 dé d’attaque ennemi');
+    expect(html).toContain('140 intég.');
+    expect(html).toContain('+30 Force');
     expect(html).toContain('Lance à Singularité');
     expect(html).toContain('✓ Confirmer l’achat ×1 · 40 ¤');
   });

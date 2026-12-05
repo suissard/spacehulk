@@ -1,16 +1,15 @@
 #!/usr/bin/env node
 /**
- * Harnais CLI local (sans navigateur) pour mesurer les modèles de combat D6 et d100.
+ * Harnais CLI local (sans navigateur) pour mesurer le modèle d100 et le comparer
+ * à la référence historique figée (`docs/calibrage/corpus-v1-d6.json`).
  *
  * Usage :
- *   node scripts/calibrate-d100.mjs --model=d6
- *   node scripts/calibrate-d100.mjs --model=d100
- *   node scripts/calibrate-d100.mjs --model=both
- *   node scripts/calibrate-d100.mjs --model=both --no-write
+ *   node scripts/calibrate-d100.mjs
+ *   node scripts/calibrate-d100.mjs --no-write
+ *   node scripts/calibrate-d100.mjs --seeds=10 --no-write
  *
  * Les fichiers JSON écrits dans `docs/calibrage/` excluent `timing` afin de rester
- * 100 % déterministes d'une machine ou exécution à l'autre (les temps restent
- * affichés en console et évalués dans le comparatif en mémoire).
+ * 100 % déterministes d'une machine ou exécution à l'autre.
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -33,19 +32,16 @@ const rawSvgPlugin = {
 
 function parseArgs(argv) {
   const opts = {
-    model: 'both',
     seeds: null,
     outDir: 'docs/calibrage',
+    refFile: null,
     write: true,
   };
   for (const arg of argv) {
-    if (arg.startsWith('--model=')) opts.model = arg.slice('--model='.length);
-    else if (arg.startsWith('--seeds=')) opts.seeds = Number(arg.slice('--seeds='.length));
+    if (arg.startsWith('--seeds=')) opts.seeds = Number(arg.slice('--seeds='.length));
     else if (arg.startsWith('--out-dir=')) opts.outDir = arg.slice('--out-dir='.length);
+    else if (arg.startsWith('--ref=')) opts.refFile = arg.slice('--ref='.length);
     else if (arg === '--no-write') opts.write = false;
-  }
-  if (!['d6', 'd100', 'both'].includes(opts.model)) {
-    throw new Error(`Argument --model invalide : "${opts.model}" (attendu : d6 | d100 | both).`);
   }
   if (opts.seeds !== null && (!Number.isInteger(opts.seeds) || opts.seeds < 1)) {
     throw new Error(`Argument --seeds invalide : "${opts.seeds}".`);
@@ -91,43 +87,39 @@ async function main() {
     await fs.mkdir(outDir, { recursive: true });
   }
 
-  const models = opts.model === 'both' ? ['d6', 'd100'] : [opts.model];
-  const reports = {};
+  console.log(`\n=== Mesure D100 (${mod.CALIBRATION_CORPUS_VERSION}, ${seeds.length} graines/contrat) ===`);
+  const d100Report = mod.runCalibrationBenchmark({
+    seeds,
+    now: () => performance.now(),
+    onContractDone: (c, idx, total) => {
+      console.log(
+        `[${idx + 1}/${total}] ${c.key.padEnd(10)} victoire=${(c.win.rate * 100).toFixed(1)}% (${c.victories}/${c.games}) tours=${c.avgTurns.toFixed(2)} avg=${c.timing.avgMsPerMatch.toFixed(1)}ms`,
+      );
+    },
+  });
 
-  for (const model of models) {
-    console.log(`\n=== Mesure ${model.toUpperCase()} (${mod.CALIBRATION_CORPUS_VERSION}, ${seeds.length} graines/contrat) ===`);
-    const report = mod.runCalibrationBenchmark({
-      model,
-      seeds,
-      now: () => performance.now(),
-      onContractDone: (c, idx, total) => {
-        console.log(
-          `[${idx + 1}/${total}] ${c.key.padEnd(10)} victoire=${(c.win.rate * 100).toFixed(1)}% (${c.victories}/${c.games}) tours=${c.avgTurns.toFixed(2)} avg=${c.timing.avgMsPerMatch.toFixed(1)}ms`,
-        );
-      },
-    });
-    reports[model] = report;
-    if (opts.write) {
-      const outPath = path.join(outDir, `${mod.CALIBRATION_CORPUS_VERSION}-${model}.json`);
-      const stable = mod.stripCalibrationTiming(report);
-      await fs.writeFile(outPath, `${JSON.stringify(stable, null, 2)}\n`, 'utf8');
-      console.log(`\nArtefact écrit (sans timing machine) : ${path.relative(process.cwd(), outPath)}`);
-    } else {
-      console.log('\nMode --no-write : aucun fichier écrit.');
-    }
-    console.log(`\n${mod.formatCalibrationMarkdown(report)}\n`);
+  if (opts.write) {
+    const outPath = path.join(outDir, `${mod.CALIBRATION_CORPUS_VERSION}-d100.json`);
+    const stable = mod.stripCalibrationTiming(d100Report);
+    await fs.writeFile(outPath, `${JSON.stringify(stable, null, 2)}\n`, 'utf8');
+    console.log(`\nArtefact écrit (sans timing machine) : ${path.relative(process.cwd(), outPath)}`);
+  } else {
+    console.log('\nMode --no-write : aucun fichier écrit.');
+  }
+  console.log(`\n${mod.formatCalibrationMarkdown(d100Report)}\n`);
+
+  const refPath = opts.refFile
+    ? path.resolve(process.cwd(), opts.refFile)
+    : path.join(outDir, `${mod.CALIBRATION_CORPUS_VERSION}-d6.json`);
+  const refReport = await readJsonIfExists(refPath);
+  if (!refReport) {
+    throw new Error(`Référence figée introuvable : ${path.relative(process.cwd(), refPath)}`);
   }
 
-  const d6Report =
-    reports.d6 ??
-    (await readJsonIfExists(path.join(outDir, `${mod.CALIBRATION_CORPUS_VERSION}-d6.json`)));
-  const d100Report =
-    reports.d100 ??
-    (await readJsonIfExists(path.join(outDir, `${mod.CALIBRATION_CORPUS_VERSION}-d100.json`)));
-
-  if (d6Report && d100Report) {
-    const cmp = mod.compareCalibrationReports(d6Report, d100Report);
-    console.log(`\n${mod.formatComparisonMarkdown(cmp)}\n`);
+  const cmp = mod.compareCalibrationReports(refReport, d100Report);
+  console.log(`\n${mod.formatComparisonMarkdown(cmp)}\n`);
+  if (!cmp.criteria.allPassed) {
+    process.exitCode = 1;
   }
 }
 

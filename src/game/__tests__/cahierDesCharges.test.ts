@@ -2,9 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { canSalvagerAct, checkSalvagerAction } from '../actions';
 import { initAiTurn, runAiTurnToCompletion, stepAiTurn } from '../ai';
 import { computeSections, getEdgeKey, getSectionTiles } from '../board';
-import { fireRiveterAt, getMeleeSurvivalChance, getMeleeWinChance } from '../combat';
+import { fireRiveterAt } from '../combat';
+import {
+  buildD100TargetPreview,
+  createInitialSporedD100State,
+  getD100MeleeDefenseChance,
+} from '../d100';
 import { createInitialState, dispatchGameAction, startMission } from '../engine';
-import { getSquadTemplates } from '../missions';
 import { getSalvagerMoveOptions, hasLineOfSight } from '../pathfinding';
 import { RULES } from '../rules';
 import type { GameAction, GameState, MissionDef } from '../types';
@@ -174,19 +178,19 @@ describe('Fenêtre de réaction pendant le tour Sporulé', () => {
     };
 
     // Le Sporulé agit (avance en (8,8)) : aucune fenêtre OVERWATCH ne doit s'ouvrir.
-    s = stepAiTurn(s, { rng: makeRng([1, 2]) }).state;
+    s = stepAiTurn(s, { rng: () => 0.9 }).state;
     expect(s.reaction).toBeNull();
     // Ordre déterministe : m1 (plus proche) puis m5 (plus loin) ; m4 sans LdV absent.
     expect(s.ai?.overwatchQueue).toEqual(['m1', 'm5']);
 
-    // 1er tir : m1 manque ([1, 2]), pas de consommation de PA/PC.
-    const shot1 = stepAiTurn(s, { rng: makeRng([1, 2]) }).state;
+    // 1er tir : m1 manque (0.9), pas de consommation de PA/PC.
+    const shot1 = stepAiTurn(s, { rng: () => 0.9 }).state;
     expect(shot1.reaction).toBeNull();
     expect(shot1.cp).toBe(0);
     expect(shot1.logs[0].msg).toContain(shot1.salvagers.find((u) => u.id === 'm1')!.name);
 
-    // 2e tir : m5 manque ([1, 2]), m4 ne tire jamais.
-    const shot2 = stepAiTurn(shot1, { rng: makeRng([1, 2]) }).state;
+    // 2e tir : m5 manque (0.9), m4 ne tire jamais.
+    const shot2 = stepAiTurn(shot1, { rng: () => 0.9 }).state;
     expect(shot2.reaction).toBeNull();
     expect(shot2.logs[0].msg).toContain(shot2.salvagers.find((u) => u.id === 'm5')!.name);
     expect(shot2.ai?.overwatchQueue).toEqual([]);
@@ -220,8 +224,8 @@ describe('Fenêtre de réaction pendant le tour Sporulé', () => {
       ai: { ...ai.ai!, stage: 'SPORED', overwatchTargetId: 's1', overwatchQueue: ['m1'] },
     };
 
-    // Double [2, 2] en Alerte : enraye le Rivetier de m1 et ouvre immédiatement la proposition UNJAM.
-    const jammedState = stepAiTurn(queued, { rng: makeRng([2, 2]) }).state;
+    // Échec critique (≥ 96) en Alerte : enraye le Rivetier de m1 et ouvre immédiatement la proposition UNJAM.
+    const jammedState = stepAiTurn(queued, { rng: () => 0.97 }).state;
     expect(jammedState.salvagers.find((u) => u.id === 'm1')!.jammed).toBe(true);
     expect(jammedState.salvagers.find((u) => u.id === 'm1')!.overwatch).toBe(true);
     expect(jammedState.reaction?.stage).toBe('UNJAM');
@@ -245,14 +249,14 @@ describe('Fenêtre de réaction pendant le tour Sporulé', () => {
 
     // (b) PC insuffisants : aucune proposition, jeu non bloqué.
     const noCpQueued: GameState = { ...queued, cp: 0 };
-    const noCpJammed = stepAiTurn(noCpQueued, { rng: makeRng([2, 2]) }).state;
+    const noCpJammed = stepAiTurn(noCpQueued, { rng: () => 0.97 }).state;
     expect(noCpJammed.salvagers.find((u) => u.id === 'm1')!.jammed).toBe(true);
     expect(noCpJammed.reaction).toBeNull();
   });
 });
 
 describe('Armes et équipements', () => {
-  it("l'Autocanon Rotatif : 3D6 à 5+, 10 tirs, une recharge de 4 PA, explosion sur triple après recharge", () => {
+  it("l'Autocanon Rotatif : 10 tirs, une recharge de 4 PA, explosion sur double échec critique après recharge", () => {
     const s = openMission1();
     const gordo = s.salvagers.find((m) => m.code === 'G')!;
     expect(gordo.ranged).toBe('ROTARY_AUTOCANNON');
@@ -264,9 +268,20 @@ describe('Armes et équipements', () => {
       salvagers: s.salvagers.map((m) =>
         m.id === gordo.id ? { ...m, x: 5, y: 8, dir: 1 } : m.id === 'm1' ? { ...m, x: 0, y: 8 } : m,
       ),
-      spored: [{ id: 's1', x: 9, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
+      spored: [
+        {
+          id: 's1',
+          x: 9,
+          y: 8,
+          dir: 3,
+          ap: 6,
+          actedThisTurn: false,
+          alive: true,
+          d100: createInitialSporedD100State({}),
+        },
+      ],
     };
-    const hit = fireRiveterAt(placed, gordo.id, 's1', false, { rng: makeRng([5, 1, 1]) });
+    const hit = fireRiveterAt(placed, gordo.id, 's1', false, { rng: () => 0.01 });
     expect(hit.state.spored[0].alive).toBe(false);
     expect(hit.state.salvagers.find((m) => m.id === gordo.id)!.ammo).toBe(9);
 
@@ -296,36 +311,46 @@ describe('Armes et équipements', () => {
       ).toast,
     ).toContain('déjà');
 
-    const boom = fireRiveterAt(reloaded, gordo.id, 's1', false, { rng: makeRng([2, 2, 2]) });
+    const boom = fireRiveterAt(reloaded, gordo.id, 's1', false, { rng: () => 0.99 });
     expect(boom.state.salvagers.find((m) => m.id === gordo.id)!.alive).toBe(false);
     expect(boom.sounds).toContain('EXPLOSION');
   });
 
   it('Doubles Cisailles et Bélier Pneumatique améliorent le corps-à-corps, sans arme de tir', () => {
-    const squad = getSquadTemplates(REFERENCE_MISSIONS[1]);
-    const shears = squad.find((t) => t.melee === 'DUAL_SHEARS')!;
-    const ram = squad.find((t) => t.melee === 'PNEUMATIC_RAM')!;
-    expect(shears.ranged).toBeNull();
-    const claw = { meleeBonus: 0, guard: false, melee: 'HYDRAULIC_CLAW' as const };
-    expect(getMeleeWinChance({ ...shears, guard: false })).toBeGreaterThan(getMeleeWinChance(claw));
-    expect(getMeleeSurvivalChance({ ...ram, guard: false })).toBeGreaterThan(
-      getMeleeSurvivalChance(claw),
-    );
-
     const s = started(1);
     const shearSalvager = s.salvagers.find((m) => m.melee === 'DUAL_SHEARS')!;
+    const ramSalvager = s.salvagers.find((m) => m.melee === 'PNEUMATIC_RAM')!;
+    const clawSalvager = { ...shearSalvager, melee: 'HYDRAULIC_CLAW' as const };
+    const foe = {
+      id: 's_test',
+      x: 5,
+      y: 8,
+      dir: 3 as const,
+      ap: 6,
+      actedThisTurn: false,
+      alive: true,
+      d100: createInitialSporedD100State({}),
+    };
+    expect(shearSalvager.ranged).toBeNull();
+    expect(
+      buildD100TargetPreview(shearSalvager, foe, 'MELEE').preview.maxHpDamage,
+    ).toBeGreaterThan(buildD100TargetPreview(clawSalvager, foe, 'MELEE').preview.maxHpDamage);
+    expect(getD100MeleeDefenseChance(ramSalvager, false)).toBeGreaterThan(
+      getD100MeleeDefenseChance(clawSalvager, false),
+    );
+
     expect(checkSalvagerAction(s, shearSalvager, 'OVERWATCH').ok).toBe(false);
     expect(checkSalvagerAction(s, shearSalvager, 'SHOOT').ok).toBe(false);
   });
 
-  it('enfonce un sas sur un 6 (automatique à la Scie de Brèche) et transfère un objet', () => {
+  it('enfonce un sas sur jet d100 ≤ 17 % (automatique à la Scie de Brèche) et transfère un objet', () => {
     const s = started(0);
-    // Lask (Découpeur) face au sas fermé (4,8)|(5,8) : il faut un 6 naturel.
+    // Lask (Découpeur) face au sas fermé (4,8)|(5,8) : jet > 17 échoue, jet ≤ 17 réussit.
     const cutter = { ...s, commandPhase: false, selectedSalvagerId: 'm1' };
     const key = getEdgeKey(4, 8, 5, 8);
-    expect(act(cutter, { type: 'ATTACK_DOOR' }, [5]).doors[key].open).toBe(false);
-    const six = act(cutter, { type: 'ATTACK_DOOR' }, [6]).doors[key];
-    expect(six.open && six.destroyed).toBe(true);
+    expect(dispatchGameAction(cutter, { type: 'ATTACK_DOOR' }, { rng: () => 0.8 }).state.doors[key].open).toBe(false);
+    const brokenDoor = dispatchGameAction(cutter, { type: 'ATTACK_DOOR' }, { rng: () => 0.05 }).state.doors[key];
+    expect(brokenDoor.open && brokenDoor.destroyed).toBe(true);
     // Scie de Brèche (Dax) : automatique, et un sas cisaillé ne se referme plus.
     const saw = {
       ...cutter,

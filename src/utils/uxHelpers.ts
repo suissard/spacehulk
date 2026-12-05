@@ -633,7 +633,7 @@ export function getVisibleControlIds(
     ) {
       visible.add('reload');
     }
-    if (state.combatModel === 'd100' && checkSalvagerAction(state, m, 'RECHARGE_ENERGY').ok) {
+    if (checkSalvagerAction(state, m, 'RECHARGE_ENERGY').ok) {
       visible.add('recharge-energy');
     }
     if (

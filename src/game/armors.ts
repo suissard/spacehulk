@@ -130,7 +130,7 @@ export const ARMOR_CATALOG: Readonly<Record<ArmorId, ArmorDef>> = {
       'Marcheur de démantèlement surblindé à double générateur dorsal. Seul châssis capable de manipuler l’arsenal expérimental super-lourd.',
     mechanics: [
       'Servos haute puissance : seul châssis compatible avec Frelon, Aiguillon Magnétique et Lance à Singularité.',
-      'Blindage massif : +1 en mêlée de face et -1 dé d’attaque ennemi en défense frontale (min. 1D6).',
+      'Blindage massif : bonus de mêlée de face et réduction renforcée des chocs frontaux.',
       'Masse importante : 3 PA par tour — consommable (perdu si le Ferrailleur tombe).',
     ],
   },

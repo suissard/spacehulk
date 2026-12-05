@@ -2,13 +2,12 @@ import { dirToAngle, getSelectedSalvager, getSpendableAp } from '../game/board';
 import { isDirectWeapon, weaponHasLimitedAmmo, weaponRange } from '../game/weapons';
 import { canSalvagerAct, getActionCost } from '../game/actions';
 import type { ResolvedUnitComposition } from '../game/catalog';
+import { getRangedWeapon } from '../game/combat';
 import {
-  getTorchKillChance,
-  getMeleeOdds,
-  getRangedHitChance,
-  getRangedWeapon,
-} from '../game/combat';
-import { getVisibleStatusBadges } from '../game/d100';
+  buildD100TargetPreview,
+  getD100TorchHitChance,
+  getVisibleStatusBadges,
+} from '../game/d100';
 import { selectEnemyThreats } from '../game/derived';
 import {
   DEFAULT_ENEMY_COMPOSITION,
@@ -19,7 +18,6 @@ import {
 import {
   getMeleeTargetForSalvager,
   hasLineOfSight,
-  isDirectlyInFront,
 } from '../game/pathfinding';
 import type {
   AllEnemyThreats,
@@ -466,16 +464,10 @@ export function drawTargetBadges(
       state.targetMode === 'TORCH' &&
       hasLineOfSight(state, selSalvager.x, selSalvager.y, selSalvager.dir, s.x, s.y, shotRange)
     ) {
-      badgeText = getEnemyProfile(s).immuneFire ? '🔥 immunisé' : `🔥${getTorchKillChance(weapon)}%`;
+      badgeText = getEnemyProfile(s).immuneFire ? '🔥 immunisé' : `🔥${getD100TorchHitChance(selSalvager, s)}%`;
       badgeColor = '#f97316';
     } else if (meleeTarget && meleeTarget.id === s.id && budget >= getActionCost('MELEE')) {
-      const odds = getMeleeOdds({
-        salvager: selSalvager,
-        salvagerAttacks: true,
-        salvagerFront: true,
-        sporedFront: isDirectlyInFront(state, s.x, s.y, s.dir, selSalvager.x, selSalvager.y),
-        enemy: getEnemyProfile(s),
-      });
+      const meleePct = Math.round(buildD100TargetPreview(selSalvager, s, 'MELEE').preview.hitThreshold);
       if (
         canShoot &&
         hasLineOfSight(
@@ -488,11 +480,12 @@ export function drawTargetBadges(
           targetRangeAgainst(s, shotRange),
         )
       ) {
-        const isSustained = selSalvager.sustainedTarget === s.id;
-        const shootPct = getRangedHitChance(weapon, isSustained, getEnemyProfile(s).hitsToKill);
-        badgeText = `⚔${odds.win}% · ${shootPct}%`;
+        const shootPct = Math.round(
+          buildD100TargetPreview(selSalvager, s, 'RANGED', { board: state }).preview.hitThreshold,
+        );
+        badgeText = `⚔${meleePct}% · ${shootPct}%`;
       } else {
-        badgeText = `⚔${odds.win}%`;
+        badgeText = `⚔${meleePct}%`;
       }
       badgeColor = '#f59e0b';
     } else if (
@@ -500,7 +493,10 @@ export function drawTargetBadges(
       hasLineOfSight(state, selSalvager.x, selSalvager.y, selSalvager.dir, s.x, s.y, targetRangeAgainst(s, shotRange))
     ) {
       const isSustained = selSalvager.sustainedTarget === s.id;
-      badgeText = `${getRangedHitChance(weapon, isSustained, getEnemyProfile(s).hitsToKill)}%`;
+      const shootPct = Math.round(
+        buildD100TargetPreview(selSalvager, s, 'RANGED', { board: state }).preview.hitThreshold,
+      );
+      badgeText = `${shootPct}%`;
       badgeColor = isSustained ? '#22d3ee' : '#f59e0b';
     } else if (
       canShoot &&
@@ -624,13 +620,12 @@ export function renderGameCanvas(
   drawBlips(ctx, state, anim, tileSize, now, reducedMotion);
 
   // 7. Sporulés : sprite composé (corps + appendices) ; aura bioluminescente du Mycète-Mère
-  const isD100 = state.combatModel === 'd100';
   for (const s of state.spored) {
     if (!s.alive) continue;
     const pos = anim.positions[s.id] ?? { x: s.x, y: s.y };
     if (getEnemyProfile(s).alpha) drawMotherAura(ctx, pos.x, pos.y, tileSize, now, reducedMotion);
     drawSpored(ctx, pos.x, pos.y, tileSize, s.dir, sprites, getSporedSpriteKey(s));
-    if (isD100) drawD100StatusPips(ctx, pos.x, pos.y, tileSize, s.d100, cleanMode);
+    drawD100StatusPips(ctx, pos.x, pos.y, tileSize, s.d100, cleanMode);
   }
 
   // 8. Ferrailleurs (couleurs Consortium personnalisées via l'Atelier de peinture)
@@ -657,7 +652,7 @@ export function renderGameCanvas(
       variantKey,
       cleanMode,
     );
-    if (isD100) drawD100StatusPips(ctx, pos.x, pos.y, tileSize, m.d100, cleanMode);
+    drawD100StatusPips(ctx, pos.x, pos.y, tileSize, m.d100, cleanMode);
   }
 
   // 8b. Réticules et badges de pourcentage au-dessus des cibles valides

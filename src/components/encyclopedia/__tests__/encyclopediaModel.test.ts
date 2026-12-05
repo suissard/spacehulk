@@ -81,7 +81,7 @@ describe('encyclopediaModel — transformation pure des catalogues', () => {
     const mother = entries.find((e) => e.id === 'monster:mycelium_mother');
     expect(mother?.name).toBe('Mycète-Mère');
     expect(
-      mother?.primaryStats.some((s) => s.label === 'Coups pour tuer' && s.value === '2 touches simultanées'),
+      mother?.primaryStats.some((s) => s.label === 'PV max' && s.value === '75'),
     ).toBe(true);
   });
 

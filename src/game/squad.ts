@@ -57,9 +57,9 @@ export const LOADOUT_CATALOG: Record<LoadoutId, LoadoutMetadata> = {
     accentClass: 'border-amber-400/70 text-amber-200',
     mechanicSummary: 'Coordination (relance des PC) · Rivetier Lourd · Parade (+1)',
     mechanics: [
-      `Coordination : tant qu'un Chef d'équipe vit, permet de relancer le dé de Points de Commandement 1×/tour.`,
-      `Tir : Rivetier Lourd (${RULES.dice.riveterDice}D6 sur ${RULES.dice.riveterHit}+, Tir Soutenu ${RULES.dice.sustainedHit}+, Alerte ${RULES.salvagerCosts.overwatch} PA).`,
-      `Découpeur Plasma : +1 au score de mêlée de face et Parade (force l'adversaire à relancer son meilleur dé).`,
+      `Coordination : tant qu'un Chef d'équipe vit, permet de relancer les Points de Commandement 1×/tour.`,
+      `Tir : Rivetier Lourd (résolution d100, +10 % en Tir Soutenu, Alerte ${RULES.salvagerCosts.overwatch} PA).`,
+      `Découpeur Plasma : bonus de mêlée et Parade (+15 % de parade de face).`,
     ],
     advantages: [
       'Stabilise l’économie de Points de Commandement à chaque tour.',
@@ -73,11 +73,11 @@ export const LOADOUT_CATALOG: Record<LoadoutId, LoadoutMetadata> = {
     shortLabel: 'Chalumeau',
     icon: '🔥',
     accentClass: 'border-orange-500/70 text-orange-200',
-    mechanicSummary: `Purge de zone (${RULES.torchAmmo} charges, tue sur ${RULES.dice.torchKill}+) · Pas d'Alerte`,
+    mechanicSummary: `Purge de zone (${RULES.torchAmmo} charges) · Pas d'Alerte`,
     mechanics: [
       `Tir de zone (${RULES.salvagerCosts.torch} PA, portée ${RULES.torchRange}) : sature toute une baie ou un tronçon de coursive en ligne de vue.`,
-      `Combustion : chaque Sporulé ou Écho dans la zone est incinéré sur ${RULES.dice.torchKill}+ ; ${RULES.torchAmmo} cartouches au total.`,
-      `Limitation : ne peut pas se mettre en État d'Alerte ; Pince Hydraulique standard en mêlée (1D6).`,
+      `Combustion : chaque Sporulé ou Écho dans la zone subit un jet thermique (${RULES.torchAmmo} cartouches au total).`,
+      `Limitation : ne peut pas se mettre en État d'Alerte ; Pince Hydraulique standard en mêlée.`,
     ],
     advantages: [
       'Obligatoire pour les contrats de Purge Thermique / Baie des Réacteurs.',
@@ -91,11 +91,11 @@ export const LOADOUT_CATALOG: Record<LoadoutId, LoadoutMetadata> = {
     shortLabel: 'Autocanon',
     icon: '💥',
     accentClass: 'border-sky-400/70 text-sky-200',
-    mechanicSummary: `${RULES.dice.cannonDice}D6 sur ${RULES.dice.cannonHit}+ · Alerte fiable · ${RULES.cannonAmmo} tirs + 1 recharge`,
+    mechanicSummary: `Rafale lourde · Alerte fiable · ${RULES.cannonAmmo} tirs + 1 recharge`,
     mechanics: [
-      `Rafale lourde : ${RULES.dice.cannonDice}D6 sur ${RULES.dice.cannonHit}+ (${RULES.dice.cannonSustainedHit}+ en Tir Soutenu) pour ${RULES.salvagerCosts.shoot} PA.`,
-      `Alerte sûre : ne s'enraye jamais sur un double. Dotation : ${RULES.cannonAmmo} munitions + 1 rechargement de ${RULES.cannonReloadAmmo} tirs (${RULES.salvagerCosts.reload} PA).`,
-      `Risque mécanique : après rechargement, un triple déclenche une surcharge sur la section (détruit sur ${RULES.dice.cannonExplosion}+).`,
+      `Rafale lourde : longue portée, forte pénétration d'armure et précision accrue en Tir Soutenu pour ${RULES.salvagerCosts.shoot} PA.`,
+      `Alerte sûre : ne s'enraye pas. Dotation : ${RULES.cannonAmmo} munitions + 1 rechargement de ${RULES.cannonReloadAmmo} tirs (${RULES.salvagerCosts.reload} PA).`,
+      `Risque mécanique : après rechargement, un double échec critique déclenche une surcharge sur la section.`,
     ],
     advantages: [
       'Meilleure puissance de feu directe pour percer des coursives saturées.',
@@ -109,11 +109,11 @@ export const LOADOUT_CATALOG: Record<LoadoutId, LoadoutMetadata> = {
     shortLabel: 'Rivetier',
     icon: '🎯',
     accentClass: 'border-stone-400/70 text-stone-200',
-    mechanicSummary: `${RULES.dice.riveterDice}D6 sur ${RULES.dice.riveterHit}+ · Munitions continues · Pince 1D6`,
+    mechanicSummary: 'Tir direct · Munitions continues · Pince hydraulique',
     mechanics: [
-      `Tir standard (${RULES.salvagerCosts.shoot} PA) : ${RULES.dice.riveterDice}D6 sur ${RULES.dice.riveterHit}+ (${RULES.dice.sustainedHit}+ en Tir Soutenu sur la même cible).`,
-      `Alerte (${RULES.salvagerCosts.overwatch} PA) : couvre les axes d'approche ; s'enraye sur un double (désenrayage ${RULES.salvagerCosts.unjam} PA).`,
-      `Corps-à-corps : Pince Hydraulique standard (1D6, sans malus de munition).`,
+      `Tir standard (${RULES.salvagerCosts.shoot} PA) : précision améliorée en Tir Soutenu (+10 %) sur la même cible.`,
+      `Alerte (${RULES.salvagerCosts.overwatch} PA) : couvre les axes d'approche ; s'enraye sur un échec critique (désenrayage ${RULES.salvagerCosts.unjam} PA).`,
+      `Corps-à-corps : Pince Hydraulique standard (sans malus de munition).`,
     ],
     advantages: [
       'Aucune gestion de munitions ni risque de surchauffe.',
@@ -129,9 +129,9 @@ export const LOADOUT_CATALOG: Record<LoadoutId, LoadoutMetadata> = {
     accentClass: 'border-cyan-400/70 text-cyan-200',
     mechanicSummary: 'Cisaillage auto des sas · Tir Rivetier · Alerte autorisée',
     mechanics: [
-      `Découpe industrielle : détruit définitivement tout sas fermé devant lui en 1 attaque (${RULES.salvagerCosts.door} PA, réussite automatique au lieu de ${RULES.dice.doorAttack}+).`,
-      `Armement de tir identique au Rivetier Lourd (${RULES.dice.riveterDice}D6 sur ${RULES.dice.riveterHit}+, État d'Alerte autorisé).`,
-      `Corps-à-corps : frappe à 1D6 contre les Sporulés.`,
+      `Découpe industrielle : détruit définitivement tout sas fermé devant lui en 1 attaque (${RULES.salvagerCosts.door} PA, réussite automatique).`,
+      `Armement de tir identique au Rivetier Lourd (État d'Alerte autorisé).`,
+      `Corps-à-corps : frappe renforcée à la Scie de Brèche contre les Sporulés.`,
     ],
     advantages: [
       'Ouvre des raccourcis et des lignes de tir définitives sans aléa sur le dé.',
@@ -145,9 +145,9 @@ export const LOADOUT_CATALOG: Record<LoadoutId, LoadoutMetadata> = {
     shortLabel: 'Cisailles',
     icon: '⚡',
     accentClass: 'border-teal-400/70 text-teal-200',
-    mechanicSummary: 'Mêlée 2D6 (+1 de face) · Aucune arme de tir ni Alerte',
+    mechanicSummary: 'Mêlée lourde · Aucune arme de tir ni Alerte',
     mechanics: [
-      `Spécialiste contact : lance 2D6 au corps-à-corps de face (meilleur dé retenu) avec un bonus de +1 au score.`,
+      `Spécialiste contact : dégâts et critique élevés au corps-à-corps avec bonus d'armure.`,
       `Équipement dédié : ne possède aucune arme à distance et ne peut donc pas entrer en État d'Alerte.`,
       `Déplacement et position de Garde disponibles normalement.`,
     ],
@@ -163,10 +163,10 @@ export const LOADOUT_CATALOG: Record<LoadoutId, LoadoutMetadata> = {
     shortLabel: 'Bélier',
     icon: '🛡️',
     accentClass: 'border-amber-300/70 text-amber-200',
-    mechanicSummary: '+1 mêlée de face · Bouclier (-1 dé ennemi en défense) · Sans tir',
+    mechanicSummary: 'Parade renforcée · Bouclier frontal · Sans tir',
     mechanics: [
-      `Bélier Pneumatique : +1 au résultat de mêlée lorsqu'il combat de face.`,
-      `Bouclier de Coque : en défense de face contre un assaut fongique, l’assaillant lance un dé de moins (un Sporulé : ${RULES.dice.sporedMeleeDice - 1}D6 au lieu de ${RULES.dice.sporedMeleeDice}D6).`,
+      `Bélier Pneumatique : dégâts cinétiques et forte parade lorsqu'il combat de face.`,
+      `Bouclier de Coque : améliore la défense frontale contre les assauts fongiques.`,
       `Spécialisation pure : aucune arme de tir ni État d'Alerte.`,
     ],
     advantages: [
@@ -183,7 +183,7 @@ export const LOADOUT_CATALOG: Record<LoadoutId, LoadoutMetadata> = {
     accentClass: 'border-cyan-400/70 text-cyan-200',
     mechanicSummary: `${RULES.cemOpEnergy} Énergie (Analyse, Barrière, Décharge) · Pique CEM (+1)`,
     mechanics: [
-      `Modules CEM (1/tour, 0 PA, ${RULES.cemOpEnergy} Énergie) : Analyse (${RULES.cem.analyze} : +1 PC), Barrière (${RULES.cem.barrier}, portée ${RULES.cem.barrierRange}), Décharge (${RULES.cem.surge}, portée ${RULES.cem.surgeRange} : 2+ cible / 4+ section).`,
+      `Modules CEM (1/tour, 0 PA, ${RULES.cemOpEnergy} Énergie) : Analyse (${RULES.cem.analyze} : +1 PC), Barrière (${RULES.cem.barrier}, portée ${RULES.cem.barrierRange}), Décharge (${RULES.cem.surge}, portée ${RULES.cem.surgeRange}).`,
       `Pique CEM : +1 de face et convertit automatiquement une défaite frontale en victoire en dépensant jusqu'à ${RULES.cemPikeAutoMax} Énergie.`,
       `Dispose également d'un Rivetier Lourd standard et de l'État d'Alerte.`,
     ],
@@ -200,7 +200,7 @@ export const LOADOUT_CATALOG: Record<LoadoutId, LoadoutMetadata> = {
     icon: '🎶',
     accentClass: 'border-cyan-300/70 text-cyan-200',
     mechanicSummary: describeWeaponSummary(RANGED_WEAPONS.PULSE_CARBINE),
-    mechanics: [...describeWeaponRules(RANGED_WEAPONS.PULSE_CARBINE), 'Corps-à-corps : Pince Hydraulique standard (1D6).'],
+    mechanics: [...describeWeaponRules(RANGED_WEAPONS.PULSE_CARBINE), 'Corps-à-corps : Pince Hydraulique standard.'],
     advantages: [
       'Amélioration directe du Rivetier : plus de dés et un enrayage bien plus rare en Alerte.',
       'Idéal pour tenir une longue coursive sans gestion de munitions.',
@@ -214,7 +214,7 @@ export const LOADOUT_CATALOG: Record<LoadoutId, LoadoutMetadata> = {
     icon: '🌩️',
     accentClass: 'border-sky-300/70 text-sky-100',
     mechanicSummary: describeWeaponSummary(RANGED_WEAPONS.ARC_PROJECTOR),
-    mechanics: [...describeWeaponRules(RANGED_WEAPONS.ARC_PROJECTOR), 'Corps-à-corps : Pince Hydraulique standard (1D6).'],
+    mechanics: [...describeWeaponRules(RANGED_WEAPONS.ARC_PROJECTOR), 'Corps-à-corps : Pince Hydraulique standard.'],
     advantages: [
       'Nettoie les grappes serrées : chaque abattage peut en déclencher un second.',
       'Alerte sans enrayage à courte portée.',
@@ -228,7 +228,7 @@ export const LOADOUT_CATALOG: Record<LoadoutId, LoadoutMetadata> = {
     icon: '❄️',
     accentClass: 'border-cyan-300/70 text-cyan-100',
     mechanicSummary: describeWeaponSummary(RANGED_WEAPONS.CRYO_FLECHETTE),
-    mechanics: [...describeWeaponRules(RANGED_WEAPONS.CRYO_FLECHETTE), 'Corps-à-corps : Pince Hydraulique standard (1D6).'],
+    mechanics: [...describeWeaponRules(RANGED_WEAPONS.CRYO_FLECHETTE), 'Corps-à-corps : Pince Hydraulique standard.'],
     advantages: [
       'Quatre dés : la meilleure chance de toucher en Alerte à bout portant.',
       'Parfait pour garder un sas ou un angle mort.',
@@ -242,7 +242,7 @@ export const LOADOUT_CATALOG: Record<LoadoutId, LoadoutMetadata> = {
     icon: '🔶',
     accentClass: 'border-orange-400/70 text-orange-200',
     mechanicSummary: describeWeaponSummary(RANGED_WEAPONS.COHERENT_BEAM),
-    mechanics: [...describeWeaponRules(RANGED_WEAPONS.COHERENT_BEAM), 'Corps-à-corps : Pince Hydraulique standard (1D6).'],
+    mechanics: [...describeWeaponRules(RANGED_WEAPONS.COHERENT_BEAM), 'Corps-à-corps : Pince Hydraulique standard.'],
     advantages: [
       'Le tir actif le plus précis de l’arsenal, à toute distance.',
       'Complète un Rivetier en Alerte en éliminant les Sporulés qui approchent.',
@@ -256,7 +256,7 @@ export const LOADOUT_CATALOG: Record<LoadoutId, LoadoutMetadata> = {
     icon: '🔔',
     accentClass: 'border-amber-300/70 text-amber-100',
     mechanicSummary: describeWeaponSummary(RANGED_WEAPONS.SONIC_CANNON),
-    mechanics: [...describeWeaponRules(RANGED_WEAPONS.SONIC_CANNON), 'Corps-à-corps : Pince Hydraulique standard (1D6).'],
+    mechanics: [...describeWeaponRules(RANGED_WEAPONS.SONIC_CANNON), 'Corps-à-corps : Pince Hydraulique standard.'],
     advantages: [
       'Repousse les hôtes qui survivent : gagne du temps devant un sas.',
       'Alerte fiable sans enrayage.',
@@ -270,9 +270,9 @@ export const LOADOUT_CATALOG: Record<LoadoutId, LoadoutMetadata> = {
     icon: '🌀',
     accentClass: 'border-sky-400/70 text-sky-200',
     mechanicSummary: describeWeaponSummary(RANGED_WEAPONS.HELIO_PLASMA),
-    mechanics: [...describeWeaponRules(RANGED_WEAPONS.HELIO_PLASMA), 'Corps-à-corps : Pince Hydraulique standard (1D6).'],
+    mechanics: [...describeWeaponRules(RANGED_WEAPONS.HELIO_PLASMA), 'Corps-à-corps : Pince Hydraulique standard.'],
     advantages: [
-      'Forte chance de toucher (4+) et vraie menace contre le Mycète-Mère (2 dés).',
+      'Forte pénétration d’armure et menace directe contre les hôtes lourds.',
       'À gérer : 8 charges et une surchauffe sur tout double.',
     ],
   },
@@ -284,7 +284,7 @@ export const LOADOUT_CATALOG: Record<LoadoutId, LoadoutMetadata> = {
     icon: '💠',
     accentClass: 'border-blue-400/70 text-blue-200',
     mechanicSummary: describeWeaponSummary(RANGED_WEAPONS.THERMAL_LANCE),
-    mechanics: [...describeWeaponRules(RANGED_WEAPONS.THERMAL_LANCE), 'Corps-à-corps : Pince Hydraulique standard (1D6).'],
+    mechanics: [...describeWeaponRules(RANGED_WEAPONS.THERMAL_LANCE), 'Corps-à-corps : Pince Hydraulique standard.'],
     advantages: [
       'Purge une section sans y laisser de flamme persistante : l’équipe peut s’y engouffrer.',
       'Plus court et moins de charges que le Chalumeau Purgeur.',
@@ -298,7 +298,7 @@ export const LOADOUT_CATALOG: Record<LoadoutId, LoadoutMetadata> = {
     icon: '🚀',
     accentClass: 'border-orange-400/70 text-orange-200',
     mechanicSummary: describeWeaponSummary(RANGED_WEAPONS.SWARM_MISSILES),
-    mechanics: [...describeWeaponRules(RANGED_WEAPONS.SWARM_MISSILES), 'Corps-à-corps : Pince Hydraulique standard (1D6).'],
+    mechanics: [...describeWeaponRules(RANGED_WEAPONS.SWARM_MISSILES), 'Corps-à-corps : Pince Hydraulique standard.'],
     advantages: [
       'Détruit des grappes entières en une salve.',
       'Attention aux Ferrailleurs proches de la cible.',
@@ -312,7 +312,7 @@ export const LOADOUT_CATALOG: Record<LoadoutId, LoadoutMetadata> = {
     icon: '🧲',
     accentClass: 'border-indigo-300/70 text-indigo-100',
     mechanicSummary: describeWeaponSummary(RANGED_WEAPONS.MAG_RAIL),
-    mechanics: [...describeWeaponRules(RANGED_WEAPONS.MAG_RAIL), 'Corps-à-corps : Pince Hydraulique standard (1D6).'],
+    mechanics: [...describeWeaponRules(RANGED_WEAPONS.MAG_RAIL), 'Corps-à-corps : Pince Hydraulique standard.'],
     advantages: [
       'Abat deux Sporulés alignés dans une coursive en un tir.',
       'Portée illimitée, 6 projectiles.',
@@ -326,7 +326,7 @@ export const LOADOUT_CATALOG: Record<LoadoutId, LoadoutMetadata> = {
     icon: '🕳️',
     accentClass: 'border-cyan-300/70 text-cyan-100',
     mechanicSummary: describeWeaponSummary(RANGED_WEAPONS.GRAVITY_LANCE),
-    mechanics: [...describeWeaponRules(RANGED_WEAPONS.GRAVITY_LANCE), 'Corps-à-corps : Pince Hydraulique standard (1D6).'],
+    mechanics: [...describeWeaponRules(RANGED_WEAPONS.GRAVITY_LANCE), 'Corps-à-corps : Pince Hydraulique standard.'],
     advantages: [
       'L’arme anti-Mycète-Mère par excellence : une seule touche le détruit (une Souche aussi).',
       'Seulement 3 charges : gardez-les pour les hôtes majeurs.',

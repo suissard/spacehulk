@@ -43,16 +43,9 @@ function buildCombatState(mode: 'RANGED' | 'MELEE'): GameState {
   return applyGameAction(withDoor, { type: 'SELECT_SALVAGER', salvagerId: 'm1' }).state;
 }
 
-function renderWithGameState(
-  state: GameState,
-  combatModel: 'd6' | 'd100' | null,
-  node: React.ReactElement,
-): string {
+function renderWithGameState(state: GameState, node: React.ReactElement): string {
   const store = new Map<string, string>();
   store.set('terranullius_save_v2', serializeGame(state, 1000));
-  if (combatModel !== null) {
-    store.set('terranullius_combat_model_v1', combatModel);
-  }
   vi.stubGlobal('window', {
     innerWidth: 390,
     localStorage: {
@@ -72,11 +65,7 @@ function renderWithGameState(
     createElement(
       MemoryRouter,
       { initialEntries: ['/game'] },
-      createElement(
-        PwaProvider,
-        null,
-        createElement(GameProvider, null, node),
-      ),
+      createElement(PwaProvider, null, createElement(GameProvider, null, node)),
     ),
   );
 }
@@ -85,30 +74,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('commutateur combatModel et prévisualisation d100', () => {
-  it('sélectionne d100 par défaut dans SettingsPage tout en conservant D6 standard sélectionnable', () => {
+describe('prévisualisation tactique d100 dans le HUD et les contrôles', () => {
+  it('n’affiche plus aucun sélecteur de modèle de combat dans SettingsPage', () => {
     const state = buildCombatState('RANGED');
-    const html = renderWithGameState(state, null, createElement(SettingsPage));
-    expect(html).toContain('Modèle de combat');
-    expect(html).toContain('d100 tactique (défaut)');
-    expect(html).toContain('D6 standard');
-    expect(html).toContain('Périmètre d100');
-    expect(html).toContain('statuts multi-tours, couvert automatique et recharge de batterie');
-    // Le radio d100 est coché par défaut, D6 reste sélectionnable
-    expect(html).toMatch(/role="radio" aria-checked="true"[^>]*>d100 tactique/);
-    expect(html).toMatch(/role="radio" aria-checked="false"[^>]*>D6 standard/);
-  });
-
-  it('ne modifie ni le HUD ni MobileControls quand combatModel vaut d6 (aucun aperçu d100)', () => {
-    const state = buildCombatState('RANGED');
-    const hudHtml = renderWithGameState(state, 'd6', createElement(Hud));
-    const controlsHtml = renderWithGameState(state, 'd6', createElement(MobileControls));
-
-    expect(hudHtml).not.toContain('data-d100-preview');
-    expect(hudHtml).not.toContain('Touche ');
-    // Comportement D6 historique du Rivetier Lourd : 31%
-    expect(controlsHtml).toContain('31%');
-    expect(controlsHtml).not.toContain('PV)');
+    const html = renderWithGameState(state, createElement(SettingsPage));
+    expect(html).not.toContain('Modèle de combat');
+    expect(html).not.toContain('D6 standard');
+    expect(html).toContain('Affichage du plateau');
   });
 
   it('affiche dans le HUD et MobileControls un seuil d100 et une plage de dégâts cohérents avec getHitPreview (tir)', () => {
@@ -116,7 +88,6 @@ describe('commutateur combatModel et prévisualisation d100', () => {
     const salvager = state.salvagers.find((s) => s.id === state.selectedSalvagerId)!;
     const target = state.spored[0];
 
-    // Valeur directe calculée par le résolveur d100
     const expectedPreview = getHitPreview({
       kind: 'RANGED',
       attacker: { body: D100_BODIES.salvager_foreman, armor: D100_ARMORS.MEDIUM },
@@ -132,12 +103,12 @@ describe('commutateur combatModel et prévisualisation d100', () => {
     const expectedHit = `${Math.round(expectedPreview.hitThreshold)}%`;
     const expectedDmg = formatD100DamageRange(expectedPreview);
 
-    const hudHtml = renderWithGameState(state, 'd100', createElement(Hud));
+    const hudHtml = renderWithGameState(state, createElement(Hud));
     expect(hudHtml).toContain('data-d100-preview="true"');
     expect(hudHtml).toContain(`Touche ${expectedHit}`);
     expect(hudHtml).toContain(`Dégâts ${expectedDmg}`);
 
-    const controlsHtml = renderWithGameState(state, 'd100', createElement(MobileControls));
+    const controlsHtml = renderWithGameState(state, createElement(MobileControls));
     expect(controlsHtml).toContain(expectedHit);
     expect(controlsHtml).toContain(expectedDmg);
   });
@@ -152,7 +123,7 @@ describe('commutateur combatModel et prévisualisation d100', () => {
       defenderWeapon: null,
     });
 
-    const hudHtml = renderWithGameState(state, 'd100', createElement(Hud));
+    const hudHtml = renderWithGameState(state, createElement(Hud));
     expect(hudHtml).toContain('Mêlée');
     expect(hudHtml).toContain(`Touche ${Math.round(expectedPreview.hitThreshold)}%`);
     expect(hudHtml).toContain(`Dégâts ${formatD100DamageRange(expectedPreview)}`);
@@ -171,11 +142,10 @@ describe('commutateur combatModel et prévisualisation d100', () => {
     expect(html).not.toContain('animate-');
   });
 
-  it('affiche les statuts d100 dans SquadBar en mode d100 (lisible 390 px) et les masque en mode D6', () => {
+  it('affiche les statuts d100 dans SquadBar (lisible 390 px)', () => {
     const base = buildCombatState('RANGED');
     const withBleed: GameState = {
       ...base,
-      combatModel: 'd100',
       salvagers: base.salvagers.map((u, idx) =>
         idx === 0
           ? {
@@ -193,21 +163,16 @@ describe('commutateur combatModel et prévisualisation d100', () => {
           : u,
       ),
     };
-    const d100Html = renderWithGameState(withBleed, 'd100', createElement(SquadBar));
+    const d100Html = renderWithGameState(withBleed, createElement(SquadBar));
     expect(d100Html).toContain('data-d100-statuses="true"');
     expect(d100Html).toContain('Saignement ×2 (2t)');
-
-    const d6Html = renderWithGameState({ ...withBleed, combatModel: 'd6' }, 'd6', createElement(SquadBar));
-    expect(d6Html).not.toContain('data-d100-statuses');
   });
 
-  it('affiche le couvert de la cible dans le HUD en d100 et le masque à découvert ou en D6', () => {
+  it('affiche le couvert de la cible dans le HUD et le masque à découvert', () => {
     const base = buildCombatState('RANGED');
-    // À découvert sur (7, 8) → pas de badge couvert
-    const openHud = renderWithGameState(base, 'd100', createElement(Hud));
+    const openHud = renderWithGameState(base, createElement(Hud));
     expect(openHud).not.toContain('data-d100-cover');
 
-    // Ajout d'une porte fermée latérale au nord de la cible (7,8)|(7,7) → couvert partiel -10%
     const sideDoorKey = getEdgeKey(7, 8, 7, 7);
     const covered: GameState = {
       ...base,
@@ -216,19 +181,15 @@ describe('commutateur combatModel et prévisualisation d100', () => {
         [sideDoorKey]: { x1: 7, y1: 8, x2: 7, y2: 7, open: false },
       },
     };
-    const coveredHud = renderWithGameState(covered, 'd100', createElement(Hud));
+    const coveredHud = renderWithGameState(covered, createElement(Hud));
     expect(coveredHud).toContain('data-d100-cover="PARTIAL"');
     expect(coveredHud).toContain('Couvert -5%');
-
-    const d6CoveredHud = renderWithGameState(covered, 'd6', createElement(Hud));
-    expect(d6CoveredHud).not.toContain('data-d100-cover');
   });
 
-  it('affiche le bouton Batterie dans MobileControls uniquement en d100 quand la batterie est entamée', () => {
+  it('affiche le bouton Batterie dans MobileControls quand la batterie est entamée', () => {
     const base = buildCombatState('RANGED');
     const drained: GameState = {
       ...base,
-      combatModel: 'd100',
       salvagers: base.salvagers.map((u, idx) =>
         idx === 0
           ? {
@@ -245,11 +206,8 @@ describe('commutateur combatModel et prévisualisation d100', () => {
           : u,
       ),
     };
-    const d100Controls = renderWithGameState(drained, 'd100', createElement(MobileControls));
+    const d100Controls = renderWithGameState(drained, createElement(MobileControls));
     expect(d100Controls).toContain('Batterie');
     expect(d100Controls).toContain('+40 ÉN');
-
-    const d6Controls = renderWithGameState({ ...drained, combatModel: 'd6' }, 'd6', createElement(MobileControls));
-    expect(d6Controls).not.toContain('Batterie');
   });
 });

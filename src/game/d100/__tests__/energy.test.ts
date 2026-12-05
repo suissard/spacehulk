@@ -21,7 +21,6 @@ function startD100Game(seed = 5): GameState {
     mission: REFERENCE_MISSIONS[0],
     timerEnabled: false,
     seed,
-    combatModel: 'd100',
   }).state;
 }
 
@@ -51,7 +50,7 @@ describe('recharge d’énergie des armures d100', () => {
     expect(canRechargeEnergy({ ...base, energy: 0, maxEnergy: 0 }).ok).toBe(false);
   });
 
-  it('coûte 2 PA, plafonne à maxEnergy et refuse les armures sans batterie ou en D6', () => {
+  it('coûte 2 PA, plafonne à maxEnergy et refuse les armures sans batterie', () => {
     const state = startD100Game();
     // Chef Lask (m1, armure MEDIUM maxEnergy=100) avec 75 ÉN
     const entame: GameState = {
@@ -94,12 +93,6 @@ describe('recharge d’énergie des armures d100', () => {
     expect(getVisibleControlIds(lightState, false).has('recharge-energy')).toBe(false);
     const refusedLight = applyGameAction(lightState, { type: 'RECHARGE_ENERGY' });
     expect(refusedLight.toast).toContain('ne dispose pas de batterie');
-
-    // Mode D6 : refusé et bouton masqué
-    const d6State: GameState = { ...entame, combatModel: 'd6' };
-    expect(getVisibleControlIds(d6State, false).has('recharge-energy')).toBe(false);
-    const refusedD6 = applyGameAction(d6State, { type: 'RECHARGE_ENERGY' });
-    expect(refusedD6.toast).toContain('mode d100');
   });
 
   it('est refusée pendant un verrouillage IEM (empDisabled) et reste soumise au drain par tour', () => {

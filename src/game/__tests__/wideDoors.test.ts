@@ -184,10 +184,10 @@ describe('Sas de 2 cases : actions du Ferrailleur', () => {
 
   it('détruit les deux battants au corps-à-corps', () => {
     const s = withLead(started(), 5, 3, 1);
-    const res = attackDoor(s, 'm1', KEY_B, { rng: makeRng([6]) });
+    const res = attackDoor(s, 'm1', KEY_B, { rng: () => 0.05 });
     expect(res.state.doors[KEY_A]).toMatchObject({ open: true, destroyed: true });
     expect(res.state.doors[KEY_B]).toMatchObject({ open: true, destroyed: true });
-    const miss = attackDoor(s, 'm1', KEY_B, { rng: makeRng([2]) });
+    const miss = attackDoor(s, 'm1', KEY_B, { rng: () => 0.8 });
     expect(bothOpen(miss.state)).toEqual([false, false]);
   });
 
@@ -197,11 +197,11 @@ describe('Sas de 2 cases : actions du Ferrailleur', () => {
       ...base,
       salvagers: base.salvagers.map((m) => (m.id === 'm1' ? m : { ...m, alive: false })),
     };
-    const boom = explodeAutocannon(s, 'm1', { rng: makeRng([6]) });
+    const boom = explodeAutocannon(s, 'm1', { rng: () => 0.1 });
     expect(boom.state.doors[KEY_A]).toMatchObject({ open: true, destroyed: true });
     expect(boom.state.doors[KEY_B]).toMatchObject({ open: true, destroyed: true });
-    // Premier dé raté : le second (6) ne doit pas toucher l'autre battant.
-    const dud = explodeAutocannon(s, 'm1', { rng: makeRng([1, 6, 6, 6]) });
+    // Échec sur le battant principal : le second ne doit pas être touché séparément.
+    const dud = explodeAutocannon(s, 'm1', { rng: () => 0.9 });
     expect(bothOpen(dud.state)).toEqual([false, false]);
     expect(dud.state.doors[KEY_B].destroyed).toBeFalsy();
   });

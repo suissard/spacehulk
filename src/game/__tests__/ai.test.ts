@@ -186,7 +186,7 @@ describe('Spored AI & strict Blip revelation rules', () => {
       spored: [{ id: 's_mask', x: 6, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
       blips: [{ id: 'b_behind', x: 7, y: 8, count: 2, alive: true }],
     };
-    const fireRes = salvagerFireButton(maskedState, { rng: makeRng([6, 1]) });
+    const fireRes = salvagerFireButton(maskedState, { rng: () => 0.01 });
     expect(fireRes.state.spored.find((s) => s.id === 's_mask')!.alive).toBe(false);
     expect(fireRes.state.blips.find((b) => b.id === 'b_behind')!.alive).toBe(false);
     expect(fireRes.state.placement).toBeNull();
@@ -212,8 +212,8 @@ describe('Spored AI & strict Blip revelation rules', () => {
       spored: [{ id: 's1', x: 10, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
     };
 
-    // Overwatch roule [6, 2] -> abat le Sporulé avant qu'il n'atteigne Lask !
-    const result = runAiTurnToCompletion(state, { rng: makeRng([6, 2, 3]) });
+    // Overwatch critique -> abat le Sporulé avant qu'il n'atteigne Lask !
+    const result = runAiTurnToCompletion(state, { rng: () => 0.01 });
     expect(result.state.spored[0].alive).toBe(false);
     expect(result.state.kills).toBe(1);
     expect(result.state.salvagers[0].alive).toBe(true);

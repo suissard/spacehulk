@@ -13,22 +13,19 @@ import {
 } from './board';
 import { hasLineOfSight, isDirectlyInFront } from './pathfinding';
 import { createRng, mixSeed } from './rng';
-import { applyRangedAffinityHit } from './individuals';
-import { getArmorDefenseDiceMod, getArmorMeleeBonus, resolveSalvagerArmor } from './armors';
+import { resolveSalvagerArmor } from './armors';
 import { RULES } from './rules';
 import { resolveShotFx, shotDurationMs, toShotFxSpec, type ShotFxProfile } from './shotFx';
 import {
   RANGED_WEAPONS,
   getRangedWeapon,
   getWeaponDef,
-  hitsNeeded,
   isAreaWeapon,
   isDirectWeapon,
-  isWeaponJamRoll,
   weaponRange,
 } from './weapons';
 import { evaluateEndConditions } from './victory';
-import { enemyStatId, getDefaultEnemyProfile, getEnemyProfile, type EnemyProfile } from './enemyProfile';
+import { enemyStatId, getEnemyProfile } from './enemyProfile';
 import {
   D100_AMMUNITIONS,
   D100_ARMORS,
@@ -59,7 +56,6 @@ import type {
   GameState,
   LogTone,
   Point,
-  RangedWeapon,
   Salvager,
   ShotTracer,
   SoundId,
@@ -67,94 +63,7 @@ import type {
   VisualEffectSpec,
 } from './types';
 
-export function rollD6(rng: () => number = Math.random): number {
-  return Math.floor(rng() * 6) + 1;
-}
-
-/** Lance `count` D6 dans l'ordre (l'ordre de consommation du PRNG fait partie de la règle). */
-export function rollDice(count: number, rng: () => number = Math.random): number[] {
-  return Array.from({ length: count }, () => rollD6(rng));
-}
-
-function toPercent(p: number): number {
-  return Math.round(p * 100);
-}
-
-// ---------------------------------------------------------------------------
-// Profils d'armes de tir
-// ---------------------------------------------------------------------------
-
-export interface RangedProfile {
-  dice: number;
-  hit: number;
-}
-
 export { getRangedWeapon };
-
-/** Dés et seuil de touche d'une arme à tir direct (voir `RANGED_WEAPONS`). */
-export function getRangedProfile(weapon: RangedWeapon, sustained: boolean): RangedProfile {
-  const def = getWeaponDef(weapon) ?? RANGED_WEAPONS.HEAVY_RIVETER;
-  return { dice: def.dice, hit: sustained ? def.sustainedHit : def.hit };
-}
-
-/** Seuil de touche du Rivetier Lourd (Tir Soutenu = même cible sans autre action). */
-export function getRiveterHitThreshold(sustained: boolean): number {
-  return getRangedProfile('HEAVY_RIVETER', sustained).hit;
-}
-
-/**
- * Chance (%) qu'un tir touche au moins `minHits` fois (touches requises par la cible,
- * ramenées à 1 pour une arme `ANTI_ALPHA`).
- */
-export function getRangedHitChance(
-  weapon: RangedWeapon,
-  sustained: boolean,
-  minHits = 1,
-): number {
-  const { dice, hit } = getRangedProfile(weapon, sustained);
-  const needed = hitsNeeded(weapon, minHits);
-  const p = (7 - hit) / 6;
-  let total = 0;
-  for (let k = needed; k <= dice; k++) total += binomial(dice, k) * p ** k * (1 - p) ** (dice - k);
-  return toPercent(total);
-}
-
-function binomial(n: number, k: number): number {
-  let r = 1;
-  for (let i = 1; i <= k; i++) r = (r * (n - k + i)) / i;
-  return r;
-}
-
-/** Chance (%) qu'un tir de Rivetier Lourd touche. */
-export function getRiveterHitChance(sustained: boolean): number {
-  return getRangedHitChance('HEAVY_RIVETER', sustained);
-}
-
-/** Un double (deux dés identiques) en État d'Alerte enraye le Rivetier Lourd. */
-export function isJamRoll(rolls: readonly number[]): boolean {
-  return new Set(rolls).size < rolls.length;
-}
-
-/** Triple (trois dés identiques) : explosion d'un Autocanon Rotatif déjà rechargé. */
-export function isTripleRoll(rolls: readonly number[]): boolean {
-  return rolls.length >= 3 && rolls.every((r) => r === rolls[0]);
-}
-
-/** Chance (%) qu'un tir d'Alerte touche sans s'enrayer (Rivetier Lourd par défaut). */
-export function getOverwatchHitChance(weapon: RangedWeapon = 'HEAVY_RIVETER'): number {
-  const { dice: n, hit: threshold } = getRangedProfile(weapon, false);
-  let good = 0;
-  for (let i = 0; i < 6 ** n; i++) {
-    const rolls = Array.from({ length: n }, (_, d) => (Math.floor(i / 6 ** d) % 6) + 1);
-    if (rolls.some((r) => r >= threshold) && !isWeaponJamRoll(weapon, rolls, true)) good++;
-  }
-  return toPercent(good / 6 ** n);
-}
-
-/** Chance (%) de calciner une unité dans la section d'une arme de zone. */
-export function getTorchKillChance(weapon: RangedWeapon = 'TORCH_PURGER'): number {
-  return toPercent((7 - (getWeaponDef(weapon)?.areaKill ?? RULES.dice.torchKill)) / 6);
-}
 
 /**
  * Cases embrasées par un tir de Chalumeau Purgeur visant (tx, ty) : toute la section de la case
@@ -170,219 +79,7 @@ export function getTorchBlastTiles(
   return getSectionTiles(state, tx, ty);
 }
 
-// ---------------------------------------------------------------------------
-// Corps-à-corps
-// ---------------------------------------------------------------------------
-
-/** Données d'un Ferrailleur utiles au corps-à-corps. */
-export type MeleeSalvager = Pick<Salvager, 'meleeBonus' | 'guard'> &
-  Partial<Pick<Salvager, 'melee' | 'cem' | 'armor' | 'affinityMeleeMod'>>;
-
-export interface MeleeContext {
-  salvager: MeleeSalvager;
-  /** Le Ferrailleur est l'attaquant (sinon il se défend contre le Sporulé). */
-  salvagerAttacks: boolean;
-  /** Le Ferrailleur fait face au Sporulé. */
-  salvagerFront: boolean;
-  /** Le Sporulé fait face au Ferrailleur. */
-  sporedFront: boolean;
-  /** Profil de mêlée de l'unité fongique (défaut : Sporulé ordinaire). */
-  enemy?: EnemyMeleeProfile;
-}
-
-/** Part du profil ennemi utile au corps-à-corps. */
-export type EnemyMeleeProfile = Pick<EnemyProfile, 'meleeDice' | 'meleeBonus' | 'meleeScoring'>;
-
-function enemyMelee(ctx: Pick<MeleeContext, 'enemy'>): EnemyMeleeProfile {
-  return ctx.enemy ?? getDefaultEnemyProfile();
-}
-
 export type MeleeResult = 'SALVAGER_WINS' | 'SPORED_WINS' | 'DRAW' | 'DEFENDER_TURNS';
-
-export interface MeleeResolution {
-  result: MeleeResult;
-  salvagerRolls: number[];
-  sporedRolls: number[];
-  salvagerScore: number;
-  sporedScore: number;
-  parried: boolean;
-  guardReroll: boolean;
-  cemSpent: number;
-}
-
-/** Nombre de dés et bonus du Ferrailleur selon son outil et son orientation. */
-export function getSalvagerMeleeProfile(
-  salvager: MeleeSalvager,
-  front: boolean,
-): { dice: number; bonus: number } {
-  if (!front) return { dice: 1, bonus: 0 };
-  const w = salvager.melee;
-  const weaponBonus = w === 'DUAL_SHEARS' || w === 'PNEUMATIC_RAM' ? 1 : 0;
-  const armorBonus = getArmorMeleeBonus(salvager.armor);
-  return {
-    dice: w === 'DUAL_SHEARS' ? 2 : 1,
-    bonus: (salvager.meleeBonus || 0) + (salvager.affinityMeleeMod || 0) + weaponBonus + armorBonus,
-  };
-}
-
-/** Score fongique : meilleur dé (+ pire dé de face pour un choc violent), bonus de face. */
-function scoreSpored(rolls: readonly number[], enemy: EnemyMeleeProfile, front: boolean): number {
-  const best = Math.max(...rolls);
-  if (!front) return best;
-  const base = enemy.meleeScoring === 'BEST_PLUS_WORST_FRONT' ? best + Math.min(...rolls) : best;
-  return base + enemy.meleeBonus;
-}
-
-function meleeOutcome(ctx: MeleeContext, m: number, s: number): MeleeResult {
-  if (ctx.salvagerAttacks) {
-    if (m > s) return 'SALVAGER_WINS';
-    if (!ctx.sporedFront) return 'DEFENDER_TURNS';
-    return s > m ? 'SPORED_WINS' : 'DRAW';
-  }
-  if (s > m) return 'SPORED_WINS';
-  if (!ctx.salvagerFront) return 'DEFENDER_TURNS';
-  return m > s ? 'SALVAGER_WINS' : 'DRAW';
-}
-
-/**
- * Résout un corps-à-corps à partir des dés fournis (jets opposés, meilleur dé conservé).
- *  1. Découpeur Plasma (de face) : force le Sporulé à relancer son meilleur dé ;
- *  2. Garde : relance du plus faible dé du Ferrailleur s'il allait tomber (résultat définitif) ;
- *  3. Pique CEM (de face) : charges CEM ajoutées au score, au plus juste, pour l'emporter.
- * `draw` fournit les dés de relance à la demande (l'ordre de consommation fait partie de la règle).
- */
-export function computeMelee(
-  ctx: MeleeContext,
-  salvagerRolls: number[],
-  sporedRolls: number[],
-  draw: () => number,
-): MeleeResolution {
-  const { bonus } = getSalvagerMeleeProfile(ctx.salvager, ctx.salvagerFront);
-  const enemy = enemyMelee(ctx);
-  const mRolls = [...salvagerRolls];
-  const sRolls = [...sporedRolls];
-  let m = Math.max(...mRolls) + bonus;
-  let s = scoreSpored(sRolls, enemy, ctx.sporedFront);
-
-  let parried = false;
-  if (ctx.salvager.melee === 'PLASMA_CUTTER' && ctx.salvagerFront && meleeOutcome(ctx, m, s) !== 'SALVAGER_WINS') {
-    const idx = sRolls.indexOf(Math.max(...sRolls));
-    sRolls[idx] = draw();
-    s = scoreSpored(sRolls, enemy, ctx.sporedFront);
-    parried = true;
-  }
-
-  let guardReroll = false;
-  if (ctx.salvager.guard && meleeOutcome(ctx, m, s) === 'SPORED_WINS') {
-    const idx = mRolls.indexOf(Math.min(...mRolls));
-    mRolls[idx] = draw();
-    m = Math.max(...mRolls) + bonus;
-    guardReroll = true;
-  }
-
-  let cemSpent = 0;
-  if (ctx.salvager.melee === 'CEM_PIKE' && ctx.salvagerFront && meleeOutcome(ctx, m, s) !== 'SALVAGER_WINS') {
-    const need = s - m + 1;
-    if (need <= Math.min(ctx.salvager.cem ?? 0, RULES.cemPikeAutoMax)) {
-      m += need;
-      cemSpent = need;
-    }
-  }
-
-  return {
-    result: meleeOutcome(ctx, m, s),
-    salvagerRolls: mRolls,
-    sporedRolls: sRolls,
-    salvagerScore: m,
-    sporedScore: s,
-    parried,
-    guardReroll,
-    cemSpent,
-  };
-}
-
-/** Nombre de dés lancés par le Sporulé (Bouclier de Coque / blindage Colosse : dés réduits de face). */
-export function getSporedMeleeDice(
-  ctx: Pick<MeleeContext, 'salvager' | 'salvagerAttacks' | 'salvagerFront' | 'enemy'>,
-): number {
-  const shield = ctx.salvager.melee === 'PNEUMATIC_RAM' && ctx.salvagerFront && !ctx.salvagerAttacks;
-  const armorMod =
-    ctx.salvagerFront && !ctx.salvagerAttacks ? getArmorDefenseDiceMod(ctx.salvager.armor) : 0;
-  return Math.max(1, enemyMelee(ctx).meleeDice - (shield ? 1 : 0) + armorMod);
-}
-
-const meleeChanceMemo = new Map<string, { win: number; lose: number }>();
-
-/**
- * Probabilité exacte (%) de chaque issue, par énumération complète des dés (relances comprises).
- */
-export function getMeleeOdds(ctx: MeleeContext): { win: number; lose: number } {
-  const key = JSON.stringify([
-    ctx.salvager.meleeBonus,
-    ctx.salvager.guard,
-    ctx.salvager.melee ?? null,
-    ctx.salvager.armor ?? null,
-    Math.min(ctx.salvager.cem ?? 0, RULES.cemPikeAutoMax),
-    ctx.salvagerAttacks,
-    ctx.salvagerFront,
-    ctx.sporedFront,
-    enemyMelee(ctx).meleeDice,
-    enemyMelee(ctx).meleeBonus,
-    enemyMelee(ctx).meleeScoring,
-  ]);
-  const cached = meleeChanceMemo.get(key);
-  if (cached) return cached;
-  const mDice = getSalvagerMeleeProfile(ctx.salvager, ctx.salvagerFront).dice;
-  const sDice = getSporedMeleeDice(ctx);
-  // Dés de relance réellement possibles (parade, Garde) : énumération au plus juste.
-  const extraDraws =
-    (ctx.salvager.melee === 'PLASMA_CUTTER' && ctx.salvagerFront ? 1 : 0) + (ctx.salvager.guard ? 1 : 0);
-  const n = mDice + sDice + extraDraws;
-  const total = 6 ** n;
-  let win = 0;
-  let lose = 0;
-  const dice = new Array<number>(n).fill(1);
-  for (let i = 0; i < total; i++) {
-    let v = i;
-    for (let d = 0; d < n; d++) {
-      dice[d] = (v % 6) + 1;
-      v = Math.floor(v / 6);
-    }
-    let extra = mDice + sDice;
-    const res = computeMelee(ctx, dice.slice(0, mDice), dice.slice(mDice, mDice + sDice), () => dice[extra++]);
-    if (res.result === 'SALVAGER_WINS') win++;
-    else if (res.result === 'SPORED_WINS') lose++;
-  }
-  const odds = { win: toPercent(win / total), lose: toPercent(lose / total) };
-  meleeChanceMemo.set(key, odds);
-  return odds;
-}
-
-/**
- * Chance (%) qu'un Ferrailleur remporte un assaut frontal contre un Sporulé qui lui fait face
- * (égalité = combat indécis). `forceGuard` : aperçu de la Position de Garde.
- */
-export function getMeleeWinChance(salvager: MeleeSalvager, forceGuard = false): number {
-  return getMeleeOdds({
-    salvager: { ...salvager, guard: forceGuard || salvager.guard },
-    salvagerAttacks: true,
-    salvagerFront: true,
-    sporedFront: true,
-  }).win;
-}
-
-/** Chance (%) qu'un Ferrailleur survive à une attaque de face d'un Sporulé. */
-export function getMeleeSurvivalChance(salvager: MeleeSalvager, forceGuard = false): number {
-  return (
-    100 -
-    getMeleeOdds({
-      salvager: { ...salvager, guard: forceGuard || salvager.guard },
-      salvagerAttacks: false,
-      salvagerFront: true,
-      sporedFront: true,
-    }).lose
-  );
-}
 
 export function appendLog(state: GameState, msg: string, tone: LogTone = 'neutral'): GameState {
   const entry = { id: state.nextLogId, msg, tone };
@@ -714,417 +411,6 @@ function getRepelTile(state: GameState, salvager: Point, target: Point): Point |
   return { x: nx, y: ny };
 }
 
-/**
- * Capacité spéciale résolue après la cible principale (voir `WeaponSpecial`).
- * Les dés supplémentaires sont lancés après ceux du tir principal, dans un ordre stable.
- */
-function resolveWeaponSpecial(
-  state: GameState,
-  salvager: Salvager,
-  target: Spored,
-  killed: boolean,
-  profile: ShotFxProfile,
-  rng: () => number,
-): { state: GameState; sounds: SoundId[]; kills: number } {
-  const weapon = getRangedWeapon(salvager);
-  const def = getWeaponDef(weapon);
-  let next = state;
-  const sounds: SoundId[] = [];
-  let kills = 0;
-  if (!def?.special) return { state, sounds, kills };
-
-  switch (def.special) {
-    case 'CHAIN': {
-      if (!killed) break;
-      const jump = adjacentSpored(next, target.x, target.y, target.id)[0];
-      if (!jump) break;
-      const roll = rollD6(rng);
-      const success = roll >= (def.specialHit ?? 4) && hitsNeeded(weapon, getEnemyProfile(jump).hitsToKill) <= 1;
-      next = appendSecondaryShot(next, profile, target, jump, success);
-      if (success) {
-        next = removeSpored(next, jump.id);
-        next = appendEffect(next, { type: 'KILL_BURST', x: jump.x, y: jump.y, color: '#84cc16' }, 620);
-        next = appendFloatingText(next, jump.x, jump.y, 'ARC !', profile.color);
-        next = appendLog(next, `⚡ L'arc rebondit et foudroie ${sporedLabel(jump)} [${roll}] !`, 'kill');
-        kills++;
-      } else {
-        next = appendLog(next, `• L'arc rebondit sur ${sporedLabel(jump)} sans l'abattre [${roll}].`, 'muted');
-      }
-      break;
-    }
-    case 'PIERCE': {
-      const behind = findSporedBehind(next, salvager, target, weaponRange(weapon));
-      if (!behind) break;
-      const roll = rollD6(rng);
-      const success = roll >= def.hit && hitsNeeded(weapon, getEnemyProfile(behind).hitsToKill) <= 1;
-      next = appendSecondaryShot(next, profile, target, behind, success);
-      if (success) {
-        next = removeSpored(next, behind.id);
-        next = appendEffect(next, { type: 'KILL_BURST', x: behind.x, y: behind.y, color: '#a3e635' }, 620);
-        next = appendFloatingText(next, behind.x, behind.y, 'TRANSPERCÉ !', '#84cc16');
-        next = appendLog(next, `🎯 Le projectile traverse et abat ${sporedLabel(behind)} [${roll}] !`, 'kill');
-        kills++;
-      } else {
-        next = appendLog(next, `• Le projectile traverse mais manque ${sporedLabel(behind)} [${roll}].`, 'muted');
-      }
-      break;
-    }
-    case 'REPEL': {
-      if (killed) break;
-      const dest = getRepelTile(next, salvager, target);
-      if (!dest) break;
-      next = {
-        ...next,
-        spored: next.spored.map((s) => (s.id === target.id ? { ...s, x: dest.x, y: dest.y } : s)),
-      };
-      next = appendFloatingText(next, dest.x, dest.y, 'REPOUSSÉ', profile.color);
-      next = appendLog(next, `• L'onde sonique repousse ${sporedLabel(target)} d'une case.`, 'muted');
-      break;
-    }
-    case 'BLAST': {
-      const threshold = def.specialHit ?? 4;
-      next = appendEffect(next, { type: 'KILL_BURST', x: target.x, y: target.y, color: profile.color }, 620);
-      for (const st of adjacentSpored(next, target.x, target.y, target.id)) {
-        if (getEnemyProfile(st).immuneBlast) continue;
-        if (rollD6(rng) >= threshold) {
-          next = removeSpored(next, st.id);
-          next = appendEffect(next, { type: 'KILL_BURST', x: st.x, y: st.y, color: '#fb923c' }, 620);
-          kills++;
-        }
-      }
-      const near = (x: number, y: number) =>
-        Math.max(Math.abs(x - target.x), Math.abs(y - target.y)) === 1 && sameSection(next, target.x, target.y, x, y);
-      for (const b of state.blips) {
-        if (!b.alive || !near(b.x, b.y)) continue;
-        if (rollD6(rng) >= threshold) {
-          kills += b.count;
-          next = removeBlip(next, b.id);
-        }
-      }
-      for (const ally of state.salvagers) {
-        if (!ally.alive || ally.id === salvager.id || !near(ally.x, ally.y)) continue;
-        if (rollD6(rng) >= threshold && next.phase !== 'GAMEOVER') {
-          const res = killSalvager(next, ally.id, 'pris dans le souffle des micro-missiles !');
-          next = res.state;
-          sounds.push(...res.sounds);
-        }
-      }
-      sounds.push('EXPLOSION');
-      if (kills > 0) next = appendLog(next, `💥 L'explosion emporte ${kills} Sporulé(s) de plus !`, 'kill');
-      break;
-    }
-    case 'ANTI_ALPHA':
-      break;
-  }
-  return { state: next, sounds, kills };
-}
-
-/**
- * Tir direct d'un Ferrailleur sur un Sporulé, selon les règles de son arme (`RANGED_WEAPONS`).
- * Les PA sont payés par l'appelant ; ce module ne gère que la résolution.
- *  - une touche par dé atteignant le seuil, autant de touches simultanées que le profil de la
- *    cible l'exige (Mycète-Mère, Souche : 2 ; une seule pour une arme `ANTI_ALPHA`) ;
- *  - Tir Soutenu : bonus si la cible est celle du tir précédent (aussi en Alerte) ;
- *  - enrayage selon `jam` (Rivetier : double en Alerte, Plasma : tout double) ;
- *  - Autocanon Rotatif rechargé : un triple fait exploser l'arme ;
- *  - capacité spéciale résolue ensuite (arc, perforation, recul, explosion).
- */
-export function fireRiveterAt(
-  state: GameState,
-  salvagerId: string,
-  targetId: string,
-  isOverwatch: boolean,
-  deps: EngineDeps = {},
-): { state: GameState; sounds: SoundId[] } {
-  if (state.combatModel === 'd100') {
-    return fireRiveterAtD100(state, salvagerId, targetId, isOverwatch, deps);
-  }
-  const rng = deps.rng ?? Math.random;
-  const salvager = state.salvagers.find((u) => u.id === salvagerId && u.alive);
-  const target = state.spored.find((s) => s.id === targetId && s.alive);
-  if (!salvager || !target) return { state, sounds: [] };
-  const weapon = getRangedWeapon(salvager);
-  const def = getWeaponDef(weapon);
-  if (!def || !isDirectWeapon(weapon)) return { state, sounds: [] };
-  const limitedAmmo = def.ammo !== null;
-
-  const sustained = salvager.sustainedTarget === target.id;
-  const { dice, hit: baseHit } = getRangedProfile(weapon, sustained);
-  const hit = applyRangedAffinityHit(baseHit, salvager.affinityHitMod ?? 0);
-  const rolls = rollDice(dice, rng);
-  const shown = rolls.join(',');
-
-  if (def.explodesOnReloadedTriple && salvager.reloaded && isTripleRoll(rolls)) {
-    const spent: GameState = {
-      ...state,
-      salvagers: state.salvagers.map((u) =>
-        u.id === salvagerId ? { ...u, ammo: Math.max(0, u.ammo - 1) } : u,
-      ),
-    };
-    const logged = appendLog(
-      spent,
-      `💥 ${salvager.name} : [${shown}] TRIPLE — le ${def.name} surchauffe et explose !`,
-      'danger',
-    );
-    return explodeAutocannon(logged, salvagerId, deps);
-  }
-
-  const hits = rolls.filter((r) => r >= hit).length;
-  const targetProfile = getEnemyProfile(target);
-  const needed = hitsNeeded(weapon, targetProfile.hitsToKill);
-  const killed = hits >= needed;
-  const jammed = isWeaponJamRoll(weapon, rolls, isOverwatch);
-
-  const sounds: SoundId[] = [def.sound];
-  let next: GameState = {
-    ...state,
-    salvagers: state.salvagers.map((u) => {
-      if (u.id !== salvagerId) return u;
-      return {
-        ...u,
-        sustainedTarget: killed ? null : target.id,
-        jammed: jammed ? true : u.jammed,
-        ammo: limitedAmmo ? Math.max(0, u.ammo - 1) : u.ammo,
-      };
-    }),
-  };
-
-  const profile = resolveShotFx(salvager);
-  const burst = buildShotBurst(state, salvager, target, killed, profile);
-  next = appendEffect(
-    next,
-    {
-      type: 'LASER',
-      x1: salvager.x,
-      y1: salvager.y,
-      x2: target.x,
-      y2: target.y,
-      color: profile.color,
-      hit: killed,
-      burst,
-      fx: toShotFxSpec(profile),
-    },
-    shotDurationMs(profile),
-  );
-  if (profile.shake > 0) next = withShake(next, profile.shake, Math.min(260, shotDurationMs(profile)));
-  if (!killed && burst.some((b) => b.hitWall)) sounds.push('RICOCHET');
-
-  const tag = isOverwatch ? ' (Alerte)' : sustained ? ' (Tir Soutenu)' : '';
-  if (killed) {
-    sounds.push('SCREECH');
-    next = removeSpored(next, target.id);
-    next = withShake(next, 5, 220);
-    next = appendLog(next, `🎯 ${salvager.name}${tag} abat ${sporedLabel(target)} [${shown}] !`, 'kill');
-    next = appendEffect(next, { type: 'KILL_BURST', x: target.x, y: target.y, color: '#a3e635' }, 620);
-    next = appendFloatingText(next, target.x, target.y, 'ABATTU !', '#84cc16');
-  } else if (hits > 0) {
-    next = appendLog(
-      next,
-      `• ${salvager.name}${tag} touche ${targetProfile.definite} ${hits} fois [${shown}] — il faut ${needed} touches simultanées.`,
-      'muted',
-    );
-    next = appendFloatingText(next, target.x, target.y, '1 TOUCHE', '#fbbf24');
-  } else {
-    next = appendLog(
-      next,
-      `• ${salvager.name}${tag} manque sa cible [${shown}] (${hit}+ requis).`,
-      'muted',
-    );
-    next = appendFloatingText(next, target.x, target.y, 'MANQUÉ', '#94a3b8');
-  }
-
-  const special = resolveWeaponSpecial(next, salvager, target, killed, profile, rng);
-  next = special.state;
-  sounds.push(...special.sounds);
-  next = appendEvent(next, {
-    kind: 'SHOT',
-    salvagerId,
-    weapon: def.id,
-    overwatch: isOverwatch,
-    sustained,
-    hits,
-    kills: (killed ? 1 : 0) + special.kills,
-    jammed,
-  });
-
-  if (jammed) {
-    const overheat = def.jam === 'ANY_DOUBLE';
-    sounds.push('JAM');
-    next = withShake(next, 3, 180);
-    next = appendLog(
-      next,
-      overheat
-        ? `⚠️ ${salvager.name}${tag} : [${shown}] DOUBLE — SURCHAUFFE ! Purgez l'outil avant de tirer.`
-        : `⚠️ ${salvager.name}${tag} : [${shown}] ${def.jam === 'OVERWATCH_TRIPLE' ? 'TRIPLE' : 'DOUBLE'} — ENRAYEMENT !`,
-      'alert',
-    );
-    next = appendFloatingText(next, salvager.x, salvager.y, overheat ? 'SURCHAUFFE !' : 'ENRAYÉ !', '#f59e0b');
-  }
-
-  if (killed || special.kills > 0) next = evaluateEndConditions(next, { type: 'KILL' });
-  return { state: next, sounds };
-}
-
-/**
- * Explosion de l'Autocanon Rotatif : le porteur est mis hors combat, puis chaque unité, Écho et sas
- * de sa section est détruit sur 4+ (un D6 par élément, dans l'ordre Ferrailleurs, Sporulés,
- * Échos, sas).
- */
-export function explodeAutocannon(
-  state: GameState,
-  salvagerId: string,
-  deps: EngineDeps = {},
-): { state: GameState; sounds: SoundId[] } {
-  const rng = deps.rng ?? Math.random;
-  const salvager = state.salvagers.find((u) => u.id === salvagerId && u.alive);
-  if (!salvager) return { state, sounds: [] };
-  const sounds: SoundId[] = ['EXPLOSION'];
-  let next = appendEvent(withShake(state, 9, 420), { kind: 'EXPLOSION', salvagerId });
-  next = appendEffect(next, { type: 'TORCH_BURST', x1: salvager.x, y1: salvager.y, x2: salvager.x, y2: salvager.y }, 520);
-  const inSection = (x: number, y: number) => sameSection(next, salvager.x, salvager.y, x, y);
-  const threshold = RULES.dice.cannonExplosion;
-
-  const victims = state.salvagers.filter((u) => u.alive && u.id !== salvagerId && inSection(u.x, u.y));
-  const spored = state.spored.filter((s) => s.alive && inSection(s.x, s.y));
-  const blips = state.blips.filter((b) => b.alive && inSection(b.x, b.y));
-  // Un sas de 2 cases ne fait l'objet que d'un seul jet (sur sa clé principale).
-  const doorKeys = [...new Set(Object.keys(state.doors).map((k) => getDoorGroupPrimaryKey(state.doors, k)))]
-    .filter((k) => {
-      if (state.doors[k].destroyed) return false;
-      return getDoorGroupKeys(state.doors, k).some((gk) => {
-        const d = state.doors[gk];
-        return inSection(d.x1, d.y1) || inSection(d.x2, d.y2);
-      });
-    })
-    .sort();
-
-  const killed = killSalvager(next, salvagerId, 'fauché par l’explosion de son Autocanon Rotatif !');
-  next = killed.state;
-  sounds.push(...killed.sounds);
-
-  for (const v of victims) {
-    if (rollD6(rng) >= threshold && next.phase !== 'GAMEOVER') {
-      const res = killSalvager(next, v.id, "emporté par l'explosion !");
-      next = res.state;
-      sounds.push(...res.sounds);
-    }
-  }
-  for (const st of spored) {
-    if (rollD6(rng) >= threshold) next = removeSpored(next, st.id);
-  }
-  for (const b of blips) {
-    if (rollD6(rng) >= threshold) next = removeBlip(next, b.id);
-  }
-  let doors = next.doors;
-  for (const k of doorKeys) {
-    if (rollD6(rng) >= threshold) doors = setDoorState(doors, k, { open: true, destroyed: true });
-  }
-  next = { ...next, doors };
-  next = evaluateEndConditions(next, { type: 'KILL' });
-  return { state: next, sounds };
-}
-
-/**
- * Tir de Chalumeau Purgeur visant la case (tx, ty), en ligne de vue à 12 cases au plus :
- * toute la section s'embrase jusqu'à la fin du tour. Chaque unité ou Écho de la section
- * (Ferrailleurs compris) est détruit sur 2+ ; les hôtes insensibles au feu (Mycète-Mère) sont épargnés.
- */
-export function fireTorchAt(
-  state: GameState,
-  salvagerId: string,
-  tx: number,
-  ty: number,
-  deps: EngineDeps = {},
-): { state: GameState; sounds: SoundId[]; toast: string | null } {
-  if (state.combatModel === 'd100') {
-    return fireTorchAtD100(state, salvagerId, tx, ty, deps);
-  }
-  const rng = deps.rng ?? Math.random;
-  const salvager = state.salvagers.find((u) => u.id === salvagerId && u.alive);
-  if (!salvager) return { state, sounds: [], toast: null };
-
-  const check = checkTorchTarget(state, salvager, tx, ty);
-  if (check) return { state, sounds: [], toast: check };
-
-  const def = getWeaponDef(getRangedWeapon(salvager)) ?? RANGED_WEAPONS.TORCH_PURGER;
-  const killOn = def.areaKill ?? RULES.dice.torchKill;
-  const blastTiles = getTorchBlastTiles(state, tx, ty);
-  const inBlast = (x: number, y: number) => blastTiles.some((t) => t.x === x && t.y === y);
-  const sounds: SoundId[] = [def.sound];
-  const fireTiles = { ...state.fireTiles };
-  if (def.persistentFire !== false) for (const t of blastTiles) fireTiles[`${t.x},${t.y}`] = true;
-
-  let next: GameState = {
-    ...state,
-    salvagers: state.salvagers.map((u) => (u.id === salvagerId ? { ...u, ammo: u.ammo - 1 } : u)),
-    targetMode: null,
-    fireTiles,
-  };
-
-  let burned = 0;
-  let spared = 0;
-  for (const st of state.spored) {
-    if (!st.alive || !inBlast(st.x, st.y)) continue;
-    if (getEnemyProfile(st).immuneFire) {
-      spared++;
-      continue;
-    }
-    if (rollD6(rng) >= killOn) {
-      next = removeSpored(next, st.id);
-      next = appendEffect(next, { type: 'KILL_BURST', x: st.x, y: st.y, color: '#fb923c' }, 620);
-      burned++;
-    }
-  }
-  for (const b of state.blips) {
-    if (!b.alive || !inBlast(b.x, b.y)) continue;
-    if (rollD6(rng) >= killOn) {
-      burned += b.count;
-      next = removeBlip(next, b.id);
-    }
-  }
-  for (const ally of state.salvagers) {
-    if (!ally.alive || ally.id === salvagerId || !inBlast(ally.x, ally.y)) continue;
-    if (rollD6(rng) >= killOn && next.phase !== 'GAMEOVER') {
-      const res = killSalvager(
-        next,
-        ally.id,
-        def.id === 'TORCH_PURGER'
-          ? 'calciné par le jet thermique de son équipier !'
-          : `consumé par le ${def.name} de son équipier !`,
-      );
-      next = res.state;
-      sounds.push(...res.sounds);
-    }
-  }
-
-  const friendlyKills = state.salvagers.filter(
-    (u) => u.alive && !next.salvagers.find((n) => n.id === u.id)?.alive,
-  ).length;
-  next = appendEvent(next, { kind: 'AREA_SHOT', salvagerId, weapon: def.id, kills: burned, friendlyKills });
-  next = withShake(next, 7, 360);
-  const flameFx = resolveShotFx(salvager);
-  next = appendEffect(
-    next,
-    { type: 'TORCH_BURST', x1: salvager.x, y1: salvager.y, x2: tx, y2: ty, fx: toShotFxSpec(flameFx) },
-    shotDurationMs(flameFx),
-  );
-  next = appendLog(
-    next,
-    `🔥 ${salvager.name} sature la section (${blastTiles.length} cases) ! ${burned} Sporulé(s) incinéré(s).${
-      spared ? ` ${spared} hôte(s) insensible(s) au feu traverse(nt) les flammes.` : ''
-    }`,
-    'fire',
-  );
-  next = appendFloatingText(next, tx, ty, '🔥 PURGE !', resolveShotFx(salvager).color);
-
-  next = evaluateEndConditions(next, { type: 'TORCH', salvager, tiles: blastTiles });
-  if (burned > 0) next = evaluateEndConditions(next, { type: 'KILL' });
-  if (next.phase === 'GAMEOVER' && next.gameOver?.victory && !sounds.includes('SCREECH')) {
-    sounds.push('SCREECH');
-  }
-  return { state: next, sounds, toast: null };
-}
-
 /** Raison pour laquelle (tx, ty) n'est pas une cible valide du Chalumeau Purgeur, sinon null. */
 export function checkTorchTarget(
   state: GameState,
@@ -1145,121 +431,7 @@ export function checkTorchTarget(
 }
 
 /**
- * Corps-à-corps entre un Ferrailleur et un Sporulé (jets opposés, voir `computeMelee`).
- * Attaquant > défenseur : défenseur éliminé. Défenseur de face > attaquant : attaquant éliminé.
- * Défenseur de flanc/dos qui tient (≥) : personne ne tombe, il pivote face à l'attaquant.
- */
-export function resolveCloseAssault(
-  state: GameState,
-  salvagerId: string,
-  sporedId: string,
-  salvagerAttacked: boolean,
-  deps: EngineDeps = {},
-): { state: GameState; sounds: SoundId[] } {
-  if (state.combatModel === 'd100') {
-    return resolveCloseAssaultD100(state, salvagerId, sporedId, salvagerAttacked, deps);
-  }
-  const rng = deps.rng ?? Math.random;
-  const salvager = state.salvagers.find((u) => u.id === salvagerId && u.alive);
-  const spored = state.spored.find((s) => s.id === sporedId && s.alive);
-  if (!salvager || !spored) return { state, sounds: [] };
-
-  const ctx: MeleeContext = {
-    salvager,
-    salvagerAttacks: salvagerAttacked,
-    salvagerFront: isDirectlyInFront(state, salvager.x, salvager.y, salvager.dir, spored.x, spored.y),
-    sporedFront: isDirectlyInFront(state, spored.x, spored.y, spored.dir, salvager.x, salvager.y),
-    enemy: getEnemyProfile(spored),
-  };
-
-  const mDice = getSalvagerMeleeProfile(salvager, ctx.salvagerFront).dice;
-  const mRolls = rollDice(mDice, rng);
-  const sRolls = rollDice(getSporedMeleeDice(ctx), rng);
-  const res = computeMelee(ctx, mRolls, sRolls, () => rollD6(rng));
-
-  const sounds: SoundId[] = ['MELEE'];
-  let next = withShake(state, 5, 240);
-  next = appendEffect(
-    next,
-    { type: 'MELEE_SLASH', x: (salvager.x + spored.x) / 2, y: (salvager.y + spored.y) / 2 },
-    360,
-  );
-  if (res.cemSpent > 0) {
-    next = {
-      ...next,
-      salvagers: next.salvagers.map((u) =>
-        u.id === salvager.id ? { ...u, cem: Math.max(0, (u.cem ?? 0) - res.cemSpent) } : u,
-      ),
-    };
-  }
-
-  const details = [
-    res.parried ? 'parade' : '',
-    res.guardReroll ? 'relance de Garde' : '',
-    res.cemSpent ? `Pique CEM +${res.cemSpent}` : '',
-  ]
-    .filter(Boolean)
-    .join(', ');
-  const score = `${res.salvagerScore} vs ${res.sporedScore} [${res.sporedRolls.join(',')}]${
-    details ? ` (${details})` : ''
-  }`;
-  const foeProfile = getEnemyProfile(spored);
-  const foe = foeProfile.definite;
-
-  next = appendEvent(next, {
-    kind: 'MELEE',
-    salvagerId: salvager.id,
-    melee: salvager.melee ?? null,
-    salvagerAttacked,
-    result: res.result,
-    mother: foeProfile.alpha,
-    enemy: foeProfile.presetId ?? foeProfile.key,
-  });
-  switch (res.result) {
-    case 'SALVAGER_WINS':
-      sounds.push('SCREECH');
-      next = removeSpored(next, spored.id);
-      next = appendLog(next, `⚔️ CàC : ${salvager.name} neutralise ${foe} — ${score}.`, 'kill');
-      next = appendEffect(next, { type: 'KILL_BURST', x: spored.x, y: spored.y, color: '#a3e635' }, 620);
-      next = appendFloatingText(next, spored.x, spored.y, 'ABATTU !', '#84cc16');
-      next = evaluateEndConditions(next, { type: 'KILL' });
-      return { state: next, sounds };
-    case 'SPORED_WINS': {
-      const killed = killSalvager(next, salvager.id, `submergé au CàC — ${score} !`);
-      return { state: killed.state, sounds: [...sounds, ...killed.sounds] };
-    }
-    case 'DRAW':
-      next = appendLog(next, `⚔️ CàC : égalité — ${score}, duel indécis.`, 'warning');
-      next = appendFloatingText(next, salvager.x, salvager.y, 'ÉGALITÉ', '#f59e0b');
-      return { state: next, sounds };
-    case 'DEFENDER_TURNS': {
-      if (salvagerAttacked) {
-        const dir = getDirBetween(spored.x, spored.y, salvager.x, salvager.y);
-        next = {
-          ...next,
-          spored: next.spored.map((s) => (s.id === spored.id ? { ...s, dir } : s)),
-        };
-        next = appendLog(next, `⚔️ CàC : ${foe} encaisse de flanc et se retourne — ${score}.`, 'warning');
-      } else {
-        const dir = getDirBetween(salvager.x, salvager.y, spored.x, spored.y);
-        next = {
-          ...next,
-          salvagers: next.salvagers.map((u) => (u.id === salvager.id ? { ...u, dir } : u)),
-        };
-        next = appendLog(
-          next,
-          `⚔️ CàC : ${salvager.name} tient bon de flanc et pivote face à la menace — ${score}.`,
-          'warning',
-        );
-      }
-      next = appendFloatingText(next, salvager.x, salvager.y, 'TIENT BON', '#f59e0b');
-      return { state: next, sounds };
-    }
-  }
-}
-
-/**
- * Attaque d'un sas fermé devant le Ferrailleur : forcé sur un 6 naturel,
+ * Attaque d'un sas fermé devant le Ferrailleur : forcé sur un jet d100 ≤ 17 %,
  * automatiquement avec une Scie de Brèche.
  */
 export function attackDoor(
@@ -1273,77 +445,19 @@ export function attackDoor(
   const door = state.doors[doorKey];
   if (!salvager || !door) return { state, sounds: [] };
   const breachSaw = salvager.melee === 'BREACH_SAW';
-  const roll = breachSaw ? RULES.dice.doorAttack : rollD6(rng);
-  const destroyed = roll >= RULES.dice.doorAttack;
-  let next: GameState = destroyed
+  const roll = breachSaw ? 1 : rollD100(rng);
+  const destroyed = breachSaw || roll <= 17;
+  const next: GameState = destroyed
     ? { ...state, doors: setDoorState(state.doors, doorKey, { open: true, destroyed: true }) }
     : state;
-  next = appendLog(
+  const logged = appendLog(
     next,
     destroyed
       ? `🪓 ${salvager.name} ${breachSaw ? 'découpe' : 'enfonce'} le sas blindé${breachSaw ? '' : ` [${roll}]`} !`
-      : `• ${salvager.name} frappe le sas sans l'ouvrir [${roll}] (6 requis).`,
+      : `• ${salvager.name} frappe le sas sans l'ouvrir [${roll}] (seuil 17%).`,
     destroyed ? 'door' : 'muted',
   );
-  return { state: withShake(next, destroyed ? 4 : 2, 200), sounds: ['MELEE'] };
-}
-
-/**
- * Décharge CEM de l'Opérateur CEM (Énergie CEM payée par l'appelant) : cible unique
- * (Sporulé ou Écho, neutralisé sur 2+) ou section entière (chacun détruit sur 4+).
- * Les hôtes insensibles à la CEM (Mycète-Mère, isolation synaptique) y sont immunisés.
- */
-export function resolveCemSurge(
-  state: GameState,
-  salvagerId: string,
-  tx: number,
-  ty: number,
-  wholeSection: boolean,
-  deps: EngineDeps = {},
-): { state: GameState; sounds: SoundId[] } {
-  if (state.combatModel === 'd100') {
-    return resolveCemSurgeD100(state, salvagerId, tx, ty, wholeSection, deps);
-  }
-  const rng = deps.rng ?? Math.random;
-  const salvager = state.salvagers.find((u) => u.id === salvagerId && u.alive);
-  if (!salvager) return { state, sounds: [] };
-  const threshold = wholeSection ? RULES.dice.surgeSection : RULES.dice.surgeSingle;
-  const inZone = (x: number, y: number) =>
-    wholeSection ? sameSection(state, tx, ty, x, y) : x === tx && y === ty;
-
-  let next = state;
-  let destroyed = 0;
-  let resisted = false;
-  for (const st of state.spored) {
-    if (!st.alive || !inZone(st.x, st.y)) continue;
-    if (getEnemyProfile(st).immuneCem) {
-      resisted = true;
-      continue;
-    }
-    if (rollD6(rng) >= threshold) {
-      next = removeSpored(next, st.id);
-      destroyed++;
-    }
-  }
-  for (const b of state.blips) {
-    if (!b.alive || !inZone(b.x, b.y)) continue;
-    if (rollD6(rng) >= threshold) {
-      destroyed += b.count;
-      next = removeBlip(next, b.id);
-    }
-  }
-  next = appendEffect(next, { type: 'RADAR_PING', x: tx, y: ty, color: '#22d3ee' }, 700);
-  next = withShake(next, 4, 260);
-  next = appendLog(
-    next,
-    `⚡ ${salvager.name} déclenche une Décharge CEM${wholeSection ? ' sur la section' : ''} : ${destroyed} Sporulé(s) neutralisé(s).${
-      resisted ? ' Un hôte insensible à la CEM résiste.' : ''
-    }`,
-    'tactic',
-  );
-  next = appendEvent(next, { kind: 'CEM_SURGE', salvagerId: salvager.id, kills: destroyed });
-  if (destroyed > 0) next = evaluateEndConditions(next, { type: 'KILL' });
-  return { state: next, sounds: destroyed > 0 ? ['CEM', 'SCREECH'] : ['CEM'] };
+  return { state: withShake(logged, destroyed ? 4 : 2, 200), sounds: ['MELEE'] };
 }
 
 /** Toutes les clés de sas ayant une extrémité dans la section de (x, y). */
@@ -1359,7 +473,7 @@ export function faceToward(x1: number, y1: number, x2: number, y2: number): Dire
 }
 
 // ---------------------------------------------------------------------------
-// Résolution de combat d100 (appelée exclusivement quand `combatModel === 'd100'`)
+// Résolution de combat d100
 // ---------------------------------------------------------------------------
 
 function applySporedD100Result(state: GameState, st: Spored, res: CombatResult): GameState {
@@ -1393,6 +507,65 @@ function applySalvagerD100Result(state: GameState, salvager: Salvager, res: Comb
   return {
     ...state,
     salvagers: state.salvagers.map((u) => (u.id === salvager.id ? { ...u, d100: nextD100 } : u)),
+  };
+}
+
+/** Applique le danger thermique lorsqu'un Ferrailleur pénètre sur une case en feu (d100). */
+export function resolveSalvagerFireStep(
+  state: GameState,
+  salvagerId: string,
+  rng: () => number = Math.random,
+): { state: GameState; burnedFatal: boolean; sounds: SoundId[]; toast: string; toastTone: 'info' | 'warning' } {
+  const m = state.salvagers.find((u) => u.id === salvagerId && u.alive);
+  if (!m) {
+    return { state, burnedFatal: false, sounds: [], toast: '', toastTone: 'info' };
+  }
+  const res = resolveAttack(
+    {
+      kind: 'RANGED',
+      attacker: { body: D100_BODIES.salvager_standard, armor: D100_ARMORS.HEAVY },
+      defender: buildSalvagerSnapshot(m),
+      launcher: D100_LAUNCHERS.torch_purger,
+      ammo: D100_AMMUNITIONS.ammo_thermal_gel,
+      distance: 0,
+      coverPenalty: 0,
+    },
+    rng,
+  );
+  if (res.finalDefenderHP <= 0) {
+    const burned = killSalvager(state, m.id, 'calciné en traversant une section en feu !');
+    return {
+      state: burned.state,
+      burnedFatal: true,
+      sounds: burned.sounds,
+      toast: `🔥 ${m.name} succombe aux flammes !`,
+      toastTone: 'warning',
+    };
+  }
+  if (res.hits > 0) {
+    let next = applySalvagerD100Result(state, m, res);
+    const dmg = Math.round(res.totalHpDamage);
+    next = appendLog(
+      next,
+      `🔥 ${m.name} traverse une case en feu (-${dmg} PV, ${Math.ceil(res.finalDefenderHP)} PV restants).`,
+      'fire',
+    );
+    next = logAppliedStatuses(next, m.name, res.appliedStatuses);
+    return {
+      state: next,
+      burnedFatal: false,
+      sounds: [],
+      toast: `🔥 ${m.name} subit -${dmg} PV dans les flammes !`,
+      toastTone: 'warning',
+    };
+  }
+  const next = appendLog(state, `🔥 ${m.name} traverse une case en feu indemne.`, 'fire');
+  return {
+    state: next,
+    burnedFatal: false,
+    sounds: [],
+    toast: `🔥 ${m.name} échappe aux flammes !`,
+    toastTone: 'info',
   };
 }
 
@@ -1521,7 +694,7 @@ function isD100Jam(
   return jamRule === 'OVERWATCH_TRIPLE' ? criticalFailures >= 2 : criticalFailures >= 1;
 }
 
-function explodeAutocannonD100(
+export function explodeAutocannon(
   state: GameState,
   salvagerId: string,
   deps: EngineDeps = {},
@@ -1835,7 +1008,7 @@ function resolveWeaponSpecialD100(
   return { state: next, sounds, kills };
 }
 
-function fireRiveterAtD100(
+export function fireRiveterAt(
   state: GameState,
   salvagerId: string,
   targetId: string,
@@ -1887,7 +1060,7 @@ function fireRiveterAtD100(
       `💥 ${salvager.name} : incident critique — le ${def.name} surchauffe et explose !`,
       'danger',
     );
-    return explodeAutocannonD100(logged, salvagerId, deps);
+    return explodeAutocannon(logged, salvagerId, deps);
   }
 
   const hits = result.hits;
@@ -2025,7 +1198,7 @@ function fireRiveterAtD100(
   return { state: next, sounds };
 }
 
-function fireTorchAtD100(
+export function fireTorchAt(
   state: GameState,
   salvagerId: string,
   tx: number,
@@ -2166,7 +1339,7 @@ function fireTorchAtD100(
   return { state: next, sounds, toast: null };
 }
 
-function resolveCloseAssaultD100(
+export function resolveCloseAssault(
   state: GameState,
   salvagerId: string,
   sporedId: string,
@@ -2352,7 +1525,7 @@ function resolveCloseAssaultD100(
   }
 }
 
-function resolveCemSurgeD100(
+export function resolveCemSurge(
   state: GameState,
   salvagerId: string,
   tx: number,

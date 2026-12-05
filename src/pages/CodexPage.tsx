@@ -1,4 +1,5 @@
 import { BODY_LIST, EQUIPMENT_LIST } from '../game/catalog';
+import { D100_BODIES } from '../game/d100/catalogs';
 import { RULES } from '../game/rules';
 import {
   describeEnemyStats,
@@ -28,7 +29,6 @@ export function CodexPage({ inModal = false }: CodexPageProps) {
   const torchName = getSalvagerConfig(paintConfig, 'Z').name;
   const foremanName = getSalvagerConfig(paintConfig, 'L').name;
   const c = RULES.salvagerCosts;
-  const d = RULES.dice;
 
   return (
     <div
@@ -41,9 +41,9 @@ export function CodexPage({ inModal = false }: CodexPageProps) {
       <div className="space-y-3">
         <p>
           <strong className="text-[var(--text-primary)]">PA &amp; Coordination :</strong> Chaque
-          Ferrailleur dispose de <strong>{RULES.salvagerAp} PA</strong> par tour. Vous tirez{' '}
-          <strong>1D6 PC</strong> (Points de Coordination) au début du tour pour octroyer des PA
-          bonus.
+          Ferrailleur dispose de <strong>{RULES.salvagerAp} PA</strong> par tour (modulés par son
+          châssis). Vous tirez <strong>1 à {RULES.maxCommandPoints} PC</strong> (Points de
+          Coordination) au début du tour pour octroyer des PA bonus.
         </p>
         <p>
           <strong className="text-[var(--text-primary)]">Déplacements &amp; Sas :</strong>{' '}
@@ -53,16 +53,16 @@ export function CodexPage({ inModal = false }: CodexPageProps) {
           ouvrir/fermer.
         </p>
         <p>
-          <strong className="text-[var(--text-primary)]">Riveteuse Lourde &amp; Tir Soutenu :</strong>{' '}
-          <strong>{c.shoot} PA</strong>, {d.riveterDice}D6 dans l&apos;arc frontal 90° (touche sur{' '}
-          <strong>{d.riveterHit}</strong>). Tirer de nouveau sur la même cible active le{' '}
-          <strong>Tir Soutenu</strong> (touche sur <strong>{d.sustainedHit}+</strong>).
+          <strong className="text-[var(--text-primary)]">Tir d100 &amp; Tir Soutenu :</strong>{' '}
+          <strong>{c.shoot} PA</strong> dans l&apos;arc frontal 90° (précision selon la compétence
+          de tir, l&apos;arme, la portée, le couvert et l&apos;esquive de la cible). Tirer de
+          nouveau sur la même cible active le <strong>Tir Soutenu</strong> (+10 % de précision).
         </p>
         <p>
           <strong className="text-[var(--text-primary)]">État d&apos;Alerte :</strong>{' '}
           Coûte <strong>{c.overwatch} PA</strong>. Le Ferrailleur tire automatiquement à chaque
-          action ennemie dans sa ligne de vue, mais sa Riveteuse{' '}
-          <strong>s&apos;enraye sur tout double</strong> ({c.unjam} PA pour désenrayer).
+          action ennemie dans sa ligne de vue ; certaines armes comme la Riveteuse{' '}
+          <strong>s&apos;enrayent sur échec critique</strong> ({c.unjam} PA pour désenrayer).
         </p>
         <p>
           <strong className="text-[var(--text-primary)]">
@@ -70,17 +70,16 @@ export function CodexPage({ inModal = false }: CodexPageProps) {
           </strong>{' '}
           <strong>{c.torch} PA</strong> ({RULES.torchAmmo} charges non rechargeables), portée{' '}
           {RULES.torchRange} cases, <strong>Alerte et Tir Soutenu interdits</strong>. Embrase{' '}
-          <strong>toute une section</strong> (baie, coursive ou carrefour — tir ami inclus) et
-          neutralise chaque Sporulé ou Écho sur <strong>{d.torchKill}+</strong> (les hôtes
-          insensibles au feu, comme le Mycète-Mère, sont épargnés).
+          <strong>toute une section</strong> (baie, coursive ou carrefour — tir ami inclus) avec
+          dégâts thermiques et brûlure (les hôtes insensibles au feu, comme le Mycète-Mère, sont
+          épargnés).
         </p>
         <p>
-          <strong className="text-[var(--text-primary)]">Corps-à-Corps &amp; Garde :</strong> Un
-          Sporulé ordinaire lance <strong>{d.sporedMeleeDice}D6</strong> (voir le Bestiaire pour
-          les autres hôtes) contre <strong>1D6</strong>{' '}
-          pour un Ferrailleur (+1 pour {foremanName}). De flanc ou de dos, le défenseur ne peut pas
-          tuer : s&apos;il tient (≥), il pivote face à l&apos;attaquant. La{' '}
-          <strong>Garde ({c.guard} PA)</strong> permet de relancer un dé.
+          <strong className="text-[var(--text-primary)]">Corps-à-Corps &amp; Garde :</strong>{' '}
+          Résolution au d100 opposant la mêlée de l&apos;attaquant à la parade et l&apos;esquive du
+          défenseur ({foremanName} possède un entraînement supérieur au contact). De flanc ou de
+          dos, le défenseur ne peut parer et pivote s&apos;il survit. La{' '}
+          <strong>Garde ({c.guard} PA)</strong> protège les flancs et ajoute +15 % en parade.
         </p>
         <p>
           <strong className="text-[var(--text-primary)]">Échos Spores :</strong> Chaque Écho
@@ -174,7 +173,8 @@ export function CodexPage({ inModal = false }: CodexPageProps) {
                 </span>
               </div>
               <div className="text-[11px] text-[var(--text-muted)] sh-tabular">
-                {body.baseStats.ap} PA · Mêlée {body.baseStats.meleeDice}D6 · Ancrages G/D (
+                {body.baseStats.ap} PA · {D100_BODIES[body.id]?.maxHP ?? 26} PV · Mêlée{' '}
+                {D100_BODIES[body.id]?.meleeSkill ?? 70}% · Ancrages G/D (
                 {body.anchors.left.x.toFixed(2)}, {body.anchors.right.x.toFixed(2)})
               </div>
             </div>

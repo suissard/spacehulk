@@ -320,7 +320,7 @@ export const BODY_CATALOG: Readonly<Record<string, BodyDef>> = {
     },
     labels: { definite: 'le Rampant', indefinite: 'un Rampant' },
     description:
-      'Hôte décharné qui file au ras du sol : 8 PA, recul à 1 PA, mais seulement 2D6 au corps-à-corps.',
+      'Hôte décharné qui file au ras du sol : 8 PA, recul à 1 PA, très véloce mais fragile.',
   },
   spored_brute: {
     id: 'spored_brute',

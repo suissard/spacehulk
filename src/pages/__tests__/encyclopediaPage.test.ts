@@ -107,9 +107,8 @@ describe('EncyclopediaPage — rendu, complétude des catalogues et fiches', () 
     );
     expect(riveterHtml).toContain('role="dialog"');
     expect(riveterHtml).toContain('Rivetier Lourd');
-    expect(riveterHtml).toContain('2D6 sur 6+');
-    expect(riveterHtml).toContain('Règles D6');
-    expect(riveterHtml).toContain('Modèle d100 — Lanceur');
+    expect(riveterHtml).toContain('Règles tactiques');
+    expect(riveterHtml).toContain('Lanceur d100');
 
     const colosse = all.find((e) => e.id === 'armor:SUPER_HEAVY')!;
     const colosseHtml = renderToStaticMarkup(
@@ -118,14 +117,14 @@ describe('EncyclopediaPage — rendu, complétude des catalogues et fiches', () 
     expect(colosseHtml).toContain('Châssis de Démantèlement « Colosse »');
     expect(colosseHtml).toContain('3 PA/tour');
     expect(colosseHtml).toContain('40 ¤');
-    expect(colosseHtml).toContain('Modèle d100 — Blindage &amp; Énergie');
+    expect(colosseHtml).toContain('Blindage &amp; Énergie d100');
 
     const mother = all.find((e) => e.id === 'monster:mycelium_mother')!;
     const motherHtml = renderToStaticMarkup(
       createElement(EncyclopediaDetailModal, { entry: mother, onClose: () => {} }),
     );
     expect(motherHtml).toContain('Mycète-Mère');
-    expect(motherHtml).toContain('2 touches simultanées');
+    expect(motherHtml).toContain('75');
     expect(motherHtml).toContain('Feu, Décharge CEM, Éclats');
     expect(motherHtml).toContain('Chitine Alpha');
   });

@@ -117,7 +117,7 @@ export interface SalvagerTemplate {
 /** Étape d'activation séquentielle d'un Ferrailleur pendant le tour de l'équipe. */
 export type SalvagerActivation = 'FRESH' | 'ACTIVE' | 'DONE';
 
-/** État persistant d100 d'une unité (absent en mode D6). */
+/** État persistant d100 d'une unité. */
 export interface UnitD100State {
   hp: number;
   maxHp: number;
@@ -148,7 +148,7 @@ export interface Salvager extends SalvagerTemplate {
   reloaded?: boolean;
   /** Charges CEM restantes (Opérateur CEM). */
   cem?: number;
-  /** État persistant d100 (uniquement lorsque `combatModel === 'd100'`). */
+  /** État persistant d100 de l'unité. */
   d100?: UnitD100State;
 }
 
@@ -169,7 +169,7 @@ export interface Spored {
    * par `getEnemyProfile` (`enemyProfile.ts`).
    */
   composition?: EnemyComposition;
-  /** État persistant d100 (uniquement lorsque `combatModel === 'd100'`). */
+  /** État persistant d100 de l'unité. */
   d100?: UnitD100State;
 }
 
@@ -501,9 +501,6 @@ export interface AiTurnState {
   reactionDone?: boolean;
 }
 
-/** Modèle de résolution / prévisualisation de combat (`'d6'` par défaut). */
-export type CombatModel = 'd6' | 'd100';
-
 export interface GameState {
   started: boolean;
   missionIndex: number;
@@ -572,8 +569,6 @@ export interface GameState {
   enemySeed?: number;
   gameOver: GameOverInfo | null;
   ai: AiTurnState | null;
-  /** Modèle de combat actif (absent ou `'d6'` par défaut). */
-  combatModel?: CombatModel;
 }
 
 export interface EngineDeps {
@@ -632,8 +627,6 @@ export type GameAction =
       seed?: number;
       /** Durée du sablier par tour (secondes, défaut `RULES.turnTimerSeconds`). */
       timerSeconds?: number;
-      /** Modèle de combat pour cette partie (`'d6'` par défaut). */
-      combatModel?: CombatModel;
     }
   | { type: 'APPLY_SALVAGER_NAMES'; namesByCode: Record<string, string> }
   | { type: 'SELECT_SALVAGER'; salvagerId: string }

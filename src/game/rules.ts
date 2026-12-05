@@ -82,29 +82,4 @@ export const RULES = {
     /** Entrer sur la première case de l'épave depuis la réserve d'une brèche. */
     enter: 1,
   },
-
-  /** Seuils et nombres de dés (D6). */
-  dice: {
-    /** Dés lancés par un tir de Rivetier Lourd (une touche par dé atteignant le seuil). */
-    riveterDice: 2,
-    /** Seuil de touche du Rivetier Lourd. */
-    riveterHit: 6,
-    /** Seuil de touche en Tir Soutenu (même cible, sans autre action). */
-    sustainedHit: 5,
-    /** Autocanon Rotatif : dés, seuil, seuil en Tir Soutenu. */
-    cannonDice: 3,
-    cannonHit: 5,
-    cannonSustainedHit: 4,
-    /** Explosion de l'Autocanon Rotatif : chaque unité/sas de la section détruit sur ce seuil. */
-    cannonExplosion: 4,
-    /** Seuil pour calciner un hôte dans la section du Chalumeau Purgeur. */
-    torchKill: 2,
-    /** Décharge CEM : cible unique / section entière. */
-    surgeSingle: 2,
-    surgeSection: 4,
-    /** Attaque d'un sas au corps-à-corps : forcé sur ce résultat naturel. */
-    doorAttack: 6,
-    /** Dés lancés par un Sporulé au corps-à-corps (on garde le meilleur). */
-    sporedMeleeDice: 3,
-  },
 } as const;

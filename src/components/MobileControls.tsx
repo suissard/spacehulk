@@ -4,19 +4,16 @@ import {
   type SalvagerActionKind,
 } from '../game/actions';
 import { getActionableDoorsForSalvager, getSelectedSalvager } from '../game/board';
-import {
-  getMeleeWinChance,
-  getOverwatchHitChance,
-  getRangedHitChance,
-  getRangedWeapon,
-} from '../game/combat';
+import { getRangedWeapon } from '../game/combat';
 import {
   buildD100TargetPreview,
   computeRechargeGain,
   formatD100DamageRange,
+  getD100MeleeDefenseChance,
+  getD100OverwatchHitChance,
+  getD100TorchHitChance,
 } from '../game/d100';
 import { getMeleeTargetForSalvager, getVisibleSporedForSalvager } from '../game/pathfinding';
-import { getEnemyProfile } from '../game/enemyProfile';
 import {
   getWeaponDef,
   isAreaWeapon,
@@ -65,7 +62,6 @@ export function MobileControls() {
     openMissions,
     requestEndTurn,
     requestToggleDoor,
-    combatModel,
   } = useGame();
 
   const m = getSelectedSalvager(state);
@@ -94,23 +90,21 @@ export function MobileControls() {
       : `🔥 ${weaponDef.shortName}`;
 
   const d100RangedPreview =
-    combatModel === 'd100' && m && closest && weaponDef?.mode === 'DIRECT'
+    m && closest && weaponDef?.mode === 'DIRECT'
       ? buildD100TargetPreview(m, closest, 'RANGED', { board: state })
       : null;
   const d100MeleeTarget =
-    combatModel === 'd100' && m && (fireMode === 'MELEE' || visible.has('melee-alt'))
+    m && (fireMode === 'MELEE' || visible.has('melee-alt'))
       ? getMeleeTargetForSalvager(state, m)
       : null;
   const d100MeleePreview =
-    combatModel === 'd100' && m && d100MeleeTarget
+    m && d100MeleeTarget
       ? buildD100TargetPreview(m, d100MeleeTarget, 'MELEE')
       : null;
 
   const shootCost = d100RangedPreview
     ? `${pa('SHOOT')} · ${Math.round(d100RangedPreview.preview.hitThreshold)}% (${formatD100DamageRange(d100RangedPreview.preview)})${ammoLabel}`
-    : closest
-      ? `${pa('SHOOT')} · ${getRangedHitChance(weapon, isSustained, getEnemyProfile(closest).hitsToKill)}%${ammoLabel}`
-      : `${pa('SHOOT')}${ammoLabel}`;
+    : `${pa('SHOOT')}${ammoLabel}`;
 
   let fireWarn = false;
   let fireTitle = shootTitle;
@@ -123,13 +117,13 @@ export function MobileControls() {
     fireTitle = '⚔ Assaut';
     fireCost = d100MeleePreview
       ? `${pa('MELEE')} · ${Math.round(d100MeleePreview.preview.hitThreshold)}% (${formatD100DamageRange(d100MeleePreview.preview)})`
-      : `${pa('MELEE')} · ${getMeleeWinChance(m)}%`;
+      : pa('MELEE');
   } else if (fireMode === 'TORCH' && m) {
     fireTitle = cancelTorch ? '✕ Annuler' : '🔥 Chalumeau';
     fireCost = `${pa('TORCH')}${ammoLabel}`;
   } else if (fireMode === 'ATTACK_DOOR') {
     fireTitle = '🪓 Enfoncer';
-    fireCost = `${pa('ATTACK_DOOR')} · ${m?.melee === 'BREACH_SAW' ? 'auto' : '6 requis'}`;
+    fireCost = `${pa('ATTACK_DOOR')} · ${m?.melee === 'BREACH_SAW' ? 'auto' : '17 %'}`;
   }
 
   // Construction de la liste unique des actions tactiques RÉELLEMENT utilisables maintenant
@@ -153,7 +147,7 @@ export function MobileControls() {
             : fireMode === 'TORCH'
               ? cancelTorch
                 ? `Annuler le ciblage du ${weaponDef?.name ?? 'Chalumeau Purgeur'} [Échap]`
-                : `Embraser toute une section en ligne de vue (${weaponDef ? weaponRangeLabel(weapon) : ''}), neutralise sur ${weaponDef?.areaKill ?? 2}+ (${pa('TORCH')}) [F]`
+                : `Embraser toute une section en ligne de vue (${weaponDef ? weaponRangeLabel(weapon) : ''})${m ? `, touche ${getD100TorchHitChance(m)} %` : ''} (${pa('TORCH')}) [F]`
               : fireMode === 'ATTACK_DOOR'
                 ? `Cisailler le sas fermé devant vous au corps-à-corps (${pa('ATTACK_DOOR')}) [F]`
                 : `Tirer sur le Sporulé visible le plus proche ; 2× de suite = Tir Soutenu (${pa('SHOOT')}) [F]`,
@@ -164,9 +158,7 @@ export function MobileControls() {
   if (visible.has('shoot-and-move') && m) {
     const comboChance = d100RangedPreview
       ? ` · ${Math.round(d100RangedPreview.preview.hitThreshold)}%`
-      : closest
-        ? ` · ${getRangedHitChance(weapon, isSustained, getEnemyProfile(closest).hitsToKill)}%`
-        : '';
+      : '';
     contextualActions.push({
       key: 'shoot-and-move',
       label: '🔥→ Tir & Avance',
@@ -207,7 +199,7 @@ export function MobileControls() {
       label: '⚔ Assaut',
       sublabel: d100MeleePreview
         ? `${pa('MELEE')} · ${Math.round(d100MeleePreview.preview.hitThreshold)}%`
-        : `${pa('MELEE')} · ${getMeleeWinChance(m)}%`,
+        : pa('MELEE'),
       variant: getActionVariant('melee-alt'),
       tooltip: `Engager un assaut au corps-à-corps contre le Sporulé devant vous même si l'arme est enrayée (${pa('MELEE')})`,
       onClick: () => dispatch({ type: 'MELEE_BUTTON' }),
@@ -215,7 +207,7 @@ export function MobileControls() {
   }
 
   if (visible.has('overwatch')) {
-    const owChance = getOverwatchHitChance(weapon);
+    const owChance = m ? getD100OverwatchHitChance(m) : 50;
     contextualActions.push({
       key: 'overwatch',
       label: '👁 Alerte',
@@ -252,9 +244,9 @@ export function MobileControls() {
     contextualActions.push({
       key: 'attack-door',
       label: '🪓 Enfoncer',
-      sublabel: `${pa('ATTACK_DOOR')} · ${m.melee === 'BREACH_SAW' ? 'auto' : '6 requis'}`,
+      sublabel: `${pa('ATTACK_DOOR')} · ${m.melee === 'BREACH_SAW' ? 'auto' : '17 %'}`,
       variant: getActionVariant('attack-door'),
-      tooltip: `Détruire définitivement le sas fermé devant vous au corps-à-corps (${m.melee === 'BREACH_SAW' ? 'réussite auto' : 'sur 6'}) (${pa('ATTACK_DOOR')})`,
+      tooltip: `Détruire définitivement le sas fermé devant vous au corps-à-corps (${m.melee === 'BREACH_SAW' ? 'réussite auto' : 'seuil 17 %'}) (${pa('ATTACK_DOOR')})`,
       onClick: () => dispatch({ type: 'ATTACK_DOOR' }),
     });
   }
@@ -263,10 +255,10 @@ export function MobileControls() {
     contextualActions.push({
       key: 'guard',
       label: '🛡 Garde',
-      sublabel: `${pa('GUARD')} · ${getMeleeWinChance(m, true)}%`,
+      sublabel: `${pa('GUARD')} · déf. ${getD100MeleeDefenseChance(m, true)}%`,
       ariaLabel: `Position de Garde, ${pa('GUARD')}, raccourci G`,
       variant: getActionVariant('guard'),
-      tooltip: `Position de Garde : protège contre les attaques de flanc/dos et permet de lancer 2D6 au corps-à-corps (${pa('GUARD')}) [G]`,
+      tooltip: `Position de Garde : protège contre les attaques de flanc/dos et ajoute +15 % de parade au corps-à-corps (${pa('GUARD')}) [G]`,
       onClick: () => dispatch({ type: 'GUARD' }),
     });
   }

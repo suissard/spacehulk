@@ -22,7 +22,7 @@ export type JamRule = 'OVERWATCH_DOUBLE' | 'OVERWATCH_TRIPLE' | 'ANY_DOUBLE';
 
 /**
  * Capacité spéciale d'un tir direct, résolue après la cible principale :
- * - `CHAIN` : si la cible meurt, l'arc saute sur un Sporulé adjacent (1D6, `specialHit`+) ;
+ * - `CHAIN` : si la cible meurt, l'arc saute sur un Sporulé adjacent (`specialHit`) ;
  * - `PIERCE` : le projectile traverse et frappe le premier Sporulé derrière la cible ;
  * - `REPEL` : une cible qui survit est repoussée d'une case ;
  * - `BLAST` : explosion sur les 8 cases autour de la cible, alliés compris (`specialHit`+) ;
@@ -64,8 +64,6 @@ export interface RangedWeaponDef {
   sound: SoundId;
 }
 
-const D = RULES.dice;
-
 export const RANGED_WEAPONS: Readonly<Record<RangedWeaponId, RangedWeaponDef>> = {
   HEAVY_RIVETER: {
     id: 'HEAVY_RIVETER',
@@ -73,9 +71,9 @@ export const RANGED_WEAPONS: Readonly<Record<RangedWeaponId, RangedWeaponDef>> =
     shortName: 'Rivetier',
     equipmentId: 'heavy_riveter',
     mode: 'DIRECT',
-    dice: D.riveterDice,
-    hit: D.riveterHit,
-    sustainedHit: D.sustainedHit,
+    dice: 2,
+    hit: 6,
+    sustainedHit: 5,
     range: null,
     ammo: null,
     reloadAmmo: null,
@@ -91,9 +89,9 @@ export const RANGED_WEAPONS: Readonly<Record<RangedWeaponId, RangedWeaponDef>> =
     shortName: 'Autocanon',
     equipmentId: 'rotary_autocannon',
     mode: 'DIRECT',
-    dice: D.cannonDice,
-    hit: D.cannonHit,
-    sustainedHit: D.cannonSustainedHit,
+    dice: 3,
+    hit: 5,
+    sustainedHit: 4,
     range: null,
     ammo: RULES.cannonAmmo,
     reloadAmmo: RULES.cannonReloadAmmo,
@@ -119,7 +117,7 @@ export const RANGED_WEAPONS: Readonly<Record<RangedWeaponId, RangedWeaponDef>> =
     jam: null,
     explodesOnReloadedTriple: false,
     special: null,
-    areaKill: D.torchKill,
+    areaKill: 2,
     persistentFire: true,
     sound: 'TORCH',
   },
@@ -404,30 +402,30 @@ export function mapExperimental<T>(fn: (id: ExperimentalWeaponId, def: RangedWea
 }
 
 const SPECIAL_TEXT: Record<WeaponSpecial, (def: RangedWeaponDef) => string> = {
-  CHAIN: (d) =>
-    `Arc en chaîne : si la cible meurt, l'arc saute sur un Sporulé adjacent (1D6, ${d.specialHit}+, sans effet sur les hôtes à plusieurs touches).`,
-  PIERCE: (d) =>
-    `Perforant : le projectile traverse et frappe le premier Sporulé derrière la cible (1D6, ${d.hit}+).`,
-  REPEL: () => `Onde de choc : une cible qui survit est repoussée d'une case (si la case est libre).`,
-  BLAST: (d) =>
-    `Explosion : chaque unité sur les 8 cases autour de la cible est détruite sur ${d.specialHit}+ — Ferrailleurs compris (le Mycète-Mère, insensible aux éclats, résiste).`,
-  ANTI_ALPHA: () => `Singularité : une seule touche suffit à abattre un hôte coriace (Mycète-Mère, Souche).`,
+  CHAIN: () =>
+    "Arc en chaîne : si la cible meurt, l'arc électrique saute sur un Sporulé adjacent.",
+  PIERCE: () =>
+    'Perforant : le projectile traverse et frappe le premier Sporulé aligné derrière la cible.',
+  REPEL: () => "Onde de choc : une cible qui survit est repoussée d'une case (si la case est libre).",
+  BLAST: () =>
+    'Explosion : frappe les unités sur les 8 cases autour de la cible — Ferrailleurs compris (le Mycète-Mère, insensible aux éclats, résiste).',
+  ANTI_ALPHA: () => 'Singularité : perforation massive efficace contre les hôtes coriaces (Mycète-Mère, Souche).',
 };
 
 const JAM_TEXT: Record<JamRule, string> = {
-  OVERWATCH_DOUBLE: "s'enraye sur un double en Alerte",
-  OVERWATCH_TRIPLE: "ne s'enraye que sur un triple en Alerte",
-  ANY_DOUBLE: 'surchauffe sur tout double (Alerte ou non)',
+  OVERWATCH_DOUBLE: "s'enraye sur un échec critique en Alerte",
+  OVERWATCH_TRIPLE: "ne s'enraye que sur une double défaillance critique en Alerte",
+  ANY_DOUBLE: 'surchauffe sur tout échec critique (Alerte ou non)',
 };
 
 /** Résumé court des règles (une ligne) pour l'éditeur d'équipe et le comptoir. */
 export function describeWeaponSummary(def: RangedWeaponDef): string {
   const ammo = def.ammo === null ? 'munitions illimitées' : `${def.ammo} charges`;
   if (def.mode === 'AREA') {
-    return `Gabarit de section (calcine sur ${def.areaKill}+) · ${weaponRangeLabel(def.id)} · ${ammo}`;
+    return `Gabarit de section · ${weaponRangeLabel(def.id)} · ${ammo}`;
   }
   const overwatch = def.overwatch ? 'Alerte' : "pas d'Alerte";
-  return `${def.dice}D6 sur ${def.hit}+ · ${weaponRangeLabel(def.id)} · ${ammo} · ${overwatch}`;
+  return `Tir direct · ${weaponRangeLabel(def.id)} · ${ammo} · ${overwatch}`;
 }
 
 /** Règles détaillées, une phrase par point. */
@@ -435,7 +433,7 @@ export function describeWeaponRules(def: RangedWeaponDef): string[] {
   const lines: string[] = [];
   if (def.mode === 'AREA') {
     lines.push(
-      `Tir de zone (${RULES.salvagerCosts.torch} PA, ${weaponRangeLabel(def.id)}) : toute la section visée est saturée, chaque unité détruite sur ${def.areaKill}+ (alliés compris, le Mycète-Mère résiste).`,
+      `Tir de zone (${RULES.salvagerCosts.torch} PA, ${weaponRangeLabel(def.id)}) : toute la section visée est saturée (alliés compris, le Mycète-Mère résiste).`,
     );
     lines.push(
       def.persistentFire === false
@@ -444,7 +442,7 @@ export function describeWeaponRules(def: RangedWeaponDef): string[] {
     );
   } else {
     lines.push(
-      `Tir (${RULES.salvagerCosts.shoot} PA, ${weaponRangeLabel(def.id)}) : ${def.dice}D6 sur ${def.hit}+ (${def.sustainedHit}+ en Tir Soutenu).`,
+      `Tir (${RULES.salvagerCosts.shoot} PA, ${weaponRangeLabel(def.id)}) : résolution d100 (+10 % de précision en Tir Soutenu sur la même cible).`,
     );
   }
   lines.push(

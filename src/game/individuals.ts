@@ -296,8 +296,7 @@ export function getIndividualLoadoutBonus(
 }
 
 /**
- * Applique un modificateur d'affinité au seuil de touche sur 1D6.
- * Borné dans [2, 6] : un 1 reste toujours un échec et un 6 reste toujours une touche.
+ * Applique un modificateur d'affinité borné dans [2, 6] (converti en ±5 % en d100).
  */
 export function applyRangedAffinityHit(baseHit: number, rangedHitMod: number): number {
   const mod = Math.max(-1, Math.min(1, Math.trunc(rangedHitMod || 0)));

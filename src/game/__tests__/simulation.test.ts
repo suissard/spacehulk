@@ -159,7 +159,7 @@ describe('lots de simulation et agrégats', () => {
           label: 'Rivetiers aveugles',
           squad: { D: 'HEAVY_RIVETER' },
           squadArmors: { L: 'HEAVY' },
-          stats: { weapons: { HEAVY_RIVETER: { hit: 7, sustainedHit: 7 } } },
+          stats: { weapons: { HEAVY_RIVETER: { range: 0 } } },
         },
       ],
     };

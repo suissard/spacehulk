@@ -9,21 +9,7 @@ import {
   type ServiceWorkerStatus,
 } from '../pwa/pwaHelpers';
 import { usePwa } from '../pwa/usePwa';
-import type { CombatModel } from '../game/types';
 import type { CleanModePref } from '../utils/preferences';
-
-const COMBAT_MODEL_OPTIONS: readonly { value: CombatModel; label: string; desc: string }[] = [
-  {
-    value: 'd100',
-    label: 'd100 tactique (défaut)',
-    desc: 'Résolution tactique complète au d100 (blindage, pénétration, usure, servomoteurs) et prévisualisation détaillée dans le HUD.',
-  },
-  {
-    value: 'd6',
-    label: 'D6 standard',
-    desc: 'Système tactique classique à 6 faces, conservé à l’identique pour rejouer ou comparer.',
-  },
-];
 
 const CLEAN_MODE_OPTIONS: readonly { value: CleanModePref; label: string; desc: string }[] = [
   {
@@ -67,8 +53,6 @@ export function SettingsPage({ inModal = false }: SettingsPageProps) {
     notify,
     cleanModePref,
     setCleanModePref,
-    combatModel,
-    setCombatModel,
     audioEnabled,
     toggleAudio,
   } = useGame();
@@ -156,58 +140,6 @@ export function SettingsPage({ inModal = false }: SettingsPageProps) {
           </div>
           <p className="text-[11px] text-[var(--text-muted)]">
             {CLEAN_MODE_OPTIONS.find((o) => o.value === cleanModePref)?.desc}
-          </p>
-        </div>
-      </section>
-
-      <section aria-labelledby="settings-combat-model-heading" className="space-y-2.5">
-        <h3
-          id="settings-combat-model-heading"
-          className="font-orbitron text-xs font-bold uppercase tracking-wider text-[var(--amber-200)]"
-        >
-          Modèle de combat
-        </h3>
-        <div className="p-3 rounded-lg bg-slate-900/80 border border-[var(--border-subtle)] space-y-2.5">
-          <p className="text-xs text-[var(--text-secondary)]">
-            Choisit le système de résolution des combats et l&apos;indicateur tactique affiché en
-            mission. Le modèle D6 reste sélectionnable à tout moment.
-          </p>
-          <div
-            role="radiogroup"
-            aria-label="Modèle de combat"
-            className="grid grid-cols-1 sm:grid-cols-2 gap-1.5"
-          >
-            {COMBAT_MODEL_OPTIONS.map((opt) => {
-              const selected = combatModel === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  onClick={() => setCombatModel(opt.value)}
-                  className={`min-h-[44px] px-2.5 py-1.5 rounded-lg border text-xs font-bold cursor-pointer transition-colors ${
-                    selected
-                      ? 'bg-amber-950/90 border-amber-400 text-amber-200'
-                      : 'bg-slate-800 border-[var(--border-default)] text-[var(--text-secondary)] hover:bg-slate-700'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-          <p className="text-[11px] text-[var(--text-muted)]">
-            {COMBAT_MODEL_OPTIONS.find((o) => o.value === combatModel)?.desc}
-          </p>
-          <p
-            role="note"
-            className="p-2 rounded border border-amber-500/45 bg-amber-950/35 text-[11px] text-amber-100 leading-snug"
-          >
-            <strong className="text-amber-200">Périmètre d100 :</strong> toute la résolution des
-            tirs, tirs de zone, mêlées, décharges CEM, statuts multi-tours, couvert automatique et
-            recharge de batterie utilise le modèle d100 avec l&apos;ensemble de l&apos;arsenal
-            converti. Seul le changement de munition en partie reste à intégrer.
           </p>
         </div>
       </section>

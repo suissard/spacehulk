@@ -31,7 +31,6 @@ export function Hud() {
     aiSpeed,
     cycleAiSpeed,
     abandonMission,
-    combatModel,
   } = useGame();
   const { isOnline, needRefresh } = usePwa();
 
@@ -124,7 +123,7 @@ export function Hud() {
   };
 
   let d100Preview = null;
-  if (combatModel === 'd100' && inPlay) {
+  if (inPlay) {
     const sel = getSelectedSalvager(state);
     if (sel) {
       const meleeTarget = getMeleeTargetForSalvager(state, sel);

@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { checkFireButton, checkSalvagerAction, getActionCost } from '../actions';
 import { getEdgeKey } from '../board';
+import { getTorchBlastTiles } from '../combat';
 import {
-  getMeleeWinChance,
-  getOverwatchHitChance,
-  getRiveterHitChance,
-  getTorchBlastTiles,
-  getTorchKillChance,
-} from '../combat';
+  getD100MeleeDefenseChance,
+  getD100OverwatchHitChance,
+  getD100TorchHitChance,
+} from '../d100';
 import { createInitialState, salvagerGuard, salvagerOverwatch, startMission } from '../engine';
 import { RULES } from '../rules';
 import type { GameState } from '../types';
@@ -20,19 +19,15 @@ function started(index = 0): GameState {
     .state;
 }
 
-describe('probabilités dérivées des seuils de RULES', () => {
-  it('retrouve les valeurs historiques du jeu', () => {
-    expect(getRiveterHitChance(false)).toBe(31);
-    expect(getRiveterHitChance(true)).toBe(56);
-    expect(getOverwatchHitChance()).toBe(28);
-    expect(getTorchKillChance()).toBe(83);
-    // Assaut frontal contre le meilleur de 3D6 (égalité = indécis).
-    expect(getMeleeWinChance({ meleeBonus: 0, guard: false })).toBe(17);
-    expect(getMeleeWinChance({ meleeBonus: 1, guard: false })).toBe(34);
-    // Garde : relance d'un dé quand le Ferrailleur allait mourir.
-    expect(getMeleeWinChance({ meleeBonus: 0, guard: true })).toBe(25);
-    expect(getMeleeWinChance({ meleeBonus: 0, guard: true })).toBeGreaterThan(17);
-    expect(getMeleeWinChance({ meleeBonus: 1, guard: true })).toBeGreaterThan(34);
+describe('probabilités dérivées des catalogues d100', () => {
+  it('expose des aperçus cohérents pour Alerte, Chalumeau et Garde', () => {
+    const base = started();
+    const lask = base.salvagers[0];
+    expect(getD100OverwatchHitChance(lask)).toBeGreaterThan(20);
+    expect(getD100TorchHitChance({ ...lask, ranged: 'TORCH_PURGER', isTorch: true })).toBeGreaterThan(50);
+    expect(getD100MeleeDefenseChance(lask, true)).toBeGreaterThan(
+      getD100MeleeDefenseChance(lask, false),
+    );
   });
 });
 

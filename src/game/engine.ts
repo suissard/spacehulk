@@ -45,11 +45,9 @@ import {
   fireRiveterAt,
   fireTorchAt,
   getRangedWeapon,
-  getTorchKillChance,
-  killSalvager,
   resolveCemSurge,
   resolveCloseAssault,
-  rollD6,
+  resolveSalvagerFireStep,
 } from './combat';
 import {
   RANGED_WEAPONS,
@@ -62,7 +60,11 @@ import {
 } from './weapons';
 import { getMissionByIndex, SQUAD_TEMPLATES } from './missions';
 import { getSalvagerMaxAp, getStepSound, type SquadArmorMap } from './armors';
-import { applyEnergyRecharge, createInitialSalvagerD100State } from './d100';
+import {
+  applyEnergyRecharge,
+  createInitialSalvagerD100State,
+  getD100TorchHitChance,
+} from './d100';
 import { resolveSquadTemplates } from './squad';
 import { sanitizeSalvagerName } from '../domain/naming';
 import {
@@ -78,7 +80,6 @@ import { evaluateEndConditions, triggerGameOver } from './victory';
 import type {
   ActionResult,
   AiStepResult,
-  CombatModel,
   Direction,
   EngineDeps,
   FxEvent,
@@ -239,14 +240,12 @@ export function startMission(
   unlockedLoadouts?: readonly LoadoutId[],
   customArmors?: SquadArmorMap | null,
   customAffinities?: Record<string, { individualId: string; hitMod: number; meleeMod: number }>,
-  combatModel?: CombatModel,
 ): ActionResult {
   const rng = deps.rng ?? Math.random;
   const turnTimeLimit = clampTimerSeconds(timerSeconds);
   const mission = missionOverride ?? resolveStateMission(state, missionIndex);
   const board = buildBoardFromMission(mission);
   const maxBlipSize = mission.balance?.maxBlipSize ?? RULES.maxBlipSize;
-  const effectiveCombatModel = combatModel ?? state.combatModel;
 
   const salvagers: Salvager[] = resolveSquadTemplates(
     mission,
@@ -279,16 +278,13 @@ export function startMission(
         reloaded: false,
         ...(tpl.cemMax ? { cem: tpl.cemMax } : {}),
       };
-      if (effectiveCombatModel === 'd100') {
-        baseSalvager.d100 = createInitialSalvagerD100State(baseSalvager);
-      }
+      baseSalvager.d100 = createInitialSalvagerD100State(baseSalvager);
       return baseSalvager;
     },
   );
 
   let next: GameState = {
     ...state,
-    ...(effectiveCombatModel ? { combatModel: effectiveCombatModel } : {}),
     started: true,
     missionIndex,
     mission,
@@ -528,18 +524,14 @@ export function salvagerMove(
   if (pickedBox) next = appendLog(next, `${m.name} récupère la Boîte Noire B-09 !`, 'objective');
 
   if (isFireTile(next, opt.x, opt.y)) {
-    const roll = rollD6(deps.rng ?? Math.random);
-    if (roll >= RULES.dice.torchKill) {
-      const burned = killSalvager(next, m.id, 'calciné en traversant une section en feu !');
-      next = burned.state;
-      sounds.push(...burned.sounds);
-      toast = `🔥 ${m.name} succombe aux flammes [${roll}] !`;
-      toastTone = 'warning';
+    const fireRes = resolveSalvagerFireStep(next, m.id, deps.rng ?? Math.random);
+    next = fireRes.state;
+    sounds.push(...fireRes.sounds);
+    toast = fireRes.toast;
+    toastTone = fireRes.toastTone;
+    if (fireRes.burnedFatal) {
       return finishAction(state, next, sounds, toast, toastTone);
     }
-    next = appendLog(next, `🔥 ${m.name} traverse une case en feu indemne [1].`, 'fire');
-    toast = `🔥 ${m.name} échappe aux flammes [1] !`;
-    toastTone = 'info';
   }
 
   next = evaluateEndConditions(next, { type: 'MOVE' });
@@ -788,7 +780,7 @@ function toggleTorchTargetMode(state: GameState, m: Salvager): ActionResult {
   return ok(
     { ...state, targetMode: 'TORCH' },
     [],
-    `🔥 Touchez une case en ligne de vue (${weaponRange(getRangedWeapon(m))} cases max) : toute sa section est saturée (${getTorchKillChance(getRangedWeapon(m))}% par cible).`,
+    `🔥 Touchez une case en ligne de vue (${weaponRange(getRangedWeapon(m))} cases max) : toute sa section est saturée (${getD100TorchHitChance(m)}% par cible).`,
     'info',
   );
 }
@@ -911,18 +903,14 @@ export function salvagerShootAndMove(state: GameState, deps: EngineDeps = {}): A
   if (pickedBox) next = appendLog(next, `${mover.name} récupère la Boîte Noire B-09 !`, 'objective');
 
   if (isFireTile(next, fwdOpt.x, fwdOpt.y)) {
-    const roll = rollD6(deps.rng ?? Math.random);
-    if (roll >= RULES.dice.torchKill) {
-      const burned = killSalvager(next, mover.id, 'calciné en traversant une section en feu !');
-      next = burned.state;
-      sounds.push(...burned.sounds);
-      toast = `🔥 ${mover.name} succombe aux flammes [${roll}] !`;
-      toastTone = 'warning';
+    const fireRes = resolveSalvagerFireStep(next, mover.id, deps.rng ?? Math.random);
+    next = fireRes.state;
+    sounds.push(...fireRes.sounds);
+    toast = fireRes.toast;
+    toastTone = fireRes.toastTone;
+    if (fireRes.burnedFatal) {
       return finishAction(state, next, sounds, toast, toastTone);
     }
-    next = appendLog(next, `🔥 ${mover.name} traverse une case en feu indemne [1].`, 'fire');
-    toast = `🔥 ${mover.name} échappe aux flammes [1] !`;
-    toastTone = 'info';
   }
 
   next = evaluateEndConditions(next, { type: 'MOVE' });
@@ -1218,7 +1206,6 @@ export function dispatchGameAction(
         action.unlockedLoadouts,
         action.customArmors,
         action.customAffinities,
-        action.combatModel,
       );
     case 'APPLY_SALVAGER_NAMES':
       return applySalvagerNames(state, action.namesByCode);

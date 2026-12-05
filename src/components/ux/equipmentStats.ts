@@ -1,4 +1,5 @@
 import { ARMOR_CATALOG, getMinArmorForLoadout } from '../../game/armors';
+import { D100_ARMORS, D100_LAUNCHERS, D100_MELEE_WEAPONS, getDefaultAmmoForLauncher } from '../../game/d100/catalogs';
 import { LOADOUTS } from '../../game/missions';
 import { RULES } from '../../game/rules';
 import { LOADOUT_CATALOG, LOADOUT_ORDER } from '../../game/squad';
@@ -14,18 +15,18 @@ export interface StatRow {
 }
 
 const JAM_LABELS: Record<JamRule, string> = {
-  OVERWATCH_DOUBLE: 'S’enraye sur un double en Alerte',
-  OVERWATCH_TRIPLE: 'S’enraye sur un triple en Alerte',
-  ANY_DOUBLE: 'Surchauffe sur tout double (tir ou Alerte)',
+  OVERWATCH_DOUBLE: 'S’enraye sur échec critique en Alerte',
+  OVERWATCH_TRIPLE: 'S’enraye sur double échec critique en Alerte',
+  ANY_DOUBLE: 'Surchauffe sur tout échec critique (tir ou Alerte)',
 };
 
 const MELEE_LABELS: Record<MeleeWeapon, string> = {
-  HYDRAULIC_CLAW: 'Pince Hydraulique (1D6)',
-  PLASMA_CUTTER: 'Découpeur Plasma (+1 · Parade)',
-  BREACH_SAW: 'Scie de Brèche (1D6 · sas auto 1 PA)',
-  DUAL_SHEARS: 'Doubles Cisailles (2D6 +1 de face)',
-  PNEUMATIC_RAM: 'Bélier Pneumatique (+1 · -1 dé ennemi)',
-  CEM_PIKE: `Pique CEM (+1 · victoire auto ≤ ${RULES.cemPikeAutoMax} Én.)`,
+  HYDRAULIC_CLAW: `Pince Hydraulique (${D100_MELEE_WEAPONS.hydraulic_claw.minDamage}–${D100_MELEE_WEAPONS.hydraulic_claw.maxDamage} PV)`,
+  PLASMA_CUTTER: `Découpeur Plasma (${D100_MELEE_WEAPONS.plasma_cutter.minDamage}–${D100_MELEE_WEAPONS.plasma_cutter.maxDamage} PV · Parade +${D100_MELEE_WEAPONS.plasma_cutter.parryBonus} %)`,
+  BREACH_SAW: `Scie de Brèche (${D100_MELEE_WEAPONS.breach_saw.minDamage}–${D100_MELEE_WEAPONS.breach_saw.maxDamage} PV · sas auto 1 PA)`,
+  DUAL_SHEARS: `Doubles Cisailles (${D100_MELEE_WEAPONS.dual_shears.minDamage}–${D100_MELEE_WEAPONS.dual_shears.maxDamage} PV · pénétration ${D100_MELEE_WEAPONS.dual_shears.armorPenetration} %)`,
+  PNEUMATIC_RAM: `Bélier Pneumatique (${D100_MELEE_WEAPONS.pneumatic_ram.minDamage}–${D100_MELEE_WEAPONS.pneumatic_ram.maxDamage} PV · Parade +${D100_MELEE_WEAPONS.pneumatic_ram.parryBonus} %)`,
+  CEM_PIKE: `Pique CEM (${D100_MELEE_WEAPONS.cem_pike.minDamage}–${D100_MELEE_WEAPONS.cem_pike.maxDamage} PV · Électrique)`,
 };
 
 const SHOWCASE_LOADOUT_BY_ARMOR: Readonly<Record<ArmorId, LoadoutId>> = {
@@ -62,9 +63,15 @@ export function getLoadoutStatRows(loadoutId: LoadoutId): StatRow[] {
   let ammoValue = 'Sans munitions';
   let overwatchValue = 'Indisponible';
 
+  const launcher = ranged ? D100_LAUNCHERS[ranged.equipmentId] : null;
+  const ammo = launcher ? getDefaultAmmoForLauncher(launcher) : null;
+
   if (ranged) {
+    const dmgTxt = ammo
+      ? `${Math.round(ammo.minDamage * (launcher?.damageMultiplier ?? 1))}–${Math.round(ammo.maxDamage * (launcher?.damageMultiplier ?? 1))} PV`
+      : 'd100';
     if (ranged.mode === 'AREA') {
-      rangedValue = `Tir de zone (${RULES.salvagerCosts.torch} PA · calcine sur ${ranged.areaKill}+)`;
+      rangedValue = `Tir de zone (${RULES.salvagerCosts.torch} PA · ${dmgTxt} · thermique)`;
       rangeValue = ranged.range === null ? 'Illimitée' : `${ranged.range} cases`;
       ammoValue =
         ranged.ammo === null
@@ -72,7 +79,10 @@ export function getLoadoutStatRows(loadoutId: LoadoutId): StatRow[] {
           : `${ranged.ammo} cartouche${ranged.ammo > 1 ? 's' : ''}`;
       overwatchValue = 'Indisponible (arme de zone)';
     } else {
-      rangedValue = `${ranged.dice}D6 sur ${ranged.hit}+ (${ranged.sustainedHit}+ en Tir Soutenu) · ${RULES.salvagerCosts.shoot} PA`;
+      const burstTxt = launcher && launcher.burstCount > 1 ? ` ×${launcher.burstCount}` : '';
+      const accMod = (launcher?.accuracyMod ?? 0) + (ammo?.accuracyMod ?? 0);
+      const accSign = accMod >= 0 ? `+${accMod}` : `${accMod}`;
+      rangedValue = `${dmgTxt}${burstTxt} (préc. ${accSign} %, +10 % Soutenu) · ${RULES.salvagerCosts.shoot} PA`;
       rangeValue = ranged.range === null ? 'Illimitée (ligne de vue)' : `${ranged.range} cases`;
       if (ranged.ammo === null) {
         ammoValue = 'Illimitées';
@@ -121,22 +131,32 @@ export function getLoadoutCardBadges(loadoutId: LoadoutId): string[] {
   const ranged = loadout.ranged ? RANGED_WEAPONS[loadout.ranged] : null;
   const minArmor = ARMOR_CATALOG[getMinArmorForLoadout(loadoutId)];
 
+  const launcher = ranged ? D100_LAUNCHERS[ranged.equipmentId] : null;
+  const ammo = launcher ? getDefaultAmmoForLauncher(launcher) : null;
+
   if (!ranged) {
+    const meleeD100 = D100_MELEE_WEAPONS[loadout.melee.toLowerCase()];
     return [
-      loadoutId === 'DUAL_SHEARS' ? 'Mêlée 2D6 (+1)' : 'Mêlée +1 · Bouclier',
+      loadoutId === 'DUAL_SHEARS'
+        ? `${meleeD100.minDamage}–${meleeD100.maxDamage} PV · Pén. ${meleeD100.armorPenetration} %`
+        : `Parade +${meleeD100.parryBonus} % · Bouclier`,
       'Contact',
       `${minArmor.shortName} min.`,
     ];
   }
+  const dmgBadge = ammo
+    ? `${Math.round(ammo.minDamage * (launcher?.damageMultiplier ?? 1))}–${Math.round(ammo.maxDamage * (launcher?.damageMultiplier ?? 1))} PV`
+    : 'd100';
   if (ranged.mode === 'AREA') {
     return [
-      `Zone ${ranged.areaKill}+`,
+      `Zone · ${dmgBadge}`,
       `Portée ${ranged.range ?? '∞'}`,
       `${ranged.ammo ?? '∞'} charges`,
     ];
   }
+  const burst = launcher && launcher.burstCount > 1 ? ` ×${launcher.burstCount}` : '';
   return [
-    `${ranged.dice}D6 · ${ranged.hit}+`,
+    `${dmgBadge}${burst}`,
     ranged.range === null ? 'Portée ∞' : `Portée ${ranged.range}`,
     ranged.overwatch ? 'Alerte' : 'Sans Alerte',
   ];
@@ -145,6 +165,7 @@ export function getLoadoutCardBadges(loadoutId: LoadoutId): string[] {
 /** Retourne les lignes de statistiques complètes d'une armure. */
 export function getArmorStatRows(armorId: ArmorId): StatRow[] {
   const def = ARMOR_CATALOG[armorId];
+  const d100 = D100_ARMORS[armorId];
   return [
     {
       label: 'Points d’Action',
@@ -153,14 +174,17 @@ export function getArmorStatRows(armorId: ArmorId): StatRow[] {
     },
     { label: 'Servomoteurs', value: def.servoLabel },
     {
-      label: 'Mêlée de face',
-      value: def.meleeBonus > 0 ? `+${def.meleeBonus} au résultat` : 'Standard (+0)',
-      highlight: def.meleeBonus > 0 ? 'positive' : undefined,
+      label: 'Blindage',
+      value: `${d100.maxIntegrity} intég. · -${d100.fixedReduction} fixe · ${d100.absorptionPercent} % abs.`,
+      highlight: d100.maxIntegrity >= 70 ? 'positive' : undefined,
     },
     {
-      label: 'Défense frontale',
-      value: def.defenseDiceMod < 0 ? `${def.defenseDiceMod} dé d’attaque ennemi` : 'Standard (0)',
-      highlight: def.defenseDiceMod < 0 ? 'accent' : undefined,
+      label: 'Batterie & Bonus',
+      value:
+        d100.maxEnergy > 0
+          ? `${d100.maxEnergy} ÉN · +${d100.servoStrengthBonus} Force`
+          : 'Sans batterie (autonome)',
+      highlight: d100.maxEnergy > 0 ? 'accent' : undefined,
     },
   ];
 }

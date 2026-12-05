@@ -22,13 +22,12 @@ const STATUS_BADGE_CLASSES: Record<SalvagerStatusTone, string> = {
 };
 
 export function SquadBar() {
-  const { state, paintConfig, dispatch, pingSalvagerLocator, combatModel } = useGame();
+  const { state, paintConfig, dispatch, pingSalvagerLocator } = useGame();
   const sel = getSelectedSalvager(state);
   const statusInfo = getSalvagerStatusInfo(sel);
   const activePaint = getSalvagerConfig(paintConfig, sel?.code ?? 'L');
   const selLoadout = sel ? getSalvagerLoadoutId(sel) : 'FOREMAN_CUTTER';
-  const isD100 = combatModel === 'd100' || state.combatModel === 'd100';
-  const selD100Badges = isD100 && sel ? getVisibleStatusBadges(sel.d100) : [];
+  const selD100Badges = sel ? getVisibleStatusBadges(sel.d100) : [];
 
   const apCount = sel ? sel.ap : 4;
   const apPips = getFixedApPipCount(apCount, 4);
@@ -146,7 +145,7 @@ export function SquadBar() {
           const uStatus = getSalvagerStatusInfo(u);
           const uLoadout = getSalvagerLoadoutId(u);
           const weaponAccent = ROLE_WEAPON_ACCENT[uLoadout];
-          const uD100Badges = isD100 && u.alive ? getVisibleStatusBadges(u.d100) : [];
+          const uD100Badges = u.alive ? getVisibleStatusBadges(u.d100) : [];
           const d100LabelSuffix =
             uD100Badges.length > 0 ? `, ${uD100Badges.map((b) => b.label).join(', ')}` : '';
 

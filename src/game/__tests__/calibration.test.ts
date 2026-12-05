@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import frozenReference from '../../../docs/calibrage/corpus-v1-d6.json';
 import {
   CALIBRATION_CORPUS_VERSION,
   CALIBRATION_SEEDS,
@@ -9,9 +10,10 @@ import {
   normalizeDefeatReason,
   runCalibrationBenchmark,
   stripCalibrationTiming,
+  type CalibrationReport,
 } from '../sim/calibration';
 
-describe('banc de calibrage D6 / d100', () => {
+describe('banc de calibrage d100 et référence figée', () => {
   it('expose un corpus fixe de 8 contrats incluant proc-1..6 et au moins une carte fixe', () => {
     const corpus = getCalibrationCorpus();
     expect(corpus.length).toBe(8);
@@ -28,7 +30,7 @@ describe('banc de calibrage D6 / d100', () => {
     expect(CALIBRATION_SEEDS).toHaveLength(40);
   });
 
-  it('est strictement déterministe en D6 sur un échantillon de graines', () => {
+  it('est strictement déterministe en d100 sur un échantillon de graines', () => {
     const corpus = getCalibrationCorpus().slice(0, 2);
     let clock = 0;
     const fakeNow = () => {
@@ -36,42 +38,34 @@ describe('banc de calibrage D6 / d100', () => {
       return clock;
     };
     const a = runCalibrationBenchmark({
-      model: 'd6',
       contracts: corpus,
       seeds: [1, 2],
       now: fakeNow,
     });
     clock = 0;
     const b = runCalibrationBenchmark({
-      model: 'd6',
       contracts: corpus,
       seeds: [1, 2],
       now: fakeNow,
     });
     expect(a).toEqual(b);
+    expect(a.model).toBe('d100');
     expect(a.global.games).toBe(4);
     expect(a.diagnostics.refusals).toBe(0);
     expect(formatCalibrationMarkdown(a)).toContain('Global');
   }, 30000);
 
-  it('évalue correctement les 3 critères d’équivalence et le chevauchement Wilson', () => {
-    const corpus = getCalibrationCorpus().slice(0, 2);
-    const ref = runCalibrationBenchmark({
-      model: 'd6',
-      contracts: corpus,
-      seeds: [1, 2],
-      now: (() => {
-        let t = 0;
-        return () => (t += 100);
-      })(),
-    });
-    const clone = structuredClone(ref);
-    const cmp = compareCalibrationReports(ref, { ...clone, model: 'd100' });
-    expect(cmp.criteria.allPassed).toBe(true);
-    expect(cmp.globalDeltaPts).toBe(0);
-    expect(cmp.timeRatio).toBe(1);
-    expect(formatComparisonMarkdown(cmp)).toContain('ÉQUIVALENCE DÉMONTRÉE');
-  }, 30000);
+  it('évalue correctement les critères d’équivalence contre la référence figée', () => {
+    const ref = frozenReference as unknown as CalibrationReport;
+    expect(ref.global.games).toBe(320);
+    expect(ref.byContract).toHaveLength(8);
+    expect(ref.global.win.rate).toBeGreaterThan(0.6);
+
+    const cmpSelf = compareCalibrationReports(ref, { ...structuredClone(ref), model: 'd100' });
+    expect(cmpSelf.criteria.allPassed).toBe(true);
+    expect(cmpSelf.globalDeltaPts).toBe(0);
+    expect(formatComparisonMarkdown(cmpSelf)).toContain('ÉQUIVALENCE DÉMONTRÉE');
+  });
 
   it('normalise les causes de défaite', () => {
     expect(normalizeDefeatReason("Toute l'escouade a été décimée.")).toBe('Escouade décimée');
@@ -87,14 +81,12 @@ describe('banc de calibrage D6 / d100', () => {
     const corpus = getCalibrationCorpus().slice(0, 1);
     let tickA = 0;
     const a = runCalibrationBenchmark({
-      model: 'd6',
       contracts: corpus,
       seeds: [1],
       now: () => (tickA += 12),
     });
     let tickB = 0;
     const b = runCalibrationBenchmark({
-      model: 'd6',
       contracts: corpus,
       seeds: [1],
       now: () => (tickB += 999),

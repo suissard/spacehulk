@@ -1,7 +1,7 @@
 import { resolveSalvagerArmor } from '../armors';
 import { getEnemyProfile } from '../enemyProfile';
 import type {
-  MeleeWeapon as D6MeleeWeapon,
+  MeleeWeapon as SalvagerMeleeWeapon,
   RangedWeaponId,
   Salvager,
   Spored,
@@ -101,7 +101,7 @@ const RANGED_MAPPING: Record<RangedWeaponId, RangedPair> = {
   },
 };
 
-const MELEE_MAPPING: Record<D6MeleeWeapon, MeleeWeapon> = {
+const MELEE_MAPPING: Record<SalvagerMeleeWeapon, MeleeWeapon> = {
   HYDRAULIC_CLAW: D100_MELEE_WEAPONS.hydraulic_claw,
   PLASMA_CUTTER: D100_MELEE_WEAPONS.plasma_cutter,
   BREACH_SAW: D100_MELEE_WEAPONS.breach_saw,
@@ -357,4 +357,130 @@ export function formatD100DamageRange(preview: HitPreview): string {
   const max = Math.round(preview.maxHpDamage);
   const range = min === max ? `${min} PV` : `${min}–${max} PV`;
   return preview.burstCount > 1 ? `${range} ×${preview.burstCount}` : range;
+}
+
+/**
+ * Estime la probabilité (%) qu'une attaque d100 (en rafale ou coup unique)
+ * inflige suffisamment de dégâts PV pour abattre une cible disposant de `targetHp`.
+ */
+export function estimateD100KillChance(preview: HitPreview, targetHp: number): number {
+  if (preview.outOfRange || preview.hitThreshold <= 0) return 0;
+  const avgDmg = (preview.minHpDamage + preview.maxHpDamage) / 2;
+  const avgCritDmg = Math.max(avgDmg, preview.maxHpDamage * 1.5);
+  if (avgCritDmg <= 0) return 0;
+  const hp = Math.max(1, targetHp);
+  const n = Math.max(1, preview.burstCount);
+  const p = Math.max(0, Math.min(1, preview.hitThreshold / 100));
+  const pCrit = Math.max(0, Math.min(p, preview.critThreshold / 100));
+  const hitsNeeded = avgDmg > 0 ? Math.max(1, Math.ceil(hp / avgDmg)) : n + 1;
+  if (hitsNeeded <= n) {
+    let total = 0;
+    for (let k = hitsNeeded; k <= n; k++) {
+      let comb = 1;
+      for (let i = 1; i <= k; i++) comb = (comb * (n - k + i)) / i;
+      total += comb * p ** k * (1 - p) ** (n - k);
+    }
+    return Math.round(total * 100);
+  }
+  if (n * avgCritDmg < hp) {
+    return Math.round(p * Math.min(0.25, (n * avgDmg) / hp) * 100);
+  }
+  const critCond = p > 0 ? pCrit / p : 0;
+  const pAllHit = p ** n;
+  const pAtLeastOneCrit = 1 - (1 - critCond) ** n;
+  return Math.round(pAllHit * pAtLeastOneCrit * 100);
+}
+
+/** Chance de touche (%) estimée pour un tir en État d'Alerte contre un hôte standard à portée nominale. */
+export function getD100OverwatchHitChance(
+  salvager: Pick<Salvager, 'role' | 'armor' | 'loadout' | 'ranged' | 'isTorch' | 'affinityHitMod' | 'affinityMeleeMod' | 'meleeBonus' | 'd100'>,
+  nominalDistance = 4,
+): number {
+  const fullSalvager: Salvager = {
+    id: 'preview',
+    code: 'X',
+    name: 'Aperçu',
+    x: 0,
+    y: 0,
+    dir: 1,
+    ap: 4,
+    alive: true,
+    overwatch: true,
+    jammed: false,
+    guard: false,
+    hasBlackBox: false,
+    ammo: 0,
+    sustainedTarget: null,
+    weapon: '',
+    ...salvager,
+  };
+  const { launcher, ammo } = resolveRangedPairForSalvager(fullSalvager);
+  const preview = getHitPreview({
+    kind: 'RANGED',
+    attacker: buildSalvagerSnapshot(fullSalvager),
+    defender: buildSporedSnapshot({}),
+    launcher,
+    ammo,
+    distance: nominalDistance,
+    coverPenalty: 0,
+  });
+  return Math.round(preview.hitThreshold);
+}
+
+/** Chance de touche (%) estimée pour un tir de zone (Chalumeau Purgeur / Lance Thermique). */
+export function getD100TorchHitChance(
+  salvager: Pick<Salvager, 'role' | 'armor' | 'loadout' | 'ranged' | 'isTorch' | 'affinityHitMod' | 'affinityMeleeMod' | 'meleeBonus' | 'd100'>,
+  target?: Pick<Spored, 'composition' | 'd100'>,
+  distance = 4,
+): number {
+  const fullSalvager: Salvager = {
+    id: 'preview',
+    code: 'X',
+    name: 'Aperçu',
+    x: 0,
+    y: 0,
+    dir: 1,
+    ap: 4,
+    alive: true,
+    overwatch: false,
+    jammed: false,
+    guard: false,
+    hasBlackBox: false,
+    ammo: 0,
+    sustainedTarget: null,
+    weapon: '',
+    ...salvager,
+  };
+  const { launcher, ammo } = resolveRangedPairForSalvager(fullSalvager);
+  const preview = getHitPreview({
+    kind: 'RANGED',
+    attacker: buildSalvagerSnapshot(fullSalvager),
+    defender: buildSporedSnapshot(target ?? {}),
+    launcher,
+    ammo,
+    distance,
+    coverPenalty: 0,
+  });
+  return Math.round(preview.hitThreshold);
+}
+
+/** Chance (%) qu'un Ferrailleur pare ou esquive l'assaut frontal d'un Sporulé standard (Garde optionnelle). */
+export function getD100MeleeDefenseChance(
+  salvager: Salvager,
+  forceGuard = false,
+  enemy?: Pick<Spored, 'composition' | 'd100'>,
+): number {
+  const enemySnap = buildSporedSnapshot(enemy ?? {});
+  const enemyWeapon = resolveMeleeWeaponForSpored(enemy ?? {});
+  const defenderWeapon = resolveMeleeWeaponForSalvager(salvager, {
+    guarding: forceGuard || salvager.guard,
+  });
+  const preview = getHitPreview({
+    kind: 'MELEE',
+    attacker: enemySnap,
+    defender: buildSalvagerSnapshot(salvager),
+    weapon: enemyWeapon,
+    defenderWeapon,
+  });
+  return Math.max(5, 100 - Math.round(preview.hitThreshold));
 }

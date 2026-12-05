@@ -21,7 +21,7 @@ import {
 } from '../game/individuals';
 import { applyWeaponFinishToPalette, type WeaponFinishDef } from '../game/shop';
 import type { SquadLoadoutMap } from '../game/squad';
-import type { CombatModel, SoundId } from '../game/types';
+import type { SoundId } from '../game/types';
 import type { SyncPayloads } from '../net/syncMerge';
 import {
   cloneSquadPaintConfig,
@@ -43,13 +43,11 @@ import {
 import {
   loadAiSpeed,
   loadCleanMode,
-  loadCombatModel,
   loadTimerEnabled,
   loadTimerSeconds,
   nextAiSpeed,
   saveAiSpeed,
   saveCleanMode,
-  saveCombatModel,
   saveTimerEnabled,
   saveTimerSeconds,
   type AiSpeed,
@@ -78,8 +76,6 @@ export interface PreferencesContextValue {
   setTimerSeconds: (seconds: number) => void;
   cleanModePref: CleanModePref;
   setCleanModePref: (pref: CleanModePref) => void;
-  combatModel: CombatModel;
-  setCombatModel: (model: CombatModel) => void;
   progression: ProgressionData;
   progressionRef: MutableRefObject<ProgressionData>;
   setProgression: (next: ProgressionData) => void;
@@ -118,7 +114,6 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [timerEnabled, setTimerEnabledState] = useState(() => loadTimerEnabled());
   const [timerSeconds, setTimerSecondsState] = useState(() => loadTimerSeconds());
   const [cleanModePref, setCleanModePrefState] = useState<CleanModePref>(() => loadCleanMode());
-  const [combatModel, setCombatModelState] = useState<CombatModel>(() => loadCombatModel());
 
   const [progression, setProgressionState] = useState<ProgressionData>(() => loadProgression());
   const progressionRef = useRef(progression);
@@ -229,11 +224,6 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     saveCleanMode(pref);
   }, []);
 
-  const setCombatModel = useCallback((model: CombatModel) => {
-    setCombatModelState(model);
-    saveCombatModel(model);
-  }, []);
-
   const applyPaintConfig = useCallback(
     (next: SquadPaintConfig) => {
       setPaintConfig(next);
@@ -317,8 +307,6 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       setTimerSeconds,
       cleanModePref,
       setCleanModePref,
-      combatModel,
-      setCombatModel,
       progression,
       progressionRef,
       setProgression,
@@ -352,8 +340,6 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       setTimerSeconds,
       cleanModePref,
       setCleanModePref,
-      combatModel,
-      setCombatModel,
       progression,
       setProgression,
       paintConfig,

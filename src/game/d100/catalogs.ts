@@ -1125,3 +1125,8 @@ export function validateAllCatalogs(): string[] {
   for (const melee of Object.values(D100_ENEMY_MELEE_WEAPONS)) errors.push(...validateMeleeWeapon(melee));
   return errors;
 }
+
+/** Retourne la première munition compatible avec un lanceur d100 donné. */
+export function getDefaultAmmoForLauncher(launcher: RangedLauncher): Ammunition | null {
+  return Object.values(D100_AMMUNITIONS).find((a) => isAmmoCompatible(launcher, a)) ?? null;
+}

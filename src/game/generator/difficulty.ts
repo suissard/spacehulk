@@ -208,7 +208,7 @@ export function computeDifficultyProfile(missionNumber: number): DifficultyProfi
     Math.round(8 + ((difficultyBudget - 18) / 82) * 8),
   );
 
-  // Points de Commandement : 1D6 standard au début, +1/+2 aux paliers élevés
+  // Points de Commandement : tirage 1..6 au début, +1/+2 aux paliers élevés
   const cpBonus = tier >= 5 ? 2 : tier >= 3 ? 1 : 0;
 
   // Objectifs progressifs et bornés

@@ -28,6 +28,7 @@ import {
   D100_ENEMY_MELEE_WEAPONS,
   D100_LAUNCHERS,
   D100_MELEE_WEAPONS,
+  getDefaultAmmoForLauncher,
   isAmmoCompatible,
 } from '../../game/d100/catalogs';
 import type { DamageType, StatusEffectType } from '../../game/d100/types';
@@ -98,9 +99,9 @@ const STATUS_LABELS: Readonly<Record<StatusEffectType, string>> = {
 };
 
 const JAM_LABELS: Readonly<Record<JamRule, string>> = {
-  OVERWATCH_DOUBLE: 'Double en Alerte',
-  OVERWATCH_TRIPLE: 'Triple en Alerte',
-  ANY_DOUBLE: 'Tout double',
+  OVERWATCH_DOUBLE: 'Échec critique en Alerte',
+  OVERWATCH_TRIPLE: 'Double échec critique en Alerte',
+  ANY_DOUBLE: 'Tout échec critique',
 };
 
 const SPECIAL_LABELS: Readonly<Record<WeaponSpecial, string>> = {
@@ -108,7 +109,7 @@ const SPECIAL_LABELS: Readonly<Record<WeaponSpecial, string>> = {
   PIERCE: 'Perforant',
   REPEL: 'Onde de choc (repousse)',
   BLAST: 'Explosion (8 cases)',
-  ANTI_ALPHA: 'Anti-Alpha (1 touche)',
+  ANTI_ALPHA: 'Anti-Alpha (haute pénétration)',
 };
 
 const RANGED_TO_LOADOUT: Readonly<Record<RangedWeaponId, LoadoutId>> = {
@@ -257,55 +258,59 @@ function buildRangedWeaponEntry(def: RangedWeaponDef, sortOrder: number): Encycl
   const ammoStr = def.ammo === null ? 'Illimitées' : `${def.ammo}`;
   const equipDef = getEquipmentDef(def.equipmentId);
 
+  const launcher = D100_LAUNCHERS[def.equipmentId];
+  const defaultAmmo = launcher ? getDefaultAmmoForLauncher(launcher) : null;
+  const dmgValue = defaultAmmo
+    ? `${Math.round(defaultAmmo.minDamage * (launcher?.damageMultiplier ?? 1))}–${Math.round(defaultAmmo.maxDamage * (launcher?.damageMultiplier ?? 1))}`
+    : '—';
+
   const primaryStats: EncyclopediaStat[] = [
     { label: 'Mode', value: def.mode === 'AREA' ? 'Tir de zone (section)' : 'Tir direct' },
     { label: 'Coût', value: `${apCost}`, unit: 'PA' },
     { label: 'Portée', value: rangeStr, unit: def.range === null ? undefined : 'cases' },
-    def.mode === 'AREA'
-      ? { label: 'Calcination', value: `${def.areaKill ?? 2}+`, unit: 'D6' }
-      : { label: 'Attaque', value: `${def.dice}D6 sur ${def.hit}+`, unit: `(soutenu ${def.sustainedHit}+)` },
+    {
+      label: 'Dégâts',
+      value: dmgValue,
+      unit: launcher && launcher.burstCount > 1 ? `PV ×${launcher.burstCount}` : 'PV',
+    },
     { label: 'Munitions', value: ammoStr, unit: def.ammo === null ? undefined : 'charges' },
     { label: 'État d’Alerte', value: def.overwatch ? 'Autorisé' : 'Interdit' },
   ];
 
-  const d6Stats: EncyclopediaStat[] = [...primaryStats];
+  const tacticalStats: EncyclopediaStat[] = [...primaryStats];
   if (def.reloadAmmo !== null) {
-    d6Stats.push({
+    tacticalStats.push({
       label: 'Rechargement',
       value: `+${def.reloadAmmo} charges (${RULES.salvagerCosts.reload} PA)`,
     });
   }
   if (def.jam) {
-    d6Stats.push({ label: 'Enrayage / Surchauffe', value: JAM_LABELS[def.jam] });
+    tacticalStats.push({ label: 'Enrayage / Surchauffe', value: JAM_LABELS[def.jam] });
   }
   if (def.explodesOnReloadedTriple) {
-    d6Stats.push({
+    tacticalStats.push({
       label: 'Surcharge après recharge',
-      value: `Triple → explosion (${RULES.dice.cannonExplosion}+)`,
+      value: 'Double échec critique → explosion',
     });
   }
   if (def.special) {
-    d6Stats.push({
+    tacticalStats.push({
       label: 'Capacité spéciale',
-      value:
-        def.specialHit !== undefined
-          ? `${SPECIAL_LABELS[def.special]} (${def.specialHit}+)`
-          : SPECIAL_LABELS[def.special],
+      value: SPECIAL_LABELS[def.special],
     });
   }
   if (def.mode === 'AREA') {
-    d6Stats.push({
+    tacticalStats.push({
       label: 'Feu persistant',
       value: def.persistentFire === false ? 'Non (arc froid)' : 'Oui (fin du tour)',
     });
   }
 
-  const detailSections: EncyclopediaSectionStats[] = [{ title: 'Règles D6', stats: d6Stats }];
+  const detailSections: EncyclopediaSectionStats[] = [{ title: 'Règles tactiques', stats: tacticalStats }];
 
-  const launcher = D100_LAUNCHERS[def.equipmentId];
   if (launcher) {
     detailSections.push({
-      title: 'Modèle d100 — Lanceur',
+      title: 'Lanceur d100',
       stats: [
         { label: 'Précision (mod.)', value: `${launcher.accuracyMod >= 0 ? '+' : ''}${launcher.accuracyMod}` },
         { label: 'Portée optimale / max', value: `${launcher.optimalRange} / ${launcher.maxRange}`, unit: 'cases' },
@@ -379,34 +384,42 @@ function buildMeleeWeaponEntry(meta: MeleeCatalogMeta, sortOrder: number): Encyc
   const minArmor = ARMOR_CATALOG[minArmorId];
   const { priceCredits, priceLabel } = formatLoadoutPrice(meta.loadoutId);
   const loadoutMeta = LOADOUT_CATALOG[meta.loadoutId];
+  const d100Melee = D100_MELEE_WEAPONS[meta.id.toLowerCase()];
 
   const primaryStats: EncyclopediaStat[] = [
     { label: 'Portée', value: 'Contact (adjacent)' },
-    { label: 'Coût', value: `${RULES.salvagerCosts.melee}`, unit: 'PA' },
-    { label: 'Dés de mêlée', value: `${meta.dice}D6` },
-    { label: 'Bonus de face', value: meta.frontBonus > 0 ? `+${meta.frontBonus}` : '0' },
+    { label: 'Coût', value: `${d100Melee?.apCost ?? RULES.salvagerCosts.melee}`, unit: 'PA' },
+    {
+      label: 'Dégâts',
+      value: d100Melee ? `${d100Melee.minDamage}–${d100Melee.maxDamage}` : '—',
+      unit: 'PV',
+    },
+    {
+      label: 'Bonus parade',
+      value: d100Melee ? `+${d100Melee.parryBonus}` : '0',
+      unit: '%',
+    },
   ];
 
-  const d6Stats: EncyclopediaStat[] = [...primaryStats];
+  const tacticalStats: EncyclopediaStat[] = [...primaryStats];
   if (meta.parry) {
-    d6Stats.push({ label: 'Parade', value: 'Relance du meilleur dé ennemi (de face)' });
+    tacticalStats.push({ label: 'Parade', value: 'Parade renforcée (de face)' });
   }
   if (meta.doorBonus) {
-    d6Stats.push({ label: 'Ouverture de sas', value: 'Brèche facilitée sur les sas' });
+    tacticalStats.push({ label: 'Ouverture de sas', value: 'Brèche automatique sur les sas' });
   }
   if (meta.shieldFrontDefense) {
-    d6Stats.push({ label: 'Bouclier de Coque', value: 'Protection frontale en défense' });
+    tacticalStats.push({ label: 'Bouclier de Coque', value: 'Protection frontale en défense' });
   }
   if (meta.cemMax !== undefined) {
-    d6Stats.push({
+    tacticalStats.push({
       label: 'Charges CEM',
-      value: `Jusqu’à ${RULES.cemPikeAutoMax} auto / coup (réserve ${meta.cemMax})`,
+      value: `Réserve ${meta.cemMax} énergie (décharge électrique)`,
     });
   }
 
-  const detailSections: EncyclopediaSectionStats[] = [{ title: 'Règles D6', stats: d6Stats }];
+  const detailSections: EncyclopediaSectionStats[] = [{ title: 'Règles tactiques', stats: tacticalStats }];
 
-  const d100Melee = D100_MELEE_WEAPONS[meta.id.toLowerCase()];
   if (d100Melee) {
     const d100Stats: EncyclopediaStat[] = [
       { label: 'Type de dégâts', value: DAMAGE_TYPE_LABELS[d100Melee.damageType] },
@@ -425,7 +438,7 @@ function buildMeleeWeaponEntry(meta: MeleeCatalogMeta, sortOrder: number): Encyc
         value: `${STATUS_LABELS[d100Melee.statusEffect.type]} (${d100Melee.statusEffect.applyChance}%)`,
       });
     }
-    detailSections.push({ title: 'Modèle d100 — Mêlée', stats: d100Stats });
+    detailSections.push({ title: 'Caractéristiques d100 — Mêlée', stats: d100Stats });
   }
 
   const affinities: string[] = [
@@ -435,7 +448,7 @@ function buildMeleeWeaponEntry(meta: MeleeCatalogMeta, sortOrder: number): Encyc
   const license = getLicenseInfo(meta.loadoutId);
   if (license) affinities.push(license);
 
-  const bonusText = meta.frontBonus > 0 ? ` +${meta.frontBonus} de face` : '';
+  const dmgText = d100Melee ? `${d100Melee.minDamage}–${d100Melee.maxDamage} PV` : 'Contact';
   return {
     id: `weapon:${meta.id}`,
     name: meta.name,
@@ -443,8 +456,8 @@ function buildMeleeWeaponEntry(meta: MeleeCatalogMeta, sortOrder: number): Encyc
     category: 'weapon',
     categoryLabel: 'Arme de mêlée',
     subCategory: 'melee',
-    summary: `Mêlée ${meta.dice}D6${bonusText} · Contact · ${priceLabel}`,
-    description: loadoutMeta?.mechanicSummary ?? `Arme de corps-à-corps (${meta.dice}D6).`,
+    summary: `Mêlée ${dmgText} · Contact · ${priceLabel}`,
+    description: loadoutMeta?.mechanicSummary ?? `Arme de corps-à-corps (${dmgText}).`,
     priceCredits,
     priceLabel,
     sortOrder,
@@ -466,24 +479,27 @@ function buildArmorEntry(armorId: ArmorId, sortOrder: number): EncyclopediaEntry
     (l) => LOADOUT_CATALOG[l].weaponLabel,
   );
 
+  const d100Armor = D100_ARMORS[armorId];
+
   const primaryStats: EncyclopediaStat[] = [
     { label: 'Points d’Action', value: `${def.ap}`, unit: 'PA/tour' },
     { label: 'Servomoteurs', value: def.servoLabel },
-    { label: 'Mêlée de face', value: def.meleeBonus > 0 ? `+${def.meleeBonus}` : '0' },
+    { label: 'Intégrité max', value: `${d100Armor?.maxIntegrity ?? 40}` },
     {
-      label: 'Défense frontale',
-      value: def.defenseDiceMod !== 0 ? `${def.defenseDiceMod} dé ennemi` : 'Standard',
+      label: 'Réduction / Absorption',
+      value: `${d100Armor?.fixedReduction ?? 0} / ${d100Armor?.absorptionPercent ?? 0} %`,
     },
     { label: 'Contrats requis', value: `${def.requiredLevels}` },
     { label: 'Prix', value: priceLabel },
   ];
 
-  const detailSections: EncyclopediaSectionStats[] = [{ title: 'Règles D6', stats: primaryStats }];
+  const detailSections: EncyclopediaSectionStats[] = [
+    { title: 'Règles tactiques', stats: primaryStats },
+  ];
 
-  const d100Armor = D100_ARMORS[armorId];
   if (d100Armor) {
     detailSections.push({
-      title: 'Modèle d100 — Blindage & Énergie',
+      title: 'Blindage & Énergie d100',
       stats: [
         { label: 'Intégrité max', value: `${d100Armor.maxIntegrity}` },
         { label: 'Réduction fixe', value: `${d100Armor.fixedReduction}` },
@@ -544,40 +560,35 @@ function buildMonsterEntry(presetId: string, sortOrder: number): EncyclopediaEnt
   const body = BODY_CATALOG[preset.bodyId];
   const tiers = tiersOfPreset(preset.id);
 
-  const touchesStr = profile.hitsToKill > 1 ? `${profile.hitsToKill} touches simultanées` : '1 touche';
-  const meleeStr = `${profile.meleeDice}D6${profile.meleeBonus > 0 ? ` +${profile.meleeBonus}` : ''}`;
+  const d100Body = D100_BODIES[preset.bodyId];
+  const d100Armor = D100_ENEMY_ARMORS[preset.bodyId];
+  const d100MeleeKey = ENEMY_D100_MELEE_KEY[preset.bodyId];
+  const d100Melee = d100MeleeKey ? D100_ENEMY_MELEE_WEAPONS[d100MeleeKey] : undefined;
 
   const primaryStats: EncyclopediaStat[] = [
     { label: 'Points d’Action', value: `${profile.ap}`, unit: 'PA/tour' },
-    { label: 'Mêlée', value: meleeStr },
-    { label: 'Coups pour tuer', value: touchesStr },
+    { label: 'PV max', value: `${d100Body?.maxHP ?? 28}`, unit: 'PV' },
+    { label: 'Mêlée', value: `${d100Body?.meleeSkill ?? 78}`, unit: '%' },
     { label: 'Coût de recul', value: `${profile.backCost}`, unit: 'PA' },
   ];
   if (profile.sporeVeilRange !== null) {
     primaryStats.push({ label: 'Voile de spores', value: `≤ ${profile.sporeVeilRange}`, unit: 'cases' });
   }
 
-  const d6Stats: EncyclopediaStat[] = [...primaryStats];
-  if (profile.meleeScoring === 'BEST_PLUS_WORST_FRONT') {
-    d6Stats.push({ label: 'Décompte mêlée', value: 'De face : meilleur + pire dé' });
-  }
+  const traitStats: EncyclopediaStat[] = [];
   if (profile.grapple) {
-    d6Stats.push({ label: 'Saisie', value: 'Bloque le recul du Ferrailleur au contact' });
+    traitStats.push({ label: 'Saisie', value: 'Bloque le recul du Ferrailleur au contact' });
   }
   const immunities: string[] = [];
   if (profile.immuneFire) immunities.push('Feu');
   if (profile.immuneCem) immunities.push('Décharge CEM');
   if (profile.immuneBlast) immunities.push('Éclats');
   if (immunities.length > 0) {
-    d6Stats.push({ label: 'Immunités', value: immunities.join(', ') });
+    traitStats.push({ label: 'Immunités', value: immunities.join(', ') });
   }
 
-  const detailSections: EncyclopediaSectionStats[] = [{ title: 'Profil de combat D6', stats: d6Stats }];
-
-  const d100Body = D100_BODIES[preset.bodyId];
-  const d100Armor = D100_ENEMY_ARMORS[preset.bodyId];
-  const d100MeleeKey = ENEMY_D100_MELEE_KEY[preset.bodyId];
-  const d100Melee = d100MeleeKey ? D100_ENEMY_MELEE_WEAPONS[d100MeleeKey] : undefined;
+  const detailSections: EncyclopediaSectionStats[] =
+    traitStats.length > 0 ? [{ title: 'Particularités tactiques', stats: traitStats }] : [];
 
   if (d100Body) {
     const bodyStats: EncyclopediaStat[] = [
@@ -642,7 +653,9 @@ function buildMonsterEntry(presetId: string, sortOrder: number): EncyclopediaEnt
   }
   if (body?.description) affinities.push(body.description);
 
-  const armorSummary = d100Armor ? `${d100Armor.name} (${d100Body?.maxHP ?? '?'} PV d100)` : touchesStr;
+  const armorSummary = d100Armor
+    ? `${d100Armor.name} (${d100Body?.maxHP ?? '?'} PV)`
+    : `${d100Body?.maxHP ?? '?'} PV`;
   return {
     id: `monster:${preset.id}`,
     name: preset.name,
@@ -650,7 +663,7 @@ function buildMonsterEntry(presetId: string, sortOrder: number): EncyclopediaEnt
     category: 'monster',
     categoryLabel: preset.isMyceliumMother ? 'Hôte Alpha' : 'Monstre',
     subCategory: 'fungal',
-    summary: `${profile.ap} PA · Mêlée ${meleeStr} · ${touchesStr} · ${armorSummary}`,
+    summary: `${profile.ap} PA · Mêlée ${d100Body?.meleeSkill ?? 78}% · ${armorSummary}`,
     description: preset.description ?? body?.description ?? '',
     priceCredits: null,
     priceLabel: '—',

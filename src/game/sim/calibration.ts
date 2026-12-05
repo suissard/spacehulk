@@ -1,5 +1,5 @@
 /**
- * Banc de mesure reproductible pour comparer les modèles de combat D6 et d100.
+ * Banc de mesure reproductible du modèle de combat d100 et comparaison à la référence figée (`docs/calibrage/corpus-v1-d6.json`).
  *
  * Pur TypeScript (zéro dépendance Node, DOM ou localStorage). Exécuté en local
  * via `scripts/calibrate-d100.mjs` ou depuis Vitest.
@@ -7,7 +7,7 @@
 import { REFERENCE_MISSIONS } from '../__fixtures__/referenceMissions';
 import { getProceduralMission } from '../missions';
 import { SALVAGER_AI_PROFILES } from '../salvagerAi';
-import type { CombatModel, MissionDef, WinType } from '../types';
+import type { MissionDef, WinType } from '../types';
 import {
   aggregateResults,
   wilson,
@@ -67,7 +67,7 @@ export interface CalibrationContractStats extends CalibrationBucketStats {
 
 export interface CalibrationReport {
   readonly corpusVersion: string;
-  readonly model: CombatModel;
+  readonly model: string;
   readonly policyId: string;
   readonly seeds: readonly number[];
   readonly turnLimit: number;
@@ -87,26 +87,26 @@ export interface CalibrationContractDelta {
   readonly key: string;
   readonly label: string;
   readonly winType: WinType;
-  readonly d6Rate: number;
+  readonly referenceRate: number;
   readonly d100Rate: number;
   readonly deltaPts: number;
   readonly absDeltaPts: number;
   readonly wilsonOverlap: boolean;
   readonly within10Pts: boolean;
-  readonly d6AvgMs: number | null;
+  readonly referenceAvgMs: number | null;
   readonly d100AvgMs: number | null;
 }
 
 export interface CalibrationComparison {
   readonly corpusVersion: string;
-  readonly globalD6Rate: number;
+  readonly globalReferenceRate: number;
   readonly globalD100Rate: number;
   readonly globalDeltaPts: number;
   readonly globalAbsDeltaPts: number;
   readonly globalWilsonOverlap: boolean;
   readonly maxContractAbsDeltaPts: number;
   readonly worstContractKey: string;
-  readonly d6AvgMsPerMatch: number | null;
+  readonly referenceAvgMsPerMatch: number | null;
   readonly d100AvgMsPerMatch: number | null;
   readonly timeRatio: number | null;
   readonly criteria: {
@@ -120,7 +120,6 @@ export interface CalibrationComparison {
 }
 
 export interface RunCalibrationOptions {
-  readonly model: CombatModel;
   readonly seeds?: readonly number[];
   readonly contracts?: readonly CalibrationContractSpec[];
   readonly now?: () => number;
@@ -254,7 +253,7 @@ function buildBucketStats(
 }
 
 /** Exécute le banc complet sur le corpus fixe et retourne le rapport structuré. */
-export function runCalibrationBenchmark(options: RunCalibrationOptions): CalibrationReport {
+export function runCalibrationBenchmark(options: RunCalibrationOptions = {}): CalibrationReport {
   const contracts = options.contracts ?? getCalibrationCorpus();
   const seeds = options.seeds ?? CALIBRATION_SEEDS;
   const now = options.now ?? (() => performance.now());
@@ -276,7 +275,6 @@ export function runCalibrationBenchmark(options: RunCalibrationOptions): Calibra
         policy,
         reactions: CALIBRATION_REACTIONS,
         turnLimit: CALIBRATION_TURN_LIMIT,
-        combatModel: options.model,
       });
       const dt = Math.max(0, now() - t0);
       contractResults.push(res);
@@ -300,7 +298,7 @@ export function runCalibrationBenchmark(options: RunCalibrationOptions): Calibra
 
   return {
     corpusVersion: CALIBRATION_CORPUS_VERSION,
-    model: options.model,
+    model: 'd100',
     policyId: CALIBRATION_POLICY_ID,
     seeds: [...seeds],
     turnLimit: CALIBRATION_TURN_LIMIT,
@@ -338,15 +336,15 @@ export function stripCalibrationTiming(report: CalibrationReport): CalibrationRe
   };
 }
 
-/** Compare deux rapports (D6 référence vs d100) selon les 3 critères d'équivalence. */
+/** Compare deux rapports (référence figée vs d100) selon les critères d'équivalence. */
 export function compareCalibrationReports(
-  d6: CalibrationReport,
+  reference: CalibrationReport,
   d100: CalibrationReport,
 ): CalibrationComparison {
   const byKey = new Map(d100.byContract.map((c) => [c.key, c]));
   const deltas: CalibrationContractDelta[] = [];
 
-  for (const ref of d6.byContract) {
+  for (const ref of reference.byContract) {
     const cand = byKey.get(ref.key);
     if (!cand) {
       throw new Error(`Contrat manquant dans le rapport d100 : ${ref.key}`);
@@ -357,45 +355,45 @@ export function compareCalibrationReports(
       key: ref.key,
       label: ref.label,
       winType: ref.winType,
-      d6Rate: ref.win.rate,
+      referenceRate: ref.win.rate,
       d100Rate: cand.win.rate,
       deltaPts,
       absDeltaPts,
       wilsonOverlap: intervalsOverlap(ref.win, cand.win),
       within10Pts: absDeltaPts <= 10,
-      d6AvgMs: ref.timing ? ref.timing.avgMsPerMatch : null,
+      referenceAvgMs: ref.timing ? ref.timing.avgMsPerMatch : null,
       d100AvgMs: cand.timing ? cand.timing.avgMsPerMatch : null,
     });
   }
 
-  const globalDeltaPts = round2((d100.global.win.rate - d6.global.win.rate) * 100);
+  const globalDeltaPts = round2((d100.global.win.rate - reference.global.win.rate) * 100);
   const globalAbsDeltaPts = round2(Math.abs(globalDeltaPts));
-  const globalWilsonOverlap = intervalsOverlap(d6.global.win, d100.global.win);
+  const globalWilsonOverlap = intervalsOverlap(reference.global.win, d100.global.win);
 
   let worst = deltas[0];
   for (const d of deltas) {
     if (!worst || d.absDeltaPts > worst.absDeltaPts) worst = d;
   }
 
-  const d6Avg = d6.global.timing ? d6.global.timing.avgMsPerMatch : null;
+  const refAvg = reference.global.timing ? reference.global.timing.avgMsPerMatch : null;
   const d100Avg = d100.global.timing ? d100.global.timing.avgMsPerMatch : null;
   const timeRatio =
-    d6Avg !== null && d100Avg !== null && d6Avg > 0 ? round2(d100Avg / d6Avg) : null;
+    refAvg !== null && d100Avg !== null && refAvg > 0 ? round2(d100Avg / refAvg) : null;
 
   const globalWithin3Pts = globalAbsDeltaPts <= 3;
   const allContractsWithin10Pts = deltas.every((d) => d.within10Pts);
   const timeWithin1_5x = timeRatio !== null ? timeRatio <= 1.5 : null;
 
   return {
-    corpusVersion: d6.corpusVersion,
-    globalD6Rate: d6.global.win.rate,
+    corpusVersion: reference.corpusVersion,
+    globalReferenceRate: reference.global.win.rate,
     globalD100Rate: d100.global.win.rate,
     globalDeltaPts,
     globalAbsDeltaPts,
     globalWilsonOverlap,
     maxContractAbsDeltaPts: worst ? worst.absDeltaPts : 0,
     worstContractKey: worst ? worst.key : '',
-    d6AvgMsPerMatch: d6Avg,
+    referenceAvgMsPerMatch: refAvg,
     d100AvgMsPerMatch: d100Avg,
     timeRatio,
     criteria: {
@@ -447,25 +445,25 @@ export function formatCalibrationMarkdown(report: CalibrationReport): string {
   return lines.join('\n');
 }
 
-/** Formate le tableau comparatif D6 vs d100 et le verdict des 3 critères. */
+/** Formate le tableau comparatif Référence figée vs d100 et le verdict des critères. */
 export function formatComparisonMarkdown(cmp: CalibrationComparison): string {
   const lines: string[] = [
-    '### Comparaison D6 vs d100',
+    '### Comparaison Référence figée vs d100',
     '',
-    '| Contrat | D6 | d100 | Écart (pts) | IC chevauche | ≤ 10 pts | Temps D6 | Temps d100 |',
+    '| Contrat | Réf. | d100 | Écart (pts) | IC chevauche | ≤ 10 pts | Temps Réf. | Temps d100 |',
     '| :--- | ---: | ---: | ---: | :---: | :---: | ---: | ---: |',
   ];
 
   for (const row of cmp.byContract) {
     const sign = row.deltaPts >= 0 ? '+' : '';
     lines.push(
-      `| ${row.label} | ${pct(row.d6Rate)} | ${pct(row.d100Rate)} | ${sign}${row.deltaPts.toFixed(1)} | ${row.wilsonOverlap ? 'Oui' : 'Non'} | ${row.within10Pts ? 'OK' : 'NON'} | ${msStr(row.d6AvgMs)} | ${msStr(row.d100AvgMs)} |`,
+      `| ${row.label} | ${pct(row.referenceRate)} | ${pct(row.d100Rate)} | ${sign}${row.deltaPts.toFixed(1)} | ${row.wilsonOverlap ? 'Oui' : 'Non'} | ${row.within10Pts ? 'OK' : 'NON'} | ${msStr(row.referenceAvgMs)} | ${msStr(row.d100AvgMs)} |`,
     );
   }
 
   const gSign = cmp.globalDeltaPts >= 0 ? '+' : '';
   lines.push(
-    `| **Global** | **${pct(cmp.globalD6Rate)}** | **${pct(cmp.globalD100Rate)}** | **${gSign}${cmp.globalDeltaPts.toFixed(1)}** | **${cmp.globalWilsonOverlap ? 'Oui' : 'Non'}** | — | **${msStr(cmp.d6AvgMsPerMatch)}** | **${msStr(cmp.d100AvgMsPerMatch)}** |`,
+    `| **Global** | **${pct(cmp.globalReferenceRate)}** | **${pct(cmp.globalD100Rate)}** | **${gSign}${cmp.globalDeltaPts.toFixed(1)}** | **${cmp.globalWilsonOverlap ? 'Oui' : 'Non'}** | — | **${msStr(cmp.referenceAvgMsPerMatch)}** | **${msStr(cmp.d100AvgMsPerMatch)}** |`,
   );
   lines.push('');
   lines.push(
@@ -476,12 +474,12 @@ export function formatComparisonMarkdown(cmp: CalibrationComparison): string {
   );
   const timeStatus =
     cmp.criteria.timeWithin1_5x === null
-      ? 'NON MESURÉ (artefact sans timing)'
+      ? 'NON MESURÉ (référence figée sans timing)'
       : cmp.criteria.timeWithin1_5x
         ? 'VALIDÉ'
         : 'ÉCHOUÉ';
   const ratioLabel = cmp.timeRatio !== null ? `${cmp.timeRatio.toFixed(2)}×` : '—';
-  lines.push(`- Critère 3 (temps d100 ≤ 1,5× D6) : ${timeStatus} (ratio=${ratioLabel})`);
+  lines.push(`- Critère 3 (temps d100 ≤ 1,5× Réf.) : ${timeStatus} (ratio=${ratioLabel})`);
   lines.push(`- **Verdict global : ${cmp.criteria.allPassed ? 'ÉQUIVALENCE DÉMONTRÉE' : 'NON ATTEINT'}**`);
   return lines.join('\n');
 }

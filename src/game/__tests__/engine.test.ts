@@ -17,7 +17,7 @@ import {
 import type { GameState } from '../types';
 import { REFERENCE_MISSIONS } from '../__fixtures__/referenceMissions';
 
-const fixedRng = () => 0.5; // rollD6 -> 4
+const fixedRng = () => 0.5; // tirage CP médian -> 4
 
 describe('engine: PA/PC management, doors, timer and victory conditions', () => {
   it('enforces PA costs for door opening, forward/backward movement, turning, guard, overwatch and CP spending', () => {
@@ -168,9 +168,9 @@ describe('engine: PA/PC management, doors, timer and victory conditions', () => 
       spored: [{ id: 's_last', x: 5, y: 6, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
     };
 
-    // Tir qui touche sur 6 -> 10e kill -> victoire Contrat II
+    // Tir critique -> 10e kill -> victoire Contrat II
     const res = fireRiveterAt(state, 'm1', 's_last', false, {
-      rng: () => 5.5 / 6,
+      rng: () => 0.01,
     });
     expect(res.state.kills).toBe(10);
     expect(res.state.phase).toBe('GAMEOVER');
