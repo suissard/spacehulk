@@ -1,22 +1,29 @@
-import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useRef, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { activateModalSession, handleModalKeyDown } from './ux/modalA11y';
 
-const FOCUSABLE_SELECTOR = [
-  'button:not([disabled])',
-  '[href]',
-  'input:not([disabled])',
-  'select:not([disabled])',
-  'textarea:not([disabled])',
-  '[tabindex]:not([tabindex="-1"])',
-].join(',');
+export type ModalPresentation = 'sheet' | 'dialog';
 
-interface ModalDialogProps {
+export interface ModalDialogProps {
   open: boolean;
   onClose?: () => void;
   titleId: string;
   descriptionId?: string;
   maxWidthClass?: string;
   borderClass?: string;
-  children: ReactNode;
+  /** 'sheet' (défaut) : feuille glissante pleine largeur sur mobile, centrée et bornée sur desktop. */
+  presentation?: ModalPresentation;
+  /** En-tête structuré optionnel : si fourni, gère titre, sous-titre et bouton fermer ≥ 44px. */
+  title?: ReactNode;
+  subtitle?: ReactNode;
+  headerIcon?: ReactNode;
+  headerBadge?: ReactNode;
+  closeLabel?: string;
+  showCloseButton?: boolean;
+  /** Pied fixe optionnel sous le corps défilant (ex. bouton d'action principal). */
+  footer?: ReactNode;
+  /** Élément cible du focus initial à l'ouverture. */
+  initialFocusRef?: RefObject<HTMLElement | null>;
+  children?: ReactNode;
 }
 
 export function ModalDialog({
@@ -26,6 +33,15 @@ export function ModalDialog({
   descriptionId,
   maxWidthClass = 'max-w-lg',
   borderClass = 'border-[var(--border-default)]',
+  presentation = 'sheet',
+  title,
+  subtitle,
+  headerIcon,
+  headerBadge,
+  closeLabel = 'Fermer la fenêtre',
+  showCloseButton = true,
+  footer,
+  initialFocusRef,
   children,
 }: ModalDialogProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -38,60 +54,22 @@ export function ModalDialog({
   useEffect(() => {
     if (!open) return;
 
-    const previouslyFocused =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const cleanupSession = activateModalSession(
+      dialogRef.current,
+      document,
+      initialFocusRef?.current ?? null,
+    );
 
-    const container = dialogRef.current;
-    if (container) {
-      const focusables = container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
-      const target = focusables[0] ?? container;
-      target.focus({ preventScroll: true });
-    }
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (onCloseRef.current) {
-          e.preventDefault();
-          e.stopPropagation();
-          onCloseRef.current();
-        }
-        return;
-      }
-
-      if (e.key !== 'Tab' || !dialogRef.current) return;
-      const focusables = Array.from(
-        dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
-      ).filter((el) => el.offsetParent !== null || el === document.activeElement);
-
-      if (focusables.length === 0) {
-        e.preventDefault();
-        dialogRef.current.focus();
-        return;
-      }
-
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      const active = document.activeElement as HTMLElement | null;
-
-      if (e.shiftKey) {
-        if (!active || active === first || !dialogRef.current.contains(active)) {
-          e.preventDefault();
-          last.focus();
-        }
-      } else if (!active || active === last || !dialogRef.current.contains(active)) {
-        e.preventDefault();
-        first.focus();
-      }
+    const onKeyDown = (e: KeyboardEvent) => {
+      handleModalKeyDown(e, dialogRef.current, onCloseRef.current, document.activeElement);
     };
 
-    window.addEventListener('keydown', handleKeyDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
     return () => {
-      window.removeEventListener('keydown', handleKeyDown, true);
-      if (previouslyFocused && document.contains(previouslyFocused)) {
-        previouslyFocused.focus({ preventScroll: true });
-      }
+      window.removeEventListener('keydown', onKeyDown, true);
+      cleanupSession();
     };
-  }, [open]);
+  }, [open, initialFocusRef]);
 
   if (!open) return null;
 
@@ -101,9 +79,17 @@ export function ModalDialog({
     }
   };
 
+  const isSheet = presentation === 'sheet';
+  const scrimModeClass = isSheet ? 'sh-modal-scrim--sheet' : 'sh-modal-scrim--dialog';
+  const surfaceModeClass = isSheet
+    ? 'sh-modal-surface--sheet sh-sheet-enter'
+    : 'sh-modal-surface--dialog sh-modal-enter';
+
   return (
     <div
-      className="sh-modal-scrim fixed inset-0 backdrop-blur-sm flex items-center justify-center z-50"
+      data-modal-scrim="true"
+      data-presentation={presentation}
+      className={`sh-modal-scrim ${scrimModeClass} sh-scrim-enter fixed inset-0 backdrop-blur-sm flex z-50`}
       onMouseDown={handleBackdropMouseDown}
     >
       <div
@@ -113,9 +99,56 @@ export function ModalDialog({
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
         tabIndex={-1}
-        className={`sh-modal-surface w-full ${maxWidthClass} max-h-[90dvh] flex flex-col border ${borderClass} overflow-hidden`}
+        className={`sh-modal-surface ${surfaceModeClass} w-full ${maxWidthClass} flex flex-col border ${borderClass} overflow-hidden`}
       >
-        {children}
+        {title !== undefined ? (
+          <>
+            <header className="px-4 py-3 bg-gradient-to-r from-slate-900 via-stone-900 to-slate-950 border-b border-[var(--border-default)] flex items-start justify-between gap-3 shrink-0">
+              <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                {headerIcon && <div className="shrink-0 mt-0.5">{headerIcon}</div>}
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2
+                      id={titleId}
+                      className="font-orbitron text-sm sm:text-base font-black text-[var(--text-primary)] leading-snug break-words"
+                    >
+                      {title}
+                    </h2>
+                    {headerBadge}
+                  </div>
+                  {subtitle && (
+                    <p
+                      id={descriptionId}
+                      className="text-xs sm:text-sm text-[var(--amber-300)] font-semibold leading-snug break-words"
+                    >
+                      {subtitle}
+                    </p>
+                  )}
+                </div>
+              </div>
+              {showCloseButton && onClose && (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label={closeLabel}
+                  className="sh-btn sh-btn--neutre sh-btn--icon shrink-0"
+                >
+                  ✕
+                </button>
+              )}
+            </header>
+
+            <div className="sh-modal-body p-4 space-y-4">{children}</div>
+
+            {footer && (
+              <footer className="px-4 py-3 bg-slate-950/95 border-t border-[var(--border-default)] shrink-0">
+                {footer}
+              </footer>
+            )}
+          </>
+        ) : (
+          children
+        )}
       </div>
     </div>
   );

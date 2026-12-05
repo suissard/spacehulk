@@ -1,16 +1,91 @@
-/* Barre de défilement et surfaces des modales */
+/* Barre de défilement et surfaces des modales (feuille mobile / dialogue desktop) */
 .sh-modal-scrim {
   background-color: var(--surface-scrim);
+  overscroll-behavior: contain;
+}
+
+.sh-modal-scrim--dialog {
+  align-items: center;
+  justify-content: center;
   padding: max(var(--space-3), env(safe-area-inset-top))
     max(var(--space-3), env(safe-area-inset-right))
     max(var(--space-3), env(safe-area-inset-bottom))
     max(var(--space-3), env(safe-area-inset-left));
 }
 
+.sh-modal-scrim--sheet {
+  align-items: flex-end;
+  justify-content: center;
+  padding: max(var(--space-4), env(safe-area-inset-top)) 0 0 0;
+}
+
 .sh-modal-surface {
   background-color: var(--surface-panel);
-  border-radius: var(--radius-xl);
   box-shadow: var(--shadow-modal);
+  overscroll-behavior: contain;
+}
+
+.sh-modal-surface--dialog {
+  border-radius: var(--radius-xl);
+  max-height: 90dvh;
+}
+
+.sh-modal-surface--sheet {
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  max-height: 92dvh;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.sh-modal-body {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+@keyframes shSheetEnter {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.sh-sheet-enter {
+  animation: shSheetEnter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (min-width: 640px) {
+  .sh-modal-scrim--sheet {
+    align-items: center;
+    padding: max(var(--space-4), env(safe-area-inset-top))
+      max(var(--space-4), env(safe-area-inset-right))
+      max(var(--space-4), env(safe-area-inset-bottom))
+      max(var(--space-4), env(safe-area-inset-left));
+  }
+
+  .sh-modal-surface--sheet {
+    border-radius: var(--radius-xl);
+    max-height: 90dvh;
+    padding-bottom: 0;
+  }
+
+  .sh-sheet-enter {
+    animation-name: shModalEnter;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sh-sheet-enter {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
 }
 
 ::-webkit-scrollbar {
