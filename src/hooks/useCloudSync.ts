@@ -77,14 +77,25 @@ export function describeAuthError(err: unknown, mode: 'login' | 'register'): str
   return 'Une erreur inattendue est survenue.';
 }
 
+export interface UseCloudSyncOptions {
+  /** Rappel invoqué à la déconnexion pour réinitialiser les états mémoire hors `SYNC_KINDS`. */
+  onLogout?: () => void;
+  /** Observateur de transitions de statut (utile pour tests/diagnostics). */
+  onStatusChange?: (status: CloudStatus) => void;
+}
+
 /**
  * Synchronise les données de confort (progression, escouade, peinture) avec PocketBase.
  * Le jeu reste entièrement jouable sans serveur : le localStorage reste la source immédiate,
  * le serveur sert de sauvegarde et de partage entre appareils.
  */
-export function useCloudSync(values: SyncPayloads, apply: Appliers): CloudSyncApi {
+export function useCloudSync(
+  values: SyncPayloads,
+  apply: Appliers,
+  options?: UseCloudSyncOptions,
+): CloudSyncApi {
   const [user, setUser] = useState(currentUser);
-  const [status, setStatus] = useState<CloudStatus>(() =>
+  const [status, setStatusState] = useState<CloudStatus>(() =>
     !pb ? 'disabled' : currentUser() ? 'syncing' : 'guest',
   );
   const [lastSyncAt, setLastSyncAt] = useState<number | null>(null);
@@ -94,6 +105,8 @@ export function useCloudSync(values: SyncPayloads, apply: Appliers): CloudSyncAp
   valuesRef.current = values;
   const applyRef = useRef(apply);
   applyRef.current = apply;
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
   const prevValuesRef = useRef(values);
   const metaRef = useRef(loadSyncMeta());
   const applyingRemoteRef = useRef(new Set<SyncKind>());
@@ -102,6 +115,13 @@ export function useCloudSync(values: SyncPayloads, apply: Appliers): CloudSyncAp
   const timerRef = useRef<number | null>(null);
   const userRef = useRef(user);
   userRef.current = user;
+  // Compteur d'époque incrémenté à chaque déconnexion / changement de compte pour invalider toute synchro en vol (A7).
+  const authEpochRef = useRef(0);
+
+  const setStatus = useCallback((next: CloudStatus) => {
+    setStatusState(next);
+    optionsRef.current?.onStatusChange?.(next);
+  }, []);
 
   const syncAll = useCallback(async () => {
     const client = pb;
@@ -111,13 +131,17 @@ export function useCloudSync(values: SyncPayloads, apply: Appliers): CloudSyncAp
       rerunRef.current = true;
       return;
     }
+    const epoch = authEpochRef.current;
+    const isStale = () => authEpochRef.current !== epoch || userRef.current?.id !== u.id;
     runningRef.current = true;
     setStatus('syncing');
     try {
       const meta = metaRef.current;
       const sameOwner = meta.userId === null || meta.userId === u.id;
       for (const kind of SYNC_KINDS) {
+        if (isStale()) return;
         const remote = await fetchRemoteDoc(client, kind, u.id);
+        if (isStale()) return;
         const local = valuesRef.current[kind];
         const res = resolveDoc(kind, local, meta.docs[kind], remote?.envelope ?? null, sameOwner);
         if (res.changedLocally) {
@@ -134,6 +158,7 @@ export function useCloudSync(values: SyncPayloads, apply: Appliers): CloudSyncAp
             { v: 1, updatedAt: res.updatedAt, payload: res.value },
             recordId,
           );
+          if (isStale()) return;
         }
         // Modifié pendant l'aller-retour réseau : rester « dirty » pour le prochain passage.
         const expected = res.changedLocally ? res.value : local;
@@ -144,12 +169,14 @@ export function useCloudSync(values: SyncPayloads, apply: Appliers): CloudSyncAp
           recordId,
         };
       }
+      if (isStale()) return;
       meta.userId = u.id;
       saveSyncMeta(meta);
       setStatus('synced');
       setError(null);
       setLastSyncAt(Date.now());
     } catch (err) {
+      if (isStale()) return;
       saveSyncMeta(metaRef.current);
       if (isNetworkError(err)) {
         serverStatus.reportNetworkFailure();
@@ -164,10 +191,10 @@ export function useCloudSync(values: SyncPayloads, apply: Appliers): CloudSyncAp
       runningRef.current = false;
       if (rerunRef.current) {
         rerunRef.current = false;
-        void syncAll();
+        if (!isStale()) void syncAll();
       }
     }
-  }, []);
+  }, [setStatus]);
 
   const schedulePush = useCallback(() => {
     if (!pb || !userRef.current) return;
@@ -204,6 +231,11 @@ export function useCloudSync(values: SyncPayloads, apply: Appliers): CloudSyncAp
     if (!pb) return undefined;
     const unsubscribe = pb.authStore.onChange(() => {
       const next = currentUser();
+      if (next?.id !== userRef.current?.id) {
+        authEpochRef.current += 1;
+        rerunRef.current = false;
+        userRef.current = next;
+      }
       setUser((prev) => (prev?.id === next?.id && prev?.email === next?.email ? prev : next));
       if (!next) setStatus('guest');
     });
@@ -218,7 +250,7 @@ export function useCloudSync(values: SyncPayloads, apply: Appliers): CloudSyncAp
         });
     }
     return unsubscribe;
-  }, []);
+  }, [setStatus]);
 
   // Connexion / changement de compte → synchro complète.
   useEffect(() => {
@@ -237,7 +269,7 @@ export function useCloudSync(values: SyncPayloads, apply: Appliers): CloudSyncAp
       if (userRef.current) void syncAll();
     }
     if (server.status === 'offline' && userRef.current) setStatus('offline');
-  }, [server.status, syncAll]);
+  }, [server.status, syncAll, setStatus]);
 
   // Retour du réseau → renvoyer ce qui attend.
   useEffect(() => {
@@ -288,10 +320,15 @@ export function useCloudSync(values: SyncPayloads, apply: Appliers): CloudSyncAp
   );
 
   const logout = useCallback(() => {
+    authEpochRef.current += 1;
+    rerunRef.current = false;
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current);
       timerRef.current = null;
     }
+    userRef.current = null;
+    setUser(null);
+    setStatus('guest');
     pb?.authStore.clear();
     metaRef.current = createDefaultSyncMeta();
     // Réinitialise l'état en mémoire des documents de session avant de purger localStorage.
@@ -301,10 +338,11 @@ export function useCloudSync(values: SyncPayloads, apply: Appliers): CloudSyncAp
       (applyRef.current[kind] as (v: typeof resetValue) => void)(resetValue);
       valuesRef.current = { ...valuesRef.current, [kind]: resetValue };
     }
+    optionsRef.current?.onLogout?.();
     purgeSessionStorage();
     setError(null);
     setLastSyncAt(null);
-  }, []);
+  }, [setStatus]);
 
   const syncNow = useCallback(() => void syncAll(), [syncAll]);
 

@@ -15,6 +15,7 @@ import type { ProgressionData } from '../domain/progression';
 import type { SquadArmorMap } from '../game/armors';
 import {
   assignPoolIndividualToSlot,
+  createDefaultIndividualsState,
   rotateIndividualPool,
   type SquadIndividualsState,
 } from '../game/individuals';
@@ -174,22 +175,31 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     [progression, squadLoadouts, paintConfig],
   );
 
-  const cloud = useCloudSync(cloudValues, {
-    progression: (next) => {
-      progressionRef.current = next;
-      saveProgression(next);
-      setProgressionState(next);
+  const cloud = useCloudSync(
+    cloudValues,
+    {
+      progression: (next) => {
+        progressionRef.current = next;
+        saveProgression(next);
+        setProgressionState(next);
+      },
+      squad_loadout: (next) => {
+        saveSquadLoadoutConfig(next);
+        setSquadLoadouts(next);
+      },
+      paint: (next) => {
+        saveSquadPaintConfig(next);
+        setPaintConfig(next);
+        sessionBridgeRef.current.applyNames(getSalvagerNamesByCode(next));
+      },
     },
-    squad_loadout: (next) => {
-      saveSquadLoadoutConfig(next);
-      setSquadLoadouts(next);
+    {
+      onLogout: () => {
+        setSquadArmors(null);
+        setIndividualsStateRaw(createDefaultIndividualsState());
+      },
     },
-    paint: (next) => {
-      saveSquadPaintConfig(next);
-      setPaintConfig(next);
-      sessionBridgeRef.current.applyNames(getSalvagerNamesByCode(next));
-    },
-  });
+  );
 
   const cycleAiSpeed = useCallback(() => {
     setAiSpeed((s) => {

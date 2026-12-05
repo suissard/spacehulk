@@ -26,6 +26,7 @@ import {
   type KitStock,
 } from '../economy/rules';
 import { computeDifficultyProfile } from '../game/generator';
+import { LOCAL_ARMOR_STOCK_KEY } from '../net/syncMerge';
 import {
   calculateMissionReward,
   creditCurrency,
@@ -100,8 +101,6 @@ export interface MissionEndParams {
   /** Armures consommables portées par les survivants (hors prêts de contrat). */
   survivingArmors?: ArmorId[];
 }
-
-const LOCAL_ARMOR_STOCK_KEY = 'terranullius_armor_stock_v1';
 
 function loadLocalArmorStock(): ArmorStock {
   try {

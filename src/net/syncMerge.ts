@@ -1,3 +1,5 @@
+import { SQUAD_ARMOR_STORAGE_KEY } from '../game/armors';
+import { INDIVIDUAL_ROSTER_STORAGE_KEY } from '../game/individuals';
 import {
   PAINT_STORAGE_KEY,
   createDefaultSquadPaintConfig,
@@ -57,22 +59,28 @@ export const SERVER_ECONOMY_CACHE_KEY = 'terranullius_economy_server_v1';
 export const MISSION_RUN_STORAGE_KEY = 'terranullius_mission_run_v1';
 export const PENDING_COMPLETIONS_STORAGE_KEY = 'terranullius_pending_completions_v1';
 export const ECONOMY_IDEMPOTENCY_STORAGE_KEY = 'terranullius_economy_idem_v1';
+export const LOCAL_ARMOR_STOCK_KEY = 'terranullius_armor_stock_v1';
 
 /**
  * Clés `localStorage` liées à la session d'un compte, purgées à la déconnexion (`logout`)
  * pour empêcher toute fuite inter-comptes sur un appareil partagé :
- * - progression, dotations d'équipe, peinture ;
- * - cache économie serveur et jeton de contrat actif ;
+ * - progression, dotations d'équipe, armures d'équipe, vivier d'individus, peinture ;
+ * - cache économie serveur, stock local d'armures et jeton de contrat actif ;
  * - partie en cours et métadonnées de synchronisation.
  *
  * Clés volontairement conservées (propres à l'appareil, indépendantes du compte) :
  * - préférences UI (`terranullius_ai_speed_v1`, `terranullius_timer_seconds_v1`,
- *   `terranullius_timer_enabled_v1`, `terranullius_clean_mode_v1`) ;
- * - indicateur d'onboarding vu (`terranullius_onboarding_seen_v1`).
+ *   `terranullius_timer_enabled_v1`, `terranullius_clean_mode_v1`,
+ *   `terranullius_audio_enabled_v1`) ;
+ * - indicateur d'onboarding vu (`terranullius_onboarding_seen_v1`) ;
+ * - économie locale hors ligne (`terranullius_economy_v1`).
  */
 export const SESSION_STORAGE_KEYS: readonly string[] = [
   PROGRESSION_STORAGE_KEY,
   SQUAD_LOADOUT_STORAGE_KEY,
+  SQUAD_ARMOR_STORAGE_KEY,
+  INDIVIDUAL_ROSTER_STORAGE_KEY,
+  LOCAL_ARMOR_STOCK_KEY,
   PAINT_STORAGE_KEY,
   SERVER_ECONOMY_CACHE_KEY,
   MISSION_RUN_STORAGE_KEY,

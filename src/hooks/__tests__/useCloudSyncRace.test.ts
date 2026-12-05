@@ -84,6 +84,8 @@ describe('useCloudSync — course logout pendant syncAll (A7)', () => {
     const applyProgression = vi.fn();
     const applyLoadout = vi.fn();
     const applyPaint = vi.fn();
+    const onLogout = vi.fn();
+    const statuses: string[] = [];
 
     let api: ReturnType<typeof useCloudSync> | null = null;
     function Probe() {
@@ -97,6 +99,10 @@ describe('useCloudSync — course logout pendant syncAll (A7)', () => {
           progression: applyProgression,
           squad_loadout: applyLoadout,
           paint: applyPaint,
+        },
+        {
+          onLogout,
+          onStatusChange: (s) => statuses.push(s),
         },
       );
       return null;
@@ -114,6 +120,7 @@ describe('useCloudSync — course logout pendant syncAll (A7)', () => {
     applyProgression.mockClear();
     applyLoadout.mockClear();
     applyPaint.mockClear();
+    expect(onLogout).toHaveBeenCalledTimes(1);
     expect(storage.has(SYNC_META_STORAGE_KEY)).toBe(false);
 
     // La réponse réseau de user-A arrive tardivement : elle doit être ignorée totalement
@@ -137,5 +144,7 @@ describe('useCloudSync — course logout pendant syncAll (A7)', () => {
     expect(applyPaint).not.toHaveBeenCalled();
     expect(pushRemoteDocMock).not.toHaveBeenCalled();
     expect(storage.has(SYNC_META_STORAGE_KEY)).toBe(false);
+    expect(statuses).toEqual(['syncing', 'guest']);
+    expect(statuses).not.toContain('synced');
   });
 });
