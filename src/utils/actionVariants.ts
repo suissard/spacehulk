@@ -34,6 +34,7 @@ export type GameSemanticAction =
   | 'overwatch'
   | 'guard'
   | 'reload'
+  | 'recharge-energy'
   | 'reroll-cp'
   | 'spend-cp'
   | 'end-turn'
@@ -103,6 +104,7 @@ export const ACTION_VARIANT_MAP: Readonly<Record<GameSemanticAction, ActionVaria
   overwatch: 'defense',
   guard: 'defense',
   reload: 'defense',
+  'recharge-energy': 'defense',
   'reroll-cp': 'defense',
   'spend-cp': 'defense',
   'end-turn': 'defense',

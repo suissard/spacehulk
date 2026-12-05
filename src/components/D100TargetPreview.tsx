@@ -42,6 +42,29 @@ export function D100TargetPreview({ info }: D100TargetPreviewProps) {
             hors portée
           </span>
         )}
+        {info.mode === 'RANGED' && info.cover.level !== 'NONE' && (
+          <span
+            data-d100-cover={info.cover.level}
+            className="text-[11px] px-1.5 py-0.5 rounded bg-slate-800 border border-amber-500/50 text-amber-200 whitespace-nowrap"
+          >
+            {info.cover.level === 'FULL'
+              ? `Couvert lourd -${info.cover.penalty}%`
+              : `Couvert -${info.cover.penalty}%`}
+          </span>
+        )}
+        {info.targetStatuses.map((s) => (
+          <span
+            key={s.key}
+            className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded bg-slate-800 border border-[var(--border-subtle)] text-[var(--text-secondary)] whitespace-nowrap"
+          >
+            <span
+              aria-hidden="true"
+              className="w-1.5 h-1.5 rounded-full shrink-0"
+              style={{ backgroundColor: s.color }}
+            />
+            {s.label}
+          </span>
+        ))}
       </div>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 sh-tabular">

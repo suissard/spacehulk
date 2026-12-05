@@ -38,6 +38,7 @@ import {
   setDoorState,
 } from './board';
 import {
+  appendFloatingText,
   appendLog,
   attackDoor,
   checkTorchTarget,
@@ -61,7 +62,7 @@ import {
 } from './weapons';
 import { getMissionByIndex, SQUAD_TEMPLATES } from './missions';
 import { getSalvagerMaxAp, getStepSound, type SquadArmorMap } from './armors';
-import { createInitialSalvagerD100State } from './d100';
+import { applyEnergyRecharge, createInitialSalvagerD100State } from './d100';
 import { resolveSquadTemplates } from './squad';
 import { sanitizeSalvagerName } from '../domain/naming';
 import {
@@ -636,6 +637,25 @@ export function salvagerReload(state: GameState): ActionResult {
     'repair',
   );
   return finishAction(state, next, ['DOOR']);
+}
+
+export function salvagerRechargeEnergy(state: GameState): ActionResult {
+  const b = begin(state, 'RECHARGE_ENERGY');
+  if (isResult(b)) return b;
+  const m = b.salvager;
+  const currentD100 = m.d100!;
+  const { next: recharged, gained } = applyEnergyRecharge(currentD100);
+  let next: GameState = {
+    ...b.state,
+    salvagers: b.state.salvagers.map((u) => (u.id === m.id ? { ...u, d100: recharged } : u)),
+  };
+  next = appendLog(
+    next,
+    `🔋 ${m.name} recharge sa batterie (+${gained} ÉN, ${Math.round(recharged.energy)}/${recharged.maxEnergy}).`,
+    'repair',
+  );
+  next = appendFloatingText(next, m.x, m.y, `+${gained} ÉN`, '#22d3ee');
+  return finishAction(state, next, ['PING']);
 }
 
 export function salvagerGiveItem(state: GameState): ActionResult {
@@ -1218,6 +1238,8 @@ export function dispatchGameAction(
       return salvagerUnjam(state);
     case 'RELOAD':
       return salvagerReload(state);
+    case 'RECHARGE_ENERGY':
+      return salvagerRechargeEnergy(state);
     case 'ATTACK_DOOR':
       return salvagerAttackDoor(state, deps);
     case 'GIVE_ITEM':

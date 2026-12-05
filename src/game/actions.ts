@@ -22,6 +22,7 @@ import {
 } from './pathfinding';
 import { RULES } from './rules';
 import { getEnemyProfile } from './enemyProfile';
+import { ENERGY_RECHARGE_AP_COST, canRechargeEnergy } from './d100';
 import type { Door, GameState, MoveType, Salvager } from './types';
 
 /**
@@ -43,6 +44,7 @@ export type SalvagerActionKind =
   | 'SHOOT_AND_MOVE'
   | 'TORCH'
   | 'RELOAD'
+  | 'RECHARGE_ENERGY'
   | 'GIVE'
   | 'ATTACK_DOOR'
   | 'SPEND_CP';
@@ -85,6 +87,8 @@ export function getActionCost(kind: SalvagerActionKind): number {
       return c.torch;
     case 'RELOAD':
       return c.reload;
+    case 'RECHARGE_ENERGY':
+      return ENERGY_RECHARGE_AP_COST;
     case 'GIVE':
       return c.give;
     case 'SPEND_CP':
@@ -282,6 +286,15 @@ export function checkSalvagerAction(
       if (!def || def.reloadAmmo === null) return refuse(cost, "Cet outil ne se recharge pas.");
       if (salvager.reloaded) return refuse(cost, `Le ${def.name} a déjà été rechargé (une fois par contrat).`);
       return needAp(state, salvager, cost, `recharger le ${def.name}`);
+
+    case 'RECHARGE_ENERGY': {
+      if (state.combatModel !== 'd100') {
+        return refuse(cost, 'La recharge de batterie est disponible uniquement en mode d100.');
+      }
+      const rechargeCheck = canRechargeEnergy(salvager.d100);
+      if (!rechargeCheck.ok) return refuse(cost, rechargeCheck.reason);
+      return needAp(state, salvager, cost, 'recharger la batterie');
+    }
 
     case 'GIVE':
       if (!salvager.hasBlackBox) return refuse(cost, "Ce Ferrailleur ne porte aucune balise.");

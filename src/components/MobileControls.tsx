@@ -10,7 +10,11 @@ import {
   getRangedHitChance,
   getRangedWeapon,
 } from '../game/combat';
-import { buildD100TargetPreview, formatD100DamageRange } from '../game/d100';
+import {
+  buildD100TargetPreview,
+  computeRechargeGain,
+  formatD100DamageRange,
+} from '../game/d100';
 import { getMeleeTargetForSalvager, getVisibleSporedForSalvager } from '../game/pathfinding';
 import { getEnemyProfile } from '../game/enemyProfile';
 import {
@@ -91,7 +95,7 @@ export function MobileControls() {
 
   const d100RangedPreview =
     combatModel === 'd100' && m && closest && weaponDef?.mode === 'DIRECT'
-      ? buildD100TargetPreview(m, closest, 'RANGED')
+      ? buildD100TargetPreview(m, closest, 'RANGED', { board: state })
       : null;
   const d100MeleeTarget =
     combatModel === 'd100' && m && (fireMode === 'MELEE' || visible.has('melee-alt'))
@@ -289,6 +293,18 @@ export function MobileControls() {
         weaponDef?.explodesOnReloadedTriple ? ' ; un triple provoque une explosion' : ''
       }) (${pa('RELOAD')})`,
       onClick: () => dispatch({ type: 'RELOAD' }),
+    });
+  }
+
+  if (visible.has('recharge-energy') && m?.d100) {
+    const gain = computeRechargeGain(m.d100);
+    contextualActions.push({
+      key: 'recharge-energy',
+      label: '🔋 Batterie',
+      sublabel: `${pa('RECHARGE_ENERGY')} · +${gain} ÉN`,
+      variant: getActionVariant('recharge-energy'),
+      tooltip: `Recharger la batterie des servomoteurs (+${gain} ÉN, plafond ${m.d100.maxEnergy}) (${pa('RECHARGE_ENERGY')})`,
+      onClick: () => dispatch({ type: 'RECHARGE_ENERGY' }),
     });
   }
 

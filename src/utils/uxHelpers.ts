@@ -534,6 +534,7 @@ export type VisibleControlId =
   | 'shoot-and-move'
   | 'melee-alt'
   | 'reload'
+  | 'recharge-energy'
   | 'attack-door'
   | 'give'
   | 'cem-analyze'
@@ -631,6 +632,9 @@ export function getVisibleControlIds(
       checkSalvagerAction(state, m, 'RELOAD').ok
     ) {
       visible.add('reload');
+    }
+    if (state.combatModel === 'd100' && checkSalvagerAction(state, m, 'RECHARGE_ENERGY').ok) {
+      visible.add('recharge-energy');
     }
     if (
       getFrontClosedDoor(state, m) &&

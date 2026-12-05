@@ -1,4 +1,5 @@
 import { getSelectedSalvager } from '../game/board';
+import { getVisibleStatusBadges } from '../game/d100';
 import { useGame } from '../hooks/useGame';
 import { getSalvagerConfig } from '../paint/storage';
 import { getSalvagerLoadoutId } from '../paint/salvagerSvg';
@@ -21,11 +22,13 @@ const STATUS_BADGE_CLASSES: Record<SalvagerStatusTone, string> = {
 };
 
 export function SquadBar() {
-  const { state, paintConfig, dispatch, pingSalvagerLocator } = useGame();
+  const { state, paintConfig, dispatch, pingSalvagerLocator, combatModel } = useGame();
   const sel = getSelectedSalvager(state);
   const statusInfo = getSalvagerStatusInfo(sel);
   const activePaint = getSalvagerConfig(paintConfig, sel?.code ?? 'L');
   const selLoadout = sel ? getSalvagerLoadoutId(sel) : 'FOREMAN_CUTTER';
+  const isD100 = combatModel === 'd100' || state.combatModel === 'd100';
+  const selD100Badges = isD100 && sel ? getVisibleStatusBadges(sel.d100) : [];
 
   const apCount = sel ? sel.ap : 4;
   const apPips = getFixedApPipCount(apCount, 4);
@@ -105,6 +108,30 @@ export function SquadBar() {
         </div>
       </div>
 
+      {selD100Badges.length > 0 && (
+        <div
+          data-d100-statuses="true"
+          className="flex flex-wrap items-center gap-1 pt-0.5 text-[11px]"
+        >
+          {selD100Badges.map((b) => (
+            <span
+              key={b.key}
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900/90 border border-[var(--border-subtle)] text-[var(--text-primary)] whitespace-nowrap"
+            >
+              <span
+                aria-hidden="true"
+                className="w-2 h-2 rounded-full shrink-0"
+                style={{ backgroundColor: b.color }}
+              />
+              <span>
+                {b.label}
+                {b.remainingTurns !== null ? ` (${b.remainingTurns}t)` : ''}
+              </span>
+            </span>
+          ))}
+        </div>
+      )}
+
       {/* Sélecteur rapide des Ferrailleurs déployés à hauteur fixe */}
       <div
         className="grid gap-1.5"
@@ -119,10 +146,13 @@ export function SquadBar() {
           const uStatus = getSalvagerStatusInfo(u);
           const uLoadout = getSalvagerLoadoutId(u);
           const weaponAccent = ROLE_WEAPON_ACCENT[uLoadout];
+          const uD100Badges = isD100 && u.alive ? getVisibleStatusBadges(u.d100) : [];
+          const d100LabelSuffix =
+            uD100Badges.length > 0 ? `, ${uD100Badges.map((b) => b.label).join(', ')}` : '';
 
           const ariaLabel = !u.alive
             ? `${u.name}, hors de combat`
-            : `${u.name}, ${u.ap} PA${uStatus.label !== 'PRÊT' ? `, ${uStatus.label}` : ''}${
+            : `${u.name}, ${u.ap} PA${uStatus.label !== 'PRÊT' ? `, ${uStatus.label}` : ''}${d100LabelSuffix}${
                 active ? ', sélectionné' : ''
               }, raccourci ${idx + 1}`;
 
@@ -166,20 +196,29 @@ export function SquadBar() {
                 <span className={u.alive ? weaponAccent : 'text-[var(--text-muted)] opacity-45'}>
                   <RoleWeaponIcon loadout={uLoadout} className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
                 </span>
-                <span
-                  className={`w-4 h-4 inline-flex items-center justify-center text-[11px] ${
-                    u.jammed
-                      ? 'text-amber-300 font-bold'
-                      : u.overwatch
-                        ? 'text-sky-300'
-                        : u.guard
-                          ? 'text-cyan-300'
-                          : u.hasBlackBox
+                <span className="inline-flex items-center gap-0.5">
+                  {uD100Badges.length > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: uD100Badges[0].color }}
+                    />
+                  )}
+                  <span
+                    className={`w-4 h-4 inline-flex items-center justify-center text-[11px] ${
+                      u.jammed
+                        ? 'text-amber-300 font-bold'
+                        : u.overwatch
+                          ? 'text-sky-300'
+                          : u.guard
                             ? 'text-cyan-300'
-                            : 'text-[var(--text-muted)]'
-                  }`}
-                >
-                  {u.alive ? uStatus.shortIcon || (u.ap > 0 ? '●' : '○') : '—'}
+                            : u.hasBlackBox
+                              ? 'text-cyan-300'
+                              : 'text-[var(--text-muted)]'
+                    }`}
+                  >
+                    {u.alive ? uStatus.shortIcon || (u.ap > 0 ? '●' : '○') : '—'}
+                  </span>
                 </span>
               </div>
             </button>

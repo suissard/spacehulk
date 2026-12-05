@@ -8,6 +8,7 @@ import {
   getCalibrationCorpus,
   normalizeDefeatReason,
   runCalibrationBenchmark,
+  stripCalibrationTiming,
 } from '../sim/calibration';
 
 describe('banc de calibrage D6 / d100', () => {
@@ -81,4 +82,33 @@ describe('banc de calibrage D6 / d100', () => {
       'Limite de tours atteinte',
     );
   });
+
+  it('stripCalibrationTiming produit un JSON identique indépendamment des temps machine', () => {
+    const corpus = getCalibrationCorpus().slice(0, 1);
+    let tickA = 0;
+    const a = runCalibrationBenchmark({
+      model: 'd6',
+      contracts: corpus,
+      seeds: [1],
+      now: () => (tickA += 12),
+    });
+    let tickB = 0;
+    const b = runCalibrationBenchmark({
+      model: 'd6',
+      contracts: corpus,
+      seeds: [1],
+      now: () => (tickB += 999),
+    });
+    expect(a.global.timing!.avgMsPerMatch).not.toBe(b.global.timing!.avgMsPerMatch);
+
+    const strippedA = stripCalibrationTiming(a);
+    const strippedB = stripCalibrationTiming(b);
+    expect(strippedA.global.timing).toBeUndefined();
+    expect(JSON.stringify(strippedA)).toBe(JSON.stringify(strippedB));
+
+    const cmpNoTiming = compareCalibrationReports(strippedA, { ...strippedB, model: 'd100' });
+    expect(cmpNoTiming.timeRatio).toBeNull();
+    expect(cmpNoTiming.criteria.allPassed).toBe(true);
+    expect(formatComparisonMarkdown(cmpNoTiming)).toContain('NON MESURÉ');
+  }, 30000);
 });

@@ -14,7 +14,7 @@ import {
 import { hasLineOfSight, isDirectlyInFront } from './pathfinding';
 import { createRng, mixSeed } from './rng';
 import { applyRangedAffinityHit } from './individuals';
-import { getArmorDefenseDiceMod, getArmorMeleeBonus } from './armors';
+import { getArmorDefenseDiceMod, getArmorMeleeBonus, resolveSalvagerArmor } from './armors';
 import { RULES } from './rules';
 import { resolveShotFx, shotDurationMs, toShotFxSpec, type ShotFxProfile } from './shotFx';
 import {
@@ -33,9 +33,14 @@ import {
   D100_AMMUNITIONS,
   D100_ARMORS,
   D100_BODIES,
+  D100_ENEMY_ARMORS,
   D100_LAUNCHERS,
+  STATUS_DEFINITIONS,
+  applyStatusEffects,
   buildSalvagerSnapshot,
   buildSporedSnapshot,
+  computeCover,
+  computeKnockbackImpactDamage,
   createInitialSalvagerD100State,
   createInitialSporedD100State,
   resolveAttack,
@@ -45,6 +50,7 @@ import {
   resolveRangedPairForSalvager,
   rollD100,
   type CombatResult,
+  type StatusEffectType,
 } from './d100';
 import type {
   Direction,
@@ -1358,12 +1364,14 @@ export function faceToward(x1: number, y1: number, x2: number, y2: number): Dire
 
 function applySporedD100Result(state: GameState, st: Spored, res: CombatResult): GameState {
   const prev = st.d100 ?? createInitialSporedD100State(st);
+  const statusOutcome = applyStatusEffects(prev.statuses, res.appliedStatuses);
   const nextD100 = {
     ...prev,
     hp: res.finalDefenderHP,
     integrity: res.finalDefenderIntegrity,
     energy: res.finalDefenderEnergy,
     empDisabled: prev.empDisabled || res.appliedStatuses.includes('SERVO_LOCK'),
+    statuses: statusOutcome.statuses,
   };
   return {
     ...state,
@@ -1373,16 +1381,132 @@ function applySporedD100Result(state: GameState, st: Spored, res: CombatResult):
 
 function applySalvagerD100Result(state: GameState, salvager: Salvager, res: CombatResult): GameState {
   const prev = salvager.d100 ?? createInitialSalvagerD100State(salvager);
+  const statusOutcome = applyStatusEffects(prev.statuses, res.appliedStatuses);
   const nextD100 = {
     ...prev,
     hp: res.finalDefenderHP,
     integrity: res.finalDefenderIntegrity,
     energy: res.finalDefenderEnergy,
     empDisabled: prev.empDisabled || res.appliedStatuses.includes('SERVO_LOCK'),
+    statuses: statusOutcome.statuses,
   };
   return {
     ...state,
     salvagers: state.salvagers.map((u) => (u.id === salvager.id ? { ...u, d100: nextD100 } : u)),
+  };
+}
+
+function logAppliedStatuses(
+  state: GameState,
+  targetName: string,
+  applied: readonly StatusEffectType[],
+): GameState {
+  const unique = [...new Set(applied.filter((t) => t !== 'KNOCKBACK'))];
+  if (unique.length === 0) return state;
+  const labels = unique.map((t) => {
+    const def = STATUS_DEFINITIONS[t];
+    return `${def.label} (${def.defaultDuration}t)`;
+  });
+  return appendLog(state, `• Statut sur ${targetName} : ${labels.join(', ')}.`, 'muted');
+}
+
+/** Achève un Sporulé à la suite d'un tick de statut périodique (brûlure, saignement). */
+export function killSporedFromStatusTick(
+  state: GameState,
+  sporedId: string,
+  cause: string,
+): GameState {
+  const st = state.spored.find((s) => s.id === sporedId && s.alive);
+  if (!st) return state;
+  const profile = getEnemyProfile(st);
+  let next = removeSpored(state, sporedId);
+  next = appendEffect(next, { type: 'KILL_BURST', x: st.x, y: st.y, color: '#f97316' }, 620);
+  next = appendFloatingText(next, st.x, st.y, 'ABATTU !', '#84cc16');
+  next = appendLog(next, `☠️ ${profile.definite} ${cause}`, 'kill');
+  return evaluateEndConditions(next, { type: 'KILL' });
+}
+
+function resolveKnockbackOnSporedD100(
+  state: GameState,
+  attackerPos: Point,
+  sporedId: string,
+  color: string,
+): { state: GameState; repelled: boolean; killed: boolean } {
+  const current = state.spored.find((s) => s.id === sporedId && s.alive);
+  if (!current) return { state, repelled: false, killed: false };
+  const dest = getRepelTile(state, attackerPos, current);
+  if (dest) {
+    let next: GameState = {
+      ...state,
+      spored: state.spored.map((s) => (s.id === current.id ? { ...s, x: dest.x, y: dest.y } : s)),
+    };
+    next = appendFloatingText(next, dest.x, dest.y, 'RECUL', color);
+    next = appendLog(next, `• Le choc repousse ${sporedLabel(current)} d'une case.`, 'muted');
+    return { state: next, repelled: true, killed: false };
+  }
+  const armor = D100_ENEMY_ARMORS[getEnemyProfile(current).bodyId] ?? D100_ENEMY_ARMORS.spored_host;
+  const shock = computeKnockbackImpactDamage(armor);
+  if (shock <= 0) return { state, repelled: false, killed: false };
+  const prev = current.d100 ?? createInitialSporedD100State(current);
+  const nextHp = Math.max(0, prev.hp - shock);
+  if (nextHp <= 0) {
+    let next = removeSpored(state, current.id);
+    next = appendEffect(next, { type: 'KILL_BURST', x: current.x, y: current.y, color: '#a3e635' }, 620);
+    next = appendLog(
+      next,
+      `💥 ${sporedLabel(current)} s'écrase contre l'obstacle (-${Math.round(shock)} PV) !`,
+      'kill',
+    );
+    return { state: next, repelled: false, killed: true };
+  }
+  let next: GameState = {
+    ...state,
+    spored: state.spored.map((s) =>
+      s.id === current.id ? { ...s, d100: { ...prev, hp: nextHp } } : s,
+    ),
+  };
+  next = appendLog(
+    next,
+    `• ${sporedLabel(current)} heurte un obstacle (-${Math.round(shock)} PV).`,
+    'muted',
+  );
+  return { state: next, repelled: false, killed: false };
+}
+
+function resolveKnockbackOnSalvagerD100(
+  state: GameState,
+  attackerPos: Point,
+  salvagerId: string,
+): { state: GameState; sounds: SoundId[] } {
+  const current = state.salvagers.find((u) => u.id === salvagerId && u.alive);
+  if (!current) return { state, sounds: [] };
+  const dest = getRepelTile(state, attackerPos, current);
+  if (dest) {
+    let next: GameState = {
+      ...state,
+      salvagers: state.salvagers.map((u) => (u.id === current.id ? { ...u, x: dest.x, y: dest.y } : u)),
+    };
+    next = appendFloatingText(next, dest.x, dest.y, 'RECUL', '#94a3b8');
+    next = appendLog(next, `• Le choc repousse ${current.name} d'une case.`, 'muted');
+    return { state: next, sounds: [] };
+  }
+  const armor = D100_ARMORS[resolveSalvagerArmor(current)];
+  const shock = computeKnockbackImpactDamage(armor);
+  if (shock <= 0) return { state, sounds: [] };
+  const prev = current.d100 ?? createInitialSalvagerD100State(current);
+  const nextHp = Math.max(0, prev.hp - shock);
+  if (nextHp <= 0) {
+    return killSalvager(state, current.id, "écrasé par un choc cinétique contre une cloison !");
+  }
+  const next: GameState = {
+    ...state,
+    salvagers: state.salvagers.map((u) =>
+      u.id === current.id ? { ...u, d100: { ...prev, hp: nextHp } } : u,
+    ),
+  };
+  return {
+    state: appendLog(next, `• ${current.name} heurte un obstacle (-${Math.round(shock)} PV).`, 'muted'),
+    sounds: [],
   };
 }
 
@@ -1447,6 +1571,7 @@ function explodeAutocannonD100(
         launcher: blastLauncher,
         ammo: blastAmmo,
         distance: d,
+        coverPenalty: computeCover(next, salvager, v, { isArea: true }).penalty,
       },
       rng,
     );
@@ -1468,6 +1593,7 @@ function explodeAutocannonD100(
         launcher: blastLauncher,
         ammo: blastAmmo,
         distance: d,
+        coverPenalty: computeCover(next, salvager, st, { isArea: true }).penalty,
       },
       rng,
     );
@@ -1484,6 +1610,7 @@ function explodeAutocannonD100(
         launcher: blastLauncher,
         ammo: blastAmmo,
         distance: d,
+        coverPenalty: computeCover(next, salvager, b, { isArea: true }).penalty,
       },
       rng,
     );
@@ -1506,6 +1633,7 @@ function resolveWeaponSpecialD100(
   profile: ShotFxProfile,
   hits: number,
   rng: () => number,
+  skipRepel = false,
 ): { state: GameState; sounds: SoundId[]; kills: number } {
   const weapon = getRangedWeapon(salvager);
   const def = getWeaponDef(weapon);
@@ -1531,6 +1659,7 @@ function resolveWeaponSpecialD100(
           launcher: singleLauncher,
           ammo,
           distance: 1,
+          coverPenalty: computeCover(next, target, jump, { isArea: true }).penalty,
         },
         rng,
       );
@@ -1553,6 +1682,7 @@ function resolveWeaponSpecialD100(
           `• L'arc rebondit sur ${sporedLabel(jump)} (-${Math.round(res.totalHpDamage)} PV).`,
           'muted',
         );
+        next = logAppliedStatuses(next, sporedLabel(jump), res.appliedStatuses);
       } else {
         next = appendLog(next, `• L'arc rebondit vers ${sporedLabel(jump)} sans l'atteindre.`, 'muted');
       }
@@ -1570,6 +1700,7 @@ function resolveWeaponSpecialD100(
           launcher: singleLauncher,
           ammo,
           distance: dist,
+          coverPenalty: computeCover(next, salvager, behind).penalty,
         },
         rng,
       );
@@ -1596,13 +1727,14 @@ function resolveWeaponSpecialD100(
           `• Le projectile traverse et blesse ${sporedLabel(behind)} (-${Math.round(res.totalHpDamage)} PV).`,
           'muted',
         );
+        next = logAppliedStatuses(next, sporedLabel(behind), res.appliedStatuses);
       } else {
         next = appendLog(next, `• Le projectile traverse mais manque ${sporedLabel(behind)}.`, 'muted');
       }
       break;
     }
     case 'REPEL': {
-      if (killed || hits <= 0) break;
+      if (skipRepel || killed || hits <= 0) break;
       const dest = getRepelTile(next, salvager, target);
       if (!dest) break;
       next = {
@@ -1630,6 +1762,7 @@ function resolveWeaponSpecialD100(
             launcher: singleLauncher,
             ammo,
             distance: dist,
+            coverPenalty: computeCover(next, salvager, st, { isArea: true }).penalty,
           },
           rng,
         );
@@ -1639,6 +1772,7 @@ function resolveWeaponSpecialD100(
           kills++;
         } else if (res.hits > 0) {
           next = applySporedD100Result(next, st, res);
+          next = logAppliedStatuses(next, getEnemyProfile(st).definite, res.appliedStatuses);
         }
       }
       const near = (x: number, y: number) =>
@@ -1655,6 +1789,7 @@ function resolveWeaponSpecialD100(
             launcher: singleLauncher,
             ammo,
             distance: dist,
+            coverPenalty: computeCover(next, salvager, b, { isArea: true }).penalty,
           },
           rng,
         );
@@ -1675,6 +1810,7 @@ function resolveWeaponSpecialD100(
             launcher: singleLauncher,
             ammo,
             distance: dist,
+            coverPenalty: computeCover(next, salvager, ally, { isArea: true }).penalty,
           },
           rng,
         );
@@ -1684,6 +1820,7 @@ function resolveWeaponSpecialD100(
           sounds.push(...kRes.sounds);
         } else if (res.hits > 0) {
           next = applySalvagerD100Result(next, ally, res);
+          next = logAppliedStatuses(next, ally.name, res.appliedStatuses);
         }
       }
       sounds.push('EXPLOSION');
@@ -1719,6 +1856,7 @@ function fireRiveterAtD100(
   const distance = Math.max(Math.abs(target.x - salvager.x), Math.abs(target.y - salvager.y));
   const attacker = buildSalvagerSnapshot(salvager);
   const defender = buildSporedSnapshot(target);
+  const cover = computeCover(state, salvager, target);
 
   const result = resolveAttack(
     {
@@ -1728,7 +1866,7 @@ function fireRiveterAtD100(
       launcher,
       ammo,
       distance,
-      coverPenalty: 0,
+      coverPenalty: cover.penalty,
     },
     rng,
   );
@@ -1795,7 +1933,10 @@ function fireRiveterAtD100(
   if (hits === 0 && burst.some((b) => b.hitWall)) sounds.push('RICOCHET');
 
   const tag = isOverwatch ? ' (Alerte)' : sustained ? ' (Tir Soutenu)' : '';
+  const coverTag = cover.penalty > 0 ? `, couvert -${cover.penalty}%` : '';
   const dmgRounded = Math.round(result.totalHpDamage);
+  let targetKilled = killed;
+  let skipRepel = false;
   if (killed) {
     sounds.push('SCREECH');
     next = removeSpored(next, target.id);
@@ -1814,6 +1955,7 @@ function fireRiveterAtD100(
       `• ${salvager.name}${tag} touche ${targetProfile.definite} (${hits}/${launcher.burstCount}, -${dmgRounded} PV, ${Math.ceil(result.finalDefenderHP)} PV restants) [${rollsShown}].`,
       'muted',
     );
+    next = logAppliedStatuses(next, targetProfile.definite, result.appliedStatuses);
     next = appendFloatingText(
       next,
       target.x,
@@ -1821,16 +1963,31 @@ function fireRiveterAtD100(
       dmgRounded > 0 ? `-${dmgRounded} PV` : 'BLOQUÉ',
       '#fbbf24',
     );
+    if (result.appliedStatuses.includes('KNOCKBACK')) {
+      const kb = resolveKnockbackOnSporedD100(next, salvager, target.id, profile.color);
+      next = kb.state;
+      skipRepel = kb.repelled;
+      if (kb.killed) targetKilled = true;
+    }
   } else {
     next = appendLog(
       next,
-      `• ${salvager.name}${tag} manque sa cible [${rollsShown}] (seuil ${Math.round(result.preview.hitThreshold)}%).`,
+      `• ${salvager.name}${tag} manque sa cible [${rollsShown}] (seuil ${Math.round(result.preview.hitThreshold)}%${coverTag}).`,
       'muted',
     );
     next = appendFloatingText(next, target.x, target.y, 'MANQUÉ', '#94a3b8');
   }
 
-  const special = resolveWeaponSpecialD100(next, salvager, target, killed, profile, hits, rng);
+  const special = resolveWeaponSpecialD100(
+    next,
+    salvager,
+    target,
+    targetKilled,
+    profile,
+    hits,
+    rng,
+    skipRepel,
+  );
   next = special.state;
   sounds.push(...special.sounds);
   next = appendEvent(next, {
@@ -1840,7 +1997,7 @@ function fireRiveterAtD100(
     overwatch: isOverwatch,
     sustained,
     hits,
-    kills: (killed ? 1 : 0) + special.kills,
+    kills: (targetKilled ? 1 : 0) + special.kills,
     jammed,
   });
 
@@ -1864,7 +2021,7 @@ function fireRiveterAtD100(
     );
   }
 
-  if (killed || special.kills > 0) next = evaluateEndConditions(next, { type: 'KILL' });
+  if (targetKilled || special.kills > 0) next = evaluateEndConditions(next, { type: 'KILL' });
   return { state: next, sounds };
 }
 
@@ -1916,6 +2073,7 @@ function fireTorchAtD100(
         launcher,
         ammo,
         distance: dist,
+        coverPenalty: computeCover(next, salvager, st, { isArea: true }).penalty,
       },
       rng,
     );
@@ -1925,6 +2083,7 @@ function fireTorchAtD100(
       burned++;
     } else if (res.hits > 0) {
       next = applySporedD100Result(next, st, res);
+      next = logAppliedStatuses(next, getEnemyProfile(st).definite, res.appliedStatuses);
     }
   }
   for (const b of state.blips) {
@@ -1938,6 +2097,7 @@ function fireTorchAtD100(
         launcher,
         ammo,
         distance: dist,
+        coverPenalty: computeCover(next, salvager, b, { isArea: true }).penalty,
       },
       rng,
     );
@@ -1958,6 +2118,7 @@ function fireTorchAtD100(
         launcher,
         ammo,
         distance: dist,
+        coverPenalty: computeCover(next, salvager, ally, { isArea: true }).penalty,
       },
       rng,
     );
@@ -1973,6 +2134,7 @@ function fireTorchAtD100(
       sounds.push(...kRes.sounds);
     } else if (res.hits > 0) {
       next = applySalvagerD100Result(next, ally, res);
+      next = logAppliedStatuses(next, ally.name, res.appliedStatuses);
     }
   }
 
@@ -2119,6 +2281,14 @@ function resolveCloseAssaultD100(
           `⚔️ CàC : ${salvager.name} ${res.hits > 0 ? `blesse ${foe} (-${dmgRounded} PV, ${Math.ceil(res.finalDefenderHP)} PV restants)` : `manque ${foe}`} ${rollInfo}.`,
           'warning',
         );
+        if (res.hits > 0) {
+          next = logAppliedStatuses(next, foe, res.appliedStatuses);
+          if (res.appliedStatuses.includes('KNOCKBACK')) {
+            const kb = resolveKnockbackOnSporedD100(next, salvager, spored.id, '#94a3b8');
+            next = kb.state;
+            if (kb.killed) next = evaluateEndConditions(next, { type: 'KILL' });
+          }
+        }
       } else {
         next = applySalvagerD100Result(next, salvager, res);
         next = appendLog(
@@ -2126,6 +2296,14 @@ function resolveCloseAssaultD100(
           `⚔️ CàC : ${salvager.name} encaisse ${foe} ${res.hits > 0 ? `(-${dmgRounded} PV, ${Math.ceil(res.finalDefenderHP)} PV restants)` : '(paré/esquivé)'} ${rollInfo}.`,
           'warning',
         );
+        if (res.hits > 0) {
+          next = logAppliedStatuses(next, salvager.name, res.appliedStatuses);
+          if (res.appliedStatuses.includes('KNOCKBACK')) {
+            const kb = resolveKnockbackOnSalvagerD100(next, spored, salvager.id);
+            next = kb.state;
+            sounds.push(...kb.sounds);
+          }
+        }
       }
       next = appendFloatingText(
         next,
@@ -2149,6 +2327,9 @@ function resolveCloseAssaultD100(
           `⚔️ CàC : ${foe} encaisse de flanc (-${dmgRounded} PV) et se retourne ${rollInfo}.`,
           'warning',
         );
+        if (res.hits > 0) {
+          next = logAppliedStatuses(next, foe, res.appliedStatuses);
+        }
       } else {
         next = applySalvagerD100Result(next, salvager, res);
         const dir = getDirBetween(salvager.x, salvager.y, spored.x, spored.y);
@@ -2161,6 +2342,9 @@ function resolveCloseAssaultD100(
           `⚔️ CàC : ${salvager.name} tient bon de flanc (-${dmgRounded} PV) et pivote face à la menace ${rollInfo}.`,
           'warning',
         );
+        if (res.hits > 0) {
+          next = logAppliedStatuses(next, salvager.name, res.appliedStatuses);
+        }
       }
       next = appendFloatingText(next, salvager.x, salvager.y, 'TIENT BON', '#f59e0b');
       return { state: next, sounds };
@@ -2203,6 +2387,7 @@ function resolveCemSurgeD100(
         launcher,
         ammo,
         distance: dist,
+        coverPenalty: computeCover(next, salvager, st, { isArea: true }).penalty,
       },
       rng,
     );
@@ -2211,6 +2396,7 @@ function resolveCemSurgeD100(
       destroyed++;
     } else if (res.hits > 0) {
       next = applySporedD100Result(next, st, res);
+      next = logAppliedStatuses(next, getEnemyProfile(st).definite, res.appliedStatuses);
     }
   }
   for (const b of state.blips) {
@@ -2224,6 +2410,7 @@ function resolveCemSurgeD100(
         launcher,
         ammo,
         distance: dist,
+        coverPenalty: computeCover(next, salvager, b, { isArea: true }).penalty,
       },
       rng,
     );

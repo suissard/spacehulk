@@ -188,3 +188,47 @@ Mesure appariée finale exécutée en une passe (`node scripts/calibrate-d100.mj
 3. **Temps par partie d100 ≤ 1,5× D6** : **VALIDÉ** — **532,1 ms/partie** en d100 vs **505,4 ms/partie** en D6, soit un ratio de **1,05×**.
 
 **Décision** : les trois critères étant remplis, le modèle par défaut dans `loadCombatModel()` est basculé vers `'d100'` à l'Étape 4, tout en conservant le sélecteur `'d6'` disponible dans les Paramètres.
+
+---
+
+## 6. Calibrage post-lot statuts, couvert automatique et recharge d'énergie
+
+À la suite de l'ajout du moteur de statuts multi-tours, du couvert automatique dérivé du plateau et de l'action tactique de recharge de batterie (`RECHARGE_ENERGY`), une nouvelle campagne complète de mesure a été menée sur le même corpus fixe `corpus-v1` (320 parties par modèle, graines `1..40`, politique `prudent`).
+
+### 6.1 Stabilisation du harnais de mesure
+
+- `stripCalibrationTiming(report)` dans [`src/game/sim/calibration.ts`](../src/game/sim/calibration.ts) retire les mesures de temps machine (`timing`) lors de la sérialisation des artefacts [`corpus-v1-d6.json`](calibrage/corpus-v1-d6.json) et [`corpus-v1-d100.json`](calibrage/corpus-v1-d100.json), garantissant que relancer le harnais ne salit plus le dépôt Git.
+- Les temps d'exécution réels et le ratio D6/d100 restent calculés en mémoire et affichés en console à chaque exécution.
+- Une option `--no-write` a été ajoutée à [`scripts/calibrate-d100.mjs`](../scripts/calibrate-d100.mjs) pour lancer une mesure ou vérification sans écrire sur disque (`node scripts/calibrate-d100.mjs --model=both --no-write`).
+
+### 6.2 Itérations de réglage sur les nouvelles mécaniques
+
+| Itération | Paramètres évalués | Victoire d100 | Écart vs D6 (64,1 %) | Écart max contrat | Ratio temps | Verdict |
+| :--- | :--- | ---: | ---: | :---: | ---: | :--- |
+| **It. 0 (brute lot)** | `COVER_PENALTIES = 0 / 10 / 20`, `BLEED = 3 PV × 2 cumuls` | 61,9 % (198/320) | -2,2 pts | -17,5 pts (`proc-3`, 37,5 %) | 1,05× | **ÉCHOUÉ** (Critère 2 sur `proc-3`) |
+| **It. 1** | Correction faux positif axial aux carrefours en T (`cover.ts`), `BLEED = 2 PV × 2 cumuls` | 61,9 % (198/320) | -2,2 pts | -15,0 pts (`proc-3`, 40,0 %) | — (d100 seul) | **ÉCHOUÉ** (Critère 2 sur `proc-3`) |
+| **It. 2 (finale)** | `COVER_PENALTIES = 0 / 5 / 12`, `BLEED = 2 PV` (`REFRESH`, `maxStacks: 1`) | **62,2 %** (199/320) | **-1,9 pt** | **10,0 pts** (`proc-1`, 25,0 % ; `proc-3` à -7,5 pts) | **1,05×** | **VALIDÉ** |
+
+### 6.3 Tableau comparatif final (`node scripts/calibrate-d100.mjs --model=both`)
+
+| Contrat | D6 (réf.) | d100 pré-lot | d100 post-lot | Écart post-lot vs D6 | IC Wilson d100 post-lot | Temps D6 | Temps d100 |
+| :--- | ---: | ---: | ---: | ---: | :---: | ---: | ---: |
+| `proc-1` (`PURGE_ROOM`) | 35,0 % (14/40) | 25,0 % | **25,0 % (10/40)** | -10,0 pts | [14,2 % ; 40,2 %] | 533,6 ms | 610,0 ms |
+| `proc-2` (`KILL_COUNT`) | 97,5 % (39/40) | 100,0 % | **100,0 % (40/40)** | +2,5 pts | [91,2 % ; 100,0 %] | 642,9 ms | 643,3 ms |
+| `proc-3` (`BOX_RETRIEVAL`) | 55,0 % (22/40) | 57,5 % | **47,5 % (19/40)** | -7,5 pts | [32,9 % ; 62,5 %] | 968,9 ms | 982,0 ms |
+| `proc-4` (`SURVIVE_TURNS`) | 97,5 % (39/40) | 100,0 % | **100,0 % (40/40)** | +2,5 pts | [91,2 % ; 100,0 %] | 133,2 ms | 137,2 ms |
+| `proc-5` (`SURVIVE_TURNS`) | 80,0 % (32/40) | 85,0 % | **85,0 % (34/40)** | +5,0 pts | [70,9 % ; 92,9 %] | 154,1 ms | 161,4 ms |
+| `proc-6` (`PURGE_ROOM`) | 35,0 % (14/40) | 30,0 % | **30,0 % (12/40)** | -5,0 pts | [18,1 % ; 45,4 %] | 1306,4 ms | 1371,8 ms |
+| `mission2` (`KILL_COUNT`) | 85,0 % (34/40) | 77,5 % | **77,5 % (31/40)** | -7,5 pts | [62,5 % ; 87,7 %] | 223,0 ms | 257,6 ms |
+| `mission4` (`SURVIVE_TURNS`) | 27,5 % (11/40) | 35,0 % | **32,5 % (13/40)** | +5,0 pts | [20,1 % ; 48,0 %] | 83,9 ms | 97,2 ms |
+| **Global** | **64,1 % (205/320)** | **63,7 %** | **62,2 % (199/320)** | **-1,9 pt** | **[56,8 % ; 67,3 %]** | **505,7 ms** | **532,6 ms** |
+
+### 6.4 Impact mesuré honnête
+
+- **Chemin D6** : strictement inchangé à **64,1 % (205/320)** sur les 8 contrats (`0` écart).
+- **Effet net des nouveaux systèmes sur le d100** : l'activation des statuts multi-tours (`BLEED` côté Verdure notamment, à l'origine de `12` décès directs sur 320 parties, plus l'usure de PV sur les contrats longs) et du couvert automatique rend le modèle d100 **légèrement plus exigeant** de **`-1,5` point** par rapport au d100 pré-lot (`62,2 %` vs `63,7 %`), principalement sur `proc-3` (`BOX_RETRIEVAL`, `57,5 % → 47,5 %`) et `mission4` (`35,0 % → 32,5 %`). Aucun autre catalogue d'arme ou d'armure n'a été retouché pour masquer cet effet.
+- **Diagnostics clés post-lot** : `0` partie interrompue, `0` refus IA, `7,53` tours moyens, `2,33` pertes moyennes, `HEAVY_RIVETER` à `0,396` abattage/tir (vs `0,403` pré-lot), `ROTARY_AUTOCANNON` à `0,701` (vs `0,708`), `TORCH_PURGER` à `2,420`.
+- **Verdict sur les 3 critères** :
+  1. Écart global `-1,9 pt` (`≤ 3 pts`) et IC Wilson `[56,8 % ; 67,3 %]` chevauchant D6 `[58,7 % ; 69,1 %]` : **VALIDÉ**.
+  2. Écart maximal par contrat `10,0 pts` sur `proc-1` (`≤ 10 pts`) : **VALIDÉ**.
+  3. Temps par partie `532,6 ms` vs `505,7 ms` (`ratio 1,05× ≤ 1,5×`) : **VALIDÉ**.
