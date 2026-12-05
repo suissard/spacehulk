@@ -148,3 +148,54 @@ La fonction pure `buildUnlockTimeline(input)` accepte un objet `catalogs` (par d
 - **Accueil (`HomePage`)** : section compacte « Chronologie du matériel » affichant un aperçu des **6 prochains éléments** (ou les derniers acquis si tout est débloqué) et un lien « Voir toute la chronologie → » vers `/chronologie`.
 - **Vue dédiée (`/chronologie` et `/jeu/chronologie`)** : page complète `ChronologiePage` avec rappel du nombre de contrats remplis en tête, filtres par état (`Tous`, `Prochains`, `Verrouillés`, `Acquis`) et par catégorie, et la frise complète.
 - **Navigation** : ajout de `ROUTES.timeline = '/chronologie'` (et `ROUTES.gameTimeline = '/jeu/chronologie'`) dans `src/domain/routes.ts`, accès rapide mobile dans la barre d'en-tête (`AppRootLayout`) et lien depuis `SquadPage` et `MissionsPage` en remplacement du texte « Prochain rôle débloqué ».
+
+---
+
+## 7. Frise compacte (`UnlockTimelineRail`)
+
+Remplacement des cartes et onglets par une **barre horizontale fine et discrète** (hauteur totale ≤ 64 px, sans cadre ni ombre portée).
+
+### Schéma de la barre
+
+```
+  0      1      2      3      4      ...     14       ← nombre de contrats requis (10 px)
+──●──────●──────◉──────○──────○──────...──────○──     ← rail 2 px (plein à gauche, atténué à droite)
+ [✓]    [✓]   [ico]  [ico]  [ico]           [ico]     ← point 30×30 px (icône 20×20 px) dans cible 44×56 px
+```
+
+- **Trait de fond** : ligne horizontale de `2 px` d'épaisseur (`slate-700/70`), centrée verticalement sur les points (`top: 33 px`).
+- **Trait rempli** : segment superposé (`cyan-400/80` / `emerald-400/80`) de largeur `fillRatio * 100 %`, calculé par interpolation linéaire par morceaux entre les positions des paliers selon `completedContracts`.
+- **États des points** :
+  - `acquired` (palier déjà débloqué) : pastille pleine (`emerald-950/90`, bordure `emerald-400/70`), opacité 100 %, coche discrète (`✓`, 10 px) en coin supérieur droit de la pastille ; reste visible pour consulter les anciens éléments débloqués.
+  - `current` (prochain palier à débloquer) : pastille mise en valeur (`amber-950/80`, bordure `amber-400`), opacité 100 %.
+  - `future` (paliers verrouillés ultérieurs) : pastille atténuée (`slate-900/70`, bordure `slate-700/70`, `opacity-60`).
+
+### Dimensions exactes (390 px et 1280 px)
+
+| Paramètre | Mobile (390 px) | Bureau (1280 px) |
+| --- | --- | --- |
+| Largeur utile du conteneur | `~358 px` (marges page `16 px × 2`) | `768 px` (`max-w-3xl`) |
+| Hauteur totale de la barre | `56 px` (≤ `64 px`) | `56 px` (≤ `64 px`) |
+| Zone cliquable par point | `44 × 56 px` (≥ `44 px`) | `44 × 56 px` (≥ `44 px`) |
+| Pastille visuelle | `30 × 30 px` | `30 × 30 px` |
+| Icône dans la pastille | `20 × 20 px` | `20 × 20 px` |
+| Libellé au-dessus (contrats) | `10 px` (`leading-[14px]`) | `10 px` (`leading-[14px]`) |
+| Pas minimal entre centres (`minStepPx`) | `48 px` | `48 px` |
+| Largeur rail pour 13 paliers | `620 px` (`> 358 px` → défilement horizontal du rail seul) | `100 %` (`768 px ≥ 620 px` → tient sans défilement) |
+
+### Regroupement par palier
+
+- **Un point = un palier distinct (`requiredContracts`)**, et non un point par objet. Les 65 objets du catalogue actuel se regroupent en **13 paliers** (`0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14`).
+- Si un palier regroupe **15 objets** (ou plus), il reste représenté par **un seul point** sur la barre ; son icône représentative est celle du premier objet du palier selon l'ordre canonique (`role` > `ranged` > `melee` > `armor` > `kit` > `cosmetic`).
+- Le clic sur le point ouvre `ModalDialog` qui liste **tous les objets** débloqués à ce seuil (icône, nom, catégorie).
+
+### Adaptation au nombre de paliers (3 vs 15+)
+
+- **Peu de paliers (ex. 3)** : largeur totale requise = `3 × 48 = 144 px` ≤ largeur conteneur (`358 px` ou `768 px`). Le rail occupe `100 %` de la largeur disponible sans défilement, et les points sont répartis uniformément (`0 %`, `50 %`, `100 %` entre les centres extrêmes).
+- **Beaucoup de paliers (15+)** : largeur minimale du rail = `N × 48 px` (ex. `15 × 48 = 720 px`, `20 × 48 = 960 px`). Dès que `N × 48 px` dépasse la largeur du conteneur, seul le rail défile horizontalement (`overflow-x: auto`, `overscroll-behavior-x: contain`) ; la page reste strictement bornée à `390 px` sans débordement horizontal, et l'espacement minimal de `48 px` entre centres garantit l'absence de chevauchement (cibles `44 px` + `4 px` d'écart minimal).
+
+### Distinction « acquis » vs « à venir » dans le détail (`ModalDialog`)
+
+- **Palier acquis** : bandeau sobre émeraude (`✓ Acquis — X contrat(s)`) ; chaque objet de la liste affiche son icône, son nom et sa catégorie.
+- **Prochain palier (`current`)** : bandeau ambre (`🔓 Prochain palier — encore Y contrat(s) (réalisés/requis)`), indiquant exactement ce qu'il reste à faire pour le débloquer.
+- **Palier futur (`future`)** : bandeau neutre (`🔒 À venir — requis : X contrat(s), encore Y`), avec mention éventuelle d'un déblocage anticipé (ex. Chantier IV) si applicable.
