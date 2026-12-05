@@ -64,12 +64,17 @@ export function getClassicProgressKey(missionId: string): string {
   return `classic:${missionId}`;
 }
 
-export function getCompletedLevelsCount(data: ProgressionData): number {
+/** Compte les contrats validés hors tutoriels (`tuto:*`), partagé client ⇄ serveur (A3). */
+export function countCompletedContracts(keys: readonly string[]): number {
   let count = 0;
-  for (const key of Object.keys(data.completed)) {
+  for (const key of keys) {
     if (!key.startsWith('tuto:')) count += 1;
   }
   return count;
+}
+
+export function getCompletedLevelsCount(data: ProgressionData): number {
+  return countCompletedContracts(Object.keys(data.completed));
 }
 
 export function getCompletedTutorialsCount(data: ProgressionData): number {

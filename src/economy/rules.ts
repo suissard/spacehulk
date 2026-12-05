@@ -22,10 +22,15 @@ import {
   type ShopItemMeta,
 } from './catalogMeta';
 import { TUTORIAL_MISSION_META } from './missionMeta';
-import { PROGRESSION_SCHEMA_VERSION, type ProgressionData } from '../utils/progression';
+import {
+  PROGRESSION_SCHEMA_VERSION,
+  countCompletedContracts,
+  type ProgressionData,
+} from '../utils/progression';
 import { isLoadoutUnlocked } from '../game/unlocks';
 import type { ArmorId, LoadoutId } from '../game/types';
 
+export { countCompletedContracts };
 export * from './kits';
 export * from './armors';
 

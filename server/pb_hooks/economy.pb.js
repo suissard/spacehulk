@@ -156,7 +156,10 @@ routerAdd(
       const survivingKits = s.rules.sanitizeKitList(
         rawOutcome && typeof rawOutcome === 'object' ? rawOutcome.survivingKits : null,
       );
-      const storedOutcome = Object.assign({}, outcome, { survivingKits });
+      const survivingArmors = s.rules.sanitizeArmorList(
+        rawOutcome && typeof rawOutcome === 'object' ? rawOutcome.survivingArmors : null,
+      );
+      const storedOutcome = Object.assign({}, outcome, { survivingKits, survivingArmors });
       // Non destructif : la victoire passe `pending` (résultat figé). `/missions/start`
       // n'abandonne que les runs `active`, donc lancer la mission suivante ne la perd pas.
       const defer = (code, extra) => {
@@ -216,9 +219,6 @@ routerAdd(
       run.set('outcome', storedOutcome);
       txApp.save(run);
       const kits = s.settleRunKits(txApp, userId, run, survivingKits, outcome.salvagersAlive);
-      const survivingArmors = s.rules.sanitizeArmorList(
-        b.outcome && typeof b.outcome === 'object' ? b.outcome.survivingArmors : null,
-      );
       const armors = s.settleRunArmors(txApp, userId, run, survivingArmors, outcome.salvagersAlive);
 
       const wallet = s.ensureWallet(txApp, userId);
@@ -272,15 +272,18 @@ routerAdd(
       const survivingKits = s.rules.sanitizeKitList(
         b.outcome && typeof b.outcome === 'object' ? b.outcome.survivingKits : null,
       );
+      const survivingArmors = s.rules.sanitizeArmorList(
+        b.outcome && typeof b.outcome === 'object' ? b.outcome.survivingArmors : null,
+      );
       const now = Date.now();
       const expired = now - run.getInt('startedAt') > s.rules.ECONOMY_LIMITS.runTtlMs;
       run.set('status', 'abandoned');
       run.set('completedAt', now);
-      run.set('outcome', Object.assign({ defeat: true }, outcome, { survivingKits }));
-      txApp.save(run);
-      const survivingArmors = s.rules.sanitizeArmorList(
-        b.outcome && typeof b.outcome === 'object' ? b.outcome.survivingArmors : null,
+      run.set(
+        'outcome',
+        Object.assign({ defeat: true }, outcome, { survivingKits, survivingArmors }),
       );
+      txApp.save(run);
       out = {
         kits: expired
           ? { returned: [], lost: s.rules.sanitizeKitList(s.jsonField(run, 'kits')) }
@@ -377,7 +380,9 @@ routerAdd(
       }
       const wallet = s.ensureWallet(txApp, userId);
       const stock = s.armorStockOf(wallet);
-      const completedLevels = s.validatedMissionKeys(txApp, userId).length;
+      const completedLevels = s.rules.countCompletedContracts(
+        s.validatedMissionKeys(txApp, userId),
+      );
       const decision = s.rules.evaluateArmorPurchase(
         b.armorId,
         b.quantity,

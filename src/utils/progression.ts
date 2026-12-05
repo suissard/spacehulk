@@ -1,6 +1,7 @@
 import {
   PROGRESSION_SCHEMA_VERSION,
   PROGRESSION_STORAGE_KEY,
+  countCompletedContracts,
   createEmptyProgression,
   getClassicProgressKey,
   getCompletedLevelsCount,
@@ -20,6 +21,7 @@ import {
 export {
   PROGRESSION_SCHEMA_VERSION,
   PROGRESSION_STORAGE_KEY,
+  countCompletedContracts,
   createEmptyProgression,
   getClassicProgressKey,
   getCompletedLevelsCount,

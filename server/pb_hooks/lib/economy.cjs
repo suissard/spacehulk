@@ -52,6 +52,7 @@ __export(rules_exports, {
   checkMissionEligibility: () => checkMissionEligibility,
   computeLegacyImport: () => computeLegacyImport,
   computeServerReward: () => computeServerReward,
+  countCompletedContracts: () => countCompletedContracts,
   depositArmors: () => depositArmors,
   depositKits: () => depositKits,
   evaluateArmorPurchase: () => evaluateArmorPurchase,
@@ -201,12 +202,15 @@ var PROGRESSION_SCHEMA_VERSION = 1;
 function getTutorialProgressKey(tutorialId) {
   return `tuto:${tutorialId}`;
 }
-function getCompletedLevelsCount(data) {
+function countCompletedContracts(keys) {
   let count = 0;
-  for (const key of Object.keys(data.completed)) {
+  for (const key of keys) {
     if (!key.startsWith("tuto:")) count += 1;
   }
   return count;
+}
+function getCompletedLevelsCount(data) {
+  return countCompletedContracts(Object.keys(data.completed));
 }
 
 // src/game/unlocks.ts

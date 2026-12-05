@@ -19,6 +19,8 @@ import {
   evaluateArmorPurchase,
   sanitizeArmorStock,
 } from '../armors';
+import { countCompletedContracts, progressionFromKeys } from '../rules';
+import { getCompletedLevelsCount } from '../../domain/progression';
 
 const MIGRATIONS = import.meta.glob('/server/pb_migrations/*.js', {
   query: '?raw',
@@ -185,6 +187,24 @@ describe('achat d’armures (boutique ⇄ serveur PocketBase)', () => {
     expect(html).toContain('Cargo MK-IV');
     expect(html).toContain('×1 (25 ¤)');
     expect(html).toContain('Prérequis : 2 contrats remplis');
+  });
+
+  it('A3 : exclut les tutoriels (tuto:*) du décompte client et partagé pour les prérequis d’armure', () => {
+    const tutoOnlyKeys = ['tuto:tuto1', 'tuto:tuto2', 'tuto:tuto3'];
+    expect(countCompletedContracts(tutoOnlyKeys)).toBe(0);
+    expect(getCompletedLevelsCount(progressionFromKeys(tutoOnlyKeys))).toBe(0);
+    expect(evaluateArmorPurchase('SUPER_HEAVY', 1, 500, {}, countCompletedContracts(tutoOnlyKeys))).toMatchObject({
+      ok: false,
+      errorCode: 'LEVEL_LOCKED',
+    });
+
+    const mixedKeys = ['tuto:tuto1', 'tuto:tuto2', 'proc:1', 'proc:2'];
+    expect(countCompletedContracts(mixedKeys)).toBe(2);
+    expect(getCompletedLevelsCount(progressionFromKeys(mixedKeys))).toBe(2);
+    expect(evaluateArmorPurchase('SUPER_HEAVY', 1, 500, {}, countCompletedContracts(mixedKeys))).toMatchObject({
+      ok: true,
+      price: 40,
+    });
   });
 
   it('A3/A17 : le hook serveur filtre les tutoriels dans /armors/buy et fige survivingArmors en pending', () => {
