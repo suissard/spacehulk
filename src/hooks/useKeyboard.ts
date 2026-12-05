@@ -3,7 +3,13 @@ import type { ActionableDoor } from '../game/board';
 import type { GameAction, GamePhase, Salvager, TargetMode } from '../game/types';
 
 /** Bandeau tactique en attente d'une réponse (Espace y répond). */
-export type KeyboardPrompt = 'COMMAND' | 'REACTION_CP' | 'REACTION_OVERWATCH' | 'PLACEMENT' | null;
+export type KeyboardPrompt =
+  | 'COMMAND'
+  | 'REACTION_CP'
+  | 'REACTION_OVERWATCH'
+  | 'REACTION_UNJAM'
+  | 'PLACEMENT'
+  | null;
 
 export interface UseKeyboardOptions {
   phase: GamePhase;
@@ -117,6 +123,7 @@ export function handleGameKeyDown(e: KeyEventLike, o: UseKeyboardOptions): boole
       COMMAND: { type: 'CONFIRM_CP' },
       REACTION_CP: { type: 'REACTION_PASS' },
       REACTION_OVERWATCH: { type: 'REACTION_CONFIRM_SHOOTERS' },
+      REACTION_UNJAM: { type: 'REACTION_PASS' },
       PLACEMENT: { type: 'AUTO_PLACE_SPORED' },
     };
     o.dispatch(answer[o.prompt]);

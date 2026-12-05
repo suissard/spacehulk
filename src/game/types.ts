@@ -435,8 +435,10 @@ export interface GameOverInfo {
 export interface ReactionState {
   /** Sporulé dont l'action a ouvert la fenêtre. */
   sporedId: string;
-  /** CP : action à PC possible ; OVERWATCH : choix des tireurs (Alertes croisées). */
-  stage: 'CP' | 'OVERWATCH';
+  /** CP : action à PC possible ; OVERWATCH : choix des tireurs ; UNJAM : désenrayement immédiat en PC. */
+  stage: 'CP' | 'OVERWATCH' | 'UNJAM';
+  /** Ferrailleur dont l'arme vient de s'enrayer (étape UNJAM). */
+  unjamSalvagerId?: string;
   /** Ferrailleurs en Alerte capables de tirer sur la cible. */
   overwatchIds: string[];
   /** Tireurs retenus par le joueur (par défaut tous). */
@@ -633,6 +635,7 @@ export type GameAction =
   | { type: 'CEM_ANALYZE' }
   | { type: 'CEM_TARGET'; mode: 'CEM_BARRIER' | 'CEM_SURGE' | 'CEM_SURGE_SECTION' }
   | { type: 'REACTION_PASS' }
+  | { type: 'REACTION_UNJAM' }
   | { type: 'REACTION_TOGGLE_SHOOTER'; salvagerId: string }
   | { type: 'REACTION_CONFIRM_SHOOTERS' }
   | { type: 'SET_REACTIONS_ENABLED'; enabled: boolean }

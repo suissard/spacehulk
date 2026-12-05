@@ -64,6 +64,39 @@ export function TacticalPrompts() {
   }
 
   const reaction = state.reaction;
+  if (reaction?.stage === 'UNJAM') {
+    const jammedUnit = state.salvagers.find((u) => u.id === reaction.unjamSalvagerId);
+    const cost = RULES.salvagerCosts.unjam;
+    return (
+      <div role="status" aria-live="polite" className={`${PANEL} bg-amber-950/95 border-amber-400 text-amber-50`}>
+        <span className="text-xs sm:text-sm font-bold leading-tight">
+          🔧 Outil enrayé ({jammedUnit?.name ?? 'Ferrailleur'}) : désenrayer immédiatement pour{' '}
+          {cost} PC ({state.cp} dispo)
+          {jammedUnit?.overwatch ? ' — conserve l’État d’Alerte' : ''} ?
+        </span>
+        <div className="flex flex-wrap gap-2 justify-end">
+          <ActionButton
+            variant="defense"
+            size="md"
+            onClick={() => dispatch({ type: 'REACTION_UNJAM' })}
+            data-tooltip={`Débloquer immédiatement l'outil pour ${cost} PC sans perdre l'Alerte`}
+            className="font-orbitron shrink-0"
+          >
+            🔧 Désenrayer ({cost} PC)
+          </ActionButton>
+          <ActionButton
+            variant="neutre"
+            size="md"
+            onClick={() => dispatch({ type: 'REACTION_PASS' })}
+            data-tooltip="Laisser l'outil enrayé et poursuivre sans dépenser de PC [Espace]"
+            className="font-orbitron shrink-0"
+          >
+            Laisser enrayé [Espace]
+          </ActionButton>
+        </div>
+      </div>
+    );
+  }
   if (reaction?.stage === 'CP') {
     return (
       <div role="status" aria-live="polite" className={`${PANEL} bg-amber-950/95 border-amber-400 text-amber-50`}>

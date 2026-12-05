@@ -209,7 +209,9 @@ export function AppGameLayout() {
       : state.reaction
         ? state.reaction.stage === 'CP'
           ? 'REACTION_CP'
-          : 'REACTION_OVERWATCH'
+          : state.reaction.stage === 'UNJAM'
+            ? 'REACTION_UNJAM'
+            : 'REACTION_OVERWATCH'
         : null,
     disabled: cleanPath !== ROUTES.game || showEndModal,
     targetMode: state.targetMode,

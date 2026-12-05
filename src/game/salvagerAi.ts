@@ -1341,6 +1341,12 @@ export function chooseReaction(
   const r = state.reaction;
   if (!r) return null;
 
+  if (r.stage === 'UNJAM') {
+    return state.cp >= RULES.salvagerCosts.unjam
+      ? { type: 'REACTION_UNJAM' }
+      : { type: 'REACTION_PASS' };
+  }
+
   if (r.stage === 'OVERWATCH') {
     // Un Autocanon déjà rechargé risque d'exploser sur un triple : on l'écarte s'il n'est pas seul.
     if (r.selectedIds.length > 1) {

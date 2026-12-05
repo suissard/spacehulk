@@ -678,7 +678,58 @@ function salvagerShoot(state: GameState, sporedId: string, deps: EngineDeps): Ac
   const b = begin(state, 'SHOOT');
   if (isResult(b)) return b;
   const res = fireRiveterAt(b.state, b.salvager.id, sporedId, false, deps);
-  return finishAction(state, res.state, res.sounds);
+  const finished = finishAction(state, res.state, res.sounds);
+  const afterSalvager = finished.state.salvagers.find((u) => u.id === b.salvager.id && u.alive);
+  if (
+    finished.state.phase !== 'GAMEOVER' &&
+    finished.state.reactionsEnabled &&
+    !finished.state.reaction &&
+    afterSalvager?.jammed &&
+    afterSalvager.ap < RULES.salvagerCosts.unjam &&
+    finished.state.cp >= RULES.salvagerCosts.unjam
+  ) {
+    return {
+      ...finished,
+      state: {
+        ...finished.state,
+        reaction: {
+          sporedId,
+          stage: 'UNJAM',
+          unjamSalvagerId: b.salvager.id,
+          overwatchIds: [],
+          selectedIds: [],
+        },
+      },
+    };
+  }
+  return finished;
+}
+
+/** Accepte la proposition immédiate de désenrayement contre des PC (conserve l'Alerte). */
+export function acceptReactionUnjam(state: GameState): ActionResult {
+  const r = state.reaction;
+  if (!r || r.stage !== 'UNJAM' || !r.unjamSalvagerId) return ok(state);
+  const cost = RULES.salvagerCosts.unjam;
+  const salvager = state.salvagers.find((u) => u.id === r.unjamSalvagerId && u.alive);
+  if (!salvager || !salvager.jammed || state.cp < cost) {
+    return ok({ ...state, reaction: null });
+  }
+  const def = getWeaponDef(getRangedWeapon(salvager));
+  let next: GameState = {
+    ...state,
+    cp: state.cp - cost,
+    cpSpent: state.cpSpent + cost,
+    reaction: null,
+    salvagers: state.salvagers.map((u) =>
+      u.id === salvager.id ? { ...u, jammed: false } : u,
+    ),
+  };
+  next = appendLog(
+    next,
+    `🔧 ${salvager.name} débloque son ${def?.name ?? 'Rivetier'} (${cost} PC)${salvager.overwatch ? ' — Alerte conservée' : ''}.`,
+    'repair',
+  );
+  return ok(next, ['DOOR']);
 }
 
 export function salvagerAttackDoor(state: GameState, deps: EngineDeps = {}): ActionResult {
@@ -1094,7 +1145,10 @@ export function dispatchGameAction(
       return cemSelectTarget(state, action.mode);
     case 'REACTION_PASS':
       if (!state.reaction) return ok(state);
+      if (state.reaction.stage === 'UNJAM') return ok({ ...state, reaction: null });
       return ok(state.reaction.stage === 'CP' ? endCpReaction(state) : confirmOverwatchShooters(state));
+    case 'REACTION_UNJAM':
+      return acceptReactionUnjam(state);
     case 'REACTION_TOGGLE_SHOOTER':
       return ok(toggleOverwatchShooter(state, action.salvagerId));
     case 'REACTION_CONFIRM_SHOOTERS':

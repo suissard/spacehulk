@@ -504,6 +504,9 @@ export function toggleOverwatchShooter(state: GameState, salvagerId: string): Ga
 /** Passe la fenêtre de réaction en cours (PC refusés puis tous les tireurs en Alerte). */
 export function passReaction(state: GameState): GameState {
   if (!state.reaction) return state;
+  if (state.reaction.stage === 'UNJAM') {
+    return { ...state, reaction: null };
+  }
   if (state.reaction.stage === 'CP') {
     const after = endCpReaction(state);
     return after.reaction ? confirmOverwatchShooters(after) : after;
@@ -635,7 +638,26 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
         )
       ) {
         const res = fireRiveterAt(current, salvager.id, target.id, true, { rng });
-        return out(res.state, res.sounds, 280);
+        let after = res.state;
+        const afterSalvager = after.salvagers.find((m) => m.id === salvager.id && m.alive);
+        if (
+          after.phase !== 'GAMEOVER' &&
+          after.reactionsEnabled &&
+          afterSalvager?.jammed &&
+          after.cp >= RULES.salvagerCosts.unjam
+        ) {
+          after = {
+            ...after,
+            reaction: {
+              sporedId: target.id,
+              stage: 'UNJAM',
+              unjamSalvagerId: salvager.id,
+              overwatchIds: [],
+              selectedIds: [],
+            },
+          };
+        }
+        return out(after, res.sounds, 280);
       }
     }
 

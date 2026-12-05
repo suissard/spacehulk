@@ -299,6 +299,7 @@ export function checkFireButton(state: GameState, salvager: Salvager): ActionChe
 /** Le joueur peut agir : tour de l'équipe, ou fenêtre de réaction à PC de la phase Sporulée. */
 export function canSalvagerAct(state: GameState): boolean {
   if (state.placement) return false;
+  if (state.reaction?.stage === 'UNJAM') return false;
   if (state.phase === 'SALVAGERS') return !state.isAnimating;
   return state.phase === 'SPORED' && state.reaction?.stage === 'CP';
 }
@@ -306,6 +307,7 @@ export function canSalvagerAct(state: GameState): boolean {
 /** Raison pour laquelle aucune action de Ferrailleur n'est possible dans la phase actuelle, sinon null. */
 export function checkPhase(state: GameState): string | null {
   if (state.placement) return 'Placez d’abord les Sporulés révélés.';
+  if (state.reaction?.stage === 'UNJAM') return 'Décidez du désenrayement avant de continuer.';
   if (state.phase === 'SPORED') {
     if (state.reaction?.stage === 'CP') return null;
     return 'Phase Sporulée en cours — patientez.';

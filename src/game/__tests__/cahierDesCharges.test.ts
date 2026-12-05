@@ -199,6 +199,56 @@ describe('Fenêtre de réaction pendant le tour Sporulé', () => {
     const res = runAiTurnToCompletion(s, { rng: () => 0.5 });
     expect(res.state.phase).toBe('SALVAGERS');
   });
+
+  it('propose immédiatement un désenrayement en PC lors d’un enrayage en Alerte, conserve l’Alerte et ne boucle pas', () => {
+    const base = reactionState();
+    const armed: GameState = {
+      ...base,
+      cp: 2,
+      cpSpent: 0,
+      reactionsEnabled: true,
+      salvagers: base.salvagers.map((m) =>
+        m.id === 'm1'
+          ? { ...m, x: 5, y: 8, dir: 1, alive: true, overwatch: true, jammed: false }
+          : { ...m, alive: false },
+      ),
+      spored: [{ ...base.spored[0], x: 9, y: 8, dir: 3 }],
+    };
+    const ai = initAiTurn(armed);
+    const queued: GameState = {
+      ...ai,
+      ai: { ...ai.ai!, stage: 'SPORED', overwatchTargetId: 's1', overwatchQueue: ['m1'] },
+    };
+
+    // Double [2, 2] en Alerte : enraye le Rivetier de m1 et ouvre immédiatement la proposition UNJAM.
+    const jammedState = stepAiTurn(queued, { rng: makeRng([2, 2]) }).state;
+    expect(jammedState.salvagers.find((u) => u.id === 'm1')!.jammed).toBe(true);
+    expect(jammedState.salvagers.find((u) => u.id === 'm1')!.overwatch).toBe(true);
+    expect(jammedState.reaction?.stage).toBe('UNJAM');
+    expect(jammedState.reaction?.unjamSalvagerId).toBe('m1');
+
+    // (a) Acceptation : outil débloqué, 1 PC débité et tracé dans cpSpent, overwatch conservé, pas de boucle.
+    const accepted = act(jammedState, { type: 'REACTION_UNJAM' });
+    expect(accepted.reaction).toBeNull();
+    expect(accepted.cp).toBe(1);
+    expect(accepted.cpSpent).toBe(1);
+    expect(accepted.salvagers.find((u) => u.id === 'm1')!.jammed).toBe(false);
+    expect(accepted.salvagers.find((u) => u.id === 'm1')!.overwatch).toBe(true);
+
+    // Refus : outil reste enrayé, PC intacts, overwatch conservé, fenêtre fermée sans boucle.
+    const refused = act(jammedState, { type: 'REACTION_PASS' });
+    expect(refused.reaction).toBeNull();
+    expect(refused.cp).toBe(2);
+    expect(refused.cpSpent).toBe(0);
+    expect(refused.salvagers.find((u) => u.id === 'm1')!.jammed).toBe(true);
+    expect(refused.salvagers.find((u) => u.id === 'm1')!.overwatch).toBe(true);
+
+    // (b) PC insuffisants : aucune proposition, jeu non bloqué.
+    const noCpQueued: GameState = { ...queued, cp: 0 };
+    const noCpJammed = stepAiTurn(noCpQueued, { rng: makeRng([2, 2]) }).state;
+    expect(noCpJammed.salvagers.find((u) => u.id === 'm1')!.jammed).toBe(true);
+    expect(noCpJammed.reaction).toBeNull();
+  });
 });
 
 describe('Armes et équipements', () => {
