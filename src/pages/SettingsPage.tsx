@@ -14,14 +14,14 @@ import type { CleanModePref } from '../utils/preferences';
 
 const COMBAT_MODEL_OPTIONS: readonly { value: CombatModel; label: string; desc: string }[] = [
   {
-    value: 'd6',
-    label: 'D6 standard (défaut)',
-    desc: 'Système tactique classique à 6 faces. Équilibrage complet des contrats et de l’arsenal.',
+    value: 'd100',
+    label: 'd100 tactique (défaut)',
+    desc: 'Résolution tactique complète au d100 (blindage, pénétration, usure, servomoteurs) et prévisualisation détaillée dans le HUD.',
   },
   {
-    value: 'd100',
-    label: 'd100 tactique (expérimental)',
-    desc: 'Affiche la prévisualisation d100 (% de touche, critique et plage de dégâts) dans le HUD et les commandes.',
+    value: 'd6',
+    label: 'D6 standard',
+    desc: 'Système tactique classique à 6 faces, conservé à l’identique pour rejouer ou comparer.',
   },
 ];
 
@@ -165,12 +165,12 @@ export function SettingsPage({ inModal = false }: SettingsPageProps) {
           id="settings-combat-model-heading"
           className="font-orbitron text-xs font-bold uppercase tracking-wider text-[var(--amber-200)]"
         >
-          Modèle de combat (aperçu HUD)
+          Modèle de combat
         </h3>
         <div className="p-3 rounded-lg bg-slate-900/80 border border-[var(--border-subtle)] space-y-2.5">
           <p className="text-xs text-[var(--text-secondary)]">
-            Choisit l&apos;indicateur tactique affiché en mission. Le modèle D6 reste le système
-            principal du jeu.
+            Choisit le système de résolution des combats et l&apos;indicateur tactique affiché en
+            mission. Le modèle D6 reste sélectionnable à tout moment.
           </p>
           <div
             role="radiogroup"
@@ -204,9 +204,10 @@ export function SettingsPage({ inModal = false }: SettingsPageProps) {
             role="note"
             className="p-2 rounded border border-amber-500/45 bg-amber-950/35 text-[11px] text-amber-100 leading-snug"
           >
-            <strong className="text-amber-200">Expérimental :</strong> le modèle d100 est en cours
-            d&apos;intégration. Les armes ne sont pas encore toutes converties et l&apos;équilibrage
-            effectif des missions reste basé sur le modèle D6.
+            <strong className="text-amber-200">Périmètre d100 :</strong> toute la résolution des
+            tirs, tirs de zone, mêlées et décharges CEM utilise le modèle d100 avec l&apos;ensemble
+            de l&apos;arsenal converti. Les effets sur la durée multi-tours et le changement de
+            munition en partie restent à intégrer.
           </p>
         </div>
       </section>

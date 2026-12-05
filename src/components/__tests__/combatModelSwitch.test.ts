@@ -85,17 +85,17 @@ afterEach(() => {
 });
 
 describe('commutateur combatModel et prévisualisation d100', () => {
-  it('sélectionne d6 par défaut dans SettingsPage et affiche l’avertissement expérimental en français', () => {
+  it('sélectionne d100 par défaut dans SettingsPage tout en conservant D6 standard sélectionnable', () => {
     const state = buildCombatState('RANGED');
     const html = renderWithGameState(state, null, createElement(SettingsPage));
     expect(html).toContain('Modèle de combat');
-    expect(html).toContain('D6 standard (défaut)');
-    expect(html).toContain('d100 tactique (expérimental)');
-    expect(html).toContain('Expérimental');
-    expect(html).toContain('Les armes ne sont pas encore toutes converties');
-    // Le radio D6 est coché par défaut
-    expect(html).toMatch(/role="radio" aria-checked="true"[^>]*>D6 standard/);
-    expect(html).toMatch(/role="radio" aria-checked="false"[^>]*>d100 tactique/);
+    expect(html).toContain('d100 tactique (défaut)');
+    expect(html).toContain('D6 standard');
+    expect(html).toContain('Périmètre d100');
+    expect(html).toContain('effets sur la durée multi-tours');
+    // Le radio d100 est coché par défaut, D6 reste sélectionnable
+    expect(html).toMatch(/role="radio" aria-checked="true"[^>]*>d100 tactique/);
+    expect(html).toMatch(/role="radio" aria-checked="false"[^>]*>D6 standard/);
   });
 
   it('ne modifie ni le HUD ni MobileControls quand combatModel vaut d6 (aucun aperçu d100)', () => {

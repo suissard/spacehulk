@@ -69,7 +69,7 @@ describe('preferences: clean mode resolution and persistence', () => {
     }
   });
 
-  it('defaults combatModel to d6, persists d100, and falls back to d6 on invalid values', () => {
+  it('defaults combatModel to d100, persists d6, and falls back to d100 on invalid values', () => {
     const store = new Map<string, string>();
     vi.stubGlobal('window', {
       localStorage: {
@@ -80,13 +80,13 @@ describe('preferences: clean mode resolution and persistence', () => {
       },
     });
     try {
-      expect(loadCombatModel()).toBe('d6');
-      saveCombatModel('d100');
       expect(loadCombatModel()).toBe('d100');
-      store.set('terranullius_combat_model_v1', 'invalid');
-      expect(loadCombatModel()).toBe('d6');
       saveCombatModel('d6');
       expect(loadCombatModel()).toBe('d6');
+      store.set('terranullius_combat_model_v1', 'invalid');
+      expect(loadCombatModel()).toBe('d100');
+      saveCombatModel('d100');
+      expect(loadCombatModel()).toBe('d100');
     } finally {
       vi.unstubAllGlobals();
     }

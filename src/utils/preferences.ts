@@ -1,7 +1,7 @@
 import { RULES } from '../game/rules';
 import type { CombatModel } from '../game/types';
 
-/** Modèles de combat sélectionnables (`'d6'` reste la valeur par défaut). */
+/** Modèles de combat sélectionnables (`'d100'` par défaut après calibrage). */
 export const COMBAT_MODELS: readonly CombatModel[] = ['d6', 'd100'];
 
 /** Multiplicateur de vitesse d'animation de la phase Sporulée. */
@@ -106,7 +106,7 @@ export function resolveCleanMode(
 
 export function loadCombatModel(): CombatModel {
   const v = read(COMBAT_MODEL_KEY);
-  return v === 'd100' ? 'd100' : 'd6';
+  return v === 'd6' ? 'd6' : 'd100';
 }
 
 export function saveCombatModel(model: CombatModel): void {
