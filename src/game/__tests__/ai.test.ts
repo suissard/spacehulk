@@ -546,4 +546,57 @@ describe('Spored AI tactics', () => {
     expect(result.state.turn).toBe(2);
     expect(result.state.blips.every((b) => b.alive && (b.idleTurns ?? 0) === 1)).toBe(true);
   });
+
+  it('always attacks the closest reachable target in sight rather than a softer farther one', () => {
+    const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
+      rng: () => 0.5,
+    }).state;
+    // Sporulé en (15,8) face Ouest ;
+    // - m1 (Chef, solide au CàC + Garde) tout près en (13,8) à 2 cases
+    // - m5 (plus faible, de dos) plus loin en (18,8) à 3 cases
+    const state: GameState = {
+      ...base,
+      entryPoints: [],
+      blips: [],
+      salvagers: base.salvagers.map((m) => {
+        if (m.id === 'm1') return { ...m, x: 13, y: 8, dir: 1, guard: true, alive: true };
+        if (m.id === 'm5') return { ...m, x: 18, y: 8, dir: 1, guard: false, alive: true };
+        return { ...m, alive: false };
+      }),
+      spored: [{ id: 's_close', x: 15, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
+    };
+    const field = computeSalvagerDistanceField(state);
+    const plan = planSpored(state, state.spored[0], 6, { field });
+    expect(plan.kind).toBe('ATTACK');
+    if (plan.kind === 'ATTACK') {
+      expect(plan.salvagerId).toBe('m1');
+    }
+  });
+
+  it('never retreats to a sheltered tile when a prey is already within claw reach', () => {
+    const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
+      rng: () => 0.5,
+    }).state;
+    // Sporulé en (15,8) face Ouest, déjà au contact de m1 en (14,8) (Chef + Garde + Alerte).
+    // Des cases abritées hors ligne de vue existent en (15,7) / (15,9) : il doit attaquer sans bouger.
+    const state: GameState = {
+      ...base,
+      entryPoints: [],
+      blips: [],
+      salvagers: base.salvagers.map((m) =>
+        m.id === 'm1'
+          ? { ...m, x: 14, y: 8, dir: 1, guard: true, overwatch: true, meleeBonus: 4, alive: true }
+          : { ...m, alive: false },
+      ),
+      spored: [{ id: 's_claw', x: 15, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
+    };
+    const field = computeSalvagerDistanceField(state);
+    const plan = planSpored(state, state.spored[0], 6, { field });
+    expect(plan.kind).toBe('ATTACK');
+    if (plan.kind === 'ATTACK') {
+      expect(plan.salvagerId).toBe('m1');
+      expect(plan.node.firstStep).toBeNull();
+      expect([plan.node.x, plan.node.y]).toEqual([15, 8]);
+    }
+  });
 });

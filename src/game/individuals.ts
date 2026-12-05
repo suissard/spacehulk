@@ -300,6 +300,7 @@ export function getIndividualLoadoutBonus(
  */
 export function applyRangedAffinityHit(baseHit: number, rangedHitMod: number): number {
   const mod = Math.max(-1, Math.min(1, Math.trunc(rangedHitMod || 0)));
+  if (mod === 0) return baseHit;
   return Math.max(2, Math.min(6, baseHit - mod));
 }
 

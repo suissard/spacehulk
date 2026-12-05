@@ -454,7 +454,15 @@ export function planSpored(
     veilRange: enemy.sporeVeilRange,
   });
 
-  let bestAttack: Extract<SporedPlan, { kind: 'ATTACK' }> | null = null;
+  interface RankedAttack {
+    plan: Extract<SporedPlan, { kind: 'ATTACK' }>;
+    salvager: Salvager;
+    strikeAp: number;
+    dist: number;
+    fireSteps: number;
+  }
+
+  let bestAttack: RankedAttack | null = null;
   let bestMove: { node: ReachNode; score: number } | null = null;
   const prev = ctx.previousTarget;
   const watchersMemo = new Map<number, number>();
@@ -466,6 +474,23 @@ export function planSpored(
       watchersMemo.set(idx, v);
     }
     return v;
+  };
+
+  const isBetterAttack = (cand: RankedAttack, cur: RankedAttack): boolean => {
+    if (cand.fireSteps !== cur.fireSteps) return cand.fireSteps < cur.fireSteps;
+    if (cand.strikeAp !== cur.strikeAp) return cand.strikeAp < cur.strikeAp;
+    if (cand.dist !== cur.dist) return cand.dist < cur.dist;
+    if (cand.salvager.id === cur.salvager.id) {
+      if (cand.plan.score !== cur.plan.score) return cand.plan.score > cur.plan.score;
+    } else {
+      const codeCmp = cand.salvager.code.localeCompare(cur.salvager.code);
+      if (codeCmp !== 0) return codeCmp < 0;
+      const idCmp = cand.salvager.id.localeCompare(cur.salvager.id);
+      if (idCmp !== 0) return idCmp < 0;
+    }
+    if (cand.plan.node.y !== cur.plan.node.y) return cand.plan.node.y < cur.plan.node.y;
+    if (cand.plan.node.x !== cur.plan.node.x) return cand.plan.node.x < cur.plan.node.x;
+    return cand.plan.node.dir < cur.plan.node.dir;
   };
 
   for (const node of nodes) {
@@ -484,8 +509,15 @@ export function planSpored(
         node.exposure * expW -
         node.ap * 0.5 +
         keep;
-      if (!bestAttack || score > bestAttack.score) {
-        bestAttack = { kind: 'ATTACK', salvagerId: atk.salvager.id, node, score };
+      const candidate: RankedAttack = {
+        plan: { kind: 'ATTACK', salvagerId: atk.salvager.id, node, score },
+        salvager: atk.salvager,
+        strikeAp: node.ap + atk.cost,
+        dist: chebyshev(from.x, from.y, atk.salvager.x, atk.salvager.y),
+        fireSteps,
+      };
+      if (!bestAttack || isBetterAttack(candidate, bestAttack)) {
+        bestAttack = candidate;
       }
     }
 
@@ -506,7 +538,10 @@ export function planSpored(
     if (!bestMove || score > bestMove.score) bestMove = { node, score };
   }
 
-  if (bestAttack && (!bestMove || bestAttack.score >= bestMove.score)) return bestAttack;
+  // Dès qu'une proie est atteignable sans traverser de flammes mortelles, le Sporulé attaque toujours (jamais de repli).
+  if (bestAttack && (bestAttack.fireSteps === 0 || !bestMove || bestAttack.plan.score >= bestMove.score)) {
+    return bestAttack.plan;
+  }
   if (!bestMove || !bestMove.node.firstStep) return { kind: 'WAIT', score: bestMove?.score ?? 0 };
   return { kind: 'MOVE', node: bestMove.node, score: bestMove.score };
 }
