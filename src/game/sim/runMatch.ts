@@ -16,6 +16,7 @@ import {
 } from '../salvagerAi';
 import type {
   ArmorId,
+  CombatModel,
   GameEvent,
   GameState,
   LoadoutId,
@@ -41,6 +42,8 @@ export interface MatchConfig {
   turnLimit?: number;
   /** Surcharges des statistiques d'armures et d'armes (banc d'équilibrage). */
   stats?: StatOverrides;
+  /** Modèle de combat (`'d6'` par défaut). */
+  combatModel?: CombatModel;
 }
 
 export interface SalvagerMatchStats {
@@ -253,6 +256,7 @@ function playMatch(config: MatchConfig): MatchResult {
     mission,
     timerEnabled: false,
     seed: config.seed,
+    ...(config.combatModel !== undefined ? { combatModel: config.combatModel } : {}),
   });
   let state = startRes.state;
   if (config.reactions === false) state = { ...state, reactionsEnabled: false };
@@ -350,6 +354,7 @@ export function createMatchStepper(config: MatchConfig): {
       mission,
       timerEnabled: false,
       seed: config.seed,
+      ...(config.combatModel !== undefined ? { combatModel: config.combatModel } : {}),
     }),
   ).state;
   if (config.reactions === false) state = { ...state, reactionsEnabled: false };

@@ -255,9 +255,6 @@ function buildBucketStats(
 
 /** Exécute le banc complet sur le corpus fixe et retourne le rapport structuré. */
 export function runCalibrationBenchmark(options: RunCalibrationOptions): CalibrationReport {
-  if (options.model === 'd100') {
-    throw new Error("Le modèle d100 n'est pas encore branché dans le moteur (Étape 2).");
-  }
   const contracts = options.contracts ?? getCalibrationCorpus();
   const seeds = options.seeds ?? CALIBRATION_SEEDS;
   const now = options.now ?? (() => performance.now());
@@ -279,6 +276,7 @@ export function runCalibrationBenchmark(options: RunCalibrationOptions): Calibra
         policy,
         reactions: CALIBRATION_REACTIONS,
         turnLimit: CALIBRATION_TURN_LIMIT,
+        combatModel: options.model,
       });
       const dt = Math.max(0, now() - t0);
       contractResults.push(res);

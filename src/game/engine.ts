@@ -61,6 +61,7 @@ import {
 } from './weapons';
 import { getMissionByIndex, SQUAD_TEMPLATES } from './missions';
 import { getSalvagerMaxAp, getStepSound, type SquadArmorMap } from './armors';
+import { createInitialSalvagerD100State } from './d100';
 import { resolveSquadTemplates } from './squad';
 import { sanitizeSalvagerName } from '../domain/naming';
 import {
@@ -76,6 +77,7 @@ import { evaluateEndConditions, triggerGameOver } from './victory';
 import type {
   ActionResult,
   AiStepResult,
+  CombatModel,
   Direction,
   EngineDeps,
   FxEvent,
@@ -236,12 +238,14 @@ export function startMission(
   unlockedLoadouts?: readonly LoadoutId[],
   customArmors?: SquadArmorMap | null,
   customAffinities?: Record<string, { individualId: string; hitMod: number; meleeMod: number }>,
+  combatModel?: CombatModel,
 ): ActionResult {
   const rng = deps.rng ?? Math.random;
   const turnTimeLimit = clampTimerSeconds(timerSeconds);
   const mission = missionOverride ?? resolveStateMission(state, missionIndex);
   const board = buildBoardFromMission(mission);
   const maxBlipSize = mission.balance?.maxBlipSize ?? RULES.maxBlipSize;
+  const effectiveCombatModel = combatModel ?? state.combatModel;
 
   const salvagers: Salvager[] = resolveSquadTemplates(
     mission,
@@ -253,7 +257,7 @@ export function startMission(
       const pos = mission.salvagers[i] ?? mission.salvagers[0];
       const weapon = tpl.ranged ?? null;
       const aff = customAffinities?.[tpl.code];
-      return {
+      const baseSalvager: Salvager = {
         ...tpl,
         name: customNames ? sanitizeSalvagerName(customNames[tpl.code], tpl.name) : tpl.name,
         individualId: aff?.individualId ?? tpl.individualId,
@@ -274,11 +278,16 @@ export function startMission(
         reloaded: false,
         ...(tpl.cemMax ? { cem: tpl.cemMax } : {}),
       };
+      if (effectiveCombatModel === 'd100') {
+        baseSalvager.d100 = createInitialSalvagerD100State(baseSalvager);
+      }
+      return baseSalvager;
     },
   );
 
   let next: GameState = {
     ...state,
+    ...(effectiveCombatModel ? { combatModel: effectiveCombatModel } : {}),
     started: true,
     missionIndex,
     mission,
@@ -1189,6 +1198,7 @@ export function dispatchGameAction(
         action.unlockedLoadouts,
         action.customArmors,
         action.customAffinities,
+        action.combatModel,
       );
     case 'APPLY_SALVAGER_NAMES':
       return applySalvagerNames(state, action.namesByCode);

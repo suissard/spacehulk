@@ -116,6 +116,17 @@ export interface SalvagerTemplate {
 /** Étape d'activation séquentielle d'un Ferrailleur pendant le tour de l'équipe. */
 export type SalvagerActivation = 'FRESH' | 'ACTIVE' | 'DONE';
 
+/** État persistant d100 d'une unité (absent en mode D6). */
+export interface UnitD100State {
+  hp: number;
+  maxHp: number;
+  integrity: number;
+  maxIntegrity: number;
+  energy: number;
+  maxEnergy: number;
+  empDisabled?: boolean;
+}
+
 export interface Salvager extends SalvagerTemplate {
   x: number;
   y: number;
@@ -134,6 +145,8 @@ export interface Salvager extends SalvagerTemplate {
   reloaded?: boolean;
   /** Charges CEM restantes (Opérateur CEM). */
   cem?: number;
+  /** État persistant d100 (uniquement lorsque `combatModel === 'd100'`). */
+  d100?: UnitD100State;
 }
 
 export interface Spored {
@@ -153,6 +166,8 @@ export interface Spored {
    * par `getEnemyProfile` (`enemyProfile.ts`).
    */
   composition?: EnemyComposition;
+  /** État persistant d100 (uniquement lorsque `combatModel === 'd100'`). */
+  d100?: UnitD100State;
 }
 
 /** Composition déclarative d'une unité de la Verdure (identifiants du catalogue). */
@@ -614,6 +629,8 @@ export type GameAction =
       seed?: number;
       /** Durée du sablier par tour (secondes, défaut `RULES.turnTimerSeconds`). */
       timerSeconds?: number;
+      /** Modèle de combat pour cette partie (`'d6'` par défaut). */
+      combatModel?: CombatModel;
     }
   | { type: 'APPLY_SALVAGER_NAMES'; namesByCode: Record<string, string> }
   | { type: 'SELECT_SALVAGER'; salvagerId: string }

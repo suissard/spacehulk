@@ -21,7 +21,16 @@ import {
   planSpored,
 } from './aiPlanning';
 import { canPassBetween, hasLineOfSight, isDirectlyInFront } from './pathfinding';
-import { getSalvagerMaxAp } from './armors';
+import { getSalvagerMaxAp, resolveSalvagerArmor } from './armors';
+import {
+  D100_AMMUNITIONS,
+  D100_ARMORS,
+  D100_BODIES,
+  D100_LAUNCHERS,
+  buildSporedSnapshot,
+  createInitialSporedD100State,
+  resolveAttack,
+} from './d100';
 import { RULES } from './rules';
 import {
   capitalize,
@@ -135,6 +144,9 @@ function makeSpored(
     alive: true,
     ...extra,
     ...(composition ? { composition } : {}),
+    ...(state.combatModel === 'd100'
+      ? { d100: createInitialSporedD100State({ composition }) }
+      : {}),
   };
   const next = appendEvent(
     { ...state, spored: [...state.spored, spored], nextEntityId: state.nextEntityId + 1 },
@@ -157,6 +169,54 @@ export function resolveSporedFireStep(
   const st = state.spored.find((s) => s.id === sporedId && s.alive);
   if (!st || !state.fireTiles[`${x},${y}`] || getEnemyProfile(st).immuneFire) {
     return { state, killed: false, sounds: [] };
+  }
+  if (state.combatModel === 'd100') {
+    const res = resolveAttack(
+      {
+        kind: 'RANGED',
+        attacker: { body: D100_BODIES.salvager_standard, armor: D100_ARMORS.HEAVY },
+        defender: buildSporedSnapshot(st),
+        launcher: D100_LAUNCHERS.torch_purger,
+        ammo: D100_AMMUNITIONS.ammo_thermal_gel,
+        distance: 0,
+        coverPenalty: 0,
+      },
+      rng,
+    );
+    const killed = res.finalDefenderHP <= 0;
+    if (killed) {
+      let next: GameState = {
+        ...state,
+        spored: state.spored.map((s) => (s.id === sporedId ? { ...s, alive: false } : s)),
+        kills: state.kills + 1,
+      };
+      next = appendEvent(next, { kind: 'ENEMY_DOWN', enemy: enemyStatId(st) });
+      next = appendLog(
+        next,
+        `🔥 ${capitalize(getEnemyProfile(st).indefinite)} pénètre dans une case en feu et brûle !`,
+        'fire',
+      );
+      next = evaluateEndConditions(next, { type: 'KILL' });
+      return { state: next, killed: true, sounds: ['SCREECH'] };
+    }
+    const nextD100 = {
+      ...(st.d100 ?? createInitialSporedD100State(st)),
+      hp: res.finalDefenderHP,
+      integrity: res.finalDefenderIntegrity,
+      energy: res.finalDefenderEnergy,
+    };
+    return {
+      state: appendLog(
+        {
+          ...state,
+          spored: state.spored.map((s) => (s.id === sporedId ? { ...s, d100: nextD100 } : s)),
+        },
+        `🔥 ${capitalize(getEnemyProfile(st).indefinite)} traverse les flammes (${Math.round(res.totalHpDamage)} PV).`,
+        'fire',
+      ),
+      killed: false,
+      sounds: [],
+    };
   }
   if (rollD6(rng) >= RULES.dice.torchKill) {
     let next: GameState = {
@@ -409,6 +469,21 @@ export function beginSalvagerTurnCore(
             guard: false,
             jammed: false,
             sustainedTarget: null,
+            ...(state.combatModel === 'd100' && m.d100
+              ? {
+                  d100: {
+                    ...m.d100,
+                    energy:
+                      state.turn > 1
+                        ? Math.max(
+                            0,
+                            m.d100.energy - D100_ARMORS[resolveSalvagerArmor(m)].energyDrainPerTurn,
+                          )
+                        : m.d100.energy,
+                    empDisabled: false,
+                  },
+                }
+              : {}),
           }
         : m,
     ),
@@ -890,7 +965,24 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
         ),
       };
       ai.activeBlipAp -= RULES.sporedCosts.step;
-      if (moved.fireTiles[`${step.x},${step.y}`] && rollD6(rng) >= RULES.dice.torchKill) {
+      const blipEntersFire = moved.fireTiles[`${step.x},${step.y}`];
+      const blipBurned = blipEntersFire
+        ? moved.combatModel === 'd100'
+          ? resolveAttack(
+              {
+                kind: 'RANGED',
+                attacker: { body: D100_BODIES.salvager_standard, armor: D100_ARMORS.HEAVY },
+                defender: buildSporedSnapshot({}),
+                launcher: D100_LAUNCHERS.torch_purger,
+                ammo: D100_AMMUNITIONS.ammo_thermal_gel,
+                distance: 0,
+                coverPenalty: 0,
+              },
+              rng,
+            ).finalDefenderHP <= 0
+          : rollD6(rng) >= RULES.dice.torchKill
+        : false;
+      if (blipBurned) {
         current = {
           ...moved,
           blips: moved.blips.map((b) => (b.id === blip.id ? { ...b, alive: false } : b)),

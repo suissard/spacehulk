@@ -5,13 +5,15 @@ import type {
   RangedWeaponId,
   Salvager,
   Spored,
+  UnitD100State,
 } from '../types';
-import { getRangedWeapon, getWeaponDef, weaponRange } from '../weapons';
+import { getRangedWeapon } from '../weapons';
 import {
   D100_AMMUNITIONS,
   D100_ARMORS,
   D100_BODIES,
   D100_ENEMY_ARMORS,
+  D100_ENEMY_MELEE_WEAPONS,
   D100_LAUNCHERS,
   D100_MELEE_WEAPONS,
 } from './catalogs';
@@ -34,94 +36,233 @@ export interface D100TargetPreviewInfo {
   readonly distance: number;
 }
 
-const RANGED_MAPPING: Partial<
-  Record<RangedWeaponId, { readonly launcher: RangedLauncher; readonly ammo: Ammunition }>
-> = {
+export interface RangedPair {
+  readonly launcher: RangedLauncher;
+  readonly ammo: Ammunition;
+}
+
+const RANGED_MAPPING: Record<RangedWeaponId, RangedPair> = {
   HEAVY_RIVETER: {
     launcher: D100_LAUNCHERS.heavy_riveter,
     ammo: D100_AMMUNITIONS.ammo_rivet_tungsten_ap,
+  },
+  ROTARY_AUTOCANNON: {
+    launcher: D100_LAUNCHERS.rotary_autocannon,
+    ammo: D100_AMMUNITIONS.ammo_autocannon_ap,
   },
   TORCH_PURGER: {
     launcher: D100_LAUNCHERS.torch_purger,
     ammo: D100_AMMUNITIONS.ammo_thermal_gel,
   },
-  HELIO_PLASMA: {
-    launcher: D100_LAUNCHERS.helio_plasma,
-    ammo: D100_AMMUNITIONS.ammo_plasma_cell,
-  },
   ARC_PROJECTOR: {
     launcher: D100_LAUNCHERS.arc_projector,
     ammo: D100_AMMUNITIONS.ammo_arc_cell,
   },
+  COHERENT_BEAM: {
+    launcher: D100_LAUNCHERS.coherent_beam,
+    ammo: D100_AMMUNITIONS.ammo_coherent_beam_cell,
+  },
+  PULSE_CARBINE: {
+    launcher: D100_LAUNCHERS.pulse_carbine,
+    ammo: D100_AMMUNITIONS.ammo_pulse_bolt,
+  },
+  HELIO_PLASMA: {
+    launcher: D100_LAUNCHERS.helio_plasma,
+    ammo: D100_AMMUNITIONS.ammo_plasma_cell,
+  },
+  MAG_RAIL: {
+    launcher: D100_LAUNCHERS.mag_rail,
+    ammo: D100_AMMUNITIONS.ammo_mag_slug,
+  },
+  CRYO_FLECHETTE: {
+    launcher: D100_LAUNCHERS.cryo_flechette,
+    ammo: D100_AMMUNITIONS.ammo_cryo_flechette,
+  },
+  SONIC_CANNON: {
+    launcher: D100_LAUNCHERS.sonic_cannon,
+    ammo: D100_AMMUNITIONS.ammo_sonic_wave,
+  },
+  GRAVITY_LANCE: {
+    launcher: D100_LAUNCHERS.gravity_lance,
+    ammo: D100_AMMUNITIONS.ammo_singularity_core,
+  },
+  SWARM_MISSILES: {
+    launcher: D100_LAUNCHERS.swarm_missiles,
+    ammo: D100_AMMUNITIONS.ammo_micro_missile,
+  },
+  THERMAL_LANCE: {
+    launcher: D100_LAUNCHERS.thermal_lance,
+    ammo: D100_AMMUNITIONS.ammo_thermal_lance_arc,
+  },
 };
 
-const MELEE_MAPPING: Partial<Record<D6MeleeWeapon, MeleeWeapon>> = {
-  PLASMA_CUTTER: D100_MELEE_WEAPONS.plasma_cutter,
+const MELEE_MAPPING: Record<D6MeleeWeapon, MeleeWeapon> = {
   HYDRAULIC_CLAW: D100_MELEE_WEAPONS.hydraulic_claw,
+  PLASMA_CUTTER: D100_MELEE_WEAPONS.plasma_cutter,
+  BREACH_SAW: D100_MELEE_WEAPONS.breach_saw,
+  DUAL_SHEARS: D100_MELEE_WEAPONS.dual_shears,
+  PNEUMATIC_RAM: D100_MELEE_WEAPONS.pneumatic_ram,
+  CEM_PIKE: D100_MELEE_WEAPONS.cem_pike,
 };
 
-function salvagerSnapshot(salvager: Salvager): CombatantSnapshot {
+const ENEMY_MELEE_BY_BODY: Record<string, MeleeWeapon> = {
+  spored_host: D100_ENEMY_MELEE_WEAPONS.fungal_claws,
+  spored_creeper: D100_ENEMY_MELEE_WEAPONS.fungal_creeper_claws,
+  spored_brute: D100_ENEMY_MELEE_WEAPONS.fungal_thorn_spurs,
+  mycelium_mother: D100_ENEMY_MELEE_WEAPONS.fungal_scythes,
+};
+
+/** Crée l'état d100 initial d'un Ferrailleur selon son rôle et son armure. */
+export function createInitialSalvagerD100State(
+  salvager: Pick<Salvager, 'role' | 'armor' | 'loadout'>,
+): UnitD100State {
   const baseBody =
     salvager.role === 'FOREMAN' ? D100_BODIES.salvager_foreman : D100_BODIES.salvager_standard;
-  const armorId = resolveSalvagerArmor(salvager);
-  const armor = D100_ARMORS[armorId];
-  const affinityRanged = (salvager.affinityHitMod ?? 0) * 5;
-  const affinityMelee = (salvager.affinityMeleeMod ?? 0) * 5;
+  const armor = D100_ARMORS[resolveSalvagerArmor(salvager)];
   return {
-    body: {
-      ...baseBody,
-      rangedSkill: Math.max(5, Math.min(95, baseBody.rangedSkill + affinityRanged)),
-      meleeSkill: Math.max(5, Math.min(95, baseBody.meleeSkill + affinityMelee)),
-    },
-    armor,
+    hp: baseBody.maxHP,
+    maxHp: baseBody.maxHP,
+    integrity: armor.maxIntegrity,
+    maxIntegrity: armor.maxIntegrity,
+    energy: armor.maxEnergy,
+    maxEnergy: armor.maxEnergy,
   };
 }
 
-function sporedSnapshot(spored: Spored): {
-  readonly snapshot: CombatantSnapshot;
-  readonly targetName: string;
-} {
+/** Crée l'état d100 initial d'un Sporulé selon sa composition biologique. */
+export function createInitialSporedD100State(
+  spored: Pick<Spored, 'composition'>,
+): UnitD100State {
   const profile = getEnemyProfile(spored);
   const body = D100_BODIES[profile.bodyId] ?? D100_BODIES.spored_host;
   const armor = D100_ENEMY_ARMORS[profile.bodyId] ?? D100_ENEMY_ARMORS.spored_host;
   return {
-    snapshot: { body, armor },
-    targetName: profile.name,
+    hp: body.maxHP,
+    maxHp: body.maxHP,
+    integrity: armor.maxIntegrity,
+    maxIntegrity: armor.maxIntegrity,
+    energy: armor.maxEnergy,
+    maxEnergy: armor.maxEnergy,
   };
 }
 
-function fallbackRangedPair(weaponId: RangedWeaponId): {
-  readonly launcher: RangedLauncher;
-  readonly ammo: Ammunition;
-} {
-  const def = getWeaponDef(weaponId);
-  const maxR = Math.min(20, weaponRange(weaponId));
+/** Construit le snapshot d100 courant d'un Ferrailleur (lecture seule). */
+export function buildSalvagerSnapshot(salvager: Salvager): CombatantSnapshot {
+  const baseBody =
+    salvager.role === 'FOREMAN' ? D100_BODIES.salvager_foreman : D100_BODIES.salvager_standard;
+  const armorId = resolveSalvagerArmor(salvager);
+  const baseArmor = D100_ARMORS[armorId];
+  const affinityRanged = (salvager.affinityHitMod ?? 0) * 5;
+  const affinityMelee = (salvager.affinityMeleeMod ?? 0) * 5;
+  const roleMeleeExtra =
+    salvager.role !== 'FOREMAN' ? (salvager.meleeBonus ?? 0) * 5 : 0;
+  const d100 = salvager.d100;
+
+  return {
+    body: {
+      ...baseBody,
+      maxHP: d100 ? d100.maxHp : baseBody.maxHP,
+      currentHP: d100 ? Math.max(0, Math.min(d100.maxHp, d100.hp)) : baseBody.currentHP,
+      rangedSkill: Math.max(5, Math.min(95, baseBody.rangedSkill + affinityRanged)),
+      meleeSkill: Math.max(
+        5,
+        Math.min(95, baseBody.meleeSkill + affinityMelee + roleMeleeExtra),
+      ),
+    },
+    armor: d100
+      ? {
+          ...baseArmor,
+          maxIntegrity: d100.maxIntegrity,
+          currentIntegrity: Math.max(0, Math.min(d100.maxIntegrity, d100.integrity)),
+          maxEnergy: d100.maxEnergy,
+          currentEnergy: Math.max(0, Math.min(d100.maxEnergy, d100.energy)),
+          empDisabled: d100.empDisabled ?? false,
+        }
+      : baseArmor,
+  };
+}
+
+/** Construit le snapshot d100 courant d'un Sporulé (ou d'un Écho par défaut). */
+export function buildSporedSnapshot(spored: Pick<Spored, 'composition' | 'd100'>): CombatantSnapshot {
+  const profile = getEnemyProfile(spored);
+  const baseBody = D100_BODIES[profile.bodyId] ?? D100_BODIES.spored_host;
+  const baseArmor = D100_ENEMY_ARMORS[profile.bodyId] ?? D100_ENEMY_ARMORS.spored_host;
+  const d100 = spored.d100;
+
+  return {
+    body: d100
+      ? {
+          ...baseBody,
+          maxHP: d100.maxHp,
+          currentHP: Math.max(0, Math.min(d100.maxHp, d100.hp)),
+        }
+      : baseBody,
+    armor: d100
+      ? {
+          ...baseArmor,
+          maxIntegrity: d100.maxIntegrity,
+          currentIntegrity: Math.max(0, Math.min(d100.maxIntegrity, d100.integrity)),
+          maxEnergy: d100.maxEnergy,
+          currentEnergy: Math.max(0, Math.min(d100.maxEnergy, d100.energy)),
+          empDisabled: d100.empDisabled ?? false,
+        }
+      : baseArmor,
+  };
+}
+
+/** Résout la paire Lanceur + Munition d100 d'un Ferrailleur (avec bonus éventuel de Tir Soutenu). */
+export function resolveRangedPairForSalvager(
+  salvager: Pick<Salvager, 'ranged' | 'isTorch'>,
+  options?: { readonly sustained?: boolean },
+): RangedPair {
+  const rangedId: RangedWeaponId = getRangedWeapon(salvager) ?? 'HEAVY_RIVETER';
+  const base = RANGED_MAPPING[rangedId];
+  if (!options?.sustained) return base;
   return {
     launcher: {
-      id: `generic_${weaponId.toLowerCase()}`,
-      name: def?.name ?? 'Arme de tir',
-      compatibleAmmoCategory: 'BALLISTIC_RIFLE',
-      accuracyMod: 0,
-      optimalRange: Math.max(4, Math.floor(maxR * 0.6)),
-      maxRange: maxR,
-      rangeFalloffPerTile: 4,
-      burstCount: Math.max(1, def?.dice ?? 1),
-      apCost: def?.mode === 'AREA' ? 2 : 1,
-      magazineSize: def?.ammo ?? 20,
-      currentAmmoCount: def?.ammo ?? 20,
-      reloadApCost: 2,
-      damageMultiplier: 1.0,
-      critBonus: 0,
+      ...base.launcher,
+      accuracyMod: base.launcher.accuracyMod + 10,
     },
-    ammo: D100_AMMUNITIONS.ammo_rivet_tungsten_ap,
+    ammo: base.ammo,
   };
 }
 
-function fallbackMeleeWeapon(weapon: D6MeleeWeapon | undefined): MeleeWeapon {
+/** Résout l'arme de mêlée d100 d'un Ferrailleur (avec bonus éventuel de Position de Garde). */
+export function resolveMeleeWeaponForSalvager(
+  salvager: Pick<Salvager, 'melee' | 'guard'>,
+  options?: { readonly guarding?: boolean },
+): MeleeWeapon {
+  const meleeId = salvager.melee ?? 'HYDRAULIC_CLAW';
+  const base = MELEE_MAPPING[meleeId];
+  const guardActive = options?.guarding ?? salvager.guard;
+  if (!guardActive) return base;
   return {
-    ...D100_MELEE_WEAPONS.hydraulic_claw,
-    id: `generic_${(weapon ?? 'hydraulic_claw').toLowerCase()}`,
-    name: weapon ?? 'Outil de mêlée',
+    ...base,
+    parryBonus: Math.min(100, base.parryBonus + 15),
+  };
+}
+
+/** Résout l'arme de mêlée naturelle d'une unité de la Verdure. */
+export function resolveMeleeWeaponForSpored(spored: Pick<Spored, 'composition'>): MeleeWeapon {
+  const profile = getEnemyProfile(spored);
+  return ENEMY_MELEE_BY_BODY[profile.bodyId] ?? D100_ENEMY_MELEE_WEAPONS.fungal_claws;
+}
+
+/** Paire Lanceur + Munition utilisée par la Décharge CEM (cible unique ou section). */
+export function resolveCemSurgePair(wholeSection: boolean): RangedPair {
+  if (!wholeSection) {
+    return {
+      launcher: D100_LAUNCHERS.cem_surge,
+      ammo: D100_AMMUNITIONS.ammo_cem_surge,
+    };
+  }
+  return {
+    launcher: {
+      ...D100_LAUNCHERS.cem_surge,
+      accuracyMod: D100_LAUNCHERS.cem_surge.accuracyMod - 15,
+      damageMultiplier: 0.9,
+    },
+    ammo: D100_AMMUNITIONS.ammo_cem_surge,
   };
 }
 
@@ -135,14 +276,13 @@ export function buildD100TargetPreview(
   mode: 'RANGED' | 'MELEE',
   options?: { readonly coverPenalty?: number },
 ): D100TargetPreviewInfo {
-  const attacker = salvagerSnapshot(salvager);
-  const { snapshot: defender, targetName } = sporedSnapshot(target);
+  const attacker = buildSalvagerSnapshot(salvager);
+  const profile = getEnemyProfile(target);
+  const defender = buildSporedSnapshot(target);
   const distance = Math.max(Math.abs(target.x - salvager.x), Math.abs(target.y - salvager.y));
 
   if (mode === 'MELEE') {
-    const meleeId = salvager.melee ?? 'HYDRAULIC_CLAW';
-    const mapped = MELEE_MAPPING[meleeId];
-    const weapon = mapped ?? fallbackMeleeWeapon(salvager.melee);
+    const weapon = resolveMeleeWeaponForSalvager(salvager);
     const preview = getHitPreview({
       kind: 'MELEE',
       attacker,
@@ -153,17 +293,17 @@ export function buildD100TargetPreview(
     return {
       mode: 'MELEE',
       preview,
-      converted: mapped !== undefined,
+      converted: true,
       weaponName: weapon.name,
       ammoName: null,
-      targetName,
+      targetName: profile.name,
       distance,
     };
   }
 
-  const rangedId: RangedWeaponId = getRangedWeapon(salvager) ?? 'HEAVY_RIVETER';
-  const mapped = RANGED_MAPPING[rangedId];
-  const { launcher, ammo } = mapped ?? fallbackRangedPair(rangedId);
+  const { launcher, ammo } = resolveRangedPairForSalvager(salvager, {
+    sustained: salvager.sustainedTarget === target.id,
+  });
   const preview = getHitPreview({
     kind: 'RANGED',
     attacker,
@@ -176,10 +316,10 @@ export function buildD100TargetPreview(
   return {
     mode: 'RANGED',
     preview,
-    converted: mapped !== undefined,
+    converted: true,
     weaponName: launcher.name,
     ammoName: ammo.name,
-    targetName,
+    targetName: profile.name,
     distance,
   };
 }

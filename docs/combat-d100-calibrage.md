@@ -77,7 +77,54 @@ Avec 8 contrats × 40 graines = **320 parties**, la passe complète D6 prend **2
 
 ## 3. Table de conversion arsenal → d100 et méthode PV / RD
 
-*À compléter à l'Étape 2 lors du branchement complet dans le moteur.*
+### 3.1 Méthode de traduction des « coups pour tuer » (`hitsToKill`) en PV + `RD` / `A`
+
+En D6, la résistance d'un ennemi est discrète (`hitsToKill = 1` ou `2` touches simultanées dans la même salve). En d100, la survie résulte des **PV effectifs (EHP)** après filtrage par le blindage (`RD`, `absorptionPercent`, `typeResistances` et intégrité `F_int`) :
+
+$$\text{EHP}_{\text{effectif}} \approx \frac{\text{maxHP}}{1 - A_{\text{eff}}/100} + \text{RD}_{\text{eff}} \times N_{\text{impacts}}$$
+
+- **`hitsToKill = 1` (chair fragile / moyenne)** : le Rivetier Lourd de référence (2 projectiles `KINETIC` `14–20`, `P = 40 %`, `65 %` de base) inflige ~13–17 PV nets par projectile sur faible carapace.
+  - `spored_creeper` (2D6 D6, rapide) : `20 PV`, carapace souple (`RD = 1`, `A = 5 %`, `maxIntegrity = 20`, vulnérabilité `FIRE: -20 %`). Tombe en 1–2 projectiles ou 1 critique.
+  - `spored_host` (3D6 D6, base) : `28 PV`, tissu fongique (`RD = 2`, `A = 10 %`, `maxIntegrity = 30`, `FIRE: -15 %`). Tombe typiquement en 2 projectiles (une rafale réussie de Rivetier).
+- **`hitsToKill = 2` (2 touches simultanées requises en D6)** : on vise **2,5× à 3,5×** l'EHP d'un Sporulé standard face aux armes cinétiques, tout en laissant les armes anti-blindage (`PLASMA` à `P = 55 %`, `ANTIMATTER` à `P = 90 %`, `mag_rail` à `P = 70 %`) percer efficacement :
+  - `spored_brute` (`Souche Noueuse`) : `65 PV`, écorce ligneuse (`RD = 7`, `A = 30 %`, `maxIntegrity = 80`, `KINETIC: +15 %`, `FIRE: -10 %`). Un projectile cinétique standard (`P = 40 %`) ne lui inflige que ~6–9 PV tant que l'écorce est intacte, exigeant soit un tir soutenu / concentré, soit une arme perforante.
+  - `mycelium_mother` (`Mycète-Mère`, Alpha) : `90 PV`, chitine alpha (`RD = 9`, `A = 35 %`, `maxIntegrity = 120`, `KINETIC: +20 %`, `FIRE: +100 %`, `ELECTRIC: +80 %`, `PLASMA: +10 %`). Immunisée au feu comme en D6 (`FIRE: 100`), très résistante à la Décharge CEM (`ELECTRIC: 80`), vulnérable uniquement aux armes perforantes lourdes / `ANTIMATTER` (`gravity_lance`).
+
+### 3.2 Armes à distance (13 lanceurs + munitions associées)
+
+| Arme D6 (`RangedWeaponId`) | Stats D6 d'origine | Lanceur d100 | Munition par défaut (`damageType`) | `burst` | Portée (`opt`/`max`, chute) | Précision (`accMod` + ammo) | Dégâts (`min–max` × mult) | Pénétration `P` |
+| :--- | :--- | :--- | :--- | ---: | :---: | ---: | :---: | ---: |
+| `HEAVY_RIVETER` | 2D6 sur 6+ (5+), illimitée, Alerte | `heavy_riveter` | `ammo_rivet_tungsten_ap` (`KINETIC`) | 2 | 8+2 / 16 (3,5 %) | +0 % | 14–20 × 1,0 | 40 % |
+| `ROTARY_AUTOCANNON` | 3D6 sur 5+ (4+), illimitée, 10 mun. | `rotary_autocannon` | `ammo_autocannon_ap` (`KINETIC`) | 3 | 10+2 / 20 (3,0 %) | +10 % | 16–24 × 1,1 | 50 % |
+| `TORCH_PURGER` | Zone 2+, portée 12, 6 charges, 2 PA | `torch_purger` | `ammo_thermal_gel` (`FIRE`) | 1 | 10 / 12 (4,0 %) | +30 % | 24–32 × 1,2 | 20 % |
+| `ARC_PROJECTOR` | 2D6 sur 5+ (4+), portée 8, `CHAIN` | `arc_projector` | `ammo_arc_cell` (`ELECTRIC`) | 2 | 6-1 / 8 (5,0 %) | +5 % | 10–15 × 1,0 | 15 % |
+| `COHERENT_BEAM` | 1D6 sur 3+ (2+), illimitée | `coherent_beam` | `ammo_coherent_beam_cell` (`PLASMA`) | 1 | 14 / 24 (2,0 %) | +20 % | 22–30 × 1,3 | 50 % |
+| `PULSE_CARBINE` | 3D6 sur 6+ (5+), portée 12 | `pulse_carbine` | `ammo_pulse_bolt` (`ELECTRIC`) | 3 | 8 / 12 (4,0 %) | -5 % | 10–16 × 0,9 | 25 % |
+| `HELIO_PLASMA` | 2D6 sur 4+ (3+), portée 12, 8 mun. | `helio_plasma` | `ammo_plasma_cell` (`PLASMA`) | 2 | 8 / 12 (4,0 %) | +5 % | 16–24 × 1,2 | 55 % |
+| `MAG_RAIL` | 1D6 sur 3+ (2+), illimitée, `PIERCE` | `mag_rail` | `ammo_mag_slug` (`KINETIC`) | 1 | 16+2 / 24 (1,5 %) | +20 % | 24–34 × 1,4 | 70 % |
+| `CRYO_FLECHETTE` | 4D6 sur 6+ (5+), portée 6 | `cryo_flechette` | `ammo_cryo_flechette` (`KINETIC`) | 4 | 5 / 6 (6,0 %) | -5 % | 10–15 × 0,85 | 30 % |
+| `SONIC_CANNON` | 2D6 sur 5+ (4+), portée 8, `REPEL` | `sonic_cannon` | `ammo_sonic_wave` (`KINETIC`) | 2 | 6 / 8 (5,0 %) | +10 % | 15–22 × 1,0 | 35 % |
+| `GRAVITY_LANCE` | 1D6 sur 3+ (2+), portée 10, `ANTI_ALPHA` | `gravity_lance` | `ammo_singularity_core` (`ANTIMATTER`) | 1 | 8 / 10 (3,0 %) | +20 % | 50–70 × 1,5 | 90 % |
+| `SWARM_MISSILES` | 1D6 sur 3+ (2+), portée 12, `BLAST` | `swarm_missiles` | `ammo_micro_missile` (`FIRE`) | 1 | 10 / 12 (3,0 %) | +20 % | 24–34 × 1,3 | 40 % |
+| `THERMAL_LANCE` | Zone 2+, portée 8, 4 charges | `thermal_lance` | `ammo_thermal_lance_arc` (`FIRE`) | 1 | 8 / 8 (4,0 %) | +30 % | 24–32 × 1,25 | 25 % |
+
+*(En Tir Soutenu sur la même cible, l'adaptateur ajoute `+10 %` à `accuracyMod` du lanceur ; `cem_surge` / `ammo_cem_surge` couvre la Décharge CEM.)*
+
+### 3.3 Armes de mêlée (6 Ferrailleurs + 4 Verdure) et armures
+
+| Arme / Châssis | Stats D6 d'origine | Modèle d100 (`id`) | Paramètres clés initiaux |
+| :--- | :--- | :--- | :--- |
+| `HYDRAULIC_CLAW` | Outil standard, 0 bonus | `hydraulic_claw` (`KINETIC`) | `10–16`, `scale 0.50`, `P: 20 %`, `parry: 5 %` |
+| `PLASMA_CUTTER` | +1 mêlée, parade (relance ennemi) | `plasma_cutter` (`PLASMA`) | `14–22`, `scale 0.35`, `P: 45 %`, `parry: 15 %`, `handling +5 %` |
+| `BREACH_SAW` | Ouvre sas auto, 0 bonus mêlée | `breach_saw` (`KINETIC`) | `12–18`, `scale 0.45`, `P: 55 %`, `wear 1.8`, `handling -5 %` |
+| `DUAL_SHEARS` | 2D6 en mêlée +1 | `dual_shears` (`KINETIC`) | `16–24`, `scale 0.45`, `P: 35 %`, `parry: 10 %`, `handling +15 %` |
+| `PNEUMATIC_RAM` | +1 mêlée, -1 dé ennemi en défense | `pneumatic_ram` (`KINETIC`) | `14–22`, `scale 0.65`, `P: 40 %`, `parry: 25 %`, `handling +5 %` |
+| `CEM_PIKE` | Dépense charges CEM pour gagner | `cem_pike` (`ELECTRIC`) | `12–20`, `scale 0.35`, `P: 50 %`, `parry: 15 %`, `drain 2.0` |
+| Sporulé (`spored_host`) | 3D6 | `fungal_claws` (`KINETIC`) | `14–22`, `scale 0.50`, `P: 35 %`, `parry: 5 %` |
+| Rampant (`spored_creeper`) | 2D6 | `fungal_creeper_claws` (`KINETIC`) | `9–15`, `scale 0.40`, `P: 20 %`, `parry: 5 %`, `handling -5 %` |
+| Souche (`spored_brute`) | 3D6 +1/+2 | `fungal_thorn_spurs` (`KINETIC`) | `18–26`, `scale 0.55`, `P: 45 %`, `parry: 10 %`, `handling +5 %` |
+| Mycète-Mère (`mycelium_mother`) | 3D6 (meilleur + pire dé de face) | `fungal_scythes` (`KINETIC`) | `22–32`, `scale 0.65`, `P: 60 %`, `parry: 15 %`, `handling +10 %` |
+| Armures `LIGHT` / `MEDIUM` / `HEAVY` / `SUPER_HEAVY` | Servo 0..3, bonus mêlée/défense | `D100_ARMORS.*` | `maxHP 40/45` corps ; `integrity 60/100/150/220` ; `RD 2/6/10/14` ; `A 10/25/35/45 %` |
 
 ---
 
