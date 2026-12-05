@@ -192,6 +192,13 @@ function createStaticSurface(width: number, height: number): StaticBoardSurface 
   return null;
 }
 
+/** Palette dédiée au contraste hors-carte / périmètre du plateau (P1). */
+export const BOARD_VOID_BG = '#030507';
+export const BOARD_VOID_HATCH = 'rgba(148, 163, 184, 0.09)';
+export const BOARD_PERIMETER_COLOR = '#94a3b8';
+export const BOARD_WALL_COLOR = '#334155';
+export const BOARD_FOG_OVERLAY = 'rgba(2, 5, 14, 0.76)';
+
 function drawStaticBoardTiles(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   canvasWidth: number,
@@ -199,8 +206,21 @@ function drawStaticBoardTiles(
   state: GameState,
   tileSize: number,
 ): void {
-  ctx.fillStyle = '#08090a';
+  ctx.fillStyle = BOARD_VOID_BG;
   ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+
+  // Hachures diagonales discrètes sur les zones hors carte (recouvertes ensuite par les tuiles jouables)
+  const hatchStep = Math.max(8, Math.round(tileSize * 0.4));
+  ctx.save();
+  ctx.strokeStyle = BOARD_VOID_HATCH;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let d = -canvasHeight; d < canvasWidth + canvasHeight; d += hatchStep) {
+    ctx.moveTo(d, 0);
+    ctx.lineTo(d + canvasHeight, canvasHeight);
+  }
+  ctx.stroke();
+  ctx.restore();
 
   const wallT = Math.max(2, Math.floor(tileSize * 0.1));
   for (let y = 0; y < state.rows; y++) {
@@ -228,7 +248,7 @@ function drawStaticBoardTiles(
       ctx.strokeRect(px + 0.5, py + 0.5, tileSize - 1, tileSize - 1);
 
       // Bordures de murs épais
-      ctx.fillStyle = '#334155';
+      ctx.fillStyle = BOARD_WALL_COLOR;
       if (!inBounds(state, x, y - 1) || state.grid[y - 1][x] === 0) {
         ctx.fillRect(px, py, tileSize, wallT);
       }
@@ -249,6 +269,53 @@ function drawStaticBoardTiles(
       }
     }
   }
+}
+
+/**
+ * Trace une bordure périmétrique franche et contrastée le long de toutes les arêtes
+ * séparant une case jouable du hors-carte (`grid[y][x] === 0` ou hors limites).
+ * Dessinée après le brouillard tactique et avant les portes/unités pour rester lisible
+ * sans jamais masquer les unités ni les libellés de porte.
+ */
+export function drawBoardPerimeter(
+  ctx: CanvasRenderingContext2D,
+  state: Pick<GameState, 'cols' | 'rows' | 'grid'>,
+  tileSize: number,
+): void {
+  const lineWidth = Math.max(2.5, Math.min(5, Math.round(tileSize * 0.12)));
+  ctx.save();
+  ctx.strokeStyle = BOARD_PERIMETER_COLOR;
+  ctx.lineWidth = lineWidth;
+  ctx.lineCap = 'square';
+  ctx.beginPath();
+
+  for (let y = 0; y < state.rows; y++) {
+    for (let x = 0; x < state.cols; x++) {
+      if (state.grid[y][x] === 0) continue;
+      const px = x * tileSize;
+      const py = y * tileSize;
+
+      if (!inBounds(state, x, y - 1) || state.grid[y - 1][x] === 0) {
+        ctx.moveTo(px, py);
+        ctx.lineTo(px + tileSize, py);
+      }
+      if (!inBounds(state, x, y + 1) || state.grid[y + 1][x] === 0) {
+        ctx.moveTo(px, py + tileSize);
+        ctx.lineTo(px + tileSize, py + tileSize);
+      }
+      if (!inBounds(state, x - 1, y) || state.grid[y][x - 1] === 0) {
+        ctx.moveTo(px, py);
+        ctx.lineTo(px, py + tileSize);
+      }
+      if (!inBounds(state, x + 1, y) || state.grid[y][x + 1] === 0) {
+        ctx.moveTo(px + tileSize, py);
+        ctx.lineTo(px + tileSize, py + tileSize);
+      }
+    }
+  }
+
+  ctx.stroke();
+  ctx.restore();
 }
 
 function getCachedStaticBoard(
@@ -510,7 +577,7 @@ export function drawBoardLayers(
         const px = x * tileSize;
         const py = y * tileSize;
         if (!visibleTiles.has(key)) {
-          ctx.fillStyle = 'rgba(2, 5, 14, 0.76)';
+          ctx.fillStyle = BOARD_FOG_OVERLAY;
           ctx.fillRect(px, py, tileSize, tileSize);
         } else {
           ctx.fillStyle = 'rgba(241, 245, 249, 0.08)';
@@ -523,6 +590,9 @@ export function drawBoardLayers(
     }
     ctx.restore();
   }
+
+  // 1a-2. Bordure périmétrique franche et contrastée (au-dessus du brouillard, sous portes et unités)
+  drawBoardPerimeter(ctx, state, tileSize);
 
   // Dessiner les yeux brillants dans le noir par-dessus l'assombrissement pour les brèches désactivées
   for (const { entry, salvagerOnEntry } of disabledEntries) {

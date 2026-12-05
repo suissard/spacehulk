@@ -632,7 +632,7 @@ export function Board() {
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUp}
           onMouseLeave={handleMouseLeave}
-          className={`m-auto shrink-0 box-content rounded-lg shadow-2xl border border-[var(--border-subtle)] ${
+          className={`m-auto shrink-0 box-content rounded-lg shadow-2xl border-2 border-[var(--board-perimeter)]/70 ${
             state.targetMode || state.placement
               ? 'cursor-crosshair'
               : activeZoomLevel > 0

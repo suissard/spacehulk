@@ -12,6 +12,8 @@
   --border-default: #3b4048;
   --border-strong: #565c66;
   --border-focus: #f59e0b;
+  --board-void: #030507;
+  --board-perimeter: #94a3b8;
 
   /* Textes (contraste >= 4.5:1 sur --surface-panel et --surface-elevated) */
   --text-primary: #f8fafc;
