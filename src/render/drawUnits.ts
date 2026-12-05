@@ -46,6 +46,7 @@ import {
   orientationToAngleIndex,
   type UnitSpriteStore,
 } from './sprites';
+import { drawSelectedUnitHealthBar } from './unitStatusBar';
 import {
   drawProceduralComposedUnit,
   makeUnitCompositionAngleKeys,
@@ -653,6 +654,19 @@ export function renderGameCanvas(
       cleanMode,
     );
     drawD100StatusPips(ctx, pos.x, pos.y, tileSize, m.d100, cleanMode);
+  }
+
+  // 8a. Barre de vie (et jauge d'armure) suivant le Ferrailleur sélectionné
+  if (selSalvager && selSalvager.alive) {
+    const selPos = anim.positions[selSalvager.id] ?? { x: selSalvager.x, y: selSalvager.y };
+    drawSelectedUnitHealthBar(ctx, {
+      rx: selPos.x,
+      ry: selPos.y,
+      tileSize,
+      canvasWidth,
+      canvasHeight,
+      d100: selSalvager.d100,
+    });
   }
 
   // 8b. Réticules et badges de pourcentage au-dessus des cibles valides
