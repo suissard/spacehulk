@@ -79,9 +79,9 @@ afterEach(() => {
 
 describe('vite.config.ts — A28 (VITE_APP_BASE après loadEnv)', () => {
   it('prend en compte VITE_APP_BASE défini dans .env.local', async () => {
-    const dir = makeTempEnvDir({ '.env.local': 'VITE_APP_BASE=/spacehulk/\n' });
+    const dir = makeTempEnvDir({ '.env.local': 'VITE_APP_BASE=/epave-dev/\n' });
     const config = await loadViteConfigInDir(dir);
-    expect(config.base).toBe('/spacehulk/');
+    expect(config.base).toBe('/epave-dev/');
   });
 
   it('prend en compte VITE_APP_BASE=/ défini dans .env', async () => {
@@ -90,10 +90,10 @@ describe('vite.config.ts — A28 (VITE_APP_BASE après loadEnv)', () => {
     expect(config.base).toBe('/');
   });
 
-  it('conserve la priorité de la variable shell pour /spacehulk/ et /', async () => {
+  it('conserve la priorité de la variable shell pour un sous-préfixe et la racine /', async () => {
     const dir = makeTempEnvDir({ '.env': 'VITE_APP_BASE=/terra-nullius/\n' });
-    const devConfig = await loadViteConfigInDir(dir, '/spacehulk/');
-    expect(devConfig.base).toBe('/spacehulk/');
+    const devConfig = await loadViteConfigInDir(dir, '/epave-dev/');
+    expect(devConfig.base).toBe('/epave-dev/');
 
     const prodConfig = await loadViteConfigInDir(dir, '/');
     expect(prodConfig.base).toBe('/');
