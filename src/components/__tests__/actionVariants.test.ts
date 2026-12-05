@@ -35,6 +35,7 @@ describe('semantic action variant mapping and WCAG contrast', () => {
     expect(getActionVariant('fire-shoot')).toBe('combat');
     expect(getActionVariant('fire-melee')).toBe('combat');
     expect(getActionVariant('fire-attack-door')).toBe('combat');
+    expect(getActionVariant('shoot-and-move')).toBe('combat');
     expect(getActionVariant('attack-door')).toBe('combat');
     expect(getActionVariant('reaction-fire')).toBe('combat');
 

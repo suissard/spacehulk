@@ -621,6 +621,7 @@ export type GameAction =
   | { type: 'SPEND_CP' }
   | { type: 'FIRE_BUTTON' }
   | { type: 'SHOOT_BUTTON' }
+  | { type: 'SHOOT_AND_MOVE' }
   | { type: 'MELEE_BUTTON' }
   | { type: 'CANVAS_CLICK'; x: number; y: number }
   | { type: 'END_SALVAGER_TURN' }

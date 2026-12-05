@@ -137,6 +137,20 @@ export function MobileControls() {
     });
   }
 
+  if (visible.has('shoot-and-move') && m) {
+    const comboChance = closest
+      ? ` · ${getRangedHitChance(weapon, isSustained, getEnemyProfile(closest).hitsToKill)}%`
+      : '';
+    contextualActions.push({
+      key: 'shoot-and-move',
+      label: '🔥→ Tir & Avance',
+      sublabel: `${pa('SHOOT_AND_MOVE')}${comboChance}${ammoLabel}`,
+      variant: getActionVariant('shoot-and-move'),
+      tooltip: `Tirer sur le Sporulé visible le plus proche puis avancer d'une case tout droit (${pa('SHOOT_AND_MOVE')})`,
+      onClick: () => dispatch({ type: 'SHOOT_AND_MOVE' }),
+    });
+  }
+
   if (visible.has('shoot-melee') && m) {
     const area = isAreaWeapon(weapon);
     const torchActive = area && state.targetMode === 'TORCH';

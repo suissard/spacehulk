@@ -40,6 +40,7 @@ export type SalvagerActionKind =
   | 'UNJAM'
   | 'MELEE'
   | 'SHOOT'
+  | 'SHOOT_AND_MOVE'
   | 'TORCH'
   | 'RELOAD'
   | 'GIVE'
@@ -78,6 +79,8 @@ export function getActionCost(kind: SalvagerActionKind): number {
       return c.melee;
     case 'SHOOT':
       return c.shoot;
+    case 'SHOOT_AND_MOVE':
+      return c.shoot + c.forward;
     case 'TORCH':
       return c.torch;
     case 'RELOAD':
@@ -247,7 +250,8 @@ export function checkSalvagerAction(
       }
       return needAp(state, salvager, cost, `le ${def.name}`);
 
-    case 'SHOOT': {
+    case 'SHOOT':
+    case 'SHOOT_AND_MOVE': {
       if (weapon === null || !def) return refuse(cost, "Ce Ferrailleur n'a pas d'arme de tir.");
       if (isAreaWeapon(weapon)) return refuse(cost, `Le ${def.name} vise une section.`);
       if (dry) {
@@ -261,7 +265,12 @@ export function checkSalvagerAction(
         );
       }
       if (salvager.jammed) return refuse(cost, 'Outil enrayé !');
-      const ap = needAp(state, salvager, cost, 'tirer');
+      const ap = needAp(
+        state,
+        salvager,
+        cost,
+        kind === 'SHOOT_AND_MOVE' ? 'tirer et avancer' : 'tirer',
+      );
       if (!ap.ok) return ap;
       if (getVisibleSporedForSalvager(state, salvager).length === 0) {
         return refuse(cost, 'Aucun Sporulé en ligne de vue frontale.');

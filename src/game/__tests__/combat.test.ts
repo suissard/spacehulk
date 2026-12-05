@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { getActionCost } from '../actions';
 import { getEdgeKey } from '../board';
 import { selectSelectedMoveOptions } from '../derived';
 import { fireRiveterAt, fireTorchAt, getMeleeWinChance, resolveCloseAssault } from '../combat';
@@ -531,5 +532,60 @@ describe('combat resolution (riveter, torch, close assault)', () => {
     };
     const optionsWithBarrier = selectSelectedMoveOptions(withBarrier);
     expect(optionsWithBarrier.some((o) => o.x === fwdX && o.y === fwdY)).toBe(false);
+  });
+
+  it('SHOOT_AND_MOVE: tire puis avance d’une case tout droit pour coût(tir) + coût(avance), et gère un obstacle sans exception', () => {
+    const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
+      rng: () => 0.5,
+    }).state;
+    const d1 = getEdgeKey(4, 8, 5, 8);
+    const openState: GameState = {
+      ...base,
+      doors: { ...base.doors, [d1]: { ...base.doors[d1], open: true } },
+      salvagers: base.salvagers.map((m) =>
+        m.id === 'm1' ? { ...m, x: 5, y: 8, dir: 1, ap: 4, alive: true } : { ...m, alive: false },
+      ),
+      spored: [{ id: 's1', x: 7, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
+      selectedSalvagerId: 'm1',
+    };
+
+    expect(getActionCost('SHOOT_AND_MOVE')).toBe(getActionCost('SHOOT') + getActionCost('FWD'));
+
+    // Cas 1 : tir réussi + avance tout droit (pas de changement de direction, 2 PA débités)
+    const okRes = dispatchGameAction(openState, { type: 'SHOOT_AND_MOVE' }, { rng: makeRng([6, 1]) });
+    const mAfter = okRes.state.salvagers.find((u) => u.id === 'm1')!;
+    expect(okRes.state.spored.find((s) => s.id === 's1')!.alive).toBe(false);
+    expect([mAfter.x, mAfter.y, mAfter.dir]).toEqual([6, 8, 1]);
+    expect(mAfter.ap).toBe(4 - getActionCost('SHOOT_AND_MOVE'));
+
+    // Cas 2 : obstacle devant (allié sur (6,8)) avec cible visible dans l'arc frontal (7,7)
+    // -> tir effectué, avance refusée, aucune exception, seul le tir est débité
+    const blockedState: GameState = {
+      ...openState,
+      salvagers: openState.salvagers.map((u) =>
+        u.id === 'm2' ? { ...u, x: 6, y: 8, dir: 1, alive: true } : u,
+      ),
+      spored: [{ id: 's1', x: 6, y: 7, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
+    };
+    const blockedRes = dispatchGameAction(
+      blockedState,
+      { type: 'SHOOT_AND_MOVE' },
+      { rng: makeRng([6, 1]) },
+    );
+    const mBlocked = blockedRes.state.salvagers.find((u) => u.id === 'm1')!;
+    expect(blockedRes.state.spored.find((s) => s.id === 's1')!.alive).toBe(false);
+    expect([mBlocked.x, mBlocked.y, mBlocked.dir]).toEqual([5, 8, 1]);
+    expect(mBlocked.ap).toBe(4 - getActionCost('SHOOT'));
+    expect(blockedRes.toast).toContain('avance impossible');
+
+    // Cas 3 : PA insuffisants (1 PA < 2 PA) -> refusé, aucune action gratuite
+    const lowApState: GameState = {
+      ...openState,
+      salvagers: openState.salvagers.map((u) => (u.id === 'm1' ? { ...u, ap: 1 } : u)),
+    };
+    const lowRes = dispatchGameAction(lowApState, { type: 'SHOOT_AND_MOVE' }, { rng: makeRng([6, 6]) });
+    expect(lowRes.state.spored.find((s) => s.id === 's1')!.alive).toBe(true);
+    expect(lowRes.state.salvagers.find((u) => u.id === 'm1')!.ap).toBe(1);
+    expect(lowRes.toast).toContain('2 PA requis');
   });
 });

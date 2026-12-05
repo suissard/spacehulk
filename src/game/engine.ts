@@ -809,6 +809,97 @@ export function salvagerShootButton(state: GameState, deps: EngineDeps = {}): Ac
   return salvagerShoot(state, getVisibleSporedForSalvager(state, m)[0].id, deps);
 }
 
+/**
+ * Action combinée « Tirer et avancer » :
+ * 1. Tire avec l'arme directe sur le Sporulé visible le plus proche (coût `shoot`).
+ * 2. Avance ensuite d'une case tout droit (`FWD`, sans changement de direction ni pas de côté,
+ *    coût `forward`, soit `shoot + forward = 2 PA` au total).
+ * Si l'avance est impossible (mur, sas fermé, unité, bord), le tir reste effectué et un
+ * message non bloquant explique le refus d'avance (seul le tir est débité).
+ */
+export function salvagerShootAndMove(state: GameState, deps: EngineDeps = {}): ActionResult {
+  const blocked = phaseBlock(state);
+  if (blocked) return blocked;
+  const m = getSelectedSalvager(state);
+  if (!m) return ok(state);
+
+  const check = checkSalvagerAction(state, m, 'SHOOT_AND_MOVE');
+  if (!check.ok) return ok(state, [], check.reason);
+
+  const target = getVisibleSporedForSalvager(state, m)[0];
+  if (!target) return ok(state, [], 'Aucun Sporulé en ligne de vue frontale.');
+
+  const paidShoot = payAction({ ...state, targetMode: null }, m.id, 'SHOOT', getActionCost('SHOOT'));
+  const shotRes = fireRiveterAt(paidShoot, m.id, target.id, false, deps);
+  let after = shotRes.state;
+  const sounds: SoundId[] = [...shotRes.sounds];
+
+  if (after.phase === 'GAMEOVER') {
+    return finishAction(state, after, sounds);
+  }
+
+  const mover = after.salvagers.find((u) => u.id === m.id && u.alive);
+  if (!mover) {
+    return finishAction(state, after, sounds);
+  }
+
+  const fwdCheck = checkSalvagerAction(after, mover, 'FWD');
+  const fwdOpt = fwdCheck.ok
+    ? getSalvagerMoveOptions(after, mover).find((o) => o.type === 'FWD')
+    : null;
+
+  if (!fwdCheck.ok || !fwdOpt) {
+    const reason = !fwdCheck.ok ? fwdCheck.reason : 'Passage bloqué devant le Ferrailleur.';
+    const msg = `Tir effectué, mais avance impossible : ${reason}`;
+    after = appendLog(after, msg, 'muted');
+    return finishAction(state, after, sounds, msg, 'info');
+  }
+
+  const paidMove = payAction(after, mover.id, 'FWD', fwdCheck.cost);
+  sounds.push(getStepSound(mover));
+  let toast: string | null = null;
+  let toastTone: ToastTone = 'info';
+  let pickedBox = false;
+  let blackBoxPos = paidMove.blackBoxPos;
+
+  if (blackBoxPos && fwdOpt.x === blackBoxPos.x && fwdOpt.y === blackBoxPos.y) {
+    pickedBox = true;
+    blackBoxPos = null;
+    sounds.push('PING');
+    toast = '📦 Boîte Noire B-09 récupérée ! Ramenez-la au sas d’extraction.';
+    toastTone = 'success';
+  }
+
+  let next: GameState = {
+    ...paidMove,
+    blackBoxPos,
+    salvagers: paidMove.salvagers.map((u) =>
+      u.id === mover.id
+        ? { ...u, x: fwdOpt.x, y: fwdOpt.y, hasBlackBox: u.hasBlackBox || pickedBox }
+        : u,
+    ),
+  };
+  if (pickedBox) next = appendLog(next, `${mover.name} récupère la Boîte Noire B-09 !`, 'objective');
+
+  if (isFireTile(next, fwdOpt.x, fwdOpt.y)) {
+    const roll = rollD6(deps.rng ?? Math.random);
+    if (roll >= RULES.dice.torchKill) {
+      const burned = killSalvager(next, mover.id, 'calciné en traversant une section en feu !');
+      next = burned.state;
+      sounds.push(...burned.sounds);
+      toast = `🔥 ${mover.name} succombe aux flammes [${roll}] !`;
+      toastTone = 'warning';
+      return finishAction(state, next, sounds, toast, toastTone);
+    }
+    next = appendLog(next, `🔥 ${mover.name} traverse une case en feu indemne [1].`, 'fire');
+    toast = `🔥 ${mover.name} échappe aux flammes [1] !`;
+    toastTone = 'info';
+  }
+
+  next = evaluateEndConditions(next, { type: 'MOVE' });
+  return finishAction(state, next, sounds, toast, toastTone);
+}
+
 /** Assaut explicite au corps-à-corps (même si une arme de tir est enrayée ou prête). */
 export function salvagerMeleeButton(state: GameState, deps: EngineDeps = {}): ActionResult {
   const blocked = phaseBlock(state);
@@ -1127,6 +1218,8 @@ export function dispatchGameAction(
       return salvagerFireButton(state, deps);
     case 'SHOOT_BUTTON':
       return salvagerShootButton(state, deps);
+    case 'SHOOT_AND_MOVE':
+      return salvagerShootAndMove(state, deps);
     case 'MELEE_BUTTON':
       return salvagerMeleeButton(state, deps);
     case 'CANVAS_CLICK':
