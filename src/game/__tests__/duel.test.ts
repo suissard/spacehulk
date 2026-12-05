@@ -8,6 +8,7 @@ import {
   createDuelInitialState,
   runDuel,
 } from '../sim/duel';
+import { runDuelMatrix } from '../sim/duelMatrix';
 
 describe('duel en couloir (module pur)', () => {
   it('valide les bornes de distance, assaillants et monstruosité', () => {
@@ -126,5 +127,31 @@ describe('duel en couloir (module pur)', () => {
       expect(res.outcome).not.toBe('ABORTED');
       expect(res.turns).toBeGreaterThanOrEqual(1);
     }
+  });
+
+  it('vérifie la simulation réelle 1 troupe standard × 6 monstruosités à 6 cases sur 20 itérations', () => {
+    const matrix = runDuelMatrix({
+      troops: [{ id: 'std', label: 'Troupe standard', squad: {}, squadArmors: {} }],
+      distance: 6,
+      iterations: 20,
+    });
+    expect(matrix.rows).toHaveLength(1);
+    expect(matrix.rows[0]).toHaveLength(6);
+    for (const cell of matrix.rows[0]) {
+      expect(cell.games).toBe(20);
+      expect(cell.aborted).toBe(0);
+      expect(cell.avgOverwatchEntered).toBeGreaterThan(0);
+      expect(cell.win.low).toBeGreaterThanOrEqual(0);
+      expect(cell.win.high).toBeLessThanOrEqual(1);
+    }
+
+    // À 2 cases en 1v1, aucune mise en Alerte au tour 1
+    const closeDuel = runDuel({
+      distance: 2,
+      attackerCount: 1,
+      monstrosity: 'spored',
+      seed: 1,
+    });
+    expect(closeDuel.overwatchEntered).toBe(0);
   });
 });
