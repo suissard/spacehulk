@@ -1,3 +1,4 @@
+import type { ActiveStatusEffect } from './d100/types';
 import type { ShotFxSpec } from './shotFx';
 
 export type Direction = 0 | 1 | 2 | 3; // 0=Nord, 1=Est, 2=Sud, 3=Ouest
@@ -125,6 +126,8 @@ export interface UnitD100State {
   energy: number;
   maxEnergy: number;
   empDisabled?: boolean;
+  statuses?: ActiveStatusEffect[];
+  pendingApPenalty?: number;
 }
 
 export interface Salvager extends SalvagerTemplate {

@@ -233,8 +233,159 @@ describe('intégration moteur d100 et stricte identité D6', () => {
     const cem = base.salvagers.find((s) => s.role === 'CEM_OP')!;
     expect(torch.d100).toBeDefined();
     expect(cem.d100).toBeDefined();
+    // Vérifie que D100_LAUNCHERS.cem_surge est compatible
     expect(D100_LAUNCHERS.cem_surge.compatibleAmmoCategory).toBe(
       D100_AMMUNITIONS.ammo_cem_surge.ammoCategory,
     );
   });
+
+  it('applique et ticke les statuts d100 en partie : mort par tick (Sporulé et Ferrailleur), STUN (-2 PA), SERVO_LOCK et KNOCKBACK', () => {
+    const start = applyGameAction(createInitialState(0, REFERENCE_MISSIONS[0]), {
+      type: 'START_MISSION',
+      missionIndex: 0,
+      mission: REFERENCE_MISSIONS[0],
+      timerEnabled: false,
+      seed: 9,
+      combatModel: 'd100',
+    }).state;
+
+    // 1. Mort par tick côté Sporulé + STUN réduisant les PA d'un autre Sporulé
+    const withStatusSpored: GameState = {
+      ...start,
+      spored: [
+        {
+          id: 's_burn',
+          x: 10,
+          y: 8,
+          dir: 3,
+          ap: 6,
+          actedThisTurn: false,
+          alive: true,
+          d100: {
+            hp: 3,
+            maxHp: 28,
+            integrity: 30,
+            maxIntegrity: 30,
+            energy: 0,
+            maxEnergy: 0,
+            statuses: [{ type: 'BURN', remainingTurns: 2, stacks: 1 }],
+          },
+        },
+        {
+          id: 's_stun',
+          x: 11,
+          y: 8,
+          dir: 3,
+          ap: 6,
+          actedThisTurn: false,
+          alive: true,
+          d100: {
+            hp: 28,
+            maxHp: 28,
+            integrity: 30,
+            maxIntegrity: 30,
+            energy: 0,
+            maxEnergy: 0,
+            statuses: [{ type: 'STUN', remainingTurns: 1, stacks: 1 }],
+          },
+        },
+      ],
+    };
+
+    const sporedPhase = applyGameAction(withStatusSpored, { type: 'END_SALVAGER_TURN' }).state;
+    expect(sporedPhase.spored.find((s) => s.id === 's_burn')!.alive).toBe(false);
+    expect(sporedPhase.kills).toBe(1);
+    expect(sporedPhase.spored.find((s) => s.id === 's_stun')!.d100!.pendingApPenalty).toBe(2);
+
+    // 2. Mort par tick côté Ferrailleur (lâche la Boîte Noire) + STUN & SERVO_LOCK sur un autre Ferrailleur
+    const salvagerTickState: GameState = {
+      ...start,
+      salvagers: start.salvagers.map((u, idx) => {
+        if (idx === 2) {
+          return {
+            ...u,
+            hasBlackBox: true,
+            d100: {
+              ...u.d100!,
+              hp: 2,
+              statuses: [{ type: 'BLEED', remainingTurns: 2, stacks: 1 }],
+            },
+          };
+        }
+        if (idx === 0) {
+          return {
+            ...u,
+            d100: {
+              ...u.d100!,
+              statuses: [
+                { type: 'STUN', remainingTurns: 1, stacks: 1 },
+                { type: 'SERVO_LOCK', remainingTurns: 1, stacks: 1 },
+              ],
+            },
+          };
+        }
+        return u;
+      }),
+    };
+
+    let s = applyGameAction(salvagerTickState, { type: 'END_SALVAGER_TURN' }).state;
+    while (s.phase === 'SPORED') {
+      if (s.placement) s = applyGameAction(s, { type: 'AUTO_PLACE_SPORED' }).state;
+      if (s.reaction) s = applyGameAction(s, { type: 'REACTION_PASS' }).state;
+      s = applyAiStep(s).state;
+    }
+
+    expect(s.phase).toBe('SALVAGERS');
+    const died = s.salvagers[2];
+    expect(died.alive).toBe(false);
+    expect(s.blackBoxPos).toEqual({ x: died.x, y: died.y });
+
+    const stunned = s.salvagers[0];
+    expect(stunned.ap).toBe(2); // 4 - 2 PA
+    expect(stunned.d100!.empDisabled).toBe(true); // SERVO_LOCK actif ce tour
+
+    // Tour suivant : SERVO_LOCK expiré → empDisabled repasse à false et PA restaurés à 4
+    let s3 = applyGameAction(s, { type: 'END_SALVAGER_TURN' }).state;
+    while (s3.phase === 'SPORED') {
+      if (s3.placement) s3 = applyGameAction(s3, { type: 'AUTO_PLACE_SPORED' }).state;
+      if (s3.reaction) s3 = applyGameAction(s3, { type: 'REACTION_PASS' }).state;
+      s3 = applyAiStep(s3).state;
+    }
+    expect(s3.phase).toBe('SALVAGERS');
+    expect(s3.salvagers[0].ap).toBe(4);
+    expect(s3.salvagers[0].d100!.empDisabled).toBe(false);
+
+    // 3. KNOCKBACK sur Canon Sonique (cible libre → recule exactement d'1 case, sans double recul)
+    const doorKey = getEdgeKey(4, 8, 5, 8);
+    const sonicState: GameState = {
+      ...start,
+      doors: { ...start.doors, [doorKey]: { ...start.doors[doorKey], open: true } },
+      salvagers: start.salvagers.map((u, idx) =>
+        idx === 0 ? { ...u, ranged: 'SONIC_CANNON', isTorch: false } : u,
+      ),
+      spored: [
+        {
+          id: 's_kb',
+          x: 6,
+          y: 8,
+          dir: 3,
+          ap: 6,
+          actedThisTurn: false,
+          alive: true,
+          d100: {
+            hp: 80,
+            maxHp: 80,
+            integrity: 30,
+            maxIntegrity: 30,
+            energy: 0,
+            maxEnergy: 0,
+          },
+        },
+      ],
+    };
+    const afterSonic = applyGameAction(sonicState, { type: 'CANVAS_CLICK', x: 6, y: 8 }).state;
+    const kbTarget = afterSonic.spored.find((x) => x.id === 's_kb')!;
+    // S'il a touché, recul d'1 case exactement (x=7), jamais 2 cases (x=8)
+    expect([6, 7]).toContain(kbTarget.x);
+  }, 30000);
 });

@@ -24,6 +24,7 @@ import { serializeGame } from '../../utils/savegame';
 import { D100TargetPreview } from '../D100TargetPreview';
 import { Hud } from '../Hud';
 import { MobileControls } from '../MobileControls';
+import { SquadBar } from '../SquadBar';
 
 function buildCombatState(mode: 'RANGED' | 'MELEE'): GameState {
   const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, false, {
@@ -168,5 +169,35 @@ describe('commutateur combatModel et prévisualisation d100', () => {
     expect(html).not.toMatch(/text-\[(?:[0-9]|10)px\]/);
     expect(html).not.toContain('truncate');
     expect(html).not.toContain('animate-');
+  });
+
+  it('affiche les statuts d100 dans SquadBar en mode d100 (lisible 390 px) et les masque en mode D6', () => {
+    const base = buildCombatState('RANGED');
+    const withBleed: GameState = {
+      ...base,
+      combatModel: 'd100',
+      salvagers: base.salvagers.map((u, idx) =>
+        idx === 0
+          ? {
+              ...u,
+              d100: {
+                hp: 20,
+                maxHp: 32,
+                integrity: 50,
+                maxIntegrity: 60,
+                energy: 90,
+                maxEnergy: 100,
+                statuses: [{ type: 'BLEED', remainingTurns: 2, stacks: 2 }],
+              },
+            }
+          : u,
+      ),
+    };
+    const d100Html = renderWithGameState(withBleed, 'd100', createElement(SquadBar));
+    expect(d100Html).toContain('data-d100-statuses="true"');
+    expect(d100Html).toContain('Saignement ×2 (2t)');
+
+    const d6Html = renderWithGameState({ ...withBleed, combatModel: 'd6' }, 'd6', createElement(SquadBar));
+    expect(d6Html).not.toContain('data-d100-statuses');
   });
 });

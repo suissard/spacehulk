@@ -9,7 +9,17 @@ import {
   isWalkableTile,
   setDoorState,
 } from './board';
-import { appendEffect, appendEvent, appendLog, fireRiveterAt, resolveCloseAssault, rollD6 } from './combat';
+import {
+  appendEffect,
+  appendEvent,
+  appendFloatingText,
+  appendLog,
+  fireRiveterAt,
+  killSalvager,
+  killSporedFromStatusTick,
+  resolveCloseAssault,
+  rollD6,
+} from './combat';
 import {
   AI_PATIENCE_TURNS,
   canOverwatchShoot,
@@ -26,10 +36,13 @@ import {
   D100_AMMUNITIONS,
   D100_ARMORS,
   D100_BODIES,
+  D100_ENEMY_ARMORS,
   D100_LAUNCHERS,
+  applyStatusEffects,
   buildSporedSnapshot,
   createInitialSporedD100State,
   resolveAttack,
+  tickUnitStatuses,
 } from './d100';
 import { RULES } from './rules';
 import {
@@ -199,11 +212,14 @@ export function resolveSporedFireStep(
       next = evaluateEndConditions(next, { type: 'KILL' });
       return { state: next, killed: true, sounds: ['SCREECH'] };
     }
+    const prevD100 = st.d100 ?? createInitialSporedD100State(st);
+    const statusOutcome = applyStatusEffects(prevD100.statuses, res.appliedStatuses);
     const nextD100 = {
-      ...(st.d100 ?? createInitialSporedD100State(st)),
+      ...prevD100,
       hp: res.finalDefenderHP,
       integrity: res.finalDefenderIntegrity,
       energy: res.finalDefenderEnergy,
+      statuses: statusOutcome.statuses,
     };
     return {
       state: appendLog(
@@ -489,12 +505,84 @@ export function beginSalvagerTurnCore(
     ),
   };
 
+  const sounds: SoundId[] = [];
+  if (next.combatModel === 'd100') {
+    for (const m of next.salvagers) {
+      if (!m.alive || !m.d100 || !m.d100.statuses?.length) continue;
+      const armor = D100_ARMORS[resolveSalvagerArmor(m)];
+      const tick = tickUnitStatuses(m.d100.statuses, armor);
+      const nextHp = Math.max(0, m.d100.hp - tick.hpDamage);
+      const nextIntegrity = Math.max(0, m.d100.integrity - tick.integrityWear);
+
+      next = {
+        ...next,
+        salvagers: next.salvagers.map((u) =>
+          u.id === m.id && u.d100
+            ? {
+                ...u,
+                d100: {
+                  ...u.d100,
+                  hp: nextHp,
+                  integrity: nextIntegrity,
+                  statuses: [...tick.nextStatuses],
+                  empDisabled: tick.servoLocked,
+                },
+              }
+            : u,
+        ),
+      };
+
+      if (nextHp <= 0) {
+        const lethalType = tick.details.find((d) => d.hpDamage > 0)?.type;
+        const cause =
+          lethalType === 'BLEED'
+            ? 'succombé à une hémorragie !'
+            : lethalType === 'BURN' || lethalType === 'SEVERE_BURN'
+              ? 'succombé aux brûlures !'
+              : 'succombé à ses blessures !';
+        const killed = killSalvager(next, m.id, cause);
+        next = killed.state;
+        sounds.push(...killed.sounds);
+        if (next.phase === 'GAMEOVER') {
+          return { state: next, sounds };
+        }
+        continue;
+      }
+
+      if (tick.hpDamage > 0) {
+        const dmgShown = Math.round(tick.hpDamage);
+        next = appendLog(
+          next,
+          `🩹 ${m.name} subit ${dmgShown} PV de statut (${Math.ceil(nextHp)} PV restants).`,
+          'warning',
+        );
+        next = appendFloatingText(next, m.x, m.y, `-${dmgShown} PV`, '#f97316');
+      }
+      if (tick.apPenalty > 0) {
+        const reducedAp = Math.max(1, getSalvagerMaxAp(m) - tick.apPenalty);
+        next = {
+          ...next,
+          salvagers: next.salvagers.map((u) => (u.id === m.id ? { ...u, ap: reducedAp } : u)),
+        };
+        next = appendLog(
+          next,
+          `💫 ${m.name} est étourdi (-${tick.apPenalty} PA ce tour).`,
+          'warning',
+        );
+      }
+      if (tick.servoLocked) {
+        next = appendLog(next, `⚡ ${m.name} : servomoteurs verrouillés ce tour.`, 'warning');
+      }
+    }
+  }
+
   next = appendLog(
     next,
     `Tour ${next.turn} — Coordination : ${cp} PC${foremanAlive ? ' (le Chef peut relancer)' : ''}.`,
     'turn',
   );
-  return checkSalvagerRevealBlips(next);
+  const reveal = checkSalvagerRevealBlips(next);
+  return { state: reveal.state, sounds: [...sounds, ...reveal.sounds] };
 }
 
 /** Relance les PC (option Chef d'équipe) : le second tirage est obligatoirement conservé. */
@@ -514,7 +602,7 @@ export function rerollCommandPoints(state: GameState, deps: EngineDeps = {}): Ga
 }
 
 export function initAiTurn(state: GameState): GameState {
-  return {
+  let next: GameState = {
     ...state,
     phase: 'SPORED',
     isAnimating: true,
@@ -537,6 +625,63 @@ export function initAiTurn(state: GameState): GameState {
       activeHasActed: false,
     },
   };
+
+  if (next.combatModel === 'd100') {
+    for (const st of next.spored) {
+      if (!st.alive || !st.d100 || !st.d100.statuses?.length) continue;
+      const profile = getEnemyProfile(st);
+      const armor = D100_ENEMY_ARMORS[profile.bodyId] ?? D100_ENEMY_ARMORS.spored_host;
+      const tick = tickUnitStatuses(st.d100.statuses, armor);
+      const nextHp = Math.max(0, st.d100.hp - tick.hpDamage);
+      const nextIntegrity = Math.max(0, st.d100.integrity - tick.integrityWear);
+
+      next = {
+        ...next,
+        spored: next.spored.map((s) =>
+          s.id === st.id && s.d100
+            ? {
+                ...s,
+                d100: {
+                  ...s.d100,
+                  hp: nextHp,
+                  integrity: nextIntegrity,
+                  statuses: [...tick.nextStatuses],
+                  empDisabled: tick.servoLocked,
+                  pendingApPenalty: tick.apPenalty,
+                },
+              }
+            : s,
+        ),
+      };
+
+      if (nextHp <= 0) {
+        const lethalType = tick.details.find((d) => d.hpDamage > 0)?.type;
+        const cause =
+          lethalType === 'BLEED'
+            ? 'succombe au saignement !'
+            : lethalType === 'BURN' || lethalType === 'SEVERE_BURN'
+              ? 'succombe aux brûlures !'
+              : 'succombe à ses blessures !';
+        next = killSporedFromStatusTick(next, st.id, cause);
+        if (next.phase === 'GAMEOVER') {
+          return { ...next, isAnimating: false, ai: null };
+        }
+        continue;
+      }
+
+      if (tick.hpDamage > 0) {
+        const dmgShown = Math.round(tick.hpDamage);
+        next = appendLog(
+          next,
+          `🔥 ${profile.definite} subit ${dmgShown} PV de statut (${Math.ceil(nextHp)} PV restants).`,
+          'muted',
+        );
+        next = appendFloatingText(next, st.x, st.y, `-${dmgShown} PV`, '#f97316');
+      }
+    }
+  }
+
+  return next;
 }
 
 /** Ordonne les unités de la plus proche à la plus éloignée des Ferrailleurs (évite les bouchons). */
@@ -1058,7 +1203,23 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
           (s) => s.id === nextSporedId && s.alive && !s.actedThisTurn,
         );
         if (!st) continue;
-        updateSpored(st.id, { ap: getEnemyProfile(st).ap, actedThisTurn: true });
+        const apPenalty = current.combatModel === 'd100' ? (st.d100?.pendingApPenalty ?? 0) : 0;
+        const baseAp = getEnemyProfile(st).ap;
+        const startingAp = apPenalty > 0 ? Math.max(1, baseAp - apPenalty) : baseAp;
+        updateSpored(st.id, {
+          ap: startingAp,
+          actedThisTurn: true,
+          ...(apPenalty > 0 && st.d100
+            ? { d100: { ...st.d100, pendingApPenalty: 0 } }
+            : {}),
+        });
+        if (apPenalty > 0) {
+          current = appendLog(
+            current,
+            `💫 ${getEnemyProfile(st).definite} est étourdi (-${apPenalty} PA).`,
+            'muted',
+          );
+        }
         ai.activeSporedId = st.id;
         ai.activeTarget = null;
         ai.activeHasActed = false;

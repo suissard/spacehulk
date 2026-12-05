@@ -28,6 +28,64 @@ export interface StatusEffectSpec {
   readonly applyChance: number;
 }
 
+/** Mode de cumul d'un statut lors d'une ré-application. */
+export type StatusStackingMode = 'STACK' | 'REFRESH' | 'INSTANT';
+
+/** Instance active d'un effet de statut sur une unité d100. */
+export interface ActiveStatusEffect {
+  readonly type: StatusEffectType;
+  readonly remainingTurns: number;
+  readonly stacks: number;
+}
+
+/** Définition mécanique et visuelle d'un type de statut d100. */
+export interface StatusDefinition {
+  readonly type: StatusEffectType;
+  readonly label: string;
+  readonly shortSymbol: string;
+  readonly color: string;
+  readonly stacking: StatusStackingMode;
+  readonly maxStacks: number;
+  readonly defaultDuration: number;
+  readonly damagePerTurn: number;
+  readonly integrityWearPerTurn: number;
+  readonly apPenalty: number;
+  readonly damageResistanceType: DamageType | null;
+  readonly blocksServo: boolean;
+  readonly blocksHealing: boolean;
+}
+
+/** Détail d'un statut ayant produit un effet lors d'un tick. */
+export interface StatusTickDetail {
+  readonly type: StatusEffectType;
+  readonly label: string;
+  readonly hpDamage: number;
+  readonly integrityWear: number;
+  readonly apPenalty: number;
+  readonly expired: boolean;
+}
+
+/** Résultat pur et déterministe d'un tick de début de tour sur les statuts d'une unité. */
+export interface StatusTickOutcome {
+  readonly nextStatuses: readonly ActiveStatusEffect[];
+  readonly hpDamage: number;
+  readonly integrityWear: number;
+  readonly apPenalty: number;
+  readonly servoLocked: boolean;
+  readonly expired: readonly StatusEffectType[];
+  readonly details: readonly StatusTickDetail[];
+}
+
+/** Badge compact prêt pour l'affichage HUD / Canvas (sans allocation superflue). */
+export interface StatusBadgeInfo {
+  readonly key: string;
+  readonly label: string;
+  readonly shortSymbol: string;
+  readonly color: string;
+  readonly remainingTurns: number | null;
+  readonly stacks: number;
+}
+
 /** Catégories de munitions compatibles avec les lanceurs d100. */
 export const AMMO_CATEGORIES = [
   'BALLISTIC_RIFLE',

@@ -18,12 +18,14 @@ import {
   D100_MELEE_WEAPONS,
 } from './catalogs';
 import { getHitPreview } from './resolver';
+import { getVisibleStatusBadges } from './statuses';
 import type {
   Ammunition,
   CombatantSnapshot,
   HitPreview,
   MeleeWeapon,
   RangedLauncher,
+  StatusBadgeInfo,
 } from './types';
 
 export interface D100TargetPreviewInfo {
@@ -34,6 +36,7 @@ export interface D100TargetPreviewInfo {
   readonly ammoName: string | null;
   readonly targetName: string;
   readonly distance: number;
+  readonly targetStatuses: readonly StatusBadgeInfo[];
 }
 
 export interface RangedPair {
@@ -280,6 +283,7 @@ export function buildD100TargetPreview(
   const profile = getEnemyProfile(target);
   const defender = buildSporedSnapshot(target);
   const distance = Math.max(Math.abs(target.x - salvager.x), Math.abs(target.y - salvager.y));
+  const targetStatuses = getVisibleStatusBadges(target.d100);
 
   if (mode === 'MELEE') {
     const weapon = resolveMeleeWeaponForSalvager(salvager);
@@ -298,6 +302,7 @@ export function buildD100TargetPreview(
       ammoName: null,
       targetName: profile.name,
       distance,
+      targetStatuses,
     };
   }
 
@@ -321,6 +326,7 @@ export function buildD100TargetPreview(
     ammoName: ammo.name,
     targetName: profile.name,
     distance,
+    targetStatuses,
   };
 }
 

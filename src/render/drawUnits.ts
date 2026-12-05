@@ -8,6 +8,7 @@ import {
   getRangedHitChance,
   getRangedWeapon,
 } from '../game/combat';
+import { getVisibleStatusBadges } from '../game/d100';
 import { selectEnemyThreats } from '../game/derived';
 import {
   DEFAULT_ENEMY_COMPOSITION,
@@ -28,6 +29,7 @@ import type {
   Salvager,
   SalvagerRole,
   Spored,
+  UnitD100State,
 } from '../game/types';
 import { getSalvagerStatusInfo } from '../utils/uxHelpers';
 import { drawBoardLayers } from './drawBoard';
@@ -393,6 +395,48 @@ export function drawSalvager(
   ctx.restore();
 }
 
+/** Pastilles discrètes de statuts d100 dans le coin inférieur droit de l'unité. */
+export function drawD100StatusPips(
+  ctx: CanvasRenderingContext2D,
+  rx: number,
+  ry: number,
+  tileSize: number,
+  d100: UnitD100State | undefined,
+  cleanMode = false,
+): void {
+  const badges = getVisibleStatusBadges(d100);
+  if (badges.length === 0) return;
+  const shown = badges.slice(0, 2);
+  const pipR = cleanMode ? Math.max(3.5, tileSize * 0.11) : Math.max(4.5, tileSize * 0.14);
+  const cx = (rx + 0.5) * tileSize;
+  const cy = (ry + 0.5) * tileSize;
+  const baseX = cx + tileSize * 0.30;
+  const baseY = cy + tileSize * 0.30;
+
+  ctx.save();
+  for (let i = 0; i < shown.length; i++) {
+    const b = shown[i];
+    const px = baseX - i * (pipR * 2.15);
+    const py = baseY;
+    ctx.fillStyle = b.color;
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(px, py, pipR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    if (!cleanMode && tileSize >= 18) {
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `bold ${Math.max(6, Math.floor(pipR * 1.25))}px Orbitron`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(b.shortSymbol, px, py + 0.5);
+    }
+  }
+  ctx.restore();
+}
+
 export function drawTargetBadges(
   ctx: CanvasRenderingContext2D,
   state: GameState,
@@ -580,11 +624,13 @@ export function renderGameCanvas(
   drawBlips(ctx, state, anim, tileSize, now, reducedMotion);
 
   // 7. Sporulés : sprite composé (corps + appendices) ; aura bioluminescente du Mycète-Mère
+  const isD100 = state.combatModel === 'd100';
   for (const s of state.spored) {
     if (!s.alive) continue;
     const pos = anim.positions[s.id] ?? { x: s.x, y: s.y };
     if (getEnemyProfile(s).alpha) drawMotherAura(ctx, pos.x, pos.y, tileSize, now, reducedMotion);
     drawSpored(ctx, pos.x, pos.y, tileSize, s.dir, sprites, getSporedSpriteKey(s));
+    if (isD100) drawD100StatusPips(ctx, pos.x, pos.y, tileSize, s.d100, cleanMode);
   }
 
   // 8. Ferrailleurs (couleurs Consortium personnalisées via l'Atelier de peinture)
@@ -611,6 +657,7 @@ export function renderGameCanvas(
       variantKey,
       cleanMode,
     );
+    if (isD100) drawD100StatusPips(ctx, pos.x, pos.y, tileSize, m.d100, cleanMode);
   }
 
   // 8b. Réticules et badges de pourcentage au-dessus des cibles valides
