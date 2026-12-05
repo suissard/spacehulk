@@ -205,9 +205,9 @@ export function SettingsPage({ inModal = false }: SettingsPageProps) {
             className="p-2 rounded border border-amber-500/45 bg-amber-950/35 text-[11px] text-amber-100 leading-snug"
           >
             <strong className="text-amber-200">Périmètre d100 :</strong> toute la résolution des
-            tirs, tirs de zone, mêlées et décharges CEM utilise le modèle d100 avec l&apos;ensemble
-            de l&apos;arsenal converti. Les effets sur la durée multi-tours et le changement de
-            munition en partie restent à intégrer.
+            tirs, tirs de zone, mêlées, décharges CEM, statuts multi-tours, couvert automatique et
+            recharge de batterie utilise le modèle d100 avec l&apos;ensemble de l&apos;arsenal
+            converti. Seul le changement de munition en partie reste à intégrer.
           </p>
         </div>
       </section>

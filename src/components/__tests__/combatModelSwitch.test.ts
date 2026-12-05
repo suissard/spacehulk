@@ -93,7 +93,7 @@ describe('commutateur combatModel et prévisualisation d100', () => {
     expect(html).toContain('d100 tactique (défaut)');
     expect(html).toContain('D6 standard');
     expect(html).toContain('Périmètre d100');
-    expect(html).toContain('effets sur la durée multi-tours');
+    expect(html).toContain('statuts multi-tours, couvert automatique et recharge de batterie');
     // Le radio d100 est coché par défaut, D6 reste sélectionnable
     expect(html).toMatch(/role="radio" aria-checked="true"[^>]*>d100 tactique/);
     expect(html).toMatch(/role="radio" aria-checked="false"[^>]*>D6 standard/);
@@ -222,5 +222,34 @@ describe('commutateur combatModel et prévisualisation d100', () => {
 
     const d6CoveredHud = renderWithGameState(covered, 'd6', createElement(Hud));
     expect(d6CoveredHud).not.toContain('data-d100-cover');
+  });
+
+  it('affiche le bouton Batterie dans MobileControls uniquement en d100 quand la batterie est entamée', () => {
+    const base = buildCombatState('RANGED');
+    const drained: GameState = {
+      ...base,
+      combatModel: 'd100',
+      salvagers: base.salvagers.map((u, idx) =>
+        idx === 0
+          ? {
+              ...u,
+              d100: {
+                hp: 32,
+                maxHp: 32,
+                integrity: 60,
+                maxIntegrity: 60,
+                energy: 40,
+                maxEnergy: 100,
+              },
+            }
+          : u,
+      ),
+    };
+    const d100Controls = renderWithGameState(drained, 'd100', createElement(MobileControls));
+    expect(d100Controls).toContain('Batterie');
+    expect(d100Controls).toContain('+40 ÉN');
+
+    const d6Controls = renderWithGameState({ ...drained, combatModel: 'd6' }, 'd6', createElement(MobileControls));
+    expect(d6Controls).not.toContain('Batterie');
   });
 });

@@ -656,6 +656,7 @@ export type GameAction =
   | { type: 'CONFIRM_CP' }
   | { type: 'REROLL_CP' }
   | { type: 'RELOAD' }
+  | { type: 'RECHARGE_ENERGY' }
   | { type: 'ATTACK_DOOR' }
   | { type: 'GIVE_ITEM' }
   | { type: 'CEM_ANALYZE' }

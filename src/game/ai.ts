@@ -39,6 +39,7 @@ import {
   D100_ENEMY_ARMORS,
   D100_LAUNCHERS,
   applyStatusEffects,
+  applyTurnEnergyDrain,
   buildSporedSnapshot,
   createInitialSporedD100State,
   resolveAttack,
@@ -488,14 +489,12 @@ export function beginSalvagerTurnCore(
             ...(state.combatModel === 'd100' && m.d100
               ? {
                   d100: {
-                    ...m.d100,
-                    energy:
-                      state.turn > 1
-                        ? Math.max(
-                            0,
-                            m.d100.energy - D100_ARMORS[resolveSalvagerArmor(m)].energyDrainPerTurn,
-                          )
-                        : m.d100.energy,
+                    ...(state.turn > 1
+                      ? applyTurnEnergyDrain(
+                          m.d100,
+                          D100_ARMORS[resolveSalvagerArmor(m)].energyDrainPerTurn,
+                        )
+                      : m.d100),
                     empDisabled: false,
                   },
                 }
