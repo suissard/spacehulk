@@ -34,6 +34,18 @@ const ECONOMY_HOOK = import.meta.glob('/server/pb_hooks/economy.pb.js', {
   eager: true,
 }) as Record<string, string>;
 
+const ADMIN_HOOK = import.meta.glob('/server/pb_hooks/admin.pb.js', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+}) as Record<string, string>;
+
+const SERVER_HELPER = import.meta.glob('/server/pb_hooks/lib/server.cjs', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+}) as Record<string, string>;
+
 function createMemoryStorage(): StorageLike {
   const map = new Map<string, string>();
   return {
@@ -213,5 +225,22 @@ describe('achat d’armures (boutique ⇄ serveur PocketBase)', () => {
     expect(hookSource).not.toContain('validatedMissionKeys(txApp, userId).length');
     expect(hookSource).toContain('survivingKits, survivingArmors');
     expect(hookSource).not.toContain('b.outcome.survivingArmors : null,\n      );\n      const armors = s.settleRunArmors');
+  });
+
+  it('A18 : isole les clés d’idempotence par motif et lit snapshot(txApp) dans runInTransaction', () => {
+    const economyHook = Object.values(ECONOMY_HOOK)[0] ?? '';
+    const adminHook = Object.values(ADMIN_HOOK)[0] ?? '';
+    const serverHelper = Object.values(SERVER_HELPER)[0] ?? '';
+
+    // Aucun handler transactionnel ne doit lire snapshot hors transaction (seul GET /economy/state est hors tx).
+    const economyOutsideTxSnapshots = economyHook.match(/s\.snapshot\(e\.app,/g) ?? [];
+    expect(economyOutsideTxSnapshots).toHaveLength(1);
+    expect(adminHook).not.toContain('s.snapshot(e.app,');
+    expect(economyHook).toContain('s.snapshot(txApp, userId)');
+    expect(adminHook).toContain('s.snapshot(txApp, userId)');
+
+    // L'helper serveur doit préfixer/scoper la clé par motif et filtrer sur reason.
+    expect(serverHelper).toContain('scopedIdempotencyKey');
+    expect(serverHelper).toContain('reason = {:r}');
   });
 });

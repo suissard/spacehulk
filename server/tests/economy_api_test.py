@@ -659,6 +659,99 @@ try:
         r_p2_ok,
     )
 
+    # 6 quater. A18 : isolation des clés d'idempotence entre routes et rejeux concurrents
+    shared_key = idem()
+    bal_before = call("GET", "/economy/state", A)[1]["balance"]
+    kits_before = kits_of(A).get("TORCH_PURGER", 0)
+    armors_before = armors_of(A).get("LIGHT", 0)
+
+    s_k, r_k = call(
+        "POST",
+        "/economy/kits/buy",
+        A,
+        {"loadoutId": "TORCH_PURGER", "quantity": 1, "idempotencyKey": shared_key},
+    )
+    check(
+        "A18 : achat dotation avec clé partagée réussit",
+        s_k == 200 and r_k.get("purchase", {}).get("loadoutId") == "TORCH_PURGER"
+        and r_k["state"]["kits"].get("TORCH_PURGER") == kits_before + 1,
+        r_k,
+    )
+    s_a, r_a = call(
+        "POST",
+        "/economy/armors/buy",
+        A,
+        {"armorId": "LIGHT", "quantity": 1, "idempotencyKey": shared_key},
+    )
+    check(
+        "A18 : même clé sur /armors/buy ne renvoie pas le résultat de /kits/buy",
+        s_a == 200
+        and r_a.get("purchase", {}).get("armorId") == "LIGHT"
+        and "loadoutId" not in r_a.get("purchase", {})
+        and r_a["state"]["armors"].get("LIGHT") == armors_before + 1
+        and r_a["state"]["balance"] == bal_before - 15 - 15,
+        r_a,
+    )
+    s_b, r_b_open = call(
+        "POST",
+        "/economy/boosters/open",
+        A,
+        {"boosterId": "conteneur-scelle", "idempotencyKey": shared_key},
+    )
+    check(
+        "A18 : même clé sur /boosters/open ouvre bien un conteneur",
+        s_b == 200 and r_b_open.get("booster", {}).get("boosterId") == "conteneur-scelle",
+        r_b_open,
+    )
+
+    # Clé de longueur maximale (64 caractères) sur deux routes distinctes
+    long_key = "K" * 64
+    s_lk, r_lk = call(
+        "POST",
+        "/economy/kits/buy",
+        A,
+        {"loadoutId": "TORCH_PURGER", "quantity": 1, "idempotencyKey": long_key},
+    )
+    s_la, r_la = call(
+        "POST",
+        "/economy/armors/buy",
+        A,
+        {"armorId": "LIGHT", "quantity": 1, "idempotencyKey": long_key},
+    )
+    check(
+        "A18 : clé de 64 caractères acceptée et isolée entre deux routes",
+        s_lk == 200
+        and r_lk.get("purchase", {}).get("loadoutId") == "TORCH_PURGER"
+        and s_la == 200
+        and r_la.get("purchase", {}).get("armorId") == "LIGHT",
+        (s_lk, r_lk, s_la, r_la),
+    )
+
+    # Appels concurrents avec la même clé sur la même route → un seul débit
+    bal_conc = call("GET", "/economy/state", A)[1]["balance"]
+    light_conc = armors_of(A).get("LIGHT", 0)
+    conc_key = idem()
+    with cf.ThreadPoolExecutor(6) as ex:
+        conc_res = list(
+            ex.map(
+                lambda _: call(
+                    "POST",
+                    "/economy/armors/buy",
+                    A,
+                    {"armorId": "LIGHT", "quantity": 1, "idempotencyKey": conc_key},
+                ),
+                range(6),
+            )
+        )
+    st_conc = call("GET", "/economy/state", A)[1]
+    check(
+        "A18 : 6 appels concurrents avec la même clé sur /armors/buy restent idempotents",
+        all(sc == 200 and body.get("purchase", {}).get("armorId") == "LIGHT" for sc, body in conc_res)
+        and st_conc["balance"] == bal_conc - 15
+        and st_conc["armors"].get("LIGHT") == light_conc + 1,
+        (conc_res, st_conc["balance"], st_conc["armors"]),
+    )
+
     # 7. Collections de confort : CRUD propriétaire + isolation inter-comptes
     s, rec = call(
         "POST",

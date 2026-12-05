@@ -144,9 +144,18 @@ def main():
         check("remise à zéro : un joueur est refusé", st == 403)
         st, r = call("POST", "/admin/economy/reset", AT, {"idempotencyKey": "reset-admin-0001"})
         check("remise à zéro du solde", st == 200 and r["state"]["balance"] == 0)
+        # A18 : réutiliser la même clé d'idempotence entre /grant et /reset ne doit pas court-circuiter /reset.
+        shared_admin_key = "shared-admin-idem-01"
+        st, g = call("POST", "/admin/economy/grant", AT, {"idempotencyKey": shared_admin_key})
+        check("A18 admin : grant avec clé partagée crédite +10 000", st == 200 and g["state"]["balance"] == 10000)
+        st, r = call("POST", "/admin/economy/reset", AT, {"idempotencyKey": shared_admin_key})
+        check("A18 admin : même clé sur /reset remet bien le solde à 0", st == 200 and r["state"]["balance"] == 0)
         st, led = call("GET", f"/collections/ledger/records?filter=(user='{a['id']}')&sort=created", SU)
         reasons = [row.get("reason") for row in led.get("items", [])] if st == 200 else []
-        check("ledger : crédits et remise tracés", reasons == ["admin_grant", "admin_grant", "admin_reset"])
+        check(
+            "ledger : crédits et remise tracés",
+            reasons == ["admin_grant", "admin_grant", "admin_reset", "admin_grant", "admin_reset"],
+        )
 
         call("PATCH", f"/collections/users/records/{a['id']}", SU, {"role": "player"})
         st, _ = call("POST", "/collections/dev_maps/records", AT, {"name": "x", "data": {"a": 1}, "author": a["id"]})
