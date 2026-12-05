@@ -3,6 +3,7 @@ import {
   type PaintPalette,
 } from '../domain/paintPalette';
 import { createRng, hashString, mixSeed } from './rng';
+import { SQUAD_SLOTS } from './missions';
 import type { LoadoutId } from './types';
 
 export type AffinityDelta = -1 | 0 | 1;
@@ -349,16 +350,22 @@ export function seedFromString(value: string): number {
   return hashString(value) || 0x1a2b3c4d;
 }
 
-export const INDIVIDUAL_ROSTER_VERSION = 1;
+export const INDIVIDUAL_ROSTER_VERSION = 2;
 export const INDIVIDUAL_ROSTER_STORAGE_KEY = 'terranullius_individuals_v1';
 export const DEFAULT_ROSTER_BASE_SEED = 0x544e3233;
-export const DEFAULT_SLOT_CODES: readonly string[] = ['L', 'Z', 'G', 'A', 'C'];
+export const DEFAULT_SLOT_CODES: readonly string[] = SQUAD_SLOTS.map((slot) => slot.code);
+
+/** Correspondance de migration v1 → v2 : les codes fantômes `A`/`C` sont réaffectés à `D`/`N`. */
+const LEGACY_V1_SLOT_FALLBACK: Readonly<Record<string, string>> = {
+  D: 'A',
+  N: 'C',
+};
 
 export interface SquadIndividualsState {
   version: number;
   baseSeed: number;
   rotationEpoch: number;
-  /** Individus titulaires affectés par code d'emplacement ('L', 'Z', 'G', 'A', 'C'). */
+  /** Individus titulaires affectés par code d'emplacement ('L', 'Z', 'G', 'D', 'N'). */
   assignedByCode: Record<string, Individual>;
   /** Vivier de recrues disponibles pour le cycle courant. */
   pool: Individual[];
@@ -485,13 +492,17 @@ export function parseAndMigrateIndividualsState(
       ? Math.floor(o.rotationEpoch)
       : 0;
 
+  const rawVersion =
+    typeof o.version === 'number' && Number.isFinite(o.version) ? Math.floor(o.version) : 1;
   const rawAssigned =
     o.assignedByCode && typeof o.assignedByCode === 'object' && !Array.isArray(o.assignedByCode)
       ? (o.assignedByCode as Record<string, unknown>)
       : {};
   const assignedByCode: Record<string, Individual> = {};
   slotCodes.forEach((code, idx) => {
-    const entry = rawAssigned[code];
+    const direct = rawAssigned[code];
+    const legacyKey = rawVersion < 2 ? LEGACY_V1_SLOT_FALLBACK[code] : undefined;
+    const entry = direct ?? (legacyKey ? rawAssigned[legacyKey] : undefined);
     assignedByCode[code] = entry
       ? sanitizeIndividual(entry, mixSeed(baseSeed, 100 + idx))
       : fallback.assignedByCode[code];
