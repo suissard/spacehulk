@@ -13,11 +13,12 @@ import { getSalvagerConfig } from '../paint/storage';
 import { getSalvagerLoadoutId } from '../paint/salvagerSvg';
 import {
   ZOOM_SCALES,
-  clampZoomLevel,
+  clampZoomIndex,
   computeCanvasLayout,
+  computeZoomPresets,
   pointerToTile,
   pointerToTileFloat,
-  type ZoomLevel,
+  type ZoomPresetConfig,
 } from '../render/canvasMetrics';
 import { renderGameCanvas } from '../render/drawUnits';
 import {
@@ -56,7 +57,17 @@ export function Board() {
     notify,
   } = useGame();
   const reducedMotion = useReducedMotion();
-  const [zoomLevel, setZoomLevel] = useState<ZoomLevel>(0);
+  // `null` = suit automatiquement le cran par défaut (~10 cases de large) de la carte active
+  const [zoomLevel, setZoomLevel] = useState<number | null>(null);
+  const [zoomPresets, setZoomPresets] = useState<ZoomPresetConfig>({
+    scales: [...ZOOM_SCALES],
+    defaultLevel: 0,
+  });
+  const activeZoomLevel = clampZoomIndex(
+    zoomLevel ?? zoomPresets.defaultLevel,
+    zoomPresets.scales.length,
+  );
+  const activeZoomScale = zoomPresets.scales[activeZoomLevel] ?? 1;
   const [layoutMetrics, setLayoutMetrics] = useState<{ viewportW: number; tileSize: number }>(() => ({
     viewportW: typeof window !== 'undefined' ? window.innerWidth : 1024,
     tileSize: 32,
@@ -151,6 +162,11 @@ export function Board() {
     setDetailsPeek(false);
   }, [cleanModePref]);
 
+  // Au chargement d'un nouveau contrat ou format de carte, revenir au zoom par défaut (~10 cases de large)
+  useEffect(() => {
+    setZoomLevel(null);
+  }, [state.mission.id, state.cols, state.rows]);
+
   // Dimensionnement responsive HiDPI du canvas (ResizeObserver dédoublonné + debounce 120 ms sur la rastérisation)
   useEffect(() => {
     let rasterDebounceTimer: number | null = null;
@@ -179,13 +195,37 @@ export function Board() {
       // 8px de padding conteneur (p-1 × 2) + 2px de bordure du canvas (box-content)
       const availW = Math.max(160, wrapper.clientWidth - 10);
       const availH = Math.max(160, wrapper.clientHeight - 10);
+      const presets = computeZoomPresets(availW, availH, current.cols, current.rows);
+      setZoomPresets((prev) =>
+        prev.defaultLevel === presets.defaultLevel &&
+        prev.scales.length === presets.scales.length &&
+        prev.scales.every((s, idx) => s === presets.scales[idx])
+          ? prev
+          : presets,
+      );
+
+      const resolvedLevel = clampZoomIndex(zoomLevel ?? presets.defaultLevel, presets.scales.length);
+      const resolvedScale = presets.scales[resolvedLevel] ?? 1;
+      const prevTileSize = tileSizeRef.current;
+      const scroller = scrollRef.current;
+      const prevCssW = cssSizeRef.current.width;
+      const prevCssH = cssSizeRef.current.height;
+      const wasScrollable =
+        Boolean(scroller) &&
+        prevTileSize > 0 &&
+        (prevCssW > (scroller?.clientWidth ?? 0) + 4 || prevCssH > (scroller?.clientHeight ?? 0) + 4);
+      const centerTileX =
+        scroller && wasScrollable ? (scroller.scrollLeft + scroller.clientWidth / 2) / prevTileSize : null;
+      const centerTileY =
+        scroller && wasScrollable ? (scroller.scrollTop + scroller.clientHeight / 2) / prevTileSize : null;
+
       const layout = computeCanvasLayout(
         availW,
         availH,
         current.cols,
         current.rows,
         window.devicePixelRatio || 1,
-        ZOOM_SCALES[zoomLevel],
+        resolvedScale,
       );
 
       tileSizeRef.current = layout.tileSize;
@@ -215,11 +255,20 @@ export function Board() {
         }, 120);
       }
 
-      const scroller = scrollRef.current;
-      if (scroller && zoomLevel > 0) {
+      if (scroller && (layout.cssWidth > scroller.clientWidth || layout.cssHeight > scroller.clientHeight)) {
         const sel = getSelectedSalvager(current);
-        const focusX = sel ? (sel.x + 0.5) * layout.tileSize : layout.cssWidth / 2;
-        const focusY = sel ? (sel.y + 0.5) * layout.tileSize : layout.cssHeight / 2;
+        const focusX =
+          zoomLevel !== null && centerTileX !== null
+            ? centerTileX * layout.tileSize
+            : sel
+              ? (sel.x + 0.5) * layout.tileSize
+              : layout.cssWidth / 2;
+        const focusY =
+          zoomLevel !== null && centerTileY !== null
+            ? centerTileY * layout.tileSize
+            : sel
+              ? (sel.y + 0.5) * layout.tileSize
+              : layout.cssHeight / 2;
         scroller.scrollLeft = Math.max(0, focusX - scroller.clientWidth / 2);
         scroller.scrollTop = Math.max(0, focusY - scroller.clientHeight / 2);
       }
@@ -248,11 +297,11 @@ export function Board() {
         window.removeEventListener('resize', onWindowResize);
       }
     };
-  }, [state.cols, state.rows, zoomLevel]);
+  }, [state.mission.id, state.cols, state.rows, zoomLevel]);
 
-  // Si la carte est zoomée, recentrer automatiquement sur le Ferrailleur localisé
+  // Si la carte dépasse la vue, recentrer automatiquement sur le Ferrailleur localisé
   useEffect(() => {
-    if (!locatorPing || zoomLevel <= 0) return;
+    if (!locatorPing || activeZoomLevel <= 0) return;
     const scroller = scrollRef.current;
     if (!scroller) return;
     const target = stateRef.current.salvagers.find(
@@ -264,7 +313,7 @@ export function Board() {
     const focusY = (target.y + 0.5) * ts;
     scroller.scrollLeft = Math.max(0, focusX - scroller.clientWidth / 2);
     scroller.scrollTop = Math.max(0, focusY - scroller.clientHeight / 2);
-  }, [locatorPing, zoomLevel]);
+  }, [locatorPing, activeZoomLevel]);
 
   // Fonction stable dessinant une frame unique (utilisée par la boucle rAF et les redessins ponctuels en pause)
   const renderOnceRef = useRef<(dtMs: number) => void>(() => {});
@@ -395,7 +444,7 @@ export function Board() {
   };
 
   const handleMouseDown = (e: MouseEvent<HTMLCanvasElement>) => {
-    if (zoomLevel <= 0 || e.button !== 0 || !scrollRef.current) return;
+    if (activeZoomLevel <= 0 || e.button !== 0 || !scrollRef.current) return;
     dragPanRef.current = {
       active: true,
       moved: false,
@@ -442,9 +491,9 @@ export function Board() {
     if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault();
     if (e.deltaY < 0) {
-      setZoomLevel((z) => clampZoomLevel(z + 1));
+      setZoomLevel(clampZoomIndex(activeZoomLevel + 1, zoomPresets.scales.length));
     } else if (e.deltaY > 0) {
-      setZoomLevel((z) => clampZoomLevel(z - 1));
+      setZoomLevel(clampZoomIndex(activeZoomLevel - 1, zoomPresets.scales.length));
     }
   };
 
@@ -586,7 +635,7 @@ export function Board() {
           className={`m-auto shrink-0 box-content rounded-lg shadow-2xl border border-[var(--border-subtle)] ${
             state.targetMode || state.placement
               ? 'cursor-crosshair'
-              : zoomLevel > 0
+              : activeZoomLevel > 0
                 ? 'cursor-grab active:cursor-grabbing'
                 : 'cursor-pointer'
           }`}
@@ -630,13 +679,15 @@ export function Board() {
         <ActionButton
           variant="neutre"
           size="sm"
-          ariaDisabled={zoomLevel <= 0}
+          ariaDisabled={activeZoomLevel <= 0}
           onClick={() => {
-            if (zoomLevel > 0) setZoomLevel((z) => clampZoomLevel(z - 1));
+            if (activeZoomLevel > 0) {
+              setZoomLevel(clampZoomIndex(activeZoomLevel - 1, zoomPresets.scales.length));
+            }
           }}
           aria-label="Dézoomer la carte"
           data-tooltip={
-            zoomLevel > 0 ? 'Dézoomer la carte d’un cran' : 'Niveau de zoom minimal atteint (×1)'
+            activeZoomLevel > 0 ? 'Dézoomer la carte d’un cran' : 'Niveau de zoom minimal atteint (vue globale)'
           }
           className="min-w-[44px] min-h-[44px] font-orbitron text-sm font-black px-0"
         >
@@ -645,28 +696,32 @@ export function Board() {
         <ActionButton
           variant="neutre"
           size="sm"
-          onClick={() => setZoomLevel((z) => (z === 0 ? 1 : 0))}
-          aria-label={`Niveau de zoom ${zoomLevel + 1} sur ${ZOOM_SCALES.length} (${ZOOM_SCALES[zoomLevel]}×)`}
+          onClick={() =>
+            setZoomLevel(activeZoomLevel === zoomPresets.defaultLevel ? 0 : zoomPresets.defaultLevel)
+          }
+          aria-label={`Niveau de zoom ${activeZoomLevel + 1} sur ${zoomPresets.scales.length} (${Math.round(activeZoomScale * 10) / 10}×)`}
           data-tooltip={
-            zoomLevel === 0
-              ? 'Zoomer sur le Ferrailleur sélectionné (×1.4)'
-              : 'Réinitialiser le zoom pour afficher toute la carte (×1)'
+            activeZoomLevel === zoomPresets.defaultLevel
+              ? 'Afficher toute la carte (vue globale)'
+              : 'Revenir au zoom tactique par défaut (~10 cases de large)'
           }
           className="min-w-[48px] min-h-[44px] px-2 font-orbitron text-[11px] font-bold text-[var(--amber-300)] sh-tabular"
         >
-          {ZOOM_SCALES[zoomLevel]}×
+          {Math.round(activeZoomScale * 10) / 10}×
         </ActionButton>
         <ActionButton
           variant="neutre"
           size="sm"
-          ariaDisabled={zoomLevel >= ZOOM_SCALES.length - 1}
+          ariaDisabled={activeZoomLevel >= zoomPresets.scales.length - 1}
           onClick={() => {
-            if (zoomLevel < ZOOM_SCALES.length - 1) setZoomLevel((z) => clampZoomLevel(z + 1));
+            if (activeZoomLevel < zoomPresets.scales.length - 1) {
+              setZoomLevel(clampZoomIndex(activeZoomLevel + 1, zoomPresets.scales.length));
+            }
           }}
           aria-label="Zoomer sur la carte"
           data-tooltip={
-            zoomLevel < ZOOM_SCALES.length - 1
-              ? 'Zoomer sur la carte (3 crans max)'
+            activeZoomLevel < zoomPresets.scales.length - 1
+              ? 'Zoomer sur la carte d’un cran'
               : 'Niveau de zoom maximal atteint'
           }
           className="min-w-[44px] min-h-[44px] font-orbitron text-sm font-black px-0"

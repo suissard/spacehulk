@@ -7,13 +7,101 @@ import type { Point } from '../game/types';
  */
 export const MAX_CANVAS_DPR = 2;
 
-/** 3 crans de zoom sur la carte tactique (vue complète, rapprochée, gros plan). */
+/** 3 crans de zoom de référence (vue complète, rapprochée, gros plan) sur carte étroite. */
 export const ZOOM_SCALES = [1, 1.4, 1.85] as const;
 export type ZoomLevel = 0 | 1 | 2;
+
+/** Largeur visible cible (en nombre de cases) au chargement d'un contrat. */
+export const DEFAULT_VISIBLE_COLS = 10;
+
+export interface ZoomPresetConfig {
+  /** Échelles multiplicatives croissantes (1 = carte entière). */
+  scales: number[];
+  /** Indice du cran par défaut dans `scales` (~10 cases de large, ou vue entière si carte <= 10). */
+  defaultLevel: number;
+}
 
 export function clampZoomLevel(level: number): ZoomLevel {
   if (!Number.isFinite(level)) return 0;
   return Math.min(ZOOM_SCALES.length - 1, Math.max(0, Math.round(level))) as ZoomLevel;
+}
+
+export function clampZoomIndex(index: number, count: number): number {
+  const max = Math.max(0, Math.trunc(count) - 1);
+  if (!Number.isFinite(index)) return 0;
+  return Math.min(max, Math.max(0, Math.round(index)));
+}
+
+/**
+ * Calcule l'échelle de zoom visant `targetVisibleCols` cases visibles en largeur
+ * (par défaut 10), quel que soit le format de carte ou l'orientation de la vue.
+ * Sur une carte de largeur <= `targetVisibleCols`, renvoie 1 (carte entière, sans zoom forcé).
+ */
+export function computeDefaultZoomScale(
+  availWidth: number,
+  availHeight: number,
+  cols: number,
+  rows: number,
+  targetVisibleCols = DEFAULT_VISIBLE_COLS,
+): number {
+  const safeCols = Math.max(1, Math.trunc(cols));
+  const safeRows = Math.max(1, Math.trunc(rows));
+  const safeAvailW = Math.max(160, Number.isFinite(availWidth) ? availWidth : 160);
+  const safeAvailH = Math.max(160, Number.isFinite(availHeight) ? availHeight : 160);
+  const safeTarget = Math.max(1, targetVisibleCols);
+
+  if (safeCols <= safeTarget) return 1;
+
+  const baseTileSize = Math.max(
+    12,
+    Math.floor(Math.min(safeAvailW / safeCols, safeAvailH / safeRows)),
+  );
+  const desiredTileSize = safeAvailW / safeTarget;
+  return Math.max(1, Math.round((desiredTileSize / baseTileSize) * 100) / 100);
+}
+
+/**
+ * Construit des paliers de zoom cohérents autour du défaut (~10 cases de large),
+ * permettant à la fois de dézoomer (voir plus large) et de zoomer (voir plus près).
+ */
+export function computeZoomPresets(
+  availWidth: number,
+  availHeight: number,
+  cols: number,
+  rows: number,
+): ZoomPresetConfig {
+  const safeCols = Math.max(1, Math.trunc(cols));
+  if (safeCols <= DEFAULT_VISIBLE_COLS) {
+    return { scales: [...ZOOM_SCALES], defaultLevel: 0 };
+  }
+
+  const defaultScale = computeDefaultZoomScale(
+    availWidth,
+    availHeight,
+    safeCols,
+    rows,
+    DEFAULT_VISIBLE_COLS,
+  );
+  const scales: number[] = [1];
+
+  if (safeCols > 15) {
+    const wideScale = computeDefaultZoomScale(availWidth, availHeight, safeCols, rows, 15);
+    if (wideScale > 1.08 && wideScale < defaultScale - 0.15) {
+      scales.push(wideScale);
+    }
+  }
+
+  const defaultLevel = scales.length;
+  scales.push(Math.max(scales[scales.length - 1] + 0.1, defaultScale));
+
+  const rawClose = computeDefaultZoomScale(availWidth, availHeight, safeCols, rows, 7);
+  const closeScale = Math.max(
+    Math.round(scales[defaultLevel] * 1.35 * 100) / 100,
+    rawClose,
+  );
+  scales.push(closeScale);
+
+  return { scales, defaultLevel };
 }
 
 export interface CanvasLayoutMetrics {

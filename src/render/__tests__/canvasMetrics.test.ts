@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_VISIBLE_COLS,
   ZOOM_SCALES,
   clampCanvasDpr,
+  clampZoomIndex,
   clampZoomLevel,
   computeCanvasLayout,
+  computeDefaultZoomScale,
+  computeZoomPresets,
   MAX_CANVAS_DPR,
   pointerToTile,
 } from '../canvasMetrics';
@@ -130,5 +134,35 @@ describe('HiDPI pointer-to-tile hit-testing', () => {
     expect(z2.tileSize).toBeGreaterThan(z1.tileSize);
     expect(z2.cssWidth).toBe(20 * z2.tileSize);
     expect(z2.backingWidth).toBe(z2.cssWidth * 2);
+  });
+
+  it('computes default zoom scale showing ~10 tiles wide in portrait and landscape, and fits narrow maps without forced zoom', () => {
+    // Grande carte (24×16) en portrait mobile (380×560) -> ~10 cases visibles en largeur
+    const portraitPresets = computeZoomPresets(380, 560, 24, 16);
+    const portraitScale = portraitPresets.scales[portraitPresets.defaultLevel];
+    const portraitLayout = computeCanvasLayout(380, 560, 24, 16, 2, portraitScale);
+    const portraitVisibleCols = 380 / portraitLayout.tileSize;
+    expect(portraitVisibleCols).toBeGreaterThanOrEqual(9.5);
+    expect(portraitVisibleCols).toBeLessThanOrEqual(10.8);
+    // Possibilité de dézoomer (niveau < défaut) et de zoomer (niveau > défaut)
+    expect(portraitPresets.defaultLevel).toBeGreaterThan(0);
+    expect(portraitPresets.defaultLevel).toBeLessThan(portraitPresets.scales.length - 1);
+
+    // Même grande carte en paysage bureau (1200×700) -> ~10 cases visibles en largeur
+    const landscapeScale = computeDefaultZoomScale(1200, 700, 24, 16);
+    const landscapeLayout = computeCanvasLayout(1200, 700, 24, 16, 1, landscapeScale);
+    const landscapeVisibleCols = 1200 / landscapeLayout.tileSize;
+    expect(landscapeVisibleCols).toBeGreaterThanOrEqual(9.5);
+    expect(landscapeVisibleCols).toBeLessThanOrEqual(10.5);
+
+    // Carte étroite (8×8 < 10 cases) -> carte entière affichée (scale = 1, pas de zoom forcé)
+    const narrowPresets = computeZoomPresets(380, 560, 8, 8);
+    expect(narrowPresets.defaultLevel).toBe(0);
+    expect(narrowPresets.scales[narrowPresets.defaultLevel]).toBe(1);
+    expect(computeDefaultZoomScale(380, 560, DEFAULT_VISIBLE_COLS, 10)).toBe(1);
+
+    // Clamp index de zoom
+    expect(clampZoomIndex(-1, portraitPresets.scales.length)).toBe(0);
+    expect(clampZoomIndex(99, portraitPresets.scales.length)).toBe(portraitPresets.scales.length - 1);
   });
 });
