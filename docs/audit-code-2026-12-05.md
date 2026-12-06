@@ -56,6 +56,7 @@
 - **Description** : aucun cycle runtime n'existe dans `src/` (les 9 cycles de `audit.md` restent à 0), mais un cycle strictement `import type` subsiste autour de `types.ts` et `shotFx.ts`. La fonction morte `bfsPath` (`pathfinding.ts:382`) et les règles CSS héritées `.tac-btn` (`src/styles/controls.css:2`) signalées dans `audit-v2` (`m4`) sont toujours présentes.
 - **Conséquence concrète** : aucun impact runtime ; légère dette de lisibilité.
 - **Correctif proposé** : déplacer `ShotFxSpec` dans `src/game/types.ts` (ou un module de types neutre) et supprimer `bfsPath`. **Effort : petit**.
+- → [x] corrigé — `2e24be6` (test rouge préalable dans `toolingHygiene.test.ts` ; `ShotKind`/`ShotImpact`/`ShotFxProfile`/`ShotFxSpec` déplacés dans `types.ts`, `bfsPath` et `.tac-btn*` supprimés)
 
 ---
 
@@ -149,6 +150,7 @@
 - **Description** : le chunk d'entrée `dist/assets/index-*.js` est passé de 530 Ko (`audit-v2`) à **667,08 Ko** (191,48 Ko gzip), déclenchant l'avertissement Vite > 500 Ko. Les 9 pages joueurs (`SquadPage` 1 191 lignes, `MissionsPage` 674 lignes, `ShopPage`, `CodexPage`, `SettingsPage`, etc.) sont toutes importées statiquement dans `routeObjects.ts:3-11`.
 - **Conséquence concrète** : temps d'analyse JS initial plus long sur mobile d'entrée de gamme, même pour un joueur arrivant simplement sur l'accueil ou reprenant directement `/jeu`.
 - **Correctif proposé** : charger en `React.lazy` + `Suspense` les pages hors `/` et `/jeu` (`CodexPage`, `ShopPage`, `SquadPage`, `MissionsPage`, `SettingsPage`, `LogPage`, `CampPage`) avec préchargement au survol/focus des liens du menu. **Effort : petit**.
+- → [x] corrigé — `12a9c83` (9 pages joueurs + `LogPage` passées en `React.lazy` avec repli `RouteLoadingFallback` ; chunk initial `813,77 kB → 650,60 kB` (−163,17 kB), 14 → 27 chunks JS ; préchargement au survol/focus non ajouté)
 
 #### A16 — Allocations par frame sur Canvas 2D et recalcul $O(N^2)$ dans le banc de simulation
 - **Gravité** : `mineur`
@@ -187,6 +189,7 @@
   - Les limites de taille montent à 2 Mio (`dev_sim_reports.data`) + 256 Kio (`config`), sans règle de rate-limit dédiée sur `/api/admin/` ni sur les créations/listes `dev_*`.
 - **Conséquence concrète** : risque d'écrasement accidentel entre administrateurs et pression mémoire possible sur une VM contrainte (`GOMEMLIMIT=320MiB` dans `server/pocketbase.sh:22`).
 - **Correctif proposé** : décider si l'édition collaborative entre admins est voulue (si non, ajouter `&& author = @request.auth.id` dans `updateRule`/`deleteRule`), et ajouter une règle de rate-limit dédiée aux routes `/api/admin/`. **Effort : petit**.
+- → [~] partiel — `6d01656` (`updateRule` et `deleteRule` restreints à `author = @request.auth.id` via migration `1765324800_dev_collections_author_rules.js` et vérifiés par `admin_api_test.py` ; reste : rate-limit dédié `/api/admin/` et `dev_*`)
 
 #### A20 — Absence de Content-Security-Policy et SHA-256 PocketBase non épinglé *(reliquats `N5`, `N9`)*
 - **Gravité** : `mineur`
@@ -196,6 +199,7 @@
   - `server/pocketbase.sh:44-46` télécharge `checksums.txt` depuis la même release GitHub que le binaire, sans épingler les empreintes SHA-256 dans le script.
 - **Conséquence concrète** : absence de défense en profondeur en cas de future vulnérabilité XSS dans une dépendance ; vulnérabilité théorique en cas de compromission de la release GitHub amont.
 - **Correctif proposé** : ajouter une CSP compatible avec les deux déploiements (`/spacehulk/` + `/spacehulk-pb` sur tailnet et `/` derrière Caddy : `default-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data: blob:; worker-src 'self'; style-src 'self' 'unsafe-inline'` — en ajoutant l'origine PocketBase uniquement si cross-origin en dev), et épingler les SHA-256 `amd64`/`arm64` de PocketBase `0.40.6` dans `server/pocketbase.sh`. **Effort : petit**.
+- → [~] partiel — `6d01656` (CSP HTTP générée dans `~/bin/caddy-sync` pour `/spacehulk/` et documentée pour `/` prod dans `docs/backend-pocketbase.md`, testée par `cspPolicy.test.ts` et `caddy validate` ; restent : vérification navigateur réelle derrière Caddy et épinglage SHA-256 dans `server/pocketbase.sh`)
 
 #### A21 — Limite structurelle : kits/armures survivants auto-déclarés sur `/missions/complete` et `/missions/fail`
 - **Gravité** : `mineur`
@@ -230,6 +234,7 @@
 - **Description** : les codes d'emplacements bénéficiant d'un prêt gratuit de contrat (`lentCodesRef`, `lentArmorCodesRef`) ne sont stockés que dans des `useRef` mémoire, pas dans le format de sauvegarde `terranullius_save_v2`.
 - **Conséquence concrète** : si le joueur recharge la page ou rouvre la PWA en cours de mission puis reprend sa partie, `lentCodesRef` et `lentArmorCodesRef` retombent à `[]` ; à la fin de la mission, le matériel prêté survivant est comptabilisé comme matériel personnel survivant.
 - **Correctif proposé** : persister `lentCodes` et `lentArmorCodes` dans l'enveloppe `SavedGame` (`savegame.ts`, champs optionnels rétrocompatibles) et les restaurer dans les refs à la reprise. **Effort : petit**.
+- → [x] corrigé — `70920b2` (`SAVE_VERSION` 2 → 3 avec migration v2→v3 sans perte et tests `useGameSessionSave.test.ts` / `savegame.test.ts`)
 
 #### A25 — Reprise de sauvegarde mobile (`visibilitychange`), compatibilité des anciennes missions classiques et migrations `down` *(reliquats `N8`, `m3`)*
 - **Gravité** : `mineur`
@@ -242,6 +247,7 @@
   - Reliquat `m3` toujours ouvert : `useCloudSync.ts:192` utilise `Date.now()` client pour le LWW et `syncMerge.ts:196-198` utilise `JSON.stringify` brut.
 - **Conséquence concrète** : perte occasionnelle des derniers coups sur PWA mobile ; rollback de migration admin incohérent si exécuté sur une base ayant reçu des crédits admin.
 - **Correctif proposé** : flusher l'autosave sur `visibilitychange` (`hidden`), avertir l'utilisateur sur `QuotaExceededError` via un toast non bloquant, afficher un message explicite si `replayMission` tombe sur une mission classique retirée, et corriger le `down` de `1765238400_admin_credits.js` (ou le documenter comme irréversible si des crédits ont été distribués). **Effort : petit**.
+- → [~] partiel — `70920b2` (flush sur `visibilitychange` → `hidden` et notification `QuotaExceededError` sur la sauvegarde de partie traités ; restent : alerte `replayMission` sur mission classique retirée, `QuotaExceededError` sur les autres stockages locaux, `down` de `1765238400_admin_credits.js`, horodatage LWW client `m3`)
 
 ---
 
@@ -253,6 +259,7 @@
 - **Description** : l'abandon de mission (`useGameSession.ts:576`) et deux suppressions dans l'éditeur de cartes (`MapEditorPage.tsx:223,914`) utilisent encore `window.confirm(...)` au lieu du composant `ModalDialog` déjà accessible (piège à focus, `Escape`, `aria-modal`).
 - **Conséquence concrète** : blocage du thread principal, incohérence visuelle en mode PWA standalone et comportement variable selon les navigateurs mobiles.
 - **Correctif proposé** : remplacer les 3 appels par `ModalDialog`. **Effort : petit**.
+- → [x] corrigé — `2096b43` (les 4 `window.confirm` natifs remplacés par `ConfirmDialog` sur `ModalDialog`, y compris `vite:preloadError` dans `src/main.tsx` via `PreloadErrorDialog`)
 
 #### A27 — Lisibilité, sémantique ARIA et cibles tactiles sur les nouveaux écrans (`SquadPage`, `ArmorArmory`, admin)
 - **Gravité** : `mineur`
@@ -287,6 +294,7 @@
   - `scripts/prod.sh:37` (`sed -n '2,27p' "$0"`) affiche les lignes de code 24–27 (`set -euo pipefail`, `ROOT=...`) dans `--help`.
 - **Conséquence concrète** : exposition locale du mot de passe superuser dans la table des processus et frictions opérationnelles entre dev tailnet (`/spacehulk/`) et prod (`/`).
 - **Correctif proposé** : documenter l'usage prioritaire des variables d'environnement / saisie interactive plutôt que `--superuser-password`, corriger la borne `sed` de `prod.sh:37`, afficher `${VITE_APP_BASE:-/terra-nullius/}` dans `dev.sh:62`, et aligner `grant-admin.sh` sur la politique d'identifiants de `lib.sh`. **Effort : petit**.
+- → [~] partiel — `2e24be6` (`--superuser-password` retiré et refusé dans `lib.sh`/`dev.sh`/`prod.sh`, borne `sed` de `prod.sh` corrigée, `VITE_APP_BASE` affiché dans `dev.sh` ; restent : alignement `grant-admin.sh`/`dev-superuser.env` et redirection `> >(sed ...)` dans `dev.sh`)
 
 #### A30 — Maintenance CI, lint des migrations et dérive des dépendances d'outillage *(reliquat `N11`)*
 - **Gravité** : `détail`
@@ -294,6 +302,7 @@
 - **Description** : `server/pb_migrations` reste exclu d'ESLint (`eslint.config.js:16`) alors que les hooks `server/pb_hooks/` sont lintés ; `.github/workflows/ci.yml:5` ne déclenche la CI sur `push` que sur `[main, 'fix/**', 'feat/**']` (excluant `chore/**`, `refactor/**`, `docs/**`) ; l'outillage de dev (`vite` 6, `vitest` 3, `typescript` 5.8, `eslint` 9, `eslint-plugin-react-hooks` 5) a 1 à 2 versions majeures de retard (reliquat `N11`, sans vulnérabilité connue).
 - **Conséquence concrète** : une faute de syntaxe dans une migration PocketBase n'est détectée qu'au démarrage du binaire ; les branches `refactor/**` ou `chore/**` n'ont pas de retour CI avant ouverture de PR.
 - **Correctif proposé** : ajouter une section ESLint pour `server/pb_migrations/*.js` (avec les globaux `migrate`, `Collection`, `SelectField`, etc.), élargir `ci.yml:5` (ou retirer le filtre de branches), et planifier une montée progressive de l'outillage (1 outil par commit, en commençant par `eslint-plugin-react-hooks`). **Effort : petit** (ESLint/CI) à **moyen** (montée de versions).
+- → [~] partiel — `2e24be6` (`eslint.config.js` couvre désormais `server/pb_migrations/*.js` ; restent : filtre de branches `.github/workflows/ci.yml:5` et montée de versions majeures outillage)
 
 ---
 
@@ -363,3 +372,17 @@
 | E7 — Idempotence serveur scopée par motif + `snapshot(txApp)` en transaction | `A18` | `c99ae85` (test rouge), `7a8e105` (correctif) | `[x]` corrigé | Optionnel : activation `logAuthId` PocketBase (hors périmètre E7) |
 
 Compte rendu détaillé : [`docs/comptes-rendus/2026-12-06-audit-vague-1.md`](comptes-rendus/2026-12-06-audit-vague-1.md).
+
+### Vague 2 — Branche `fix/audit-vague-2` (base `main` = `602d589`)
+
+> `A1` et `A2` sont explicitement reportés (refontes structurelles).
+
+| Entrée du plan | Constats | Commits | Statut | Reste à faire |
+|---|---|---|---|---|
+| E1 — Persistance des prêts + `visibilitychange` + `QuotaExceededError` | `A24`, `A25` | `70920b2` | `A24` `[x]` corrigé · `A25` `[~]` partiel | `replayMission` (`classic:*`), `QuotaExceededError` des autres modules `storage/`, rollback `down` de `1765238400_admin_credits.js`, LWW `m3` |
+| E2 — Suppression des 4 `window.confirm` natifs (`ModalDialog`) | `A26` | `2096b43` | `[x]` corrigé | — |
+| E3 — CSP serveur (`caddy-sync` + doc prod) et isolation auteur `dev_*` | `A20`, `A19` | `6d01656` (+ `~/bin/caddy-sync`) | `[~]` partiel | Vérification navigateur en conditions réelles derrière Caddy, épinglage SHA-256 `pocketbase.sh` (`A20`), rate-limit dédié `/api/admin/` (`A19`) |
+| E4 — Découpage des pages joueurs en `React.lazy` + `Suspense` | `A15` | `12a9c83` | `[x]` corrigé | Optionnel : préchargement au survol/focus des liens |
+| E5 — Retrait `--superuser-password`, ESLint `pb_migrations`, code mort | `A29`, `A30`, `A5` | `2e24be6` | `A5` `[x]` corrigé · `A29`/`A30` `[~]` partiel | `grant-admin.sh`/`dev-superuser.env` et `sed` dans `dev.sh` (`A29`) ; filtre de branches `ci.yml` et montée de versions (`A30`) |
+
+Compte rendu détaillé : [`docs/comptes-rendus/2026-12-06-audit-vague-2.md`](comptes-rendus/2026-12-06-audit-vague-2.md).
