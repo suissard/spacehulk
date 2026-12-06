@@ -73,8 +73,8 @@ async function runStartMissionScenario(params: {
     }),
   }));
 
-  vi.doMock('../usePreferencesContext', () => ({
-    usePreferences: () => ({
+  vi.doMock('../useUiPreferencesContext', () => ({
+    useUiPreferences: () => ({
       initAudio: vi.fn(),
       playSounds: vi.fn(),
       updateAmbientTension: vi.fn(),
@@ -83,6 +83,11 @@ async function runStartMissionScenario(params: {
       aiSpeed: 1,
       timerEnabled: false,
       timerSeconds: 180,
+    }),
+  }));
+
+  vi.doMock('../usePlayerProfileContext', () => ({
+    usePlayerProfile: () => ({
       paintConfig: createDefaultSquadPaintConfig(),
       squadLoadouts: params.squadLoadouts,
       squadArmors: params.squadArmors,

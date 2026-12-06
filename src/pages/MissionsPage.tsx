@@ -15,8 +15,9 @@ import {
   useEconomy,
   useGameDispatch,
   useGameState,
-  usePreferences,
+  usePlayerProfile,
   useUiOverlay,
+  useUiPreferences,
 } from '../hooks/useGame';
 import { formatTextWithSalvagerNames } from '../paint/storage';
 import { formatCurrencyAmount, formatTabularCounter } from '../utils/layoutStability';
@@ -62,16 +63,8 @@ export interface MissionsPageProps {
 
 export function MissionsPage({ inModal = false }: MissionsPageProps) {
   const { state } = useGameState();
-  const {
-    progression,
-    individualsState,
-    paintConfig,
-    squadLoadouts,
-    timerEnabled,
-    setTimerEnabled,
-    timerSeconds,
-    setTimerSeconds,
-  } = usePreferences();
+  const { progression, individualsState, paintConfig, squadLoadouts } = usePlayerProfile();
+  const { timerEnabled, setTimerEnabled, timerSeconds, setTimerSeconds } = useUiPreferences();
   const { purchasedLoadouts, unlockedLoadouts } = useEconomy();
   const {
     openOnboarding,

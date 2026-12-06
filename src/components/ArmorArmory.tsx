@@ -3,7 +3,7 @@ import { ARMOR_CATALOG, ARMOR_ORDER } from '../game/armors';
 import { CURRENCY_SYMBOL } from '../game/shop';
 import type { ArmorId } from '../game/types';
 import { ARMOR_LIMITS, armorCount, evaluateArmorPurchase } from '../economy/armors';
-import { useEconomy, usePreferences } from '../hooks/useGame';
+import { useEconomy, useUiPreferences } from '../hooks/useGame';
 import { getCompletedLevelsCount } from '../utils/progression';
 import { ActionButton } from './ActionButton';
 import { ArmorDetailModal } from './ux/ArmorDetailModal';
@@ -17,7 +17,7 @@ export interface ArmorArmoryProps {
 
 export function ArmorArmory({ onFeedback }: ArmorArmoryProps) {
   const { economy, economyMode, economyBusy, shopProgression, armorStock, buyArmor } = useEconomy();
-  const { playSounds } = usePreferences();
+  const { playSounds } = useUiPreferences();
 
   const [selectedArmorId, setSelectedArmorId] = useState<ArmorId | null>(null);
   const [selectedQty, setSelectedQty] = useState<1 | 3>(1);

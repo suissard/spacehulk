@@ -46,7 +46,7 @@ import {
   recordMissionVictory,
   saveProgression,
 } from '../utils/progression';
-import { usePreferences } from './usePreferencesContext';
+import { usePlayerProfile } from './usePlayerProfileContext';
 import {
   useServerEconomy,
   type EconomyMode,
@@ -140,7 +140,7 @@ const EconomyContext = createContext<EconomyContextValue | null>(null);
 
 export function EconomyProvider({ children }: { children: ReactNode }) {
   const { notify } = useUiOverlay();
-  const { cloud, progression, progressionRef, setProgression } = usePreferences();
+  const { cloud, progression, progressionRef, setProgression } = usePlayerProfile();
 
   const notifyRef = useRef(notify);
   notifyRef.current = notify;

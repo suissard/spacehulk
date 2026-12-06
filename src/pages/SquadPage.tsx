@@ -22,7 +22,7 @@ import {
 import type { ArmorId, LoadoutId } from '../game/types';
 import { kitsValue, getKitDef } from '../economy/kits';
 import { planSquadDeployment } from '../economy/deployment';
-import { useEconomy, useGameState, usePreferences, useUiOverlay } from '../hooks/useGame';
+import { useEconomy, useGameState, usePlayerProfile, useUiOverlay } from '../hooks/useGame';
 import {
   CONSORTIUM_PRESETS,
   createDefaultPalette,
@@ -55,7 +55,7 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
     assignIndividualToSlot,
     rotateIndividualsPool,
     applySquadEditorConfig,
-  } = usePreferences();
+  } = usePlayerProfile();
   const {
     economy,
     purchasedLoadouts,

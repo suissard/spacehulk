@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { ActionButton } from './ActionButton';
 import { BOOSTERS, boosterWeights } from '../economy/rules';
 import { CURRENCY_SYMBOL, getShopItemById } from '../game/shop';
-import { useEconomy, usePreferences } from '../hooks/useGame';
+import { useEconomy, useUiPreferences } from '../hooks/useGame';
 import { acquire, haptic, nope, sparkBurst } from '../utils/juice';
 import { formatCurrencyAmount } from '../utils/layoutStability';
 import type { BoosterResult } from '../net/economyApi';
@@ -29,7 +29,7 @@ function dropRate(
 /** Conteneurs scellés : tirage aléatoire réalisé exclusivement par le serveur. */
 export function BoosterPanel({ canTransact, blockedReason }: BoosterPanelProps) {
   const { economy, economyBusy, shopProgression, openBooster } = useEconomy();
-  const { playSounds } = usePreferences();
+  const { playSounds } = useUiPreferences();
   const [last, setLast] = useState<BoosterResult | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
   const [reveal, setReveal] = useState(0);

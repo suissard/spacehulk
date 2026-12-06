@@ -17,8 +17,9 @@ import {
   useEconomy,
   useGameDispatch,
   useGameState,
-  usePreferences,
+  usePlayerProfile,
   useUiOverlay,
+  useUiPreferences,
 } from '../hooks/useGame';
 import { ROUTES } from '../domain/routes';
 import { formatCurrencyAmount, formatTabularCounter } from '../utils/layoutStability';
@@ -30,7 +31,8 @@ import {
 
 export function HomePage() {
   const { state } = useGameState();
-  const { progression, timerEnabled, timerSeconds } = usePreferences();
+  const { progression } = usePlayerProfile();
+  const { timerEnabled, timerSeconds } = useUiPreferences();
   const { shopProgression, economy, economyMode, unlockedLoadouts } = useEconomy();
   const { startSelectedMission } = useGameDispatch();
   const { resumeGame } = useUiOverlay();

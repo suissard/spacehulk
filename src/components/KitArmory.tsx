@@ -3,7 +3,7 @@ import { KIT_CATALOG, KIT_LIMITS, evaluateKitPurchase, kitCount, type KitDef } f
 import { CURRENCY_SYMBOL } from '../game/shop';
 import { LOADOUT_CATALOG } from '../game/squad';
 import { describeLoadoutUnlockRequirement } from '../game/unlocks';
-import { useEconomy, usePreferences } from '../hooks/useGame';
+import { useEconomy, usePlayerProfile, useUiPreferences } from '../hooks/useGame';
 import { celebratePurchase, haptic, nope } from '../utils/juice';
 import { formatCurrencyAmount } from '../utils/layoutStability';
 import { ROLE_WEAPON_ACCENT } from '../utils/uxHelpers';
@@ -32,7 +32,8 @@ export function KitArmory({ onFeedback }: KitArmoryProps) {
     purchasedLoadouts,
     buyKit,
   } = useEconomy();
-  const { progression, playSounds } = usePreferences();
+  const { progression } = usePlayerProfile();
+  const { playSounds } = useUiPreferences();
 
   const [selectedKit, setSelectedKit] = useState<KitDef | null>(null);
   const [selectedQty, setSelectedQty] = useState<1 | 3>(1);

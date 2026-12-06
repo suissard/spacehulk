@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useGameState, usePreferences } from '../hooks/useGame';
+import { useGameState, useUiPreferences } from '../hooks/useGame';
 import { haptic } from '../utils/juice';
 import { streakLabel } from '../utils/killStreak';
 
@@ -9,7 +9,7 @@ import { streakLabel } from '../utils/killStreak';
  */
 export function KillStreak() {
   const { state } = useGameState();
-  const { playSounds } = usePreferences();
+  const { playSounds } = useUiPreferences();
   const prevKills = useRef(state.kills);
   const turnKey = `${state.mission.id}:${state.turn}`;
   const turnRef = useRef({ key: turnKey, kills: 0 });

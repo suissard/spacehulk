@@ -6,8 +6,9 @@ import {
   useEconomy,
   useGameDispatch,
   useGameState,
-  usePreferences,
+  usePlayerProfile,
   useUiOverlay,
+  useUiPreferences,
 } from '../hooks/useGame';
 import { useCountUp } from '../hooks/useCountUp';
 import { haptic, sparkBurst } from '../utils/juice';
@@ -18,7 +19,8 @@ import { ModalDialog } from './ModalDialog';
 export function EndDialog() {
   const { state, showEndModal } = useGameState();
   const { replayMission, startNextTutorialMission, startNextProceduralMission } = useGameDispatch();
-  const { progression, playSounds } = usePreferences();
+  const { progression } = usePlayerProfile();
+  const { playSounds } = useUiPreferences();
   const { purchasedLoadouts, lastVictoryReward, victoryRewardNote, newlyUnlockedLoadouts } =
     useEconomy();
   const { dismissEndModal, openMissionsFromEnd, goHome } = useUiOverlay();

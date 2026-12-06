@@ -44,7 +44,8 @@ import {
   storeReducer,
 } from './gameStore';
 import { useEconomy } from './useEconomyContext';
-import { usePreferences } from './usePreferencesContext';
+import { usePlayerProfile } from './usePlayerProfileContext';
+import { useUiPreferences } from './useUiPreferencesContext';
 import { createTurnTimerStore, type TurnTimerStore } from './turnTimerStore';
 import { TurnTimerProvider } from './useTurnTimer';
 import { useUiOverlay, writeOnboardingSeen } from './useUiOverlayContext';
@@ -141,12 +142,14 @@ export function GameSessionProvider({
     aiSpeed,
     timerEnabled,
     timerSeconds,
+  } = useUiPreferences();
+  const {
     paintConfig,
     squadLoadouts,
     squadArmors,
     individualsState,
     registerSessionBridge,
-  } = usePreferences();
+  } = usePlayerProfile();
   const {
     economyRef,
     roleProgressionRef,

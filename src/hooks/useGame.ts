@@ -21,7 +21,12 @@ import type { AiSpeed, CleanModePref } from '../utils/preferences';
 import { loadSavedSession, type SavedSession } from '../utils/savegame';
 import { EconomyProvider, useEconomy } from './useEconomyContext';
 import { GameSessionProvider, useGameDispatch, useGameState } from './useGameSession';
-import { PreferencesProvider, usePreferences } from './usePreferencesContext';
+import {
+  PreferencesProvider,
+  usePlayerProfile,
+  usePreferences,
+  useUiPreferences,
+} from './usePreferencesContext';
 import type { EconomyMode } from './useServerEconomy';
 import { useTurnTimer } from './useTurnTimer';
 import {
@@ -46,7 +51,16 @@ export type {
   TurnBannerInfo,
 };
 
-export { useEconomy, useGameDispatch, useGameState, usePreferences, useTurnTimer, useUiOverlay };
+export {
+  useEconomy,
+  useGameDispatch,
+  useGameState,
+  usePlayerProfile,
+  usePreferences,
+  useTurnTimer,
+  useUiOverlay,
+  useUiPreferences,
+};
 
 export interface GameContextValue {
   state: GameState;
@@ -227,7 +241,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
  */
 export function useGame(): GameContextValue {
   const ui = useUiOverlay();
-  const prefs = usePreferences();
+  const uiPrefs = useUiPreferences();
+  const profile = usePlayerProfile();
   const eco = useEconomy();
   const gameState = useGameState();
   const gameDispatch = useGameDispatch();
@@ -237,7 +252,7 @@ export function useGame(): GameContextValue {
       state: gameState.state,
       activeScreen: ui.activeScreen,
       visuals: gameState.visuals,
-      progression: prefs.progression,
+      progression: profile.progression,
       economy: eco.economy,
       economyMode: eco.economyMode,
       shopProgression: eco.shopProgression,
@@ -247,13 +262,13 @@ export function useGame(): GameContextValue {
       lastVictoryReward: eco.lastVictoryReward,
       unlockedLoadouts: eco.unlockedLoadouts,
       newlyUnlockedLoadouts: eco.newlyUnlockedLoadouts,
-      paintConfig: prefs.paintConfig,
-      squadLoadouts: prefs.squadLoadouts,
-      squadArmors: prefs.squadArmors,
-      individualsState: prefs.individualsState,
-      setIndividualsState: prefs.setIndividualsState,
-      rotateIndividualsPool: prefs.rotateIndividualsPool,
-      assignIndividualToSlot: prefs.assignIndividualToSlot,
+      paintConfig: profile.paintConfig,
+      squadLoadouts: profile.squadLoadouts,
+      squadArmors: profile.squadArmors,
+      individualsState: profile.individualsState,
+      setIndividualsState: profile.setIndividualsState,
+      rotateIndividualsPool: profile.rotateIndividualsPool,
+      assignIndividualToSlot: profile.assignIndividualToSlot,
       squadEditorMission: gameState.squadEditorMission,
       salvagerVariantKeys: gameState.salvagerVariantKeys,
       shopCategory: ui.shopCategory,
@@ -267,7 +282,7 @@ export function useGame(): GameContextValue {
       toast: ui.toast,
       turnBanner: ui.turnBanner,
       locatorPing: ui.locatorPing,
-      audioEnabled: prefs.audioEnabled,
+      audioEnabled: uiPrefs.audioEnabled,
       showOnboarding: ui.showOnboarding,
       showMissions: ui.showMissions,
       showShop: ui.showShop,
@@ -281,18 +296,18 @@ export function useGame(): GameContextValue {
       paused: ui.paused,
       halted: gameState.halted,
       canUndo: gameState.canUndo,
-      aiSpeed: prefs.aiSpeed,
+      aiSpeed: uiPrefs.aiSpeed,
       skippingAi: gameState.skippingAi,
-      timerEnabled: prefs.timerEnabled,
-      timerSeconds: prefs.timerSeconds,
-      cleanModePref: prefs.cleanModePref,
+      timerEnabled: uiPrefs.timerEnabled,
+      timerSeconds: uiPrefs.timerSeconds,
+      cleanModePref: uiPrefs.cleanModePref,
       doorPickerChoices: gameState.doorPickerChoices,
       dispatch: gameDispatch.dispatch,
       pingSalvagerLocator: ui.pingSalvagerLocator,
       notify: ui.notify,
       undo: gameDispatch.undo,
       togglePause: ui.togglePause,
-      cycleAiSpeed: prefs.cycleAiSpeed,
+      cycleAiSpeed: uiPrefs.cycleAiSpeed,
       skipAiTurn: gameDispatch.skipAiTurn,
       requestEndTurn: gameDispatch.requestEndTurn,
       requestToggleDoor: gameDispatch.requestToggleDoor,
@@ -302,10 +317,10 @@ export function useGame(): GameContextValue {
       abandonMission: gameDispatch.abandonMission,
       confirmAbandonMission: gameDispatch.confirmAbandonMission,
       cancelAbandonMission: gameDispatch.cancelAbandonMission,
-      setTimerEnabled: prefs.setTimerEnabled,
-      setTimerSeconds: prefs.setTimerSeconds,
-      setCleanModePref: prefs.setCleanModePref,
-      toggleAudio: prefs.toggleAudio,
+      setTimerEnabled: uiPrefs.setTimerEnabled,
+      setTimerSeconds: uiPrefs.setTimerSeconds,
+      setCleanModePref: uiPrefs.setCleanModePref,
+      toggleAudio: uiPrefs.toggleAudio,
       goHome: ui.goHome,
       resumeGame: ui.resumeGame,
       openOnboarding: ui.openOnboarding,
@@ -316,12 +331,12 @@ export function useGame(): GameContextValue {
       closeShop: ui.closeShop,
       buyShopItem: eco.buyShopItem,
       openBooster: eco.openBooster,
-      equipConsortiumToSquad: prefs.equipConsortiumToSquad,
-      equipWeaponFinishToSquad: prefs.equipWeaponFinishToSquad,
+      equipConsortiumToSquad: profile.equipConsortiumToSquad,
+      equipWeaponFinishToSquad: profile.equipWeaponFinishToSquad,
       openPaint: ui.openPaint,
       closePaint: ui.closePaint,
-      applyPaintConfig: prefs.applyPaintConfig,
-      applySquadEditorConfig: prefs.applySquadEditorConfig,
+      applyPaintConfig: profile.applyPaintConfig,
+      applySquadEditorConfig: profile.applySquadEditorConfig,
       openRules: ui.openRules,
       closeRules: ui.closeRules,
       openSettings: ui.openSettings,
@@ -337,6 +352,6 @@ export function useGame(): GameContextValue {
       startNextProceduralMission: gameDispatch.startNextProceduralMission,
       openMissionsFromEnd: ui.openMissionsFromEnd,
     }),
-    [ui, prefs, eco, gameState, gameDispatch],
+    [ui, uiPrefs, profile, eco, gameState, gameDispatch],
   );
 }

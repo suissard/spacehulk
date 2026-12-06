@@ -7,7 +7,7 @@ import {
   useEconomy,
   useGameDispatch,
   useGameState,
-  usePreferences,
+  usePlayerProfile,
   useUiOverlay,
 } from '../hooks/useGame';
 import { formatTabularCounter } from '../utils/layoutStability';
@@ -19,7 +19,7 @@ export interface CampPageProps {
 
 export function CampPage({ inModal = false }: CampPageProps) {
   const { state } = useGameState();
-  const { progression, individualsState } = usePreferences();
+  const { progression, individualsState } = usePlayerProfile();
   const { purchasedLoadouts } = useEconomy();
   const { completeOnboarding, openPaint } = useUiOverlay();
   const { startTutorialMission } = useGameDispatch();

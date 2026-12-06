@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { getSelectedSalvager } from '../game/board';
 import { buildD100TargetPreview } from '../game/d100';
 import { getMeleeTargetForSalvager, getVisibleSporedForSalvager } from '../game/pathfinding';
-import { useGameDispatch, useGameState, usePreferences, useUiOverlay } from '../hooks/useGame';
+import { useGameDispatch, useGameState, useUiOverlay, useUiPreferences } from '../hooks/useGame';
 import { usePwa } from '../pwa/usePwa';
 import { getHudLayoutConfig, resolveHudLayoutMode } from '../utils/hudLayout';
 import { formatTabularCounter } from '../utils/layoutStability';
@@ -17,7 +17,7 @@ const MENU_ITEM_CLS =
 export function Hud() {
   const { state } = useGameState();
   const { dispatch, abandonMission } = useGameDispatch();
-  const { audioEnabled, toggleAudio, aiSpeed, cycleAiSpeed } = usePreferences();
+  const { audioEnabled, toggleAudio, aiSpeed, cycleAiSpeed } = useUiPreferences();
   const {
     goHome,
     openShop,

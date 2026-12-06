@@ -151,8 +151,8 @@ async function mountSessionHarness(opts: {
     ],
   };
 
-  vi.doMock('../usePreferencesContext', () => ({
-    usePreferences: () => ({
+  vi.doMock('../useUiPreferencesContext', () => ({
+    useUiPreferences: () => ({
       initAudio: vi.fn(),
       playSounds: vi.fn(),
       updateAmbientTension: vi.fn(),
@@ -161,6 +161,11 @@ async function mountSessionHarness(opts: {
       aiSpeed: 1,
       timerEnabled: false,
       timerSeconds: 180,
+    }),
+  }));
+
+  vi.doMock('../usePlayerProfileContext', () => ({
+    usePlayerProfile: () => ({
       paintConfig: createDefaultSquadPaintConfig(),
       squadLoadouts: {
         L: 'FOREMAN_CUTTER',
