@@ -2,6 +2,7 @@ import { appendLog } from '../game/combat';
 import { applyAiStep, applyGameAction, createInitialState } from '../game/engine';
 import type { GameAction, GameState, SoundId, ToastTone } from '../game/types';
 import { createVisualTimeline, pushFxEvents, type VisualTimeline } from '../render/effects';
+import type { KillDecal } from '../render/killDecals';
 
 /** Nombre maximal d'actions annulables conservées. */
 export const UNDO_LIMIT = 30;
@@ -29,12 +30,15 @@ export type StoreAction =
   | { kind: 'GAME'; action: GameAction; now: number }
   | { kind: 'STEP_AI'; now: number }
   | { kind: 'UNDO' }
-  | { kind: 'RESTORE'; game: GameState };
+  | { kind: 'RESTORE'; game: GameState; killDecals?: readonly KillDecal[] };
 
-export function createStore(game: GameState = createInitialState(0)): StoreState {
+export function createStore(
+  game: GameState = createInitialState(0),
+  initialKillDecals: readonly KillDecal[] = [],
+): StoreState {
   return {
     game,
-    visuals: createVisualTimeline(),
+    visuals: createVisualTimeline(initialKillDecals),
     history: [],
     lastSounds: [],
     lastToast: null,
@@ -203,7 +207,7 @@ export function storeReducer(prev: StoreState, act: StoreAction): StoreState {
 
     case 'RESTORE':
       return {
-        ...createStore({ ...act.game, fx: [] }),
+        ...createStore({ ...act.game, fx: [] }, act.killDecals),
         eventSeq: prev.eventSeq + 1,
         timerResetSeq: prev.timerResetSeq + 1,
       };

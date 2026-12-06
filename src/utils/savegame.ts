@@ -4,6 +4,12 @@ import {
 } from '../game/d100';
 import { normalizeLegacySpored } from '../game/enemyProfile';
 import type { GameState } from '../game/types';
+import {
+  parseCompactKillDecals,
+  serializeCompactKillDecals,
+  type CompactKillDecalEnvelope,
+  type KillDecal,
+} from './killDecalsCodec';
 
 /** Clé localStorage de la partie en cours. Changer `SAVE_VERSION` invalide les anciennes sauvegardes. */
 export const SAVE_KEY = 'terranullius_save_v2';
@@ -13,12 +19,14 @@ export const SAVE_VERSION = 3;
 export interface SaveSessionMeta {
   lentCodes?: readonly string[];
   lentArmorCodes?: readonly string[];
+  killDecals?: readonly KillDecal[];
 }
 
 export interface SavedSession {
   game: GameState;
   lentCodes: string[];
   lentArmorCodes: string[];
+  killDecals: KillDecal[];
 }
 
 export type SaveGameResult = { ok: true } | { ok: false; reason: 'quota' | 'unavailable' };
@@ -29,6 +37,7 @@ interface SaveEnvelope {
   game: GameState;
   lentCodes?: string[];
   lentArmorCodes?: string[];
+  killDecals?: CompactKillDecalEnvelope;
 }
 
 /** Une partie est sauvegardable tant qu'elle est en cours. */
@@ -53,12 +62,17 @@ export function serializeGame(
   savedAt: number,
   meta?: SaveSessionMeta,
 ): string {
+  const killDecals =
+    meta?.killDecals && meta.killDecals.length > 0
+      ? serializeCompactKillDecals(meta.killDecals)
+      : undefined;
   const envelope: SaveEnvelope = {
     version: SAVE_VERSION,
     savedAt,
     game: { ...game, fx: [] },
     lentCodes: normalizeCodeList(meta?.lentCodes),
     lentArmorCodes: normalizeCodeList(meta?.lentArmorCodes),
+    ...(killDecals ? { killDecals } : {}),
   };
   return JSON.stringify(envelope);
 }
@@ -130,6 +144,7 @@ export function parseSavedSession(raw: string | null): SavedSession | null {
     game: hydratedGame,
     lentCodes: normalizeCodeList(data.lentCodes),
     lentArmorCodes: normalizeCodeList(data.lentArmorCodes),
+    killDecals: parseCompactKillDecals(data.killDecals),
   };
 }
 

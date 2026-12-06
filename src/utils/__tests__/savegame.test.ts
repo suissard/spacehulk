@@ -170,4 +170,63 @@ describe('savegame serialization & recovery (M9)', () => {
     expect(loadSavedSession()?.lentCodes).toEqual(['G']);
     expect(loadSavedSession()?.lentArmorCodes).toEqual(['G']);
   });
+
+  it('sauvegarde les décals persistants en aller-retour compact et reste compatible avec v2/v3 sans décals', () => {
+    const active = startedState();
+
+    // Compatibilité v3 historique (sans champ killDecals)
+    const legacyV3 = JSON.stringify({
+      version: SAVE_VERSION,
+      savedAt: 1_700_000_000_000,
+      game: active,
+      lentCodes: [],
+      lentArmorCodes: [],
+    });
+    const parsedLegacyV3 = parseSavedSession(legacyV3);
+    expect(parsedLegacyV3).not.toBeNull();
+    expect(parsedLegacyV3!.killDecals).toEqual([]);
+
+    // Aller-retour v3 avec décals persistants
+    const rawWithDecals = serializeGame(active, 1_700_000_000_000, {
+      killDecals: [
+        {
+          id: 1,
+          kind: 'WALL_EXPLOSION',
+          x: 6.72,
+          y: 8.5,
+          angle: 3.14,
+          scale: 1.15,
+          opacity: 0.42,
+          seed: 777,
+          bodyId: 'spored_host',
+          appearAt: 12345,
+        },
+        {
+          id: 2,
+          kind: 'CORPSE',
+          x: 5.15,
+          y: 8.5,
+          angle: 0.5,
+          scale: 1.0,
+          opacity: 0.38,
+          seed: 888,
+          bodyId: 'spored_creeper',
+        },
+      ],
+    });
+    const parsedRoundtrip = parseSavedSession(rawWithDecals);
+    expect(parsedRoundtrip).not.toBeNull();
+    expect(parsedRoundtrip!.killDecals).toHaveLength(2);
+    expect(parsedRoundtrip!.killDecals[0]).toMatchObject({
+      kind: 'WALL_EXPLOSION',
+      x: 6.72,
+      y: 8.5,
+      opacity: 0.42,
+      bodyId: 'spored_host',
+    });
+    expect(parsedRoundtrip!.killDecals[1]).toMatchObject({
+      kind: 'CORPSE',
+      bodyId: 'spored_creeper',
+    });
+  });
 });

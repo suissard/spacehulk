@@ -33,6 +33,7 @@ import { getUnlockedLoadoutList } from '../game/unlocks';
 import { getSalvagerConfig, getSalvagerNamesByCode } from '../paint/storage';
 import { getSalvagerLoadoutId } from '../paint/salvagerSvg';
 import type { VisualTimeline } from '../render/effects';
+import type { KillDecal } from '../render/killDecals';
 import { makeSalvagerLoadoutVariantKey } from '../render/sprites';
 import { getMissionProgressKey } from '../utils/progression';
 import { clearSavedGame, saveGame } from '../utils/savegame';
@@ -110,11 +111,13 @@ export function GameSessionProvider({
   initialSave,
   initialLentCodes,
   initialLentArmorCodes,
+  initialKillDecals,
   children,
 }: {
   initialSave: GameState | null;
   initialLentCodes?: readonly string[];
   initialLentArmorCodes?: readonly string[];
+  initialKillDecals?: readonly KillDecal[];
   children: ReactNode;
 }) {
   const navigate = useNavigate();
@@ -168,7 +171,7 @@ export function GameSessionProvider({
   const lastAutosavedGameRef = useRef<GameState | null>(initialSave);
 
   const [store, rawDispatch] = useReducer(storeReducer, undefined, () =>
-    createStore(initialSave ?? createInitialState(0)),
+    createStore(initialSave ?? createInitialState(0), initialKillDecals),
   );
   const [turnTimerStore] = useState<TurnTimerStore>(() =>
     createTurnTimerStore({
@@ -192,6 +195,11 @@ export function GameSessionProvider({
   useEffect(() => {
     gameRef.current = store.game;
   }, [store.game]);
+
+  const visualsRef = useRef(store.visuals);
+  useEffect(() => {
+    visualsRef.current = store.visuals;
+  }, [store.visuals]);
 
   // Pont léger vers PreferencesProvider pour appliquer les noms sans couplage circulaire
   useEffect(() => {
@@ -468,6 +476,7 @@ export function GameSessionProvider({
       const result = saveGame(gameToSave, Date.now(), {
         lentCodes: lentCodesRef.current,
         lentArmorCodes: lentArmorCodesRef.current,
+        killDecals: visualsRef.current.killDecals,
       });
       if (result.ok) {
         quotaWarnedRef.current = false;

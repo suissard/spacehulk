@@ -9,6 +9,13 @@ import {
   type KillPhysicsBoard,
   type KillPhysicsSimulation,
 } from './killPhysics';
+import {
+  MAX_KILL_DECALS,
+  appendKillDecals,
+  buildDecalsFromKillPhysics,
+  buildShotSplashDecal,
+  type KillDecal,
+} from './killDecals';
 
 export interface RenderAnimState {
   positions: Record<string, { x: number; y: number }>;
@@ -35,10 +42,21 @@ export interface VisualTimeline {
   effects: ResolvedVisualEffect[];
   shakeUntil: number;
   shakeIntensity: number;
+  /** Décals persistants (éclaboussures, traînées, explosions, corps), bornés à MAX_KILL_DECALS. */
+  killDecals: KillDecal[];
+  nextDecalId: number;
 }
 
-export function createVisualTimeline(): VisualTimeline {
-  return { effects: [], shakeUntil: 0, shakeIntensity: 0 };
+export function createVisualTimeline(initialDecals: readonly KillDecal[] = []): VisualTimeline {
+  const killDecals = appendKillDecals([], initialDecals, MAX_KILL_DECALS);
+  const maxId = killDecals.reduce((acc, d) => Math.max(acc, d.id), 0);
+  return {
+    effects: [],
+    shakeUntil: 0,
+    shakeIntensity: 0,
+    killDecals,
+    nextDecalId: maxId + 1,
+  };
 }
 
 /**
@@ -54,7 +72,8 @@ export function pushFxEvents(
   const alive = timeline.effects.filter((e) => e.expires > now);
   if (events.length === 0 && alive.length === timeline.effects.length) return timeline;
   const effects: ResolvedVisualEffect[] = [...alive];
-  let { shakeUntil, shakeIntensity } = timeline;
+  let { shakeUntil, shakeIntensity, nextDecalId } = timeline;
+  const newDecals: KillDecal[] = [];
   if (shakeUntil <= now) shakeIntensity = 0;
   for (const ev of events) {
     if (ev.kind === 'EFFECT') {
@@ -68,6 +87,16 @@ export function pushFxEvents(
           expires: now + duration,
           sim,
         });
+        const built = buildDecalsFromKillPhysics(
+          sim,
+          { bodyId: ev.effect.bodyId, seed: ev.effect.seed },
+          now,
+          nextDecalId,
+        );
+        newDecals.push(...built.decals);
+        nextDecalId = built.nextId;
+      } else if (ev.effect.type === 'DECAL_SPLASH') {
+        newDecals.push(buildShotSplashDecal(ev.effect, now, nextDecalId++));
       } else {
         effects.push({ ...ev.effect, start: now, expires: now + ev.durationMs });
       }
@@ -76,7 +105,11 @@ export function pushFxEvents(
       shakeUntil = Math.max(shakeUntil, now + ev.durationMs);
     }
   }
-  return { effects, shakeUntil, shakeIntensity };
+  const killDecals =
+    newDecals.length > 0
+      ? appendKillDecals(timeline.killDecals, newDecals, MAX_KILL_DECALS)
+      : timeline.killDecals;
+  return { effects, shakeUntil, shakeIntensity, killDecals, nextDecalId };
 }
 
 export interface RenderUiOverlay {

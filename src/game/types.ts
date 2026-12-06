@@ -440,6 +440,17 @@ export type VisualEffectSpec =
       bodyId: string;
       color: string;
       seed: number;
+    }
+  /** Éclaboussure persistante laissée au sol sur impact de tir ordinaire. */
+  | {
+      type: 'DECAL_SPLASH';
+      x: number;
+      y: number;
+      originX: number;
+      originY: number;
+      bodyId: string;
+      color: string;
+      seed: number;
     };
 
 /** Effet visuel horodaté par la couche UI au moment où l'événement est reçu. */

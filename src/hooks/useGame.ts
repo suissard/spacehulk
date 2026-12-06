@@ -226,6 +226,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
           initialSave,
           initialLentCodes: initialSession?.lentCodes,
           initialLentArmorCodes: initialSession?.lentArmorCodes,
+          initialKillDecals: initialSession?.killDecals,
           children,
         }),
       ),

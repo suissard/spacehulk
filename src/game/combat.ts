@@ -163,6 +163,34 @@ function emitSporedKillFx(
   return next;
 }
 
+/** Émet une petite éclaboussure persistante (purement visuelle) lors d'une touche non mortelle. */
+function emitSporedSplashFx(
+  state: GameState,
+  spored: Pick<Spored, 'id' | 'x' | 'y' | 'composition'>,
+  origin: Point,
+  color = '#65a30d',
+): GameState {
+  const profile = getEnemyProfile(spored);
+  const seed = mixSeed(
+    mixSeed(state.enemySeed ?? 0x9e3779b9, hashString(spored.id)),
+    state.nextLogId + 17,
+  );
+  return appendEffect(
+    state,
+    {
+      type: 'DECAL_SPLASH',
+      x: spored.x,
+      y: spored.y,
+      originX: origin.x,
+      originY: origin.y,
+      bodyId: profile.bodyId,
+      color,
+      seed,
+    },
+    0,
+  );
+}
+
 /** Ajoute un événement de jeu structuré (statistiques), sans effet sur les règles. */
 export function appendEvent(state: GameState, event: GameEvent): GameState {
   return { ...state, events: [...(state.events ?? []), event] };
@@ -894,6 +922,7 @@ function resolveWeaponSpecialD100(
         kills++;
       } else if (res.hits > 0) {
         next = applySporedD100Result(next, jump, res);
+        next = emitSporedSplashFx(next, jump, target);
         next = appendLog(
           next,
           `• L'arc rebondit sur ${sporedLabel(jump)} (-${Math.round(res.totalHpDamage)} PV).`,
@@ -941,6 +970,7 @@ function resolveWeaponSpecialD100(
         kills++;
       } else if (res.hits > 0) {
         next = applySporedD100Result(next, behind, res);
+        next = emitSporedSplashFx(next, behind, salvager);
         next = appendLog(
           next,
           `• Le projectile traverse et blesse ${sporedLabel(behind)} (-${Math.round(res.totalHpDamage)} PV).`,
@@ -991,6 +1021,7 @@ function resolveWeaponSpecialD100(
           kills++;
         } else if (res.hits > 0) {
           next = applySporedD100Result(next, st, res);
+          next = emitSporedSplashFx(next, st, target);
           next = logAppliedStatuses(next, getEnemyProfile(st).definite, res.appliedStatuses);
         }
       }
@@ -1175,6 +1206,7 @@ export function fireRiveterAt(
     next = appendFloatingText(next, target.x, target.y, 'ABATTU !', '#84cc16');
   } else if (hits > 0) {
     next = applySporedD100Result(next, target, result);
+    next = emitSporedSplashFx(next, target, salvager);
     next = appendLog(
       next,
       `• ${salvager.name}${tag} touche ${targetProfile.definite} (${hits}/${launcher.burstCount}, -${dmgRounded} PV, ${Math.ceil(result.finalDefenderHP)} PV restants) [${rollsShown}].`,
@@ -1308,6 +1340,7 @@ export function fireTorchAt(
       burned++;
     } else if (res.hits > 0) {
       next = applySporedD100Result(next, st, res);
+      next = emitSporedSplashFx(next, st, salvager);
       next = logAppliedStatuses(next, getEnemyProfile(st).definite, res.appliedStatuses);
     }
   }
@@ -1501,6 +1534,7 @@ export function resolveCloseAssault(
     case 'DRAW': {
       if (salvagerAttacked) {
         next = applySporedD100Result(next, spored, res);
+        if (res.hits > 0) next = emitSporedSplashFx(next, spored, salvager);
         next = appendLog(
           next,
           `⚔️ CàC : ${salvager.name} ${res.hits > 0 ? `blesse ${foe} (-${dmgRounded} PV, ${Math.ceil(res.finalDefenderHP)} PV restants)` : `manque ${foe}`} ${rollInfo}.`,
@@ -1622,6 +1656,7 @@ export function resolveCemSurge(
       destroyed++;
     } else if (res.hits > 0) {
       next = applySporedD100Result(next, st, res);
+      next = emitSporedSplashFx(next, st, salvager);
       next = logAppliedStatuses(next, getEnemyProfile(st).definite, res.appliedStatuses);
     }
   }

@@ -29,6 +29,10 @@ import type { AllEnemyThreats, Door, GameState, Point, Spored } from '../game/ty
 import { getBoxRetrievalFocus, getFiringArcTiles } from '../utils/uxHelpers';
 import { drawBoardDecal, generateBoardDecals, type BoardDecal } from './boardDecals';
 import {
+  clearKillDecalsLayerCache,
+  drawPersistentKillDecalsLayer,
+} from './killDecals';
+import {
   drawEntryInfestationAround,
   drawEntryTileVisual,
   generateEntryInfestation,
@@ -177,6 +181,7 @@ let staticBoardCache: StaticBoardCacheEntry | null = null;
 export function clearStaticBoardCache(): void {
   staticBoardCache = null;
   lastHoverCache = null;
+  clearKillDecalsLayerCache();
 }
 
 function createStaticSurface(width: number, height: number): StaticBoardSurface | null {
@@ -563,6 +568,24 @@ export function drawBoardLayers(
     if (state.fireTiles[`${decal.x},${decal.y}`]) continue;
     if (state.blackBoxPos && state.blackBoxPos.x === decal.x && state.blackBoxPos.y === decal.y) continue;
     drawBoardDecal(ctx, decal, tileSize);
+  }
+
+  // 1a-0b. Décals persistants de combat (éclaboussures, rebonds, explosions murales, corps)
+  // Dessinés via un calque persistant hors-écran avant le brouillard, les marqueurs et les unités.
+  const rawKillDecals = overlay?.visuals?.killDecals;
+  if (rawKillDecals && rawKillDecals.length > 0) {
+    const visibleKillDecals = reducedMotion
+      ? rawKillDecals
+      : rawKillDecals.filter((d) => d.appearAt === undefined || d.appearAt <= now);
+    drawPersistentKillDecalsLayer(
+      ctx,
+      canvasWidth,
+      canvasHeight,
+      state,
+      visibleKillDecals,
+      tileSize,
+      dpr,
+    );
   }
 
   // 1a-1. Brouillard tactique : assombrir fortement les cases hors champ de vision des Ferrailleurs
