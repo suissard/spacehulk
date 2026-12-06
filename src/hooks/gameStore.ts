@@ -104,6 +104,22 @@ export function isDoorPickerInvalidated(prev: GameState, next: GameState): boole
   );
 }
 
+/**
+ * Vrai lorsque deux instantanés de partie ne diffèrent que par `timeLeft` (tic du sablier).
+ * Sert à ignorer les mises à jour purement liées au chrono dans l'autosave localStorage.
+ */
+export function isOnlyTimeLeftChanged(prev: GameState, next: GameState): boolean {
+  if (prev === next) return false;
+  for (const key of Object.keys(next) as Array<keyof GameState>) {
+    if (key === 'timeLeft') continue;
+    if (next[key] !== prev[key]) return false;
+  }
+  for (const key of Object.keys(prev) as Array<keyof GameState>) {
+    if (key !== 'timeLeft' && !(key in next)) return false;
+  }
+  return next.timeLeft !== prev.timeLeft;
+}
+
 export function canUndo(store: StoreState): boolean {
   return store.game.phase === 'SALVAGERS' && !store.game.isAnimating && store.history.length > 0;
 }
@@ -130,7 +146,6 @@ export function storeReducer(prev: StoreState, act: StoreAction): StoreState {
       const res = applyGameAction(prev.game, act.action);
       const timerReset =
         act.action.type === 'START_MISSION' ||
-        act.action.type === 'TICK_TIMER' ||
         (act.action.type === 'CONFIRM_CP' && prev.game.commandPhase && !res.state.commandPhase);
       return {
         ...prev,

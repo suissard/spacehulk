@@ -40,6 +40,7 @@ import {
   canUndo as storeCanUndo,
   createStore,
   isDoorPickerInvalidated,
+  isOnlyTimeLeftChanged,
   storeReducer,
 } from './gameStore';
 import { useEconomy } from './useEconomyContext';
@@ -161,6 +162,7 @@ export function GameSessionProvider({
   const lentCodesRef = useRef<string[]>([...(initialLentCodes ?? [])]);
   const lentArmorCodesRef = useRef<string[]>([...(initialLentArmorCodes ?? [])]);
   const quotaWarnedRef = useRef(false);
+  const lastAutosavedGameRef = useRef<GameState | null>(initialSave);
 
   const [store, rawDispatch] = useReducer(storeReducer, undefined, () =>
     createStore(initialSave ?? createInitialState(0)),
@@ -466,6 +468,7 @@ export function GameSessionProvider({
       });
       if (result.ok) {
         quotaWarnedRef.current = false;
+        lastAutosavedGameRef.current = game;
       } else if (result.reason === 'quota' && !quotaWarnedRef.current) {
         quotaWarnedRef.current = true;
         notify(
@@ -477,9 +480,15 @@ export function GameSessionProvider({
     [notify, turnTimerStore],
   );
 
-  // Sauvegarde automatique debouncée
+  // Sauvegarde automatique debouncée (ignore les changements purement liés à timeLeft)
   useEffect(() => {
     if (!store.game.started) return;
+    if (
+      lastAutosavedGameRef.current &&
+      isOnlyTimeLeftChanged(lastAutosavedGameRef.current, store.game)
+    ) {
+      return;
+    }
     const id = window.setTimeout(() => persistSession(store.game), AUTOSAVE_DEBOUNCE_MS);
     return () => window.clearTimeout(id);
   }, [store.game, persistSession]);
