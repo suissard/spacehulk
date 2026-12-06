@@ -5,9 +5,11 @@ import {
   assignPoolIndividualToSlot,
   buildAffinitiesByCode,
   createDefaultIndividualsState,
+  deriveAccountIndividualsState,
   generateIndividual,
   parseAndMigrateIndividualsState,
   rotateIndividualPool,
+  syncIndividualNamesFromPaint,
 } from '../individuals';
 import { SQUAD_SLOTS } from '../missions';
 import { parseSquadLoadoutConfig } from '../squad';
@@ -151,5 +153,60 @@ describe('migration et vivier des individus', () => {
     // Idempotence : relire un état déjà migré en v2 produit exactement le même résultat.
     const secondPass = parseAndMigrateIndividualsState(JSON.stringify(migrated));
     expect(secondPass).toEqual(migrated);
+  });
+
+  it('migre un vivier localStorage existant contenant palette sans perdre ni noms ni affectations (A4)', () => {
+    const base = rotateIndividualPool(rotateIndividualPool(createDefaultIndividualsState(4242)));
+    const firstPoolRecruit = base.pool[0];
+    const withRecruit = assignPoolIndividualToSlot(base, 'Z', firstPoolRecruit.id);
+    const customSaved = {
+      ...withRecruit,
+      assignedByCode: {
+        ...withRecruit.assignedByCode,
+        L: {
+          ...withRecruit.assignedByCode.L,
+          name: 'Caporal Varn',
+          palette: { armor: '#123456', visor: '#abcdef' },
+        },
+        Z: {
+          ...withRecruit.assignedByCode.Z,
+          name: 'Zora Custom',
+          palette: { armor: '#654321' },
+        },
+      },
+      pool: withRecruit.pool.map((ind, idx) =>
+        idx === 0 ? { ...ind, palette: { armor: '#999999' } } : ind,
+      ),
+    };
+
+    const migrated = parseAndMigrateIndividualsState(JSON.stringify(customSaved));
+    expect(migrated.rotationEpoch).toBe(withRecruit.rotationEpoch);
+    expect(migrated.assignedByCode.L.name).toBe('Caporal Varn');
+    expect(migrated.assignedByCode.Z.id).toBe(firstPoolRecruit.id);
+    expect(migrated.assignedByCode.Z.name).toBe('Zora Custom');
+    expect('palette' in migrated.assignedByCode.L).toBe(false);
+    expect('palette' in migrated.assignedByCode.Z).toBe(false);
+    expect('palette' in migrated.pool[0]).toBe(false);
+
+    const synced = syncIndividualNamesFromPaint(migrated, {
+      L: 'Sergent Varn Renommé',
+      Z: 'Zora Custom',
+    });
+    expect(synced.assignedByCode.L.name).toBe('Sergent Varn Renommé');
+    expect(synced.assignedByCode.Z.name).toBe('Zora Custom');
+  });
+
+  it('dérive un vivier déterministe par compte et compteur de contrats (A4)', () => {
+    const a1 = deriveAccountIndividualsState('pb-user-42', 3, { L: 'Chef Kael' });
+    const a2 = deriveAccountIndividualsState('pb-user-42', 3, { L: 'Chef Kael' });
+    const nextContract = deriveAccountIndividualsState('pb-user-42', 4);
+    const otherUser = deriveAccountIndividualsState('pb-user-99', 3);
+
+    expect(a2).toEqual(a1);
+    expect(a1.assignedByCode.L.name).toBe('Chef Kael');
+    expect(nextContract.baseSeed).toBe(a1.baseSeed);
+    expect(nextContract.rotationEpoch).toBe(4);
+    expect(nextContract.pool.map((p) => p.id)).not.toEqual(a1.pool.map((p) => p.id));
+    expect(otherUser.baseSeed).not.toBe(a1.baseSeed);
   });
 });

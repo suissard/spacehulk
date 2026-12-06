@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   SESSION_STORAGE_KEYS,
+  SYNC_KINDS,
   createDefaultPayload,
   createDefaultSyncMeta,
   mergeProgression,
@@ -10,6 +11,7 @@ import {
   resolveDoc,
   type LocalDocMeta,
 } from '../syncMerge';
+import { assignPoolIndividualToSlot, createDefaultIndividualsState } from '../../game/individuals';
 import { createDefaultSquadPaintConfig } from '../../paint/storage';
 import { createEmptyProgression, recordMissionVictory } from '../../utils/progression';
 
@@ -249,5 +251,49 @@ describe('purgeSessionStorage', () => {
       (k) => !sessionSet.has(k) && !ALLOWED_NON_SESSION_KEYS.has(k),
     );
     expect(unclassified).toEqual([]);
+  });
+
+  it('nettoie un payload individuals distant (sans palette) et l’applique en reprise multi-appareils (A4)', () => {
+    expect(SYNC_KINDS).toContain('individuals');
+    const base = createDefaultIndividualsState(777);
+    const promoted = assignPoolIndividualToSlot(base, 'L', base.pool[0].id);
+    const dirtyRemotePayload = {
+      ...promoted,
+      assignedByCode: {
+        ...promoted.assignedByCode,
+        L: {
+          ...promoted.assignedByCode.L,
+          name: 'Vane Cloud',
+          palette: { armor: '#112233' },
+        },
+      },
+    };
+
+    const parsed = parseEnvelope('individuals', {
+      v: 1,
+      updatedAt: 5000,
+      payload: dirtyRemotePayload,
+    });
+    expect(parsed).not.toBeNull();
+    expect(parsed?.payload.assignedByCode.L.name).toBe('Vane Cloud');
+    expect('palette' in (parsed?.payload.assignedByCode.L ?? {})).toBe(false);
+
+    const localDefault = createDefaultPayload('individuals');
+    const resolved = resolveDoc('individuals', localDefault, { updatedAt: 0, dirty: false }, parsed, true);
+    expect(resolved.changedLocally).toBe(true);
+    expect(resolved.push).toBe(false);
+    expect(resolved.value.assignedByCode.L.id).toBe(base.pool[0].id);
+    expect(resolved.value.assignedByCode.L.name).toBe('Vane Cloud');
+
+    const crossAccount = resolveDoc(
+      'individuals',
+      promoted,
+      { updatedAt: 9999, dirty: true },
+      null,
+      false,
+    );
+    expect(crossAccount.changedLocally).toBe(true);
+    expect(crossAccount.push).toBe(false);
+    expect(crossAccount.value.assignedByCode.L.name).not.toBe(promoted.assignedByCode.L.name);
   });
 });
