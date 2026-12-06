@@ -102,6 +102,15 @@ export type DamageResistanceMap = Readonly<Partial<Record<DamageType, number>>>;
 /** Résistances aux effets de statut (en %, positif = résistance). */
 export type StatusResistanceMap = Readonly<Partial<Record<StatusEffectType, number>>>;
 
+/** Nature physique d'une impulsion de projection. */
+export type KnockbackKind = 'kinetic' | 'sonic';
+
+/** Spécification explicite de projection portée par une arme ou munition. */
+export interface KnockbackSpec {
+  readonly force: number;
+  readonly kind: KnockbackKind;
+}
+
 /** Attributs biologiques et compétences intrinsèques d'un combattant (§3.1). */
 export interface CharacterBody {
   readonly id: string;
@@ -115,6 +124,8 @@ export interface CharacterBody {
   readonly baseAP: number;
   readonly initiative: number;
   readonly statusResistances: StatusResistanceMap;
+  /** Masse corporelle relative (1.0 = hôte standard ; module la projection et l'impact). */
+  readonly mass?: number;
 }
 
 /** Armure assistée / carapace : blindage, batterie et servomoteurs (§3.2). */
@@ -152,6 +163,8 @@ export interface RangedLauncher {
   readonly reloadApCost: number;
   readonly damageMultiplier: number;
   readonly critBonus: number;
+  /** Force de projection explicite propre au châssis (optionnelle). */
+  readonly knockback?: KnockbackSpec;
 }
 
 /** Munition / projectile chargeable dans un lanceur compatible (§3.4). */
@@ -169,6 +182,8 @@ export interface Ammunition {
   readonly rangeMod: number;
   readonly critChance: number;
   readonly statusEffect: StatusEffectSpec | null;
+  /** Force de projection explicite propre au projectile (optionnelle). */
+  readonly knockback?: KnockbackSpec;
 }
 
 /** Arme de corps à corps exploitant la synergie Corps + Servomoteurs (§3.5). */
@@ -189,6 +204,8 @@ export interface MeleeWeapon {
   /** Seuil de critique de base (%, défaut 5 %). */
   readonly critChance?: number;
   readonly statusEffect?: StatusEffectSpec | null;
+  /** Force de projection explicite en mêlée (optionnelle). */
+  readonly knockback?: KnockbackSpec;
 }
 
 /** État instancié d'un combattant passé en entrée du résolveur. */

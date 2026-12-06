@@ -424,7 +424,23 @@ export type VisualEffectSpec =
   | { type: 'RADAR_PING'; x: number; y: number; color: string }
   | { type: 'TEXT'; x: number; y: number; text: string; color: string }
   /** Éclatement d'un Sporulé abattu : onde de choc + gerbe de spores vertes. */
-  | { type: 'KILL_BURST'; x: number; y: number; color: string };
+  | { type: 'KILL_BURST'; x: number; y: number; color: string }
+  /** Physique de mort purement visuelle : projection du corps abattu (et décals). */
+  | {
+      type: 'KILL_PHYSICS';
+      sporedId: string;
+      x: number;
+      y: number;
+      originX: number;
+      originY: number;
+      dir: Direction;
+      force: number;
+      kind: 'kinetic' | 'sonic' | 'none';
+      mass: number;
+      bodyId: string;
+      color: string;
+      seed: number;
+    };
 
 /** Effet visuel horodaté par la couche UI au moment où l'événement est reçu. */
 export type VisualEffect = VisualEffectSpec & { start: number; expires: number };

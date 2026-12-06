@@ -6,6 +6,7 @@ import {
   type Ammunition,
   type CharacterBody,
   type DamageResistanceMap,
+  type KnockbackSpec,
   type MeleeWeapon,
   type PoweredArmor,
   type RangedLauncher,
@@ -27,6 +28,7 @@ export const D100_BODIES: Readonly<Record<string, CharacterBody>> = {
     baseAP: 4,
     initiative: 50,
     statusResistances: { BLEED: 10, BURN: 10, STUN: 15 },
+    mass: 1.2,
   },
   salvager_foreman: {
     id: 'salvager_foreman',
@@ -40,6 +42,7 @@ export const D100_BODIES: Readonly<Record<string, CharacterBody>> = {
     baseAP: 4,
     initiative: 55,
     statusResistances: { BLEED: 15, BURN: 15, STUN: 25 },
+    mass: 1.3,
   },
   spored_host: {
     id: 'spored_host',
@@ -53,6 +56,7 @@ export const D100_BODIES: Readonly<Record<string, CharacterBody>> = {
     baseAP: 6,
     initiative: 45,
     statusResistances: { SERVO_LOCK: 100, STUN: 10 },
+    mass: 1.0,
   },
   spored_creeper: {
     id: 'spored_creeper',
@@ -66,6 +70,7 @@ export const D100_BODIES: Readonly<Record<string, CharacterBody>> = {
     baseAP: 8,
     initiative: 65,
     statusResistances: { SERVO_LOCK: 100, STUN: 5 },
+    mass: 0.7,
   },
   spored_brute: {
     id: 'spored_brute',
@@ -79,6 +84,7 @@ export const D100_BODIES: Readonly<Record<string, CharacterBody>> = {
     baseAP: 4,
     initiative: 30,
     statusResistances: { SERVO_LOCK: 100, BLEED: 40, STUN: 50 },
+    mass: 2.6,
   },
   mycelium_mother: {
     id: 'mycelium_mother',
@@ -92,6 +98,7 @@ export const D100_BODIES: Readonly<Record<string, CharacterBody>> = {
     baseAP: 6,
     initiative: 50,
     statusResistances: { SERVO_LOCK: 100, BURN: 100, SEVERE_BURN: 100, STUN: 80, BLEED: 50 },
+    mass: 3.5,
   },
 };
 
@@ -416,6 +423,7 @@ export const D100_LAUNCHERS: Readonly<Record<string, RangedLauncher>> = {
     reloadApCost: 2,
     damageMultiplier: 1.0,
     critBonus: 3,
+    knockback: { force: 3.2, kind: 'sonic' },
   },
   thermal_lance: {
     id: 'thermal_lance',
@@ -515,6 +523,7 @@ export const D100_AMMUNITIONS: Readonly<Record<string, Ammunition>> = {
     rangeMod: 2,
     critChance: 8,
     statusEffect: null,
+    knockback: { force: 1.0, kind: 'kinetic' },
   },
   ammo_rivet_iem_capacitor: {
     id: 'ammo_rivet_iem_capacitor',
@@ -680,6 +689,7 @@ export const D100_AMMUNITIONS: Readonly<Record<string, Ammunition>> = {
     rangeMod: 2,
     critChance: 8,
     statusEffect: null,
+    knockback: { force: 1.8, kind: 'kinetic' },
   },
   ammo_sonic_wave: {
     id: 'ammo_sonic_wave',
@@ -695,6 +705,7 @@ export const D100_AMMUNITIONS: Readonly<Record<string, Ammunition>> = {
     rangeMod: 0,
     critChance: 6,
     statusEffect: { type: 'KNOCKBACK', applyChance: 60 },
+    knockback: { force: 3.2, kind: 'sonic' },
   },
   ammo_micro_missile: {
     id: 'ammo_micro_missile',
@@ -710,6 +721,7 @@ export const D100_AMMUNITIONS: Readonly<Record<string, Ammunition>> = {
     rangeMod: 0,
     critChance: 8,
     statusEffect: { type: 'BURN', applyChance: 40 },
+    knockback: { force: 2.4, kind: 'kinetic' },
   },
   ammo_mag_slug: {
     id: 'ammo_mag_slug',
@@ -725,6 +737,7 @@ export const D100_AMMUNITIONS: Readonly<Record<string, Ammunition>> = {
     rangeMod: 2,
     critChance: 12,
     statusEffect: null,
+    knockback: { force: 2.6, kind: 'kinetic' },
   },
 };
 
@@ -763,6 +776,7 @@ export const D100_MELEE_WEAPONS: Readonly<Record<string, MeleeWeapon>> = {
     energyCostPerSwing: 0,
     critChance: 5,
     statusEffect: { type: 'BLEED', applyChance: 20 },
+    knockback: { force: 1.2, kind: 'kinetic' },
   },
   breach_saw: {
     id: 'breach_saw',
@@ -814,6 +828,7 @@ export const D100_MELEE_WEAPONS: Readonly<Record<string, MeleeWeapon>> = {
     energyCostPerSwing: 0,
     critChance: 8,
     statusEffect: { type: 'STUN', applyChance: 35 },
+    knockback: { force: 2.8, kind: 'kinetic' },
   },
   cem_pike: {
     id: 'cem_pike',
@@ -918,6 +933,20 @@ function isNonNegativeFinite(value: number): boolean {
   return Number.isFinite(value) && value >= 0;
 }
 
+function checkKnockback(
+  label: string,
+  kb: KnockbackSpec | undefined,
+  errors: string[],
+): void {
+  if (!kb) return;
+  if (!Number.isFinite(kb.force) || kb.force <= 0 || kb.force > 20) {
+    errors.push(`${label}: knockback.force hors bornes (0, 20] (${kb.force})`);
+  }
+  if (kb.kind !== 'kinetic' && kb.kind !== 'sonic') {
+    errors.push(`${label}: knockback.kind inconnu "${String(kb.kind)}"`);
+  }
+}
+
 function checkStatusEffect(
   label: string,
   effect: StatusEffectSpec | null | undefined,
@@ -974,6 +1003,9 @@ export function validateBody(body: CharacterBody): string[] {
   if (!isNonNegativeFinite(body.baseStrength)) errors.push(`${label}: baseStrength < 0`);
   if (!Number.isInteger(body.baseAP) || body.baseAP < 1) errors.push(`${label}: baseAP < 1`);
   if (!isNonNegativeFinite(body.initiative)) errors.push(`${label}: initiative < 0`);
+  if (body.mass !== undefined && (!Number.isFinite(body.mass) || body.mass <= 0)) {
+    errors.push(`${label}: mass <= 0`);
+  }
   checkStatusResistances(label, body.statusResistances, errors);
   return errors;
 }
@@ -1036,6 +1068,7 @@ export function validateLauncher(launcher: RangedLauncher): string[] {
     errors.push(`${label}: damageMultiplier <= 0`);
   }
   if (!isFiniteInRange(launcher.critBonus, -100, 100)) errors.push(`${label}: critBonus hors [-100, 100]`);
+  checkKnockback(label, launcher.knockback, errors);
   return errors;
 }
 
@@ -1067,6 +1100,7 @@ export function validateAmmunition(ammo: Ammunition): string[] {
   if (!Number.isFinite(ammo.rangeMod)) errors.push(`${label}: rangeMod invalide`);
   if (!isFiniteInRange(ammo.critChance, 0, 100)) errors.push(`${label}: critChance hors [0, 100]`);
   checkStatusEffect(label, ammo.statusEffect, errors);
+  checkKnockback(label, ammo.knockback, errors);
   return errors;
 }
 
@@ -1102,6 +1136,7 @@ export function validateMeleeWeapon(weapon: MeleeWeapon): string[] {
     errors.push(`${label}: critChance hors [0, 100]`);
   }
   checkStatusEffect(label, weapon.statusEffect, errors);
+  checkKnockback(label, weapon.knockback, errors);
   return errors;
 }
 
@@ -1129,4 +1164,18 @@ export function validateAllCatalogs(): string[] {
 /** Retourne la première munition compatible avec un lanceur d100 donné. */
 export function getDefaultAmmoForLauncher(launcher: RangedLauncher): Ammunition | null {
   return Object.values(D100_AMMUNITIONS).find((a) => isAmmoCompatible(launcher, a)) ?? null;
+}
+
+/** Retourne la masse corporelle d'un corps du catalogue (1.0 par défaut). */
+export function getBodyMass(bodyId: string): number {
+  const mass = D100_BODIES[bodyId]?.mass;
+  return mass !== undefined && Number.isFinite(mass) && mass > 0 ? mass : 1.0;
+}
+
+/** Résout l'impulsion effective d'un couple (lanceur, munition). */
+export function resolveWeaponKnockback(
+  launcher: Pick<RangedLauncher, 'knockback'>,
+  ammo: Pick<Ammunition, 'knockback'>,
+): KnockbackSpec | null {
+  return ammo.knockback ?? launcher.knockback ?? null;
 }

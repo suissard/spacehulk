@@ -1,6 +1,12 @@
 import { dirToAngle } from '../game/board';
 import type { FxEvent, GameState, Point, VisualEffect } from '../game/types';
 import { drawShotEffect, drawTorchEffect } from './drawShots';
+import {
+  sampleKillPhysicsAt,
+  simulateKillPhysics,
+  type KillPhysicsBoard,
+  type KillPhysicsSimulation,
+} from './killPhysics';
 
 export interface RenderAnimState {
   positions: Record<string, { x: number; y: number }>;
@@ -17,9 +23,14 @@ export interface ClickFeedback {
   expires: number;
 }
 
+/** Effet visuel résolu côté UI (avec trajectoire pré-calculée pour `KILL_PHYSICS`). */
+export type ResolvedVisualEffect = VisualEffect & {
+  sim?: KillPhysicsSimulation;
+};
+
 /** Effets visuels horodatés et secousse d'écran en cours (état propre à l'UI). */
 export interface VisualTimeline {
-  effects: VisualEffect[];
+  effects: ResolvedVisualEffect[];
   shakeUntil: number;
   shakeIntensity: number;
 }
@@ -36,15 +47,27 @@ export function pushFxEvents(
   timeline: VisualTimeline,
   events: readonly FxEvent[],
   now: number,
+  board?: KillPhysicsBoard | null,
 ): VisualTimeline {
   const alive = timeline.effects.filter((e) => e.expires > now);
   if (events.length === 0 && alive.length === timeline.effects.length) return timeline;
-  const effects = [...alive];
+  const effects: ResolvedVisualEffect[] = [...alive];
   let { shakeUntil, shakeIntensity } = timeline;
   if (shakeUntil <= now) shakeIntensity = 0;
   for (const ev of events) {
     if (ev.kind === 'EFFECT') {
-      effects.push({ ...ev.effect, start: now, expires: now + ev.durationMs });
+      if (ev.effect.type === 'KILL_PHYSICS') {
+        const sim = simulateKillPhysics(ev.effect, board ?? null);
+        const duration = Math.max(ev.durationMs, sim.durationMs + 120);
+        effects.push({
+          ...ev.effect,
+          start: now,
+          expires: now + duration,
+          sim,
+        });
+      } else {
+        effects.push({ ...ev.effect, start: now, expires: now + ev.durationMs });
+      }
     } else {
       shakeIntensity = Math.max(shakeIntensity, ev.intensity);
       shakeUntil = Math.max(shakeUntil, now + ev.durationMs);
@@ -189,10 +212,11 @@ export function applyShakeTransform(
 
 export function drawEffects(
   ctx: CanvasRenderingContext2D,
-  effects: readonly VisualEffect[],
+  effects: readonly ResolvedVisualEffect[],
   tileSize: number,
   now: number,
   cleanMode = false,
+  reducedMotion = false,
 ): void {
   for (const ef of effects) {
     if (ef.expires <= now) continue;
@@ -257,8 +281,53 @@ export function drawEffects(
       ctx.restore();
     } else if (ef.type === 'KILL_BURST') {
       drawKillBurst(ctx, ef.x, ef.y, ef.color, p, tileSize);
+    } else if (ef.type === 'KILL_PHYSICS') {
+      if (!reducedMotion && ef.sim && ef.sim.durationMs > 0) {
+        drawProjectedBody(ctx, ef, ef.sim, now - (ef.start || now), tileSize);
+      }
     }
   }
+}
+
+function bodyRadiusFactor(bodyId: string): number {
+  switch (bodyId) {
+    case 'spored_creeper':
+      return 0.24;
+    case 'spored_brute':
+      return 0.35;
+    case 'mycelium_mother':
+      return 0.37;
+    default:
+      return 0.29;
+  }
+}
+
+function drawProjectedBody(
+  ctx: CanvasRenderingContext2D,
+  ef: Extract<ResolvedVisualEffect, { type: 'KILL_PHYSICS' }>,
+  sim: KillPhysicsSimulation,
+  elapsedMs: number,
+  tileSize: number,
+): void {
+  if (elapsedMs < 0 || elapsedMs > sim.durationMs + 120) return;
+  const frame = sampleKillPhysicsAt(sim, elapsedMs);
+  const cx = frame.x * tileSize;
+  const cy = frame.y * tileSize;
+  const r = tileSize * bodyRadiusFactor(ef.bodyId);
+  const fade = elapsedMs > sim.durationMs ? Math.max(0.35, 1 - (elapsedMs - sim.durationMs) / 120) : 0.88;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(frame.angle);
+  ctx.globalAlpha = fade;
+  ctx.fillStyle = ef.bodyId === 'mycelium_mother' ? '#1a2e05' : '#3f6212';
+  ctx.strokeStyle = '#65a30d';
+  ctx.lineWidth = Math.max(1.2, tileSize * 0.04);
+  ctx.beginPath();
+  ctx.ellipse(0, 0, r * 1.12, r * 0.85, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
 }
 
 function easeOutQuad(t: number): number {

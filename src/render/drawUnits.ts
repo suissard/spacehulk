@@ -695,7 +695,7 @@ export function renderGameCanvas(
   drawTargetBadges(ctx, state, anim, tileSize, cleanMode);
 
   // 9. Effets visuels animés & retour de clic plateau
-  drawEffects(ctx, visuals.effects, tileSize, now, cleanMode);
+  drawEffects(ctx, visuals.effects, tileSize, now, cleanMode, reducedMotion);
   drawClickFeedback(ctx, overlay?.clickFeedback ?? null, tileSize, now, reducedMotion);
 
   ctx.restore();

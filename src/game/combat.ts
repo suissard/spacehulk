@@ -12,7 +12,7 @@ import {
   setDoorState,
 } from './board';
 import { hasLineOfSight, isDirectlyInFront } from './pathfinding';
-import { createRng, mixSeed } from './rng';
+import { createRng, hashString, mixSeed } from './rng';
 import { resolveSalvagerArmor } from './armors';
 import { RULES } from './rules';
 import { resolveShotFx, shotDurationMs, toShotFxSpec, type ShotFxProfile } from './shotFx';
@@ -40,13 +40,16 @@ import {
   computeKnockbackImpactDamage,
   createInitialSalvagerD100State,
   createInitialSporedD100State,
+  getBodyMass,
   resolveAttack,
   resolveCemSurgePair,
   resolveMeleeWeaponForSalvager,
   resolveMeleeWeaponForSpored,
   resolveRangedPairForSalvager,
+  resolveWeaponKnockback,
   rollD100,
   type CombatResult,
+  type KnockbackSpec,
   type StatusEffectType,
 } from './d100';
 import type {
@@ -119,6 +122,45 @@ export function withShake(state: GameState, intensity = 4, durationMs = 220): Ga
     ...state,
     fx: [...state.fx, { kind: 'SHAKE', intensity, durationMs }],
   };
+}
+
+/**
+ * Émet les événements purement visuels de mort d'un Sporulé (`KILL_BURST` + `KILL_PHYSICS`),
+ * avec une graine déterministe dérivée de l'événement sans jamais toucher `state.rngState`.
+ */
+function emitSporedKillFx(
+  state: GameState,
+  spored: Pick<Spored, 'id' | 'x' | 'y' | 'dir' | 'composition'>,
+  origin: Point,
+  knockback: KnockbackSpec | null,
+  color: string,
+): GameState {
+  const profile = getEnemyProfile(spored);
+  const seed = mixSeed(
+    mixSeed(state.enemySeed ?? 0x9e3779b9, hashString(spored.id)),
+    state.nextLogId,
+  );
+  let next = appendEffect(state, { type: 'KILL_BURST', x: spored.x, y: spored.y, color }, 620);
+  next = appendEffect(
+    next,
+    {
+      type: 'KILL_PHYSICS',
+      sporedId: spored.id,
+      x: spored.x,
+      y: spored.y,
+      originX: origin.x,
+      originY: origin.y,
+      dir: spored.dir,
+      force: knockback?.force ?? 0,
+      kind: knockback?.kind ?? 'none',
+      mass: getBodyMass(profile.bodyId),
+      bodyId: profile.bodyId,
+      color,
+      seed,
+    },
+    1500,
+  );
+  return next;
 }
 
 /** Ajoute un événement de jeu structuré (statistiques), sans effet sur les règles. */
@@ -593,7 +635,7 @@ export function killSporedFromStatusTick(
   if (!st) return state;
   const profile = getEnemyProfile(st);
   let next = removeSpored(state, sporedId);
-  next = appendEffect(next, { type: 'KILL_BURST', x: st.x, y: st.y, color: '#f97316' }, 620);
+  next = emitSporedKillFx(next, st, st, null, '#f97316');
   next = appendFloatingText(next, st.x, st.y, 'ABATTU !', '#84cc16');
   next = appendLog(next, `☠️ ${profile.definite} ${cause}`, 'kill');
   return evaluateEndConditions(next, { type: 'KILL' });
@@ -624,7 +666,7 @@ function resolveKnockbackOnSporedD100(
   const nextHp = Math.max(0, prev.hp - shock);
   if (nextHp <= 0) {
     let next = removeSpored(state, current.id);
-    next = appendEffect(next, { type: 'KILL_BURST', x: current.x, y: current.y, color: '#a3e635' }, 620);
+    next = emitSporedKillFx(next, current, attackerPos, null, '#a3e635');
     next = appendLog(
       next,
       `💥 ${sporedLabel(current)} s'écrase contre l'obstacle (-${Math.round(shock)} PV) !`,
@@ -770,8 +812,10 @@ export function explodeAutocannon(
       },
       rng,
     );
-    if (res.finalDefenderHP <= 0) next = removeSpored(next, st.id);
-    else next = applySporedD100Result(next, st, res);
+    if (res.finalDefenderHP <= 0) {
+      next = removeSpored(next, st.id);
+      next = emitSporedKillFx(next, st, salvager, blastAmmo.knockback ?? null, '#fb923c');
+    } else next = applySporedD100Result(next, st, res);
   }
   for (const b of blips) {
     const d = Math.max(Math.abs(b.x - salvager.x), Math.abs(b.y - salvager.y));
@@ -840,7 +884,7 @@ function resolveWeaponSpecialD100(
       next = appendSecondaryShot(next, profile, target, jump, res.hits > 0);
       if (jumpKilled) {
         next = removeSpored(next, jump.id);
-        next = appendEffect(next, { type: 'KILL_BURST', x: jump.x, y: jump.y, color: '#84cc16' }, 620);
+        next = emitSporedKillFx(next, jump, target, null, '#84cc16');
         next = appendFloatingText(next, jump.x, jump.y, 'ARC !', profile.color);
         next = appendLog(
           next,
@@ -881,10 +925,12 @@ function resolveWeaponSpecialD100(
       next = appendSecondaryShot(next, profile, target, behind, res.hits > 0);
       if (behindKilled) {
         next = removeSpored(next, behind.id);
-        next = appendEffect(
+        next = emitSporedKillFx(
           next,
-          { type: 'KILL_BURST', x: behind.x, y: behind.y, color: '#a3e635' },
-          620,
+          behind,
+          salvager,
+          resolveWeaponKnockback(launcher, ammo),
+          '#a3e635',
         );
         next = appendFloatingText(next, behind.x, behind.y, 'TRANSPERCÉ !', '#84cc16');
         next = appendLog(
@@ -941,7 +987,7 @@ function resolveWeaponSpecialD100(
         );
         if (res.finalDefenderHP <= 0) {
           next = removeSpored(next, st.id);
-          next = appendEffect(next, { type: 'KILL_BURST', x: st.x, y: st.y, color: '#fb923c' }, 620);
+          next = emitSporedKillFx(next, st, target, ammo.knockback ?? null, '#fb923c');
           kills++;
         } else if (res.hits > 0) {
           next = applySporedD100Result(next, st, res);
@@ -1119,7 +1165,13 @@ export function fireRiveterAt(
       `🎯 ${salvager.name}${tag} abat ${sporedLabel(target)} [${rollsShown}] (${dmgRounded} PV) !`,
       'kill',
     );
-    next = appendEffect(next, { type: 'KILL_BURST', x: target.x, y: target.y, color: '#a3e635' }, 620);
+    next = emitSporedKillFx(
+      next,
+      target,
+      salvager,
+      resolveWeaponKnockback(launcher, ammo),
+      '#a3e635',
+    );
     next = appendFloatingText(next, target.x, target.y, 'ABATTU !', '#84cc16');
   } else if (hits > 0) {
     next = applySporedD100Result(next, target, result);
@@ -1252,7 +1304,7 @@ export function fireTorchAt(
     );
     if (res.finalDefenderHP <= 0) {
       next = removeSpored(next, st.id);
-      next = appendEffect(next, { type: 'KILL_BURST', x: st.x, y: st.y, color: '#fb923c' }, 620);
+      next = emitSporedKillFx(next, st, salvager, null, '#fb923c');
       burned++;
     } else if (res.hits > 0) {
       next = applySporedD100Result(next, st, res);
@@ -1434,7 +1486,7 @@ export function resolveCloseAssault(
         `⚔️ CàC : ${salvager.name} neutralise ${foe} (-${dmgRounded} PV) ${rollInfo}.`,
         'kill',
       );
-      next = appendEffect(next, { type: 'KILL_BURST', x: spored.x, y: spored.y, color: '#a3e635' }, 620);
+      next = emitSporedKillFx(next, spored, salvager, salvagerWeapon.knockback ?? null, '#a3e635');
       next = appendFloatingText(next, spored.x, spored.y, 'ABATTU !', '#84cc16');
       next = evaluateEndConditions(next, { type: 'KILL' });
       return { state: next, sounds };
@@ -1566,6 +1618,7 @@ export function resolveCemSurge(
     );
     if (res.finalDefenderHP <= 0) {
       next = removeSpored(next, st.id);
+      next = emitSporedKillFx(next, st, salvager, null, '#22d3ee');
       destroyed++;
     } else if (res.hits > 0) {
       next = applySporedD100Result(next, st, res);

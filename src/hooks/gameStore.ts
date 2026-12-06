@@ -132,7 +132,7 @@ export function storeReducer(prev: StoreState, act: StoreAction): StoreState {
       return {
         ...prev,
         game: res.state,
-        visuals: pushFxEvents(prev.visuals, res.fx, act.now),
+        visuals: pushFxEvents(prev.visuals, res.fx, act.now, res.state),
         history: [],
         lastSounds: res.sounds,
         lastToast: null,
@@ -144,13 +144,18 @@ export function storeReducer(prev: StoreState, act: StoreAction): StoreState {
 
     case 'GAME': {
       const res = applyGameAction(prev.game, act.action);
+      const resetVisuals =
+        act.action.type === 'START_MISSION' ||
+        act.action.type === 'PREVIEW_MISSION' ||
+        act.action.type === 'ABANDON_MISSION';
+      const baseVisuals = resetVisuals ? createVisualTimeline() : prev.visuals;
       const timerReset =
         act.action.type === 'START_MISSION' ||
         (act.action.type === 'CONFIRM_CP' && prev.game.commandPhase && !res.state.commandPhase);
       return {
         ...prev,
         game: res.state,
-        visuals: pushFxEvents(prev.visuals, res.fx, act.now),
+        visuals: pushFxEvents(baseVisuals, res.fx, act.now, res.state),
         history: nextHistory(prev, act.action, res.state),
         lastSounds: res.sounds,
         lastToast: res.toast,

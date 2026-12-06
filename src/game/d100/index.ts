@@ -4,4 +4,5 @@ export * from './resolver';
 export * from './statuses';
 export * from './cover';
 export * from './energy';
+export * from './knockback';
 export * from './adapter';
