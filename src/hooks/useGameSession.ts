@@ -101,9 +101,13 @@ const GameDispatchContext = createContext<GameDispatchContextValue | null>(null)
 
 export function GameSessionProvider({
   initialSave,
+  initialLentCodes,
+  initialLentArmorCodes,
   children,
 }: {
   initialSave: GameState | null;
+  initialLentCodes?: readonly string[];
+  initialLentArmorCodes?: readonly string[];
   children: ReactNode;
 }) {
   const navigate = useNavigate();
@@ -149,8 +153,9 @@ export function GameSessionProvider({
     reserveLocalArmors,
   } = useEconomy();
   /** Emplacements armés par un prêt de mission (exclus des dotations rendues). */
-  const lentCodesRef = useRef<string[]>([]);
-  const lentArmorCodesRef = useRef<string[]>([]);
+  const lentCodesRef = useRef<string[]>([...(initialLentCodes ?? [])]);
+  const lentArmorCodesRef = useRef<string[]>([...(initialLentArmorCodes ?? [])]);
+  const quotaWarnedRef = useRef(false);
 
   const [store, rawDispatch] = useReducer(storeReducer, undefined, () =>
     createStore(initialSave ?? createInitialState(0)),
@@ -436,19 +441,51 @@ export function GameSessionProvider({
     else recordDefeat(params);
   }, [store.game, recordVictory, recordDefeat]);
 
+  const persistSession = useCallback(
+    (game: GameState) => {
+      const result = saveGame(game, Date.now(), {
+        lentCodes: lentCodesRef.current,
+        lentArmorCodes: lentArmorCodesRef.current,
+      });
+      if (result.ok) {
+        quotaWarnedRef.current = false;
+      } else if (result.reason === 'quota' && !quotaWarnedRef.current) {
+        quotaWarnedRef.current = true;
+        notify(
+          '⚠️ Espace de stockage saturé : la sauvegarde locale de la partie en cours a échoué.',
+          'warning',
+        );
+      }
+    },
+    [notify],
+  );
+
   // Sauvegarde automatique debouncée
   useEffect(() => {
     if (!store.game.started) return;
-    const id = window.setTimeout(() => saveGame(store.game), AUTOSAVE_DEBOUNCE_MS);
+    const id = window.setTimeout(() => persistSession(store.game), AUTOSAVE_DEBOUNCE_MS);
     return () => window.clearTimeout(id);
-  }, [store.game]);
+  }, [store.game, persistSession]);
   useEffect(() => {
     const flush = () => {
-      if (gameRef.current.started) saveGame(gameRef.current);
+      if (gameRef.current.started) persistSession(gameRef.current);
+    };
+    const onVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        flush();
+      }
     };
     window.addEventListener('pagehide', flush);
-    return () => window.removeEventListener('pagehide', flush);
-  }, []);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
+    };
+  }, [persistSession]);
 
   // Sablier du tour Ferrailleur
   useEffect(() => {

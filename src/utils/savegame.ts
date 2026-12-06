@@ -7,12 +7,28 @@ import type { GameState } from '../game/types';
 
 /** Clé localStorage de la partie en cours. Changer `SAVE_VERSION` invalide les anciennes sauvegardes. */
 export const SAVE_KEY = 'terranullius_save_v2';
-export const SAVE_VERSION = 2;
+export const LEGACY_SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
+
+export interface SaveSessionMeta {
+  lentCodes?: readonly string[];
+  lentArmorCodes?: readonly string[];
+}
+
+export interface SavedSession {
+  game: GameState;
+  lentCodes: string[];
+  lentArmorCodes: string[];
+}
+
+export type SaveGameResult = { ok: true } | { ok: false; reason: 'quota' | 'unavailable' };
 
 interface SaveEnvelope {
   version: number;
   savedAt: number;
   game: GameState;
+  lentCodes?: string[];
+  lentArmorCodes?: string[];
 }
 
 /** Une partie est sauvegardable tant qu'elle est en cours. */
@@ -20,8 +36,30 @@ export function isResumableGame(game: GameState): boolean {
   return game.started && (game.phase === 'SALVAGERS' || game.phase === 'SPORED');
 }
 
-export function serializeGame(game: GameState, savedAt: number): string {
-  const envelope: SaveEnvelope = { version: SAVE_VERSION, savedAt, game: { ...game, fx: [] } };
+function normalizeCodeList(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== 'string' || !item || seen.has(item)) continue;
+    seen.add(item);
+    out.push(item);
+  }
+  return out;
+}
+
+export function serializeGame(
+  game: GameState,
+  savedAt: number,
+  meta?: SaveSessionMeta,
+): string {
+  const envelope: SaveEnvelope = {
+    version: SAVE_VERSION,
+    savedAt,
+    game: { ...game, fx: [] },
+    lentCodes: normalizeCodeList(meta?.lentCodes),
+    lentArmorCodes: normalizeCodeList(meta?.lentArmorCodes),
+  };
   return JSON.stringify(envelope);
 }
 
@@ -29,11 +67,23 @@ function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null;
 }
 
+export function isQuotaExceededError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { name?: unknown; message?: unknown; code?: unknown };
+  return (
+    e.name === 'QuotaExceededError' ||
+    e.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+    e.code === 22 ||
+    e.code === 1014 ||
+    (typeof e.message === 'string' && /quota/i.test(e.message))
+  );
+}
+
 /**
- * Valide une sauvegarde brute. Toute anomalie renvoie `null` (sauvegarde ignorée)
- * plutôt que de risquer de charger un état incohérent.
+ * Valide une sauvegarde brute et migre les sauvegardes v2 vers v3 sans perte.
+ * Toute anomalie renvoie `null` (sauvegarde ignorée) plutôt que de charger un état incohérent.
  */
-export function parseSavedGame(raw: string | null): GameState | null {
+export function parseSavedSession(raw: string | null): SavedSession | null {
   if (!raw) return null;
   let data: unknown;
   try {
@@ -41,7 +91,10 @@ export function parseSavedGame(raw: string | null): GameState | null {
   } catch {
     return null;
   }
-  if (!isObject(data) || data.version !== SAVE_VERSION || !isObject(data.game)) return null;
+  if (!isObject(data)) return null;
+  const version = data.version;
+  if (version !== SAVE_VERSION && version !== LEGACY_SAVE_VERSION) return null;
+  if (!isObject(data.game)) return null;
   const g = data.game;
   const valid =
     g.started === true &&
@@ -62,7 +115,7 @@ export function parseSavedGame(raw: string | null): GameState | null {
   if (!valid) return null;
   const game = g as unknown as GameState;
   // Sauvegardes antérieures : normalisation des compositions et hydratation d100.
-  return {
+  const hydratedGame: GameState = {
     ...game,
     salvagers: game.salvagers.map((m) =>
       m.d100 ? m : { ...m, d100: createInitialSalvagerD100State(m) },
@@ -73,25 +126,44 @@ export function parseSavedGame(raw: string | null): GameState | null {
     }),
     fx: [],
   };
+  return {
+    game: hydratedGame,
+    lentCodes: normalizeCodeList(data.lentCodes),
+    lentArmorCodes: normalizeCodeList(data.lentArmorCodes),
+  };
 }
 
-export function loadSavedGame(): GameState | null {
+export function parseSavedGame(raw: string | null): GameState | null {
+  return parseSavedSession(raw)?.game ?? null;
+}
+
+export function loadSavedSession(): SavedSession | null {
   try {
-    return parseSavedGame(window.localStorage.getItem(SAVE_KEY));
+    return parseSavedSession(window.localStorage.getItem(SAVE_KEY));
   } catch {
     return null;
   }
 }
 
-export function saveGame(game: GameState, savedAt = Date.now()): void {
+export function loadSavedGame(): GameState | null {
+  return loadSavedSession()?.game ?? null;
+}
+
+export function saveGame(
+  game: GameState,
+  savedAt = Date.now(),
+  meta?: SaveSessionMeta,
+): SaveGameResult {
   try {
     if (isResumableGame(game)) {
-      window.localStorage.setItem(SAVE_KEY, serializeGame(game, savedAt));
+      window.localStorage.setItem(SAVE_KEY, serializeGame(game, savedAt, meta));
     } else {
       window.localStorage.removeItem(SAVE_KEY);
     }
-  } catch {
-    // Stockage indisponible (navigation privée / quota) : on joue sans sauvegarde.
+    return { ok: true };
+  } catch (err) {
+    // Stockage indisponible (navigation privée / quota) : on joue sans propager d'exception.
+    return { ok: false, reason: isQuotaExceededError(err) ? 'quota' : 'unavailable' };
   }
 }
 

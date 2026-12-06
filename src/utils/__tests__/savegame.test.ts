@@ -1,12 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { applyGameAction, createInitialState } from '../../game/engine';
 import {
+  LEGACY_SAVE_VERSION,
   SAVE_KEY,
   SAVE_VERSION,
   clearSavedGame,
   isResumableGame,
   loadSavedGame,
+  loadSavedSession,
   parseSavedGame,
+  parseSavedSession,
   saveGame,
   serializeGame,
 } from '../savegame';
@@ -56,6 +59,9 @@ describe('savegame serialization & recovery (M9)', () => {
     expect(parseSavedGame(null)).toBeNull();
     expect(parseSavedGame('')).toBeNull();
     expect(parseSavedGame('{bad json')).toBeNull();
+    expect(
+      parseSavedGame(JSON.stringify({ version: 1, game: startedState() })),
+    ).toBeNull();
     expect(
       parseSavedGame(JSON.stringify({ version: SAVE_VERSION + 1, game: startedState() })),
     ).toBeNull();
@@ -123,8 +129,45 @@ describe('savegame serialization & recovery (M9)', () => {
         },
       },
     });
-    expect(() => saveGame(active)).not.toThrow();
+    expect(saveGame(active)).toEqual({ ok: false, reason: 'quota' });
     expect(loadSavedGame()).toBeNull();
     expect(() => clearSavedGame()).not.toThrow();
+  });
+
+  it('persiste lentCodes / lentArmorCodes et migre les sauvegardes v2 sans rien perdre (A24)', () => {
+    const active = startedState();
+    const rawV3 = serializeGame(active, 1_700_000_000_000, {
+      lentCodes: ['G', 'G', 'D'],
+      lentArmorCodes: ['G'],
+    });
+    const session = parseSavedSession(rawV3);
+    expect(session).not.toBeNull();
+    expect(session!.lentCodes).toEqual(['G', 'D']);
+    expect(session!.lentArmorCodes).toEqual(['G']);
+
+    // Sauvegarde v2 existante (sans lentCodes/lentArmorCodes) : migrée sans perte
+    const legacyV2 = JSON.stringify({
+      version: LEGACY_SAVE_VERSION,
+      savedAt: 1_699_000_000_000,
+      game: active,
+    });
+    const migrated = parseSavedSession(legacyV2);
+    expect(migrated).not.toBeNull();
+    expect(migrated!.game.rngState).toBe(active.rngState);
+    expect(migrated!.game.turn).toBe(active.turn);
+    expect(migrated!.lentCodes).toEqual([]);
+    expect(migrated!.lentArmorCodes).toEqual([]);
+
+    const store = new Map<string, string>();
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => store.set(k, v),
+        removeItem: (k: string) => store.delete(k),
+      },
+    });
+    expect(saveGame(active, 42, { lentCodes: ['G'], lentArmorCodes: ['G'] })).toEqual({ ok: true });
+    expect(loadSavedSession()?.lentCodes).toEqual(['G']);
+    expect(loadSavedSession()?.lentArmorCodes).toEqual(['G']);
   });
 });

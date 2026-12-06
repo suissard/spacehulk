@@ -18,7 +18,7 @@ import type { BoosterResult } from '../net/economyApi';
 import type { SquadPaintConfig } from '../paint/storage';
 import type { VisualTimeline } from '../render/effects';
 import type { AiSpeed, CleanModePref } from '../utils/preferences';
-import { loadSavedGame } from '../utils/savegame';
+import { loadSavedSession, type SavedSession } from '../utils/savegame';
 import { EconomyProvider, useEconomy } from './useEconomyContext';
 import { GameSessionProvider, useGameDispatch, useGameState } from './useGameSession';
 import { PreferencesProvider, usePreferences } from './usePreferencesContext';
@@ -191,8 +191,9 @@ function deriveInitialTabs(saved: GameState | null): UiOverlayInitialTabs {
 }
 
 export function GameProvider({ children }: { children: ReactNode }) {
-  // Lecture unique au montage : partie sauvegardée.
-  const [initialSave] = useState<GameState | null>(() => loadSavedGame());
+  // Lecture unique au montage : partie sauvegardée + prêts de mission associés.
+  const [initialSession] = useState<SavedSession | null>(() => loadSavedSession());
+  const initialSave = initialSession?.game ?? null;
   const [initialTabs] = useState<UiOverlayInitialTabs>(() => deriveInitialTabs(initialSave));
 
   return createElement(
@@ -203,7 +204,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
       createElement(
         EconomyProvider,
         null,
-        createElement(GameSessionProvider, { initialSave, children }),
+        createElement(GameSessionProvider, {
+          initialSave,
+          initialLentCodes: initialSession?.lentCodes,
+          initialLentArmorCodes: initialSession?.lentArmorCodes,
+          children,
+        }),
       ),
     ) },
   );
