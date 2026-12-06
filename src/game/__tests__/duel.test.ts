@@ -178,4 +178,25 @@ describe('duel en couloir (module pur)', () => {
     });
     expect(closeDuel.overwatchEntered).toBe(0);
   });
+
+  it('mesure réelle 1v1 (2 cases vs 8 cases, 20 itérations) : discrimine les monstres et les distances', () => {
+    for (const unit of [
+      { id: 'std', label: 'Ferrailleur standard' },
+      { id: 'riv', label: 'Riveuse lourde', loadout: 'HEAVY_RIVETER' as const },
+    ]) {
+      const m = runDuelUnitMatrix({ unit, distances: [2, 8], iterations: 20 });
+      const rates = m.rows.flat().map((c) => c.win.rate);
+      const uniqueRates = new Set(rates);
+      // Le tableau ne doit pas être plat (ni tout à 100 %, ni tout à 0 %)
+      expect(uniqueRates.size).toBeGreaterThan(1);
+      expect(rates.some((r) => r < 1 && r > 0)).toBe(true);
+      // À 2 cases, la Mycète-Mère est plus dangereuse que le Sporulé Infesté
+      const d2Spored = m.rows[0][0];
+      const d2Mother = m.rows[0][5];
+      expect(d2Mother.win.rate).toBeLessThan(d2Spored.win.rate);
+      // À 8 cases, l'Alerte protège le Ferrailleur face à la Mycète-Mère
+      const d8Mother = m.rows[1][5];
+      expect(d8Mother.win.rate).toBeGreaterThan(d2Mother.win.rate);
+    }
+  });
 });
