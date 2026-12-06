@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SquadBar } from '../../components/SquadBar';
 import { TimelinePage } from '../../pages/TimelinePage';
 import { PwaProvider } from '../../pwa/usePwa';
-import { GameProvider, useEconomy, usePlayerProfile, useUiPreferences } from '../useGame';
+import { GameProvider, useEconomy, usePlayerProfile, useUiOverlay, useUiPreferences } from '../useGame';
 
 function installMinimalDom() {
   class MiniNode {
@@ -220,8 +220,10 @@ describe('A2 — isolation Préférences UI/Audio vs Profil joueur', () => {
     let profileRenders = 0;
     let economyRenders = 0;
     let uiPrefsRenders = 0;
+    let overlayRenders = 0;
     let uiPrefsApi: ReturnType<typeof useUiPreferences> | null = null;
     let profileApi: ReturnType<typeof usePlayerProfile> | null = null;
+    let overlayApi: ReturnType<typeof useUiOverlay> | null = null;
 
     function ControlProbe() {
       uiPrefsRenders += 1;
@@ -241,6 +243,12 @@ describe('A2 — isolation Préférences UI/Audio vs Profil joueur', () => {
       return createElement('span', null, economy.balance);
     }
 
+    function OverlayOnlyProbe() {
+      overlayRenders += 1;
+      overlayApi = useUiOverlay();
+      return createElement('span', null, overlayApi.toast?.text ?? '');
+    }
+
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
@@ -258,6 +266,7 @@ describe('A2 — isolation Préférences UI/Audio vs Profil joueur', () => {
               null,
               createElement(ProgressionOnlyProbe),
               createElement(EconomyOnlyProbe),
+              createElement(OverlayOnlyProbe),
               createElement(
                 Profiler,
                 {
@@ -279,9 +288,11 @@ describe('A2 — isolation Préférences UI/Audio vs Profil joueur', () => {
     expect(uiPrefsRenders).toBe(1);
     expect(profileRenders).toBe(1);
     expect(economyRenders).toBe(1);
+    expect(overlayRenders).toBe(1);
 
     const profileBeforeAudio = profileRenders;
     const economyBeforeAudio = economyRenders;
+    const overlayBeforeAudio = overlayRenders;
     const uiBeforeAudio = uiPrefsRenders;
 
     // 1) Modifier audio / vitesse IA / mode épuré : seul le consommateur UI/Audio re-rende
@@ -294,9 +305,21 @@ describe('A2 — isolation Préférences UI/Audio vs Profil joueur', () => {
     expect(uiPrefsRenders).toBeGreaterThan(uiBeforeAudio);
     expect(profileRenders).toBe(profileBeforeAudio);
     expect(economyRenders).toBe(economyBeforeAudio);
+    expect(overlayRenders).toBe(overlayBeforeAudio);
 
-    // 2) Modifier la progression : met à jour le profil (et l'économie qui en dépend) mais pas UI/Audio
+    // 2) Émettre une notification toast : seul OverlayOnlyProbe re-rende (pas Profile, ni UI/Audio)
+    const profileBeforeToast = profileRenders;
+    const uiBeforeToast = uiPrefsRenders;
+    await act(async () => {
+      overlayApi!.notify('Test isolation', 'info');
+    });
+    expect(overlayRenders).toBeGreaterThan(overlayBeforeAudio);
+    expect(profileRenders).toBe(profileBeforeToast);
+    expect(uiPrefsRenders).toBe(uiBeforeToast);
+
+    // 3) Modifier la progression : met à jour le profil mais pas UI/Audio ni Overlay
     const uiBeforeProfile = uiPrefsRenders;
+    const overlayBeforeProfile = overlayRenders;
     await act(async () => {
       profileApi!.setProgression({
         ...profileApi!.progression,
@@ -316,6 +339,7 @@ describe('A2 — isolation Préférences UI/Audio vs Profil joueur', () => {
 
     expect(profileRenders).toBeGreaterThan(profileBeforeAudio);
     expect(uiPrefsRenders).toBe(uiBeforeProfile);
+    expect(overlayRenders).toBe(overlayBeforeProfile);
 
     await act(async () => {
       root.unmount();

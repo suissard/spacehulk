@@ -170,4 +170,37 @@ describe('M6 architecture: modular contexts, zero TS module cycles, pure src/gam
     }
     expect(callers).toEqual([]);
   });
+
+  it('keeps all components, pages, router and hooks free of deprecated usePreferences() calls (A2)', () => {
+    const callers: string[] = [];
+    for (const [key, content] of Object.entries(RAW_SRC_FILES)) {
+      if (
+        key.includes('__tests__') ||
+        key.endsWith('.test.ts') ||
+        key.endsWith('/usePreferencesContext.ts') ||
+        key.endsWith('/useGame.ts')
+      ) {
+        continue;
+      }
+      if (/\busePreferences\s*\(/.test(content)) {
+        callers.push(key.replace(/^\.\.\/\.\.\//, ''));
+      }
+    }
+    expect(callers).toEqual([]);
+  });
+
+  it('keeps src/hooks/ free of direct localStorage calls (A2)', () => {
+    const offenders: string[] = [];
+    for (const [key, content] of Object.entries(RAW_SRC_FILES)) {
+      const rel = key.replace(/^\.\.\/\.\.\//, '');
+      if (!rel.startsWith('hooks/') || rel.includes('__tests__')) continue;
+      const withoutComments = content
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/\/\/[^\n]*/g, '');
+      if (/\b(?:window\.)?localStorage\b/.test(withoutComments)) {
+        offenders.push(rel);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
 });

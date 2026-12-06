@@ -78,3 +78,18 @@ Objectif mesurable en Étape 2/4 : **0 occurrence** de `localStorage` dans `src/
 - Tests de comptage de rendus entre contextes (`UiPreferences` vs `PlayerProfile` vs `Economy` vs `GameState`).
 - Tests gardes statiques : 0 `localStorage` dans `src/hooks/` et `src/game/`, 0 `useGame()` et 0 `usePreferences()` dans `src/components/`, `src/pages/`, `src/router/`.
 - Relevé des tailles avant/après dans le compte rendu final.
+
+---
+
+## 4. Mesures finales après exécution (`A2`)
+
+| Fichier initial | Lignes avant (`7504f02`) | Lignes après | Modules extraits |
+|---|---:|---:|---|
+| `src/hooks/useServerEconomy.ts` | 1 037 | **222** | `src/hooks/serverEconomyController.ts` (737 l.), `src/storage/serverEconomyStorage.ts` (130 l.) |
+| `src/hooks/useGameSession.ts` | 809 | **812** | Migré vers `useUiPreferences` + `usePlayerProfile` (contextes `GameState`/`GameDispatch`/`TurnTimer` déjà isolés en `A1`) |
+| `src/hooks/useEconomyContext.ts` | 565 | **544** | `loadLocalArmorStock`/`saveLocalArmorStock` déplacés dans `src/storage/economyStorage.ts` (90 l.) ; `settleLocalArmors` factorisé |
+| `src/hooks/usePreferencesContext.ts` | 374 | **49** | `src/hooks/useUiPreferencesContext.ts` (131 l.) et `src/hooks/usePlayerProfileContext.ts` (285 l.) |
+| `src/hooks/useUiOverlayContext.ts` | 431 | **424** | `writeOnboardingSeen` déplacé dans `src/storage/uiStorage.ts` (33 l.) |
+| `src/pages/SquadPage.tsx` | 545 | **468** | `src/components/ux/SquadStatusBanners.tsx` (138 l.) |
+| `src/components/ux/SquadArmorySection.tsx` | 688 | **584** | `src/components/ux/SquadCosmeticsPanel.tsx` (150 l.) |
+| `src/pages/admin/ExperimentPage.tsx` | 1 095 | **507** | `ExperimentFactorEditor.tsx` (177 l.), `ExperimentGenerationPreview.tsx` (150 l.), `ExperimentResultsPanel.tsx` (198 l.), `experimentPresets.ts` (108 l.) |
