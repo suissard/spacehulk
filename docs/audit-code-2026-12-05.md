@@ -29,12 +29,12 @@
 - **Correctif proposé** : migrer les 14 consommateurs vers les hooks granulaires existants (`useGameState`, `useGameDispatch`, `useEconomyContext`, `usePreferencesContext`, `useUiOverlayContext`), isoler `timeLeft` dans un store `useSyncExternalStore` lu uniquement par le composant sablier, et ignorer les mises à jour purement liées au sablier dans l'effet d'autosave (ou espacer à 5 s). **Effort : moyen**.
 - → [x] corrigé — `6fbf0a0`, `11cce0d`, `08e0cf1`, `8cc6eb5` (sablier isolé via `useSyncExternalStore` dans `turnTimerStore` / `TurnTimerBadge`, autosave découplé du tic via `isOnlyTimeLeftChanged` + injection du `timeLeft` courant, et 17/17 consommateurs migrés vers les hooks granulaires ; export `useGame()` conservé `@deprecated` uniquement pour la compatibilité de `useGameContexts.test.ts`)
 
-#### A2 — Concentration excessive dans les hooks d'état et pages majeures
+#### A2 — Concentration excessive dans les hooks d'état et pages majeures *(corrigé — `refactor/A2-A4`)*
 - **Gravité** : `mineur`
-- **Localisation** : `src/hooks/useServerEconomy.ts` (1 037 lignes), `src/hooks/useGameSession.ts` (720 lignes), `src/hooks/useEconomyContext.ts:104-121` (566 lignes), `src/hooks/usePreferencesContext.ts:106-356` (364 lignes), `src/pages/SquadPage.tsx` (1 191 lignes), `src/pages/admin/ExperimentPage.tsx` (1 095 lignes)
+- **Localisation** : `src/hooks/useServerEconomy.ts` (1 037 lignes → **222 lignes**), `src/hooks/useGameSession.ts` (812 lignes), `src/hooks/useEconomyContext.ts` (565 lignes → **544 lignes**), `src/hooks/usePreferencesContext.ts` (374 lignes → **49 lignes**, scindé en `useUiPreferencesContext.ts` 131 l. + `usePlayerProfileContext.ts` 307 l.), `src/pages/SquadPage.tsx` (467 lignes) + `SquadArmorySection.tsx` (578 lignes), `src/pages/admin/ExperimentPage.tsx` (1 095 lignes → **507 lignes**)
 - **Description** : `useServerEconomy.ts` a pris +255 lignes depuis `audit-v2` ; `useEconomyContext.ts:104-121` gère directement `localStorage` (`terranullius_armor_stock_v1`) au lieu de passer par `src/storage/` ; `usePreferencesContext.ts` mélange audio, `reducedMotion`, `docVisible`, progression, peinture, dotations, armures, individus et `useCloudSync` dans un unique contexte. De plus, `useUiOverlayContext.ts:336-342` expose encore 7 drapeaux `show*` séparés (reliquat `m4`).
 - **Conséquence concrète** : couplage fort entre domaines indépendants (changer le volume audio invalide le contexte consommé par l'escouade et la peinture) et coût d'évolution croissant sur `SquadPage` et `useServerEconomy`.
-- **Correctif proposé** : déplacer `loadLocalArmorStock`/`saveLocalArmorStock` vers `src/storage/economyStorage.ts`, scinder `usePreferencesContext` en préférences UI/audio vs profil joueur (progression, peinture, escouade, individus), et extraire les panneaux de `SquadPage` (vivier, armurerie, peinture) en composants dédiés. **Effort : moyen**.
+- **Correctif appliqué (`[x]`)** : scission de `usePreferencesContext` en `UiPreferencesProvider` (`useUiPreferences`) et `PlayerProfileProvider` (`usePlayerProfile`) avec preuve de comptage de rendus (`preferencesIsolation.test.ts`), extraction du stockage local (`economyStorage.ts`, `serverEconomyStorage.ts`, `uiStorage.ts` — 0 appel `localStorage` restant dans `src/hooks/`), extraction de `serverEconomyController.ts` et des panneaux `SquadStatusBanners.tsx`, `SquadCosmeticsPanel.tsx`, `ExperimentFactorEditor.tsx`, `ExperimentGenerationPreview.tsx`, `ExperimentResultsPanel.tsx`, `experimentPresets.ts`. Les 7 booléens `show*` dérivés de la route dans `useUiOverlayContext.ts` restent inchangés (zéro re-rendu hors changement de route). Détails : [`docs/refactor-A2.md`](refactor-A2.md) et [`docs/comptes-rendus/2026-12-08-A2-A4.md`](comptes-rendus/2026-12-08-A2-A4.md).
 
 #### A3 — Frontière client/serveur : divergence sur le décompte de contrats validés pour les armures
 - **Gravité** : `majeur`
@@ -44,12 +44,12 @@
 - **Correctif proposé** : exposer un helper partagé `countCompletedContracts(keys)` dans `src/economy/rules.ts` (bundlé dans `economy.cjs` via `npm run build:hooks`) qui filtre `!k.startsWith('tuto:')`, et l'utiliser côté client comme côté serveur. **Effort : petit**.
 - → [x] corrigé — `771e24e` (test rouge : `a9dc00c`)
 
-#### A4 — Chantier en cours : reliquats du passage aux individus aléatoires et champ `Individual.palette` mort
+#### A4 — Chantier en cours : reliquats du passage aux individus aléatoires et champ `Individual.palette` mort *(corrigé — `refactor/A2-A4`)*
 - **Gravité** : `mineur`
-- **Localisation** : `src/pages/ShopPage.tsx:24,58`, `src/storage/individualStorage.ts:15,25`, `src/hooks/usePreferencesContext.ts:172-175`, `src/game/individuals.ts:196-205,406-409`
+- **Localisation** : `src/pages/ShopPage.tsx`, `src/economy/catalogMeta.ts`, `src/game/shop.ts`, `src/game/individuals.ts`, `src/net/syncMerge.ts`, `src/hooks/usePlayerProfileContext.ts`, `server/pb_migrations/1765411200_individuals_collection.js`
 - **Description** : *(chantier de refonte en cours)* l'onglet « Rôles » de la boutique coexiste encore avec le nouveau vivier d'individus, et ce vivier n'est persisté qu'en `localStorage` (absent de `SYNC_KINDS` dans `usePreferencesContext`). Par ailleurs, `Individual.palette` est généré et stocké mais n'est lu ni par le rendu plateau ni par `SquadPage.tsx` (seul `paintConfig` sert au rendu), et `sanitizeIndividual` (`individuals.ts:406-409`) copie `paletteObj` sans validation par `mergePaletteWithDefaults`.
 - **Conséquence concrète** : confusion possible en boutique pendant la transition, perte du vivier lors d'un changement d'appareil, et stockage JSON inutile pour `Individual.palette`.
-- **Correctif proposé** : lorsque le chantier individus sera finalisé, retirer l'onglet « Rôles », synchroniser le vivier dans une collection PocketBase (ou dans `squad_loadout`), et supprimer ou brancher explicitement `Individual.palette` avec validation `mergePaletteWithDefaults`. **Effort : moyen**.
+- **Correctif appliqué (`[x]`)** : retrait complet de l'onglet et de la catégorie `roles` / entrées `role:*` dans le Comptoir et le catalogue (`ShopPage.tsx`, `catalogMeta.ts`, `shop.ts`, `rules.ts`, `kits.ts`, `economy.pb.js` — les rôles restent débloqués via les victoires/contrats), suppression de `Individual.palette` (`paintConfig` demeure la source unique de coloris), ajout de `'individuals'` à `SYNC_KINDS` + migration PocketBase `1765411200_individuals_collection.js` + dérivation déterministe par compte `deriveAccountIndividualsState` et tests de migration/reprise multi-appareils (`individualsMigration.test.ts`, `syncMerge.test.ts`, `individualsSync.test.ts`). Détails : [`docs/comptes-rendus/2026-12-08-A2-A4.md`](comptes-rendus/2026-12-08-A2-A4.md).
 
 #### A5 — Dépendance circulaire de types et code mort hérité *(reliquat `m4`)*
 - **Gravité** : `détail`
@@ -388,3 +388,13 @@ Compte rendu détaillé : [`docs/comptes-rendus/2026-12-06-audit-vague-1.md`](co
 | E6 — Refactor `useGame()` → hooks granulaires, sablier `useSyncExternalStore`, autosave hors tick | `A1` | `6fbf0a0`, `11cce0d`, `08e0cf1`, `8cc6eb5` | `[x]` corrigé | Vérification manuelle en navigateur réel ; `A2` explicitement reporté (Vague 3) |
 
 Comptes rendus détaillés : [`docs/comptes-rendus/2026-12-06-audit-vague-2.md`](comptes-rendus/2026-12-06-audit-vague-2.md) et [`docs/comptes-rendus/2026-12-07-refactor-A1.md`](comptes-rendus/2026-12-07-refactor-A1.md).
+
+### Vague 3 — Branche `refactor/A2-A4` (base `main` = `7504f02`)
+
+| Entrée du plan | Constats | Commits | Statut | Reste à faire |
+|---|---|---|---|---|
+| E1 — Scission des hooks et pages (`UiPreferences` vs `PlayerProfile`, stockage, panneaux) | `A2` | `34acf9d`, `c2e4d51`, `a0193aa`, `5bfd5d9`, `dafd417` | `[x]` corrigé | Hors périmètre conservé en l'état : `useUiOverlayContext.ts` garde les 7 booléens `show*` dérivés sans état propre ; `useGameSession.ts` (812 l.) conserve son découpage dual `A1` |
+| E2 — Finalisation du modèle des individus (retrait onglet Rôles, suppression `Individual.palette`, synchro PocketBase + graine compte) | `A4` | `1c94d1a`, `f23c4ae`, `be530fd` | `[x]` corrigé | Exécuter la migration `1765411200_individuals_collection.js` et le test Python `economy_api_test.py` contre une instance PocketBase réelle lors du déploiement |
+| Reliquats volontairement hors périmètre Vague 3 | `A10`, `A13`, `A16`, `A30` | — | `[ ]` reporté | `A16`/`A10` (optimisation allocations canvas & agrégation sim), `A13` (Playwright : ajout de dépendance), `A30` (montées de versions majeures) |
+
+Compte rendu détaillé : [`docs/comptes-rendus/2026-12-08-A2-A4.md`](comptes-rendus/2026-12-08-A2-A4.md) (conception A2 : [`docs/refactor-A2.md`](refactor-A2.md)).
