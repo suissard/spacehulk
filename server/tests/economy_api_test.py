@@ -775,6 +775,17 @@ try:
         )
         check("confort progression : B ne peut pas modifier le doc de A", s_upd in (403, 404), s_upd)
 
+    s_ind, rec_ind = call(
+        "POST",
+        "/collections/individuals/records",
+        A,
+        {"user": IA, "data": {"v": 1, "updatedAt": 123456, "payload": {"version": 2, "baseSeed": 42, "rotationEpoch": 1, "assignedByCode": {}, "pool": []}}},
+    )
+    check("confort individuals : création par propriétaire A", s_ind in (200, 201) and "id" in rec_ind, s_ind)
+    if "id" in rec_ind:
+        s_ind_other, _ = call("GET", f"/collections/individuals/records/{rec_ind['id']}", B)
+        check("confort individuals : B ne peut pas lire le vivier de A", s_ind_other in (403, 404), s_ind_other)
+
     # 8. Écritures directes interdites sur les collections économiques
     w_list = call("GET", "/collections/wallets/records", A)[1]["items"]
     s, _ = call("PATCH", f"/collections/wallets/records/{w_list[0]['id']}", A, {"balance": 999999})

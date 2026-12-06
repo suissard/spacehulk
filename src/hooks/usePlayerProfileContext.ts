@@ -17,6 +17,7 @@ import {
   assignPoolIndividualToSlot,
   createDefaultIndividualsState,
   rotateIndividualPool,
+  syncIndividualNamesFromPaint,
   type SquadIndividualsState,
 } from '../game/individuals';
 import { applyWeaponFinishToPalette, type WeaponFinishDef } from '../game/shop';
@@ -135,8 +136,13 @@ export function PlayerProfileProvider({ children }: { children: ReactNode }) {
   );
 
   const cloudValues = useMemo<SyncPayloads>(
-    () => ({ progression, squad_loadout: squadLoadouts, paint: paintConfig }),
-    [progression, squadLoadouts, paintConfig],
+    () => ({
+      progression,
+      squad_loadout: squadLoadouts,
+      paint: paintConfig,
+      individuals: individualsState,
+    }),
+    [progression, squadLoadouts, paintConfig, individualsState],
   );
 
   const cloud = useCloudSync(
@@ -156,6 +162,10 @@ export function PlayerProfileProvider({ children }: { children: ReactNode }) {
         setPaintConfig(next);
         sessionBridgeRef.current.applyNames(getSalvagerNamesByCode(next));
       },
+      individuals: (next) => {
+        saveIndividualsState(next);
+        setIndividualsStateRaw(next);
+      },
     },
     {
       onLogout: () => {
@@ -167,9 +177,15 @@ export function PlayerProfileProvider({ children }: { children: ReactNode }) {
 
   const applyPaintConfig = useCallback(
     (next: SquadPaintConfig) => {
+      const namesByCode = getSalvagerNamesByCode(next);
       setPaintConfig(next);
       saveSquadPaintConfig(next);
-      sessionBridgeRef.current.applyNames(getSalvagerNamesByCode(next));
+      setIndividualsStateRaw((prev) => {
+        const synced = syncIndividualNamesFromPaint(prev, namesByCode);
+        if (synced !== prev) saveIndividualsState(synced);
+        return synced;
+      });
+      sessionBridgeRef.current.applyNames(namesByCode);
       notify('🎨 Personnalisation de l’équipe appliquée.', 'success');
     },
     [notify],
@@ -181,6 +197,7 @@ export function PlayerProfileProvider({ children }: { children: ReactNode }) {
       nextLoadouts: SquadLoadoutMap | null,
       nextArmors?: SquadArmorMap | null,
     ) => {
+      const namesByCode = getSalvagerNamesByCode(nextPaint);
       setPaintConfig(nextPaint);
       saveSquadPaintConfig(nextPaint);
       setSquadLoadouts(nextLoadouts);
@@ -189,7 +206,12 @@ export function PlayerProfileProvider({ children }: { children: ReactNode }) {
         setSquadArmors(nextArmors);
         saveSquadArmorMap(nextArmors);
       }
-      sessionBridgeRef.current.applyNames(getSalvagerNamesByCode(nextPaint));
+      setIndividualsStateRaw((prev) => {
+        const synced = syncIndividualNamesFromPaint(prev, namesByCode);
+        if (synced !== prev) saveIndividualsState(synced);
+        return synced;
+      });
+      sessionBridgeRef.current.applyNames(namesByCode);
       const inPlay = sessionBridgeRef.current.isInPlay();
       notify(
         inPlay

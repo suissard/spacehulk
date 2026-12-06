@@ -1,5 +1,10 @@
 import { SQUAD_ARMOR_STORAGE_KEY } from '../game/armors';
-import { INDIVIDUAL_ROSTER_STORAGE_KEY } from '../game/individuals';
+import {
+  INDIVIDUAL_ROSTER_STORAGE_KEY,
+  createDefaultIndividualsState,
+  parseAndMigrateIndividualsState,
+  type SquadIndividualsState,
+} from '../game/individuals';
 import {
   PAINT_STORAGE_KEY,
   createDefaultSquadPaintConfig,
@@ -21,14 +26,20 @@ import {
 } from '../utils/progression';
 import { SAVE_KEY } from '../utils/savegame';
 
-/** Collections PocketBase des données de confort (phase 1). */
-export type SyncKind = 'progression' | 'squad_loadout' | 'paint';
-export const SYNC_KINDS: readonly SyncKind[] = ['progression', 'squad_loadout', 'paint'];
+/** Collections PocketBase des données de confort. */
+export type SyncKind = 'progression' | 'squad_loadout' | 'paint' | 'individuals';
+export const SYNC_KINDS: readonly SyncKind[] = [
+  'progression',
+  'squad_loadout',
+  'paint',
+  'individuals',
+];
 
 export interface SyncPayloads {
   progression: ProgressionData;
   squad_loadout: SquadLoadoutMap | null;
   paint: SquadPaintConfig;
+  individuals: SquadIndividualsState;
 }
 
 /** Contenu du champ JSON `data` côté serveur. `updatedAt` = horloge du client émetteur (ms). */
@@ -113,6 +124,8 @@ export function createDefaultPayload<K extends SyncKind>(kind: K): SyncPayloads[
       return createEmptyProgression() as SyncPayloads[K];
     case 'paint':
       return createDefaultSquadPaintConfig() as SyncPayloads[K];
+    case 'individuals':
+      return createDefaultIndividualsState() as SyncPayloads[K];
     default:
       return null as SyncPayloads[K];
   }
@@ -123,7 +136,10 @@ export function createDefaultSyncMeta(): SyncMeta {
   // `dirty` = true pour qu'elles soient envoyées si le serveur n'a rien,
   // `updatedAt` = 0 pour qu'une version serveur existante l'emporte.
   const doc = (): LocalDocMeta => ({ updatedAt: 0, dirty: true });
-  return { userId: null, docs: { progression: doc(), squad_loadout: doc(), paint: doc() } };
+  return {
+    userId: null,
+    docs: { progression: doc(), squad_loadout: doc(), paint: doc(), individuals: doc() },
+  };
 }
 
 export function parseSyncMeta(raw: string | null): SyncMeta {
@@ -156,6 +172,8 @@ export function sanitizePayload<K extends SyncKind>(kind: K, payload: unknown): 
       return parseProgression(JSON.stringify(payload ?? null)) as SyncPayloads[K];
     case 'paint':
       return parseSquadPaintConfig(JSON.stringify(payload ?? null)) as SyncPayloads[K];
+    case 'individuals':
+      return parseAndMigrateIndividualsState(payload) as SyncPayloads[K];
     default:
       return parseSquadLoadoutConfig(payload) as SyncPayloads[K];
   }

@@ -1,6 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createDefaultIndividualsState } from '../../game/individuals';
 import { createDefaultSquadPaintConfig } from '../../paint/storage';
 import { createEmptyProgression, recordMissionVictory } from '../../utils/progression';
 import { SYNC_META_STORAGE_KEY } from '../../net/syncMerge';
@@ -84,6 +85,7 @@ describe('useCloudSync — course logout pendant syncAll (A7)', () => {
     const applyProgression = vi.fn();
     const applyLoadout = vi.fn();
     const applyPaint = vi.fn();
+    const applyIndividuals = vi.fn();
     const onLogout = vi.fn();
     const statuses: string[] = [];
 
@@ -94,11 +96,13 @@ describe('useCloudSync — course logout pendant syncAll (A7)', () => {
           progression: createEmptyProgression(),
           squad_loadout: null,
           paint: createDefaultSquadPaintConfig(),
+          individuals: createDefaultIndividualsState(),
         },
         {
           progression: applyProgression,
           squad_loadout: applyLoadout,
           paint: applyPaint,
+          individuals: applyIndividuals,
         },
         {
           onLogout,

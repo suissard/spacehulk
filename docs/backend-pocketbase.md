@@ -8,7 +8,7 @@ Le client fonctionne 100 % hors ligne via stockage local, et peut se connecter �
 - l'authentification des joueurs (`users`),
 - le portefeuille sécurisé de **Crédits de Salvage (`¤`)** et le journal d'audit (`wallets`, `ledger`),
 - l'inventaire cosmétique (`inventory`), le tirage côté serveur de **Conteneurs scellés** (`conteneur-scelle`), l'armurerie consommable (`kits`),
-- l'enregistrement anti-doublon des victoires (`mission_runs`), la progression (`progression`), la composition d'équipe (`squad_loadout`) et les palettes (`paint`).
+- l'enregistrement anti-doublon des victoires (`mission_runs`), la progression (`progression`), la composition d'équipe (`squad_loadout`), les palettes (`paint`) et le vivier d'individus (`individuals`).
 
 ## 2. Scripts et hooks serveur (`server/`)
 
@@ -31,7 +31,7 @@ Le client fonctionne 100 % hors ligne via stockage local, et peut se connecter �
 ## 4. Compatibilité SQLite & migrations (`server/pb_migrations/`)
 
 Afin de ne pas casser les bases PocketBase existantes lors du passage à **Terra Nullius** :
-1. Les noms internes de collections (`wallets`, `inventory`, `ledger`, `mission_runs`, `progression`, `squad_loadout`, `paint`, `kits`) et de colonnes SQLite (`marinesAlive` dans le schéma historique de `mission_runs` côté DB, rempli avec `salvagersAlive`) sont **conservés intentionnellement** côté stockage.
+1. Les noms internes de collections (`wallets`, `inventory`, `ledger`, `mission_runs`, `progression`, `squad_loadout`, `paint`, `individuals`, `kits`) et de colonnes SQLite (`marinesAlive` dans le schéma historique de `mission_runs` côté DB, rempli avec `salvagersAlive`) sont **conservés intentionnellement** côté stockage.
 2. Les payloads API acceptent les clés Terra Nullius (`salvagersAlive`, `conteneur-scelle`, `FOREMAN_CUTTER`, etc.) tout en préservant les fallbacks de compatibilité nécessaires.
 3. Les migrations `1764720100_app_metadata.js` et `1764979200_terra_nullius_metadata.js` configurent les métadonnées applicatives sur **Terra Nullius** (`http://127.0.0.1:5173/terra-nullius`, `noreply@terranullius.local`).
 

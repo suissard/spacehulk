@@ -391,6 +391,52 @@ export function createDefaultIndividualsState(
 }
 
 /**
+ * Dérive un vivier déterministe à partir de l'identifiant de compte et du compteur de contrats,
+ * en appliquant d'éventuels noms personnalisés hérités de `paintConfig`.
+ */
+export function deriveAccountIndividualsState(
+  userId: string,
+  contractCount = 0,
+  legacyNamesByCode?: Readonly<Record<string, string>>,
+): SquadIndividualsState {
+  const baseSeed = seedFromString(userId);
+  const rotationEpoch = Number.isFinite(contractCount) && contractCount > 0 ? Math.floor(contractCount) : 0;
+  const starters = generateInitialSquadIndividuals(baseSeed);
+  const assignedByCode: Record<string, Individual> = {};
+  DEFAULT_SLOT_CODES.forEach((code, idx) => {
+    const baseInd = starters[idx] ?? generateIndividual(mixSeed(baseSeed, 200 + idx));
+    const customName = legacyNamesByCode?.[code]?.trim();
+    assignedByCode[code] = customName
+      ? { ...baseInd, name: customName.slice(0, 32) }
+      : baseInd;
+  });
+  return {
+    version: INDIVIDUAL_ROSTER_VERSION,
+    baseSeed,
+    rotationEpoch,
+    assignedByCode,
+    pool: generateRecruitPool(baseSeed, rotationEpoch, 6),
+  };
+}
+
+/** Aligne les noms des titulaires sur `namesByCode` sans cloner inutilement si rien n'a changé. */
+export function syncIndividualNamesFromPaint(
+  state: SquadIndividualsState,
+  namesByCode: Readonly<Record<string, string>>,
+): SquadIndividualsState {
+  let changed = false;
+  const nextAssigned: Record<string, Individual> = { ...state.assignedByCode };
+  for (const [code, ind] of Object.entries(state.assignedByCode)) {
+    const nextName = namesByCode[code]?.trim().slice(0, 32);
+    if (nextName && nextName !== ind.name) {
+      nextAssigned[code] = { ...ind, name: nextName };
+      changed = true;
+    }
+  }
+  return changed ? { ...state, assignedByCode: nextAssigned } : state;
+}
+
+/**
  * Migre et assainit une sauvegarde d'individus (ou génère un état initial
  * tolérant si la sauvegarde est absente/corrompue, en préservant d'éventuels
  * noms personnalisés hérités de `paintConfig`).
