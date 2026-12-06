@@ -16,6 +16,7 @@ import os
 import random
 import string
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -75,14 +76,25 @@ def rand_email(prefix):
     return f"{prefix}-{suffix}@test.local"
 
 
+def auth_with_retry(path, body):
+    for attempt in range(4):
+        st, resp = call("POST", path, body=body)
+        if st != 429 or attempt == 3:
+            return st, resp
+        time.sleep(1.5)
+    return 429, None
+
+
 def main():
     su_email, su_password = load_superuser_creds()
-    _, su = call("POST", "/collections/_superusers/auth-with-password", body={"identity": su_email, "password": su_password})
+    st_su, su = auth_with_retry("/collections/_superusers/auth-with-password", {"identity": su_email, "password": su_password})
+    if st_su != 200 or not isinstance(su, dict) or "token" not in su:
+        raise SystemExit(f"Échec auth superuser ({st_su}): {su}")
     SU = su["token"]
     password = "pass-" + "".join(random.choice(string.ascii_letters) for _ in range(12))
     created = []
     try:
-        pe, ae = rand_email("joueur"), rand_email("admin")
+        pe, ae, ae2 = rand_email("joueur"), rand_email("admin"), rand_email("admin2")
         st, _ = call("POST", "/collections/users/records", body={"email": pe, "password": password, "passwordConfirm": password, "role": "admin"})
         check("inscription avec role=admin refusée", st >= 400)
         st, p = call("POST", "/collections/users/records", body={"email": pe, "password": password, "passwordConfirm": password})
@@ -90,7 +102,9 @@ def main():
         created.append(p["id"])
         st, a = call("POST", "/collections/users/records", body={"email": ae, "password": password, "passwordConfirm": password})
         created.append(a["id"])
-        _, pa = call("POST", "/collections/users/auth-with-password", body={"identity": pe, "password": password})
+        st, a2 = call("POST", "/collections/users/records", body={"email": ae2, "password": password, "passwordConfirm": password})
+        created.append(a2["id"])
+        _, pa = auth_with_retry("/collections/users/auth-with-password", {"identity": pe, "password": password})
         PT = pa["token"]
 
         st, _ = call("PATCH", f"/collections/users/records/{p['id']}", PT, {"role": "admin"})
@@ -99,8 +113,12 @@ def main():
         check("mise à jour du nom autorisée", st == 200)
         st, _ = call("PATCH", f"/collections/users/records/{a['id']}", SU, {"role": "admin"})
         check("le superuser attribue le rôle admin", st == 200)
-        _, aa = call("POST", "/collections/users/auth-with-password", body={"identity": ae, "password": password})
+        st, _ = call("PATCH", f"/collections/users/records/{a2['id']}", SU, {"role": "admin"})
+        check("le superuser attribue le rôle admin au 2e admin", st == 200)
+        _, aa = auth_with_retry("/collections/users/auth-with-password", {"identity": ae, "password": password})
         AT = aa["token"]
+        _, aa2 = auth_with_retry("/collections/users/auth-with-password", {"identity": ae2, "password": password})
+        AT2 = aa2["token"]
         check("rôle lisible par son titulaire", aa["record"].get("role") == "admin")
 
         st, w = call("GET", "/admin/whoami", PT)
@@ -125,6 +143,14 @@ def main():
             check(f"{col} : un joueur ne supprime pas", st >= 400)
             st, _ = call("POST", f"/collections/{col}/records", AT, {"name": "x", "data": {"a": 1}, "author": p["id"]})
             check(f"{col} : un admin n'écrit pas au nom d'un autre", st >= 400)
+            st, _ = call("PATCH", f"/collections/{col}/records/{rec.get('id')}", AT2, {"name": "pirate"})
+            check(f"{col} : un autre admin ne modifie pas l'enregistrement d'un confrère (A19)", st >= 400)
+            st, _ = call("PATCH", f"/collections/{col}/records/{rec.get('id')}", AT2, {"author": a2["id"]})
+            check(f"{col} : un autre admin ne s'approprie pas l'enregistrement d'un confrère (A19)", st >= 400)
+            st, _ = call("DELETE", f"/collections/{col}/records/{rec.get('id')}", AT2)
+            check(f"{col} : un autre admin ne supprime pas l'enregistrement d'un confrère (A19)", st >= 400)
+            st, _ = call("PATCH", f"/collections/{col}/records/{rec.get('id')}", AT, {"name": "maj"})
+            check(f"{col} : l'admin auteur modifie son propre enregistrement", st == 200)
             st, _ = call("DELETE", f"/collections/{col}/records/{rec.get('id')}", AT)
             check(f"{col} : un admin supprime", st == 204)
 

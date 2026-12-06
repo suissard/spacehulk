@@ -37,4 +37,36 @@ Afin de ne pas casser les bases PocketBase existantes lors du passage à **Terra
 
 ## 5. Tests API serveur
 
-Les tests d'intégration Python (`server/tests/economy_api_test.py`) démarrent un PocketBase isolé dans un dossier temporaire et vérifient la création de compte, les récompenses de contrat (`salvagersAlive`), les achats (`skin:laiton-lourd`, `weapon:cuivre-usine`), l'ouverture de `conteneur-scelle`, les dotations (`BREACH_SAW`, `TORCH_PURGER`, `CEM_OPERATOR`) et les rejets anti-triche.
+Les tests d'intégration Python (`server/tests/economy_api_test.py` et `server/tests/admin_api_test.py`) démarrent un PocketBase isolé dans un dossier temporaire et vérifient la création de compte, les récompenses de contrat (`salvagersAlive`), les achats (`skin:laiton-lourd`, `weapon:cuivre-usine`), l'ouverture de `conteneur-scelle`, les dotations (`BREACH_SAW`, `TORCH_PURGER`, `CEM_OPERATOR`), le contrôle d'accès admin (`dev_*`, isolation inter-admins sur `updateRule`/`deleteRule`) et les rejets anti-triche.
+
+## 6. Durcissement HTTP : Content-Security-Policy (Caddy dev & prod)
+
+La politique CSP est délivrée par en-tête HTTP côté reverse proxy (jamais via balise `<meta>` dans `index.html`, afin de couvrir `frame-ancestors` et de rester alignée entre dev tailnet `/spacehulk/` et production `/`).
+
+- **Dev tailnet (`/spacehulk/` + `/spacehulk-pb/`)** : généré automatiquement par `~/bin/caddy-sync` dans le bloc `handle_path /spacehulk/*`.
+- **Production (`/` derrière Caddy sur la VM)** : appliquer l'en-tête sur les routes du front uniquement (`@frontend not path /api/* /_/*`) afin de ne pas bloquer l'interface d'administration PocketBase `/_/` :
+
+```caddyfile
+example.com {
+	@frontend not path /api/* /_/*
+	header @frontend Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; worker-src 'self' blob:; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
+
+	reverse_proxy 127.0.0.1:8092
+}
+```
+
+### Justification de chaque directive
+
+| Directive | Valeur | Raison applicative |
+|---|---|---|
+| `default-src` | `'self'` | Repli strict sur l'origine courante (`/spacehulk/` ou `/`). |
+| `script-src` | `'self'` | Bundles Vite + `importScripts` du Service Worker Workbox sans script inline ni `eval`. |
+| `style-src` | `'self' 'unsafe-inline'` | Feuille CSS Vite + `fonts/fonts.css` + attributs `style={{ ... }}` React et verrouillage scroll `ModalDialog`. |
+| `img-src` | `'self' data: blob:` | Icônes/sprites statiques, aperçus SVG `data:image/svg+xml` (Encyclopédie/Comptoir) et rastérisation Canvas via `URL.createObjectURL(Blob)` (`sprites.ts`). |
+| `font-src` | `'self'` | Polices locales Orbitron/Rajdhani (`public/fonts/*.woff2`). |
+| `worker-src` | `'self' blob:` | Service Worker (`sw.js`), Web Workers de simulation (`simWorker-*.js`) et détection AudioWorklet `Tone.js`. |
+| `connect-src` | `'self'` | Appels PocketBase sur la même origine (`/spacehulk-pb` ou `/api/*`) et chargement des SVG `sprites/*.svg`. |
+| `manifest-src` | `'self'` | Manifeste PWA (`manifest.webmanifest`). |
+| `object-src` | `'none'` | Interdit tout greffon (`<object>`, `<embed>`). |
+| `base-uri` | `'self'` | Empêche le détournement de `<base>`. |
+| `frame-ancestors` | `'self'` | Empêche l'intégration en `<iframe>` tierce (anti-clickjacking). |
