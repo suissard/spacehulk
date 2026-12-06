@@ -25,8 +25,6 @@ import {
   type KitSettlement,
   type KitStock,
 } from '../economy/rules';
-import { computeDifficultyProfile } from '../game/generator';
-import { LOCAL_ARMOR_STOCK_KEY } from '../net/syncMerge';
 import {
   calculateMissionReward,
   creditCurrency,
@@ -38,8 +36,14 @@ import {
 } from '../game/shop';
 import type { ArmorId, LoadoutId, MissionDef } from '../game/types';
 import { getNewlyUnlockedLoadouts, getUnlockedLoadoutList } from '../game/unlocks';
+import { computeDifficultyProfile } from '../game/generator';
 import type { BoosterResult } from '../net/economyApi';
-import { loadEconomy, saveEconomy } from '../storage/economyStorage';
+import {
+  loadEconomy,
+  loadLocalArmorStock,
+  saveEconomy,
+  saveLocalArmorStock,
+} from '../storage/economyStorage';
 import {
   getCompletedLevelsCount,
   getMissionProgressKey,
@@ -100,23 +104,6 @@ export interface MissionEndParams {
   survivingKits?: LoadoutId[];
   /** Armures consommables portées par les survivants (hors prêts de contrat). */
   survivingArmors?: ArmorId[];
-}
-
-function loadLocalArmorStock(): ArmorStock {
-  try {
-    const raw = localStorage.getItem(LOCAL_ARMOR_STOCK_KEY);
-    return raw ? sanitizeArmorStock(JSON.parse(raw)) : {};
-  } catch {
-    return {};
-  }
-}
-
-function saveLocalArmorStock(stock: ArmorStock): void {
-  try {
-    localStorage.setItem(LOCAL_ARMOR_STOCK_KEY, JSON.stringify(sanitizeArmorStock(stock)));
-  } catch {
-    // Ignore storage quota errors
-  }
 }
 
 /** Résumé lisible d'un bilan de dotations, sinon null s'il n'y avait rien d'engagé. */
@@ -252,6 +239,26 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
     [roleProgression, purchasedLoadouts],
   );
 
+  const settleLocalArmors = useCallback(
+    (survivingArmors: ArmorId[] | undefined, salvagersAlive: number) => {
+      if (localDeployedArmorsRef.current.length === 0) return;
+      const settlement = settleArmors(
+        localDeployedArmorsRef.current,
+        survivingArmors ?? [],
+        salvagersAlive,
+      );
+      localDeployedArmorsRef.current = [];
+      if (settlement.returned.length > 0) {
+        setLocalArmorStock((prev) => {
+          const next = depositArmors(prev, settlement.returned);
+          saveLocalArmorStock(next);
+          return next;
+        });
+      }
+    },
+    [],
+  );
+
   const resetVictoryState = useCallback(() => {
     setLastVictoryReward(null);
     setVictoryRewardNote(null);
@@ -308,21 +315,7 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      if (localDeployedArmorsRef.current.length > 0) {
-        const settlement = settleArmors(
-          localDeployedArmorsRef.current,
-          survivingArmors ?? [],
-          salvagersAlive,
-        );
-        localDeployedArmorsRef.current = [];
-        if (settlement.returned.length > 0) {
-          setLocalArmorStock((prev) => {
-            const next = depositArmors(prev, settlement.returned);
-            saveLocalArmorStock(next);
-            return next;
-          });
-        }
-      }
+      settleLocalArmors(survivingArmors, salvagersAlive);
 
       const tier =
         mission.isProcedural && typeof mission.missionNumber === 'number'
@@ -343,7 +336,7 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
       setLocalEconomy(nextEcon);
       setLastVictoryReward(reward);
     },
-    [progressionRef, setProgression],
+    [progressionRef, setProgression, settleLocalArmors],
   );
 
   const recordDefeat = useCallback(
@@ -358,21 +351,7 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
     }: MissionEndParams) => {
       const eco = serverEconomyRef.current;
       if (eco.mode === 'local') {
-        if (localDeployedArmorsRef.current.length > 0) {
-          const settlement = settleArmors(
-            localDeployedArmorsRef.current,
-            survivingArmors ?? [],
-            salvagersAlive,
-          );
-          localDeployedArmorsRef.current = [];
-          if (settlement.returned.length > 0) {
-            setLocalArmorStock((prev) => {
-              const next = depositArmors(prev, settlement.returned);
-              saveLocalArmorStock(next);
-              return next;
-            });
-          }
-        }
+        settleLocalArmors(survivingArmors, salvagersAlive);
         return;
       }
       void eco
@@ -391,7 +370,7 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
           if (note && settlement && settlement.lost.length > 0) notify(`⚔️ ${note}`, 'warning');
         });
     },
-    [notify],
+    [notify, settleLocalArmors],
   );
 
   const buyKit = useCallback(

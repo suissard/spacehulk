@@ -1,3 +1,4 @@
+import { sanitizeArmorStock, type ArmorStock } from '../economy/rules';
 import {
   ECONOMY_SCHEMA_VERSION,
   ECONOMY_STORAGE_KEY,
@@ -6,6 +7,7 @@ import {
   parseEconomy,
   type EconomyData,
 } from '../game/shop';
+import { LOCAL_ARMOR_STOCK_KEY } from '../net/syncMerge';
 
 function isFiniteNonNegInt(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v) && v >= 0;
@@ -54,6 +56,33 @@ export function saveEconomy(
         purchasedIds: cleanIds,
       }),
     );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Charge le stock local d'armures consommables (mode sans serveur). */
+export function loadLocalArmorStock(
+  storage: Pick<Storage, 'getItem'> | null | undefined = getDefaultStorage(),
+): ArmorStock {
+  if (!storage) return {};
+  try {
+    const raw = storage.getItem(LOCAL_ARMOR_STOCK_KEY);
+    return raw ? sanitizeArmorStock(JSON.parse(raw)) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Enregistre le stock local d'armures consommables (mode sans serveur). */
+export function saveLocalArmorStock(
+  stock: ArmorStock,
+  storage: Pick<Storage, 'setItem'> | null | undefined = getDefaultStorage(),
+): boolean {
+  if (!storage) return false;
+  try {
+    storage.setItem(LOCAL_ARMOR_STOCK_KEY, JSON.stringify(sanitizeArmorStock(stock)));
     return true;
   } catch {
     return false;

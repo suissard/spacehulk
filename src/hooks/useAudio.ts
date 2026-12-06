@@ -1,30 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AmbientMusicEngine } from '../audio/ambientEngine';
 import type { SoundId } from '../game/types';
+import {
+  AUDIO_ENABLED_STORAGE_KEY,
+  loadAudioEnabled,
+  saveAudioEnabled,
+} from '../storage/uiStorage';
+
+export { AUDIO_ENABLED_STORAGE_KEY, loadAudioEnabled, saveAudioEnabled };
 
 type ToneModule = typeof import('tone');
-
-export const AUDIO_ENABLED_STORAGE_KEY = 'terranullius_audio_enabled_v1';
-
-export function loadAudioEnabled(): boolean {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return true;
-    const raw = window.localStorage.getItem(AUDIO_ENABLED_STORAGE_KEY);
-    if (raw === 'false' || raw === '0') return false;
-    return true;
-  } catch {
-    return true;
-  }
-}
-
-export function saveAudioEnabled(enabled: boolean): void {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return;
-    window.localStorage.setItem(AUDIO_ENABLED_STORAGE_KEY, enabled ? 'true' : 'false');
-  } catch {
-    // Stockage indisponible (navigation privée / quota)
-  }
-}
 
 type StepSoundId = Extract<SoundId, 'STEP' | 'STEP_LIGHT' | 'STEP_HEAVY' | 'STEP_SUPER_HEAVY'>;
 

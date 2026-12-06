@@ -13,6 +13,9 @@ import {
 import { useLocation, useNavigate } from 'react-router-dom';
 import { isGameRoutePath, ROUTES } from '../domain/routes';
 import type { MissionDef, ToastTone } from '../game/types';
+import { writeOnboardingSeen } from '../storage/uiStorage';
+
+export { writeOnboardingSeen };
 
 export type { ToastTone } from '../game/types';
 
@@ -38,16 +41,6 @@ export type AppScreen = 'home' | 'game';
 /** Onglets du comptoir : `armures` = châssis consommables, `dotations` = armes consommables, `armes` = finitions cosmétiques. */
 export type ShopCategoryTab = 'armures' | 'dotations' | 'roles' | 'armes' | 'apparences';
 export type MissionsTab = 'tutorial' | 'procedural';
-
-const ONBOARDING_STORAGE_KEY = 'terranullius_onboarding_seen_v1';
-
-export function writeOnboardingSeen(): void {
-  try {
-    window.localStorage.setItem(ONBOARDING_STORAGE_KEY, '1');
-  } catch {
-    // Ignore storage errors (private mode / quota)
-  }
-}
 
 export interface UiOverlayContextValue {
   cleanPathname: string;
