@@ -324,6 +324,8 @@ describe('useGameSession — persistance des prêts, visibilitychange et QuotaEx
     // Fin de partie avec tous les Ferrailleurs vivants : seul le matériel personnel (N) est restitué.
     session2.getDispatch().abandonMission();
     session2.renderTree(props2);
+    session2.getDispatch().confirmAbandonMission();
+    session2.renderTree(props2);
 
     expect(recordDefeat2).toHaveBeenCalledTimes(1);
     const params = recordDefeat2.mock.calls[0][0] as {

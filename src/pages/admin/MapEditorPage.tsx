@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActionButton } from '../../components/ActionButton';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import {
   applyTool,
   commit,
@@ -130,6 +131,7 @@ function MapEditor({
   }));
   const [gen, setGen] = useState({ seed: 1, level: 6, cols: 3, rows: 2 });
   const [saved, setSaved] = useState<DevRecord<MissionDef>[]>([]);
+  const [pendingDeleteMap, setPendingDeleteMap] = useState<DevRecord<MissionDef> | null>(null);
   const [current, setCurrent] = useState<{ id: string | null; name: string }>(() => ({
     id: null,
     name: initial?.title ?? '',
@@ -219,8 +221,10 @@ function MapEditor({
     }
   };
 
-  const remove = async (rec: DevRecord<MissionDef>) => {
-    if (!window.confirm(`Supprimer définitivement la carte « ${rec.name} » du serveur ?`)) return;
+  const confirmRemoveMap = async () => {
+    const rec = pendingDeleteMap;
+    if (!rec) return;
+    setPendingDeleteMap(null);
     try {
       await deleteDevRecord('dev_maps', rec.id);
       if (current.id === rec.id) setCurrent({ id: null, name: current.name });
@@ -579,7 +583,7 @@ function MapEditor({
                   <button
                     type="button"
                     className="sh-btn sh-btn--defense sh-btn--sm"
-                    onClick={() => void remove(rec)}
+                    onClick={() => setPendingDeleteMap(rec)}
                   >
                     Supprimer
                   </button>
@@ -655,6 +659,22 @@ function MapEditor({
           <MatchViewer key={watching} config={{ mission, seed: 2300 + watching }} />
         )}
       </AdminPanel>
+
+      <ConfirmDialog
+        open={pendingDeleteMap !== null}
+        titleId="delete-dev-map-confirm-title"
+        title="Supprimer la carte ?"
+        message={
+          pendingDeleteMap
+            ? `Supprimer définitivement la carte « ${pendingDeleteMap.name} » du serveur ?`
+            : ''
+        }
+        confirmLabel="Supprimer"
+        cancelLabel="Annuler"
+        confirmVariant="defense"
+        onConfirm={() => void confirmRemoveMap()}
+        onCancel={() => setPendingDeleteMap(null)}
+      />
     </div>
   );
 }
@@ -685,6 +705,7 @@ function SegmentEditor({
   const [draft, setDraft] = useState<EditorSegment | null>(null);
   const [paint, setPaint] = useState<TileType | 'X'>(1);
   const [saved, setSaved] = useState<DevRecord<SegmentDef>[]>([]);
+  const [pendingDeleteSegment, setPendingDeleteSegment] = useState<DevRecord<SegmentDef> | null>(null);
   const [currentId, setCurrentId] = useState<string | null>(null);
   const seg = draft ?? history.present;
   const errors = useMemo(() => validateEditorSegment(history.present), [history.present]);
@@ -909,17 +930,7 @@ function SegmentEditor({
                     <button
                       type="button"
                       className="sh-btn sh-btn--defense sh-btn--sm"
-                      onClick={() => {
-                        if (
-                          !window.confirm(
-                            `Supprimer définitivement le tronçon « ${rec.name} » du serveur ?`,
-                          )
-                        )
-                          return;
-                        deleteDevRecord('dev_segments', rec.id).then(refresh, (err) =>
-                          notify(describeDevError(err)),
-                        );
-                      }}
+                      onClick={() => setPendingDeleteSegment(rec)}
                     >
                       Supprimer
                     </button>
@@ -930,6 +941,29 @@ function SegmentEditor({
           )}
         </AdminPanel>
       </div>
+
+      <ConfirmDialog
+        open={pendingDeleteSegment !== null}
+        titleId="delete-dev-segment-confirm-title"
+        title="Supprimer le tronçon ?"
+        message={
+          pendingDeleteSegment
+            ? `Supprimer définitivement le tronçon « ${pendingDeleteSegment.name} » du serveur ?`
+            : ''
+        }
+        confirmLabel="Supprimer"
+        cancelLabel="Annuler"
+        confirmVariant="defense"
+        onConfirm={() => {
+          const rec = pendingDeleteSegment;
+          if (!rec) return;
+          setPendingDeleteSegment(null);
+          deleteDevRecord('dev_segments', rec.id).then(refresh, (err) =>
+            notify(describeDevError(err)),
+          );
+        }}
+        onCancel={() => setPendingDeleteSegment(null)}
+      />
     </div>
   );
 }

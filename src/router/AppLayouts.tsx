@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ActionButton } from '../components/ActionButton';
 import { Board } from '../components/Board';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { EndDialog } from '../components/EndDialog';
 import { Hud } from '../components/Hud';
 import { MobileControls } from '../components/MobileControls';
@@ -205,7 +206,7 @@ export function AppPageLayout() {
 
 export function AppGameLayout() {
   const location = useLocation();
-  const { state, showEndModal, doorPickerChoices } = useGameState();
+  const { state, showEndModal, abandonConfirmOpen, doorPickerChoices } = useGameState();
   const {
     dispatch,
     undo,
@@ -213,6 +214,8 @@ export function AppGameLayout() {
     requestToggleDoor,
     selectDoorFromPicker,
     closeDoorPicker,
+    confirmAbandonMission,
+    cancelAbandonMission,
   } = useGameDispatch();
   const { togglePause } = useUiOverlay();
 
@@ -231,7 +234,7 @@ export function AppGameLayout() {
             ? 'REACTION_UNJAM'
             : 'REACTION_OVERWATCH'
         : null,
-    disabled: cleanPath !== ROUTES.game || showEndModal,
+    disabled: cleanPath !== ROUTES.game || showEndModal || abandonConfirmOpen,
     targetMode: state.targetMode,
     salvagers: state.salvagers,
     selectedSalvagerId: state.selectedSalvagerId,
@@ -259,6 +262,17 @@ export function AppGameLayout() {
         <>
           <SalvagerLocatorOverlay />
           <EndDialog />
+          <ConfirmDialog
+            open={abandonConfirmOpen}
+            titleId="abandon-mission-confirm-title"
+            title="Abandonner le contrat ?"
+            message="Abandonner la mission en cours ? Elle sera comptée comme une défaite."
+            confirmLabel="Abandonner"
+            cancelLabel="Continuer la mission"
+            confirmVariant="combat"
+            onConfirm={confirmAbandonMission}
+            onCancel={cancelAbandonMission}
+          />
         </>
       }
     />

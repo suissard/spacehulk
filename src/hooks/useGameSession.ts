@@ -68,6 +68,7 @@ export interface GameStateContextValue {
   salvagerVariantKeys: Readonly<Record<string, string | null>>;
   showEndModal: boolean;
   canReopenEndModal: boolean;
+  abandonConfirmOpen: boolean;
   halted: boolean;
   canUndo: boolean;
   skippingAi: boolean;
@@ -84,6 +85,8 @@ export interface GameDispatchContextValue {
   closeDoorPicker: () => void;
   selectDoorFromPicker: (doorKey: string) => void;
   abandonMission: () => void;
+  confirmAbandonMission: () => void;
+  cancelAbandonMission: () => void;
   startSelectedMission: (
     missionIndex: number,
     timerEnabled?: boolean,
@@ -162,6 +165,7 @@ export function GameSessionProvider({
   );
 
   const [skippingAi, setSkippingAi] = useState(false);
+  const [abandonConfirmOpen, setAbandonConfirmOpen] = useState(false);
   const [doorPickerChoices, setDoorPickerChoices] = useState<ActionableDoor[] | null>(null);
   const endTurnConfirmUntilRef = useRef(0);
   const victoryRecordedRef = useRef(false);
@@ -191,6 +195,7 @@ export function GameSessionProvider({
   const isGameOverState = store.game.phase === 'GAMEOVER' && store.game.gameOver !== null;
   const halted =
     paused ||
+    abandonConfirmOpen ||
     cleanPathname !== ROUTES.game ||
     (isGameOverState && !endDismissed) ||
     !docVisible;
@@ -593,9 +598,17 @@ export function GameSessionProvider({
   const abandonMission = useCallback(() => {
     const game = gameRef.current;
     if (!game.started || game.phase === 'GAMEOVER') return;
-    if (!window.confirm('Abandonner la mission en cours ? Elle sera comptée comme une défaite.')) {
-      return;
-    }
+    setAbandonConfirmOpen(true);
+  }, []);
+
+  const cancelAbandonMission = useCallback(() => {
+    setAbandonConfirmOpen(false);
+  }, []);
+
+  const confirmAbandonMission = useCallback(() => {
+    setAbandonConfirmOpen(false);
+    const game = gameRef.current;
+    if (!game.started || game.phase === 'GAMEOVER') return;
     setPaused(false);
     rawDispatch({ kind: 'GAME', action: { type: 'ABANDON_MISSION' }, now: Date.now() });
     clearSavedGame();
@@ -662,6 +675,7 @@ export function GameSessionProvider({
       salvagerVariantKeys,
       showEndModal,
       canReopenEndModal,
+      abandonConfirmOpen,
       halted,
       canUndo,
       skippingAi,
@@ -674,6 +688,7 @@ export function GameSessionProvider({
       salvagerVariantKeys,
       showEndModal,
       canReopenEndModal,
+      abandonConfirmOpen,
       halted,
       canUndo,
       skippingAi,
@@ -692,6 +707,8 @@ export function GameSessionProvider({
       closeDoorPicker,
       selectDoorFromPicker,
       abandonMission,
+      confirmAbandonMission,
+      cancelAbandonMission,
       startSelectedMission,
       replayMission,
       startTutorialMission,
@@ -708,6 +725,8 @@ export function GameSessionProvider({
       closeDoorPicker,
       selectDoorFromPicker,
       abandonMission,
+      confirmAbandonMission,
+      cancelAbandonMission,
       startSelectedMission,
       replayMission,
       startTutorialMission,

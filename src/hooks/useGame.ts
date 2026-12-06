@@ -95,6 +95,7 @@ export interface GameContextValue {
   showLog: boolean;
   showEndModal: boolean;
   canReopenEndModal: boolean;
+  abandonConfirmOpen: boolean;
   /** Pause manuelle (sablier et IA suspendus, actions bloquées). */
   paused: boolean;
   /** Sablier et IA suspendus (pause, modale ouverte ou onglet masqué). */
@@ -119,6 +120,8 @@ export interface GameContextValue {
   closeDoorPicker: () => void;
   selectDoorFromPicker: (doorKey: string) => void;
   abandonMission: () => void;
+  confirmAbandonMission: () => void;
+  cancelAbandonMission: () => void;
   setTimerEnabled: (enabled: boolean) => void;
   setTimerSeconds: (seconds: number) => void;
   setCleanModePref: (pref: CleanModePref) => void;
@@ -273,6 +276,7 @@ export function useGame(): GameContextValue {
       showLog: ui.showLog,
       showEndModal: gameState.showEndModal,
       canReopenEndModal: gameState.canReopenEndModal,
+      abandonConfirmOpen: gameState.abandonConfirmOpen,
       paused: ui.paused,
       halted: gameState.halted,
       canUndo: gameState.canUndo,
@@ -295,6 +299,8 @@ export function useGame(): GameContextValue {
       closeDoorPicker: gameDispatch.closeDoorPicker,
       selectDoorFromPicker: gameDispatch.selectDoorFromPicker,
       abandonMission: gameDispatch.abandonMission,
+      confirmAbandonMission: gameDispatch.confirmAbandonMission,
+      cancelAbandonMission: gameDispatch.cancelAbandonMission,
       setTimerEnabled: prefs.setTimerEnabled,
       setTimerSeconds: prefs.setTimerSeconds,
       setCleanModePref: prefs.setCleanModePref,
