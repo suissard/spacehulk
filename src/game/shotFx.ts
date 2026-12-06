@@ -1,6 +1,16 @@
-import type { LoadoutId, RangedWeapon, Salvager } from './types';
+import type {
+  LoadoutId,
+  RangedWeapon,
+  Salvager,
+  ShotFxProfile,
+  ShotFxSpec,
+  ShotImpact,
+  ShotKind,
+} from './types';
 import { LOADOUT_TO_UNIT_ID, UNIT_PRESETS } from './catalog/units';
 import { RANGED_WEAPONS } from './weapons';
+
+export type { ShotFxProfile, ShotFxSpec, ShotImpact, ShotKind };
 
 /**
  * Profils de tir : l'apparence d'une salve, totalement indépendante de la capacité à
@@ -9,69 +19,6 @@ import { RANGED_WEAPONS } from './weapons';
  * Chaque arme du catalogue (`equipment.ts`) a son profil, indexé par son identifiant.
  * Ce module reste pur (aucun import d'asset) pour pouvoir être lu par le moteur.
  */
-
-/** Famille visuelle du projectile : choisit le moteur de rendu dans `render/effects.ts`. */
-export type ShotKind =
-  /** Traceurs balistiques : traits courts et rapides avec traînée. */
-  | 'BULLET'
-  /** Faisceau continu instantané qui reste allumé puis s'éteint. */
-  | 'LASER'
-  /** Arc électrique en zigzag qui crépite entre le canon et la cible. */
-  | 'LIGHTNING'
-  /** Globes d'énergie lents et lumineux, gros éclat à l'impact. */
-  | 'PLASMA'
-  /** Jet thermique (gabarit de section). */
-  | 'FLAME'
-  /** Projectile magnétique hypervéloce : trait instantané + sillage hélicoïdal. */
-  | 'RAIL'
-  /** Nuée de fléchettes très fines et très rapides. */
-  | 'NEEDLE'
-  /** Ondes de choc concentriques qui se propagent vers la cible. */
-  | 'SONIC'
-  /** Sphère sombre lente qui déforme l'espace et implose à l'impact. */
-  | 'GRAVITY'
-  /** Micro-missiles à trajectoire courbe et traînée de fumée. */
-  | 'MISSILE';
-
-/** Rendu de l'impact (sur cible ou sur cloison). */
-export type ShotImpact = 'SPARKS' | 'SPLASH' | 'SCORCH' | 'ARC' | 'SHOCKWAVE' | 'IMPLOSION' | 'EXPLOSION';
-
-export interface ShotFxProfile {
-  id: string;
-  /** Nom de l'arme (affichage Manuel / atelier). */
-  name: string;
-  kind: ShotKind;
-  /** Projectiles par salve (1 = tir unique ; un faisceau compte pour 1 rayon). */
-  count: number;
-  /** Dispersion : écart latéral maximal autour du point visé, en cases. */
-  spread: number;
-  /** Largeur du tracé, en fraction de case (0.08 ≈ 2,5 px sur une case de 32 px). */
-  width: number;
-  /** Couleur principale du projectile. */
-  color: string;
-  /** Couleur du cœur (centre surexposé). Par défaut : blanc chaud. */
-  coreColor?: string;
-  /** Intensité du halo lumineux [0..1] (0 = aucun). */
-  glow: number;
-  /** Cadence : écart entre deux projectiles de la salve, en ms. */
-  cadenceMs: number;
-  /** Temps de vol d'un projectile jusqu'à la cible, en ms (≈ 0 pour un faisceau). */
-  travelMs: number;
-  /** Durée de l'impact / de l'extinction après l'arrivée, en ms. */
-  impactMs: number;
-  /** Longueur de la traînée, en fraction du trajet [0..1]. */
-  trail: number;
-  /** Taille du flash de bouche, en fraction de case (0 = aucun). */
-  muzzle: number;
-  impact: ShotImpact;
-  /** Ondulation latérale du projectile (courbe, zigzag), en cases. */
-  wobble: number;
-  /** Secousse d'écran supplémentaire à chaque salve (0 = aucune). */
-  shake: number;
-}
-
-/** Données visuelles transportées par l'effet (sous-ensemble sérialisable du profil). */
-export type ShotFxSpec = Omit<ShotFxProfile, 'name' | 'count' | 'spread' | 'shake'>;
 
 const P = (p: ShotFxProfile): ShotFxProfile => p;
 

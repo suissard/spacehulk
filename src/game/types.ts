@@ -1,5 +1,4 @@
 import type { ActiveStatusEffect } from './d100/types';
-import type { ShotFxSpec } from './shotFx';
 
 export type Direction = 0 | 1 | 2 | 3; // 0=Nord, 1=Est, 2=Sud, 3=Ouest
 
@@ -345,6 +344,66 @@ export interface ShotTracer {
   /** Vrai si le projectile touche la cible. */
   hitTarget: boolean;
 }
+
+/** Famille visuelle du projectile : choisit le moteur de rendu dans `render/effects.ts`. */
+export type ShotKind =
+  | 'BULLET'
+  | 'LASER'
+  | 'LIGHTNING'
+  | 'PLASMA'
+  | 'FLAME'
+  | 'RAIL'
+  | 'NEEDLE'
+  | 'SONIC'
+  | 'GRAVITY'
+  | 'MISSILE';
+
+/** Rendu de l'impact (sur cible ou sur cloison). */
+export type ShotImpact =
+  | 'SPARKS'
+  | 'SPLASH'
+  | 'SCORCH'
+  | 'ARC'
+  | 'SHOCKWAVE'
+  | 'IMPLOSION'
+  | 'EXPLOSION';
+
+export interface ShotFxProfile {
+  id: string;
+  /** Nom de l'arme (affichage Manuel / atelier). */
+  name: string;
+  kind: ShotKind;
+  /** Projectiles par salve (1 = tir unique ; un faisceau compte pour 1 rayon). */
+  count: number;
+  /** Dispersion : écart latéral maximal autour du point visé, en cases. */
+  spread: number;
+  /** Largeur du tracé, en fraction de case (0.08 ≈ 2,5 px sur une case de 32 px). */
+  width: number;
+  /** Couleur principale du projectile. */
+  color: string;
+  /** Couleur du cœur (centre surexposé). Par défaut : blanc chaud. */
+  coreColor?: string;
+  /** Intensité du halo lumineux [0..1] (0 = aucun). */
+  glow: number;
+  /** Cadence : écart entre deux projectiles de la salve, en ms. */
+  cadenceMs: number;
+  /** Temps de vol d'un projectile jusqu'à la cible, en ms (≈ 0 pour un faisceau). */
+  travelMs: number;
+  /** Durée de l'impact / de l'extinction après l'arrivée, en ms. */
+  impactMs: number;
+  /** Longueur de la traînée, en fraction du trajet [0..1]. */
+  trail: number;
+  /** Taille du flash de bouche, en fraction de case (0 = aucun). */
+  muzzle: number;
+  impact: ShotImpact;
+  /** Ondulation latérale du projectile (courbe, zigzag), en cases. */
+  wobble: number;
+  /** Secousse d'écran supplémentaire à chaque salve (0 = aucune). */
+  shake: number;
+}
+
+/** Données visuelles transportées par l'effet (sous-ensemble sérialisable du profil). */
+export type ShotFxSpec = Omit<ShotFxProfile, 'name' | 'count' | 'spread' | 'shake'>;
 
 /** Description d'un effet visuel, sans horodatage (le moteur ne connaît pas l'horloge). */
 export type VisualEffectSpec =

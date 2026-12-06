@@ -7,10 +7,10 @@
 #
 #   npm run prod                 # build + lancement
 #   npm run prod -- --no-build   # relance sans reconstruire le front
-#   npm run prod -- --superuser-email admin@exemple.fr --superuser-password '…'
+#   SUPERUSER_PASSWORD='…' npm run prod -- --superuser-email admin@exemple.fr
 #
 # Les identifiants du superuser PocketBase sont demandés à chaque lancement
-# (arguments, variables SUPERUSER_EMAIL / SUPERUSER_PASSWORD ou saisie masquée)
+# (variables SUPERUSER_EMAIL / SUPERUSER_PASSWORD, --superuser-email ou saisie masquée)
 # puis appliqués : compte créé s'il manque, mot de passe remis à jour sinon.
 #
 # La production a SA PROPRE base (server/pb_data_prod), distincte de la base de
@@ -34,7 +34,7 @@ for arg in "${REST_ARGS[@]}"; do
   case "$arg" in
     --no-build) BUILD=0 ;;
     -h | --help)
-      sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *) die "Option inconnue : $arg (voir --help)" ;;

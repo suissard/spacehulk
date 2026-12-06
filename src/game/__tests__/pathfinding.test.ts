@@ -3,11 +3,11 @@ import { getEdgeKey } from '../board';
 import { startMission } from '../engine';
 import { createInitialState } from '../engine';
 import {
-  bfsPath,
   canPassBetween,
   canStepTo,
   computeEnemyReach,
   getSquadVisibleTileKeys,
+  getStepNeighbors,
   hasLineOfSight,
   isInFrontArc,
 } from '../pathfinding';
@@ -87,25 +87,27 @@ describe('pathfinding & line of sight', () => {
     expect(hasLineOfSight(withBlocker, 4, 8, 1, 7, 8, 18)).toBe(false);
   });
 
-  it('computes shortest BFS path respecting doors and fire obstacles', () => {
+  it('respects doors, fire obstacles and force barriers across step neighbors and enemy reach', () => {
     const state = makeMission1State();
-    // Depuis (15,8) vers (15,1) (Salle de Contrôle) en passant par la porte (15,2)|(15,3)
-    const pathOpenDoors = bfsPath(state, 15, 8, 15, 1, true);
-    expect(pathOpenDoors).not.toBeNull();
-    expect(pathOpenDoors![0]).toEqual({ x: 15, y: 8 });
-    expect(pathOpenDoors![pathOpenDoors!.length - 1]).toEqual({ x: 15, y: 1 });
-    expect(pathOpenDoors!.length - 1).toBe(7);
+    // Depuis (15,8) vers (15,1) (Salle de Contrôle) en passant par la porte (15,2)|(15,3) (7 pas + 1 porte = 8 PA)
+    const reachOpenDoors = computeEnemyReach(state, 15, 8, 8, false);
+    expect(reachOpenDoors.reachableTiles.has('15,1')).toBe(true);
 
-    // Sans ouverture de porte, chemin impossible vers la Salle de Contrôle
-    expect(bfsPath(state, 15, 8, 15, 1, false)).toBeNull();
+    // Sans ouverture de porte, la porte fermée (15,3)|(15,2) bloque le voisin (15,2)
+    const neighborsNoDoors = getStepNeighbors(state, 15, 3, false).map((n) => `${n.x},${n.y}`);
+    expect(neighborsNoDoors).not.toContain('15,2');
 
     // Une porte fermée donnant sur une section en feu ne peut pas être ouverte : chemin bloqué
     const lockedByFireDoor: GameState = { ...state, fireTiles: { '15,2': true } };
-    expect(bfsPath(lockedByFireDoor, 15, 8, 15, 1, true)).toBeNull();
+    expect(computeEnemyReach(lockedByFireDoor, 15, 8, 12, false).reachableTiles.has('15,1')).toBe(
+      false,
+    );
 
     // Une Barrière de Force bloque infranchissablement le couloir en (15,4)
     const blockedByBarrier: GameState = { ...state, barrierTiles: { '15,4': true } };
-    expect(bfsPath(blockedByBarrier, 15, 8, 15, 1, true)).toBeNull();
+    expect(computeEnemyReach(blockedByBarrier, 15, 8, 12, false).reachableTiles.has('15,1')).toBe(
+      false,
+    );
 
     // Les cases en flammes restent traversables (avec jet de danger 2+) si la porte est ouverte
     const passableFire: GameState = {
@@ -116,7 +118,7 @@ describe('pathfinding & line of sight', () => {
       },
       fireTiles: { '15,4': true },
     };
-    expect(bfsPath(passableFire, 15, 8, 15, 1, true)).not.toBeNull();
+    expect(computeEnemyReach(passableFire, 15, 8, 10, false).reachableTiles.has('15,1')).toBe(true);
   });
 
   it('calculates enemy 6 PA reach including +1 PA door opening cost and threatened salvagers', () => {

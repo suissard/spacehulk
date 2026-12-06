@@ -62,8 +62,8 @@ wait_for_pb() {
 # en relançant avec de nouvelles valeurs.
 #
 # Sources, par ordre de priorité :
-#   --superuser-email <email>  /  --superuser-password <mdp>   (arguments)
-#   SUPERUSER_EMAIL            /  SUPERUSER_PASSWORD           (variables)
+#   --superuser-email <email>  (argument) / SUPERUSER_EMAIL (variable)
+#   SUPERUSER_PASSWORD         (variable d'environnement uniquement — jamais en CLI)
 #   saisie interactive (mot de passe masqué) si le terminal le permet.
 
 SUPERUSER_EMAIL="${SUPERUSER_EMAIL:-}"
@@ -77,8 +77,9 @@ parse_superuser_args() {
     case "$1" in
       --superuser-email) [[ $# -ge 2 ]] || die "--superuser-email attend une valeur."; SUPERUSER_EMAIL="$2"; shift 2 ;;
       --superuser-email=*) SUPERUSER_EMAIL="${1#*=}"; shift ;;
-      --superuser-password) [[ $# -ge 2 ]] || die "--superuser-password attend une valeur."; SUPERUSER_PASSWORD="$2"; shift 2 ;;
-      --superuser-password=*) SUPERUSER_PASSWORD="${1#*=}"; shift ;;
+      --superuser-password|--superuser-password=*)
+        die "Option --superuser-password retirée : utilisez SUPERUSER_PASSWORD ou la saisie masquée."
+        ;;
       *) REST_ARGS+=("$1"); shift ;;
     esac
   done
@@ -87,7 +88,7 @@ parse_superuser_args() {
 # Demande ce qui manque (si terminal interactif), sinon échoue clairement.
 require_superuser_creds() {
   if [[ -z "$SUPERUSER_EMAIL" || -z "$SUPERUSER_PASSWORD" ]] && [[ ! -t 0 ]]; then
-    die "Identifiants superuser requis : --superuser-email <email> --superuser-password <mdp> (ou SUPERUSER_EMAIL / SUPERUSER_PASSWORD)."
+    die "Identifiants superuser requis : SUPERUSER_EMAIL et SUPERUSER_PASSWORD (ou --superuser-email <email> avec saisie interactive)."
   fi
   if [[ -z "$SUPERUSER_EMAIL" ]]; then
     read -r -p "Email du superuser PocketBase : " SUPERUSER_EMAIL

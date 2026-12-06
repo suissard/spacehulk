@@ -1,62 +1,3 @@
-/* Boutons tactiques style console industrielle (cibles >= 44px) */
-.tac-btn {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  min-height: var(--touch-target);
-  min-width: var(--touch-target);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-default);
-  background: linear-gradient(180deg, var(--surface-elevated) 0%, var(--surface-panel) 100%);
-  color: var(--text-primary);
-  font-weight: 700;
-  box-shadow: var(--shadow-btn);
-  transition:
-    transform var(--dur-fast) ease,
-    border-color var(--dur-normal) ease,
-    background var(--dur-normal) ease,
-    opacity var(--dur-normal) ease;
-  cursor: pointer;
-  padding: 0.3rem 0.35rem;
-  line-height: 1.1;
-  position: relative;
-}
-
-@media (hover: hover) {
-  .tac-btn:hover:not(:disabled):not([aria-disabled='true']) {
-    border-color: var(--border-strong);
-    filter: brightness(1.1);
-  }
-}
-
-.tac-btn:active:not(:disabled):not([aria-disabled='true']) {
-  transform: scale(0.96);
-}
-
-.tac-btn:disabled,
-.tac-btn[aria-disabled='true'] {
-  opacity: 0.44;
-  filter: saturate(0.35);
-  border-style: dashed;
-  box-shadow: none;
-}
-
-.tac-btn:disabled {
-  cursor: not-allowed;
-}
-
-.tac-btn[aria-disabled='true'] {
-  cursor: help;
-}
-
-.tac-btn-warn {
-  border-color: var(--amber-500) !important;
-  background: linear-gradient(180deg, var(--amber-600) 0%, var(--amber-800) 100%) !important;
-  animation: pulseWarn 1.2s infinite ease-in-out;
-}
-
 @keyframes pulseWarn {
   0%,
   100% {
@@ -65,36 +6,6 @@
   50% {
     box-shadow: 0 0 16px rgba(245, 158, 11, 0.95);
   }
-}
-
-.tac-btn-red {
-  border-color: var(--rust-700);
-  background: linear-gradient(180deg, var(--rust-600) 0%, var(--rust-800) 100%);
-}
-
-.tac-btn-amber {
-  border-color: var(--amber-700);
-  background: linear-gradient(180deg, var(--amber-600) 0%, var(--amber-800) 100%);
-}
-
-.tac-btn-cyan {
-  border-color: var(--cyan-700);
-  background: linear-gradient(180deg, var(--cyan-600) 0%, var(--cyan-800) 100%);
-}
-
-.tac-btn-violet {
-  border-color: #6d28d9;
-  background: linear-gradient(180deg, #7c3aed 0%, #4c1d95 100%);
-}
-
-.tac-btn-green {
-  border-color: var(--lidar-700);
-  background: linear-gradient(180deg, var(--lidar-600) 0%, var(--lidar-800) 100%);
-}
-
-.tac-btn-active {
-  border-color: var(--amber-400) !important;
-  box-shadow: var(--shadow-glow-amber) !important;
 }
 
 /* Boutons icônes du HUD et fermeture modale (cible >= 44px) */

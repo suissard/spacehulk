@@ -31,7 +31,7 @@ import {
 import { buildProceduralMission } from '../generator';
 import { validateGeneratedMission } from '../generator/validation';
 
-import { bfsPath, getStepNeighbors, hasLineOfSight } from '../pathfinding';
+import { computeEnemyReach, getStepNeighbors, hasLineOfSight } from '../pathfinding';
 import { RULES } from '../rules';
 import type { Door, GameState, MissionDef, TileType } from '../types';
 import { REFERENCE_MISSIONS } from '../__fixtures__/referenceMissions';
@@ -218,19 +218,17 @@ describe('Sas de 2 cases : ligne de vue, déplacements, sections', () => {
     expect(hasLineOfSight(open, 3, 3, 1, 9, 3, 12)).toBe(true);
   });
 
-  it('bloque le passage (BFS et voisins) sur les deux battants, diagonales comprises', () => {
+  it('bloque le passage (portée et voisins) sur les deux battants, diagonales comprises', () => {
     const s = started();
-    expect(bfsPath(s, 4, 2, 8, 3, false)).toBeNull();
-    expect(bfsPath(s, 4, 2, 8, 3, true)).not.toBeNull();
     const n52 = getStepNeighbors(s, 5, 2, false).map((n) => `${n.x},${n.y}`);
     expect(n52).not.toContain('6,2');
     expect(n52).not.toContain('6,3');
+    expect(computeEnemyReach(s, 4, 2, 10, false).reachableTiles.has('8,3')).toBe(true);
     const n53 = getStepNeighbors(s, 5, 3, true).find((n) => n.x === 6 && n.y === 3);
     expect(n53).toEqual({ x: 6, y: 3, door: true });
 
     const open: GameState = { ...s, doors: setDoorState(s.doors, KEY_B, { open: true }) };
-    const path = bfsPath(open, 4, 2, 8, 3, false);
-    expect(path).not.toBeNull();
+    expect(computeEnemyReach(open, 4, 2, 10, false).reachableTiles.has('8,3')).toBe(true);
     expect(getStepNeighbors(open, 5, 2, false).map((n) => `${n.x},${n.y}`)).toEqual(
       expect.arrayContaining(['6,2', '6,3']),
     );

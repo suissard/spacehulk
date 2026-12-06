@@ -4,10 +4,10 @@
 #   - Vite        http://localhost:5173/terra-nullius/   (rechargement à chaud du front)
 #
 #   npm start                # ou : ./scripts/dev.sh
-#   npm start -- --superuser-email admin@exemple.fr --superuser-password '…'
+#   SUPERUSER_PASSWORD='…' npm start -- --superuser-email admin@exemple.fr
 #
 # Les identifiants du superuser PocketBase sont demandés à chaque lancement
-# (arguments, variables SUPERUSER_EMAIL / SUPERUSER_PASSWORD ou saisie masquée)
+# (variables SUPERUSER_EMAIL / SUPERUSER_PASSWORD, --superuser-email ou saisie masquée)
 # puis appliqués : compte créé s'il manque, mot de passe remis à jour sinon.
 #
 # Ctrl+C arrête Vite ET le PocketBase lancé par ce script. Un PocketBase déjà
@@ -58,8 +58,11 @@ else
   wait_for_pb "$PB_URL" "$PB_PID"
 fi
 
+APP_BASE="${VITE_APP_BASE:-/terra-nullius/}"
+[[ "$APP_BASE" == /* ]] || APP_BASE="/$APP_BASE"
+[[ "$APP_BASE" == */ ]] || APP_BASE="$APP_BASE/"
 ok "Serveur prêt."
-info "Jeu       : http://localhost:$VITE_PORT/terra-nullius/"
+info "Jeu       : http://localhost:$VITE_PORT$APP_BASE"
 info "Admin PB  : $PB_URL/_/   (connexion : $SUPERUSER_EMAIL)"
 info "Ctrl+C pour tout arrêter."
 echo

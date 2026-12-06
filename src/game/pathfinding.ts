@@ -379,44 +379,6 @@ export function getStepNeighbors(
   return out;
 }
 
-export function bfsPath(
-  state: Pick<GameState, 'cols' | 'rows' | 'grid' | 'fireTiles' | 'doors' | 'salvagers' | 'spored' | 'blips'>,
-  sx: number,
-  sy: number,
-  gx: number,
-  gy: number,
-  canOpenDoors = true,
-): Point[] | null {
-  // File FIFO par index de tête (évite le `shift()` en O(n)).
-  const queue: Point[] = [{ x: sx, y: sy }];
-  let head = 0;
-  const cameFrom: Record<string, Point | null> = {};
-  cameFrom[`${sx},${sy}`] = null;
-
-  while (head < queue.length) {
-    const curr = queue[head++];
-    if (curr.x === gx && curr.y === gy) {
-      const path: Point[] = [];
-      let node: Point | null = curr;
-      while (node) {
-        path.push(node);
-        node = cameFrom[`${node.x},${node.y}`] ?? null;
-      }
-      return path.reverse();
-    }
-
-    for (const { x: nx, y: ny } of getStepNeighbors(state, curr.x, curr.y, canOpenDoors)) {
-      const key = `${nx},${ny}`;
-      if (cameFrom[key] !== undefined) continue;
-      if ((nx !== gx || ny !== gy) && isOccupied(state, nx, ny)) continue;
-
-      cameFrom[key] = curr;
-      queue.push({ x: nx, y: ny });
-    }
-  }
-  return null;
-}
-
 /**
  * Calcule la portée d'action (PA du profil, 6 par défaut) d'un Sporulé ou d'un Écho
  * en tenant compte des sas fermés (+1 PA d'ouverture) et des Ferrailleurs à portée d'attaque.
