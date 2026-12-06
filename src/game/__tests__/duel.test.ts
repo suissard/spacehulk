@@ -8,7 +8,7 @@ import {
   createDuelInitialState,
   runDuel,
 } from '../sim/duel';
-import { runDuelMatrix } from '../sim/duelMatrix';
+import { runDuelUnitMatrix } from '../sim/duelMatrix';
 
 describe('duel en couloir (module pur)', () => {
   it('valide les bornes de distance, assaillants et monstruosité', () => {
@@ -122,27 +122,51 @@ describe('duel en couloir (module pur)', () => {
     const b = runDuel({ distance: 6, monstrosity: 'spored_brute', seed: 7 });
     expect(a).toEqual(b);
 
+    const defaultInit = createDuelInitialState({ distance: 6, monstrosity: 'spored', seed: 1 });
+    expect(defaultInit.state.salvagers).toHaveLength(1);
+    const defaultRun = runDuel({ distance: 6, monstrosity: 'spored', seed: 1 });
+    expect(defaultRun.salvagersTotal).toBe(1);
+
     for (const monstrosity of DUEL_MONSTROSITY_IDS) {
       const res = runDuel({ distance: 5, monstrosity, seed: 1 });
       expect(res.outcome).not.toBe('ABORTED');
+      expect(res.salvagersTotal).toBe(1);
       expect(res.turns).toBeGreaterThanOrEqual(1);
     }
   });
 
-  it('vérifie la simulation réelle 1 troupe standard × 6 monstruosités à 6 cases sur 20 itérations', () => {
-    const matrix = runDuelMatrix({
-      troops: [{ id: 'std', label: 'Troupe standard', squad: {}, squadArmors: {} }],
-      distance: 6,
+  it('fait varier les taux entre distance 1 (corps à corps) et distance 10 (tir) en 1v1', () => {
+    const matrix = runDuelUnitMatrix({
+      unit: { id: 'u_riveter', label: 'Riveuse lourde', loadout: 'HEAVY_RIVETER' },
+      distances: [1, 10],
+      monstrosities: ['spored_brute'],
       iterations: 20,
     });
-    expect(matrix.rows).toHaveLength(1);
-    expect(matrix.rows[0]).toHaveLength(6);
-    for (const cell of matrix.rows[0]) {
-      expect(cell.games).toBe(20);
-      expect(cell.aborted).toBe(0);
-      expect(cell.avgOverwatchEntered).toBeGreaterThan(0);
-      expect(cell.win.low).toBeGreaterThanOrEqual(0);
-      expect(cell.win.high).toBeLessThanOrEqual(1);
+    const d1 = matrix.rows[0][0];
+    const d10 = matrix.rows[1][0];
+    expect(d1.distance).toBe(1);
+    expect(d10.distance).toBe(10);
+    expect(d1.avgOverwatchEntered).toBe(0);
+    expect(d10.avgOverwatchEntered).toBeGreaterThan(0);
+    expect(d1.win.rate).not.toBe(d10.win.rate);
+  });
+
+  it('vérifie la simulation réelle 1 unité × 6 monstruosités × 2 distances sur 10 itérations', () => {
+    const matrix = runDuelUnitMatrix({
+      unit: { id: 'std', label: 'Ferrailleur standard' },
+      distances: [2, 8],
+      iterations: 10,
+    });
+    expect(matrix.rows).toHaveLength(2);
+    expect(matrix.summaryByMonstrosity).toHaveLength(6);
+    for (const row of matrix.rows) {
+      expect(row).toHaveLength(6);
+      for (const cell of row) {
+        expect(cell.games).toBe(10);
+        expect(cell.aborted).toBe(0);
+        expect(cell.win.low).toBeGreaterThanOrEqual(0);
+        expect(cell.win.high).toBeLessThanOrEqual(1);
+      }
     }
 
     // À 2 cases en 1v1, aucune mise en Alerte au tour 1

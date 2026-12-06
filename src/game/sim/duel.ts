@@ -2,8 +2,8 @@
  * Banc de duel en couloir droit (outil d'administration).
  *
  * Pur, déterministe et isolé du jeu normal : génère une arène-couloir étanche,
- * place une escouade de Ferrailleurs face à l'une des 6 monstruosités du catalogue
- * à une distance exacte (1..12) et applique la politique d'Alerte du banc
+ * place un Ferrailleur (ou jusqu'à 5 en appel direct) face à l'une des 6 monstruosités
+ * du catalogue à une distance exacte (1..12) et applique la politique d'Alerte du banc
  * (Alerte si > 2 cases, sinon tir et combat rapproché sans Alerte).
  */
 import { checkSalvagerAction } from '../actions';
@@ -48,11 +48,12 @@ export const DUEL_MIN_DISTANCE = 1;
 export const DUEL_MAX_DISTANCE = 12;
 export const DUEL_MIN_ATTACKERS = 1;
 export const DUEL_MAX_ATTACKERS = 5;
+export const DUEL_DEFAULT_ATTACKERS = 1;
 
 export interface DuelMissionConfig {
   /** Distance de Tchebychev (1..12) entre l'assaillant de tête et la monstruosité. */
   distance: number;
-  /** Nombre de Ferrailleurs alignés en file indienne (1..5, défaut 5). */
+  /** Nombre de Ferrailleurs alignés en file indienne (1..5, défaut 1). */
   attackerCount?: number;
   /** Preset fongique affronté. */
   monstrosity: DuelMonstrosityId;
@@ -97,7 +98,7 @@ function validateDuelMissionConfig(config: DuelMissionConfig): {
   monstrosity: DuelMonstrosityId;
 } {
   const { distance, monstrosity } = config;
-  const attackerCount = config.attackerCount ?? DUEL_MAX_ATTACKERS;
+  const attackerCount = config.attackerCount ?? DUEL_DEFAULT_ATTACKERS;
   if (!Number.isInteger(distance) || distance < DUEL_MIN_DISTANCE || distance > DUEL_MAX_DISTANCE) {
     throw new Error(
       `Distance de duel invalide (${distance}) : attendue entre ${DUEL_MIN_DISTANCE} et ${DUEL_MAX_DISTANCE}.`,

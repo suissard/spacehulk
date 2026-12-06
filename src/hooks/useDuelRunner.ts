@@ -111,13 +111,14 @@ export function useDuelRunner() {
             try {
               const result = runDuel({
                 distance: t.distance,
+                attackerCount: t.attackerCount,
                 monstrosity: t.monstrosity,
                 squad: t.squad,
                 squadArmors: t.squadArmors,
                 seed: t.seed,
                 turnLimit: t.turnLimit,
               });
-              batchEntries.push({ troopId: t.troopId, result });
+              batchEntries.push({ unitId: t.unitId, result });
             } catch (err) {
               batchErrors.push((err as Error).message);
             }
@@ -154,7 +155,7 @@ export function useDuelRunner() {
         worker.onmessage = (e: MessageEvent<SimWorkerResponse>) => {
           const msg = e.data;
           if (msg.type === 'duelResult') {
-            pendingRef.current.push({ troopId: msg.troopId, result: msg.result });
+            pendingRef.current.push({ unitId: msg.unitId, result: msg.result });
           } else if (msg.type === 'duelError') {
             setRun((prev) => ({
               ...prev,

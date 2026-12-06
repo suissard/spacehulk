@@ -17,7 +17,7 @@ export type SimWorkerResponse =
   | { type: 'result'; index: number; result: MatchResult }
   | { type: 'error'; index: number; message: string }
   | { type: 'done' }
-  | { type: 'duelResult'; index: number; troopId: string; result: DuelResult }
+  | { type: 'duelResult'; index: number; unitId: string; result: DuelResult }
   | { type: 'duelError'; index: number; message: string }
   | { type: 'duelDone' };
 
@@ -48,6 +48,7 @@ ctx.onmessage = (e: MessageEvent<SimWorkerRequest>) => {
       try {
         const result = runDuel({
           distance: task.distance,
+          attackerCount: task.attackerCount,
           monstrosity: task.monstrosity,
           squad: task.squad,
           squadArmors: task.squadArmors,
@@ -57,7 +58,7 @@ ctx.onmessage = (e: MessageEvent<SimWorkerRequest>) => {
         ctx.postMessage({
           type: 'duelResult',
           index: task.index,
-          troopId: task.troopId,
+          unitId: task.unitId,
           result,
         } satisfies SimWorkerResponse);
       } catch (err) {

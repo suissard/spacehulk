@@ -8,11 +8,12 @@ import {
   type DuelMonstrosityId,
 } from '../../game/sim/duel';
 import {
+  DEFAULT_DUEL_DISTANCES,
   buildDuelMatrix,
   duelCellKey,
   type DuelMatrix,
   type DuelMatrixCell,
-  type DuelTroopDef,
+  type DuelUnitDef,
 } from '../../game/sim/duelMatrix';
 import type { SimVariant } from '../../game/sim/variants';
 import { useDuelRunner } from '../../hooks/useDuelRunner';
@@ -35,21 +36,19 @@ function monstrosityLabel(id: DuelMonstrosityId): string {
   return getUnitPreset(id)?.name ?? id;
 }
 
-function createTroop(index: number, base?: DuelTroopDef): DuelTroopDef {
-  const id = `troop_${Date.now().toString(36)}_${index}_${Math.random().toString(36).slice(2, 6)}`;
+function createUnit(index: number, base?: DuelUnitDef): DuelUnitDef {
+  const id = `unit_${Date.now().toString(36)}_${index}_${Math.random().toString(36).slice(2, 6)}`;
   if (base) {
     return {
       id,
       label: `${base.label} (copie)`,
-      squad: { ...base.squad },
-      squadArmors: { ...base.squadArmors },
+      loadout: base.loadout,
+      armor: base.armor,
     };
   }
   return {
     id,
-    label: index === 1 ? 'Troupe standard' : `Troupe ${index}`,
-    squad: {},
-    squadArmors: {},
+    label: index === 1 ? 'Ferrailleur standard' : `Ferrailleur ${index}`,
   };
 }
 
@@ -76,9 +75,7 @@ export function DuelCrossTable({
   onSelectCell: (key: string) => void;
 }) {
   const selectedCell = selectedKey ? matrix.byCellKey[selectedKey] ?? null : null;
-  const selectedTroop = selectedCell
-    ? matrix.troops.find((t) => t.id === selectedCell.troopId) ?? null
-    : null;
+  const selectedUnit = selectedCell ? matrix.unit : null;
 
   return (
     <div className="space-y-4">
@@ -87,7 +84,7 @@ export function DuelCrossTable({
           <thead>
             <tr>
               <th className="px-2 py-1.5 text-left font-semibold text-[var(--text-muted)]">
-                Troupe \ Monstruosité
+                Distance \ Monstruosité
               </th>
               {matrix.monstrosities.map((mId) => (
                 <th
@@ -104,14 +101,14 @@ export function DuelCrossTable({
           </thead>
           <tbody>
             {matrix.rows.map((row, rIdx) => {
-              const troop = matrix.troops[rIdx];
+              const dist = matrix.distances[rIdx];
               return (
-                <tr key={troop.id}>
+                <tr key={dist}>
                   <th className="px-2 py-2 text-left font-semibold text-[var(--text-primary)] whitespace-nowrap align-middle">
-                    {troop.label}
+                    {dist} case{dist > 1 ? 's' : ''}
                   </th>
                   {row.map((cell) => {
-                    const key = duelCellKey(cell.troopId, cell.monstrosity);
+                    const key = duelCellKey(cell.unitId, cell.distance, cell.monstrosity);
                     const isSelected = key === selectedKey;
                     return (
                       <td key={cell.monstrosity} className="align-top">
@@ -154,14 +151,14 @@ export function DuelCrossTable({
         </table>
       </div>
 
-      {selectedCell && selectedTroop && (
+      {selectedCell && selectedUnit && (
         <div
           className="rounded-xl border border-[var(--amber-500)]/40 bg-slate-950/60 p-3 space-y-3"
           aria-label="Détail de la cellule"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="font-orbitron text-sm font-bold text-[var(--amber-300)]">
-              {selectedTroop.label} vs {MONSTROSITY_ICONS[selectedCell.monstrosity]}{' '}
+              {selectedUnit.label} (d={selectedCell.distance}) vs {MONSTROSITY_ICONS[selectedCell.monstrosity]}{' '}
               {monstrosityLabel(selectedCell.monstrosity)}
             </div>
             <div className="text-xs text-[var(--text-muted)] sh-tabular">
@@ -218,9 +215,9 @@ export function DuelCrossTable({
 }
 
 export function DuelPage() {
-  const [troops, setTroops] = useState<DuelTroopDef[]>(() => [createTroop(1)]);
+  const [troops, setTroops] = useState<DuelUnitDef[]>(() => [createUnit(1)]);
   const [targetMonstrosity, setTargetMonstrosity] = useState<'ALL' | DuelMonstrosityId>('ALL');
-  const [distance, setDistance] = useState<number>(6);
+  const [distance, setDistance] = useState<number>(DEFAULT_DUEL_DISTANCES[2]);
   const [iterations, setIterations] = useState<number>(40);
   const [selectedCellKey, setSelectedCellKey] = useState<string | null>(null);
   const { run, start, cancel } = useDuelRunner();
@@ -245,22 +242,22 @@ export function DuelPage() {
 
   const matrix = useMemo(() => {
     if (run.entries.length === 0 || troops.length === 0) return null;
-    return buildDuelMatrix(troops, monstrosities, run.entries);
-  }, [troops, monstrosities, run.entries]);
+    return buildDuelMatrix(troops[0], [distance], monstrosities, run.entries);
+  }, [troops, distance, monstrosities, run.entries]);
 
   const addTroop = () => {
-    setTroops((prev) => [...prev, createTroop(prev.length + 1)]);
+    setTroops((prev) => [...prev, createUnit(prev.length + 1)]);
   };
 
-  const duplicateTroop = (troop: DuelTroopDef) => {
-    setTroops((prev) => [...prev, createTroop(prev.length + 1, troop)]);
+  const duplicateTroop = (troop: DuelUnitDef) => {
+    setTroops((prev) => [...prev, createUnit(prev.length + 1, troop)]);
   };
 
   const removeTroop = (id: string) => {
     setTroops((prev) => prev.filter((t) => t.id !== id));
   };
 
-  const updateTroop = (id: string, patch: Partial<DuelTroopDef>) => {
+  const updateTroop = (id: string, patch: Partial<DuelUnitDef>) => {
     setTroops((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)));
   };
 
@@ -268,9 +265,9 @@ export function DuelPage() {
     if (validationError) return;
     setSelectedCellKey(null);
     start({
-      troops,
+      units: troops,
       monstrosities,
-      distance,
+      distances: [distance],
       iterations,
     });
   };
@@ -432,8 +429,8 @@ export function DuelPage() {
             {troops.map((troop) => {
               const variantView: SimVariant = {
                 label: troop.label,
-                squad: troop.squad,
-                squadArmors: troop.squadArmors,
+                squad: troop.loadout ? { L: troop.loadout } : {},
+                squadArmors: troop.armor ? { L: troop.armor } : {},
               };
               return (
                 <div
@@ -470,8 +467,8 @@ export function DuelPage() {
                     variant={variantView}
                     onChange={(next) =>
                       updateTroop(troop.id, {
-                        squad: next.squad ?? {},
-                        squadArmors: next.squadArmors ?? {},
+                        loadout: next.squad?.L,
+                        armor: next.squadArmors?.L,
                       })
                     }
                   />

@@ -1,29 +1,38 @@
 /**
- * Calcul et agrégation du tableau croisé (troupes × monstruosités) pour le banc de duel.
+ * Calcul et agrégation du tableau croisé (distances × monstruosités) pour un Ferrailleur.
  *
- * Pur et déterministe : réutilise `wilson` pour les intervalles de confiance à 95 %.
+ * Pur et déterministe : chaque duel oppose 1 seul Ferrailleur à 1 seule monstruosité
+ * (attackerCount = 1), et les résultats sont agrégés par (unité × distance × monstruosité).
  */
 import type { ArmorId, LoadoutId } from '../types';
 import { wilson, type RateWithCi } from './aggregate';
 import {
+  DUEL_DEFAULT_ATTACKERS,
+  DUEL_MAX_DISTANCE,
+  DUEL_MIN_DISTANCE,
   DUEL_MONSTROSITY_IDS,
   runDuel,
   type DuelMonstrosityId,
   type DuelResult,
 } from './duel';
 
-export interface DuelTroopDef {
+export const DEFAULT_DUEL_DISTANCES = [2, 4, 6, 8] as const;
+
+export interface DuelUnitDef {
   id: string;
   label: string;
-  squad: Partial<Record<string, LoadoutId>>;
-  squadArmors: Partial<Record<string, ArmorId>>;
+  /** Dotation du Ferrailleur (emplacement L). */
+  loadout?: LoadoutId;
+  /** Armure du Ferrailleur (emplacement L). */
+  armor?: ArmorId;
 }
 
 export interface DuelMatrixTask {
   index: number;
-  troopId: string;
+  unitId: string;
   squad: Partial<Record<string, LoadoutId>>;
   squadArmors: Partial<Record<string, ArmorId>>;
+  attackerCount: number;
   monstrosity: DuelMonstrosityId;
   distance: number;
   seed: number;
@@ -31,12 +40,13 @@ export interface DuelMatrixTask {
 }
 
 export interface DuelMatrixEntry {
-  troopId: string;
+  unitId: string;
   result: DuelResult;
 }
 
 export interface DuelMatrixCell {
-  troopId: string;
+  unitId: string;
+  distance: number;
   monstrosity: DuelMonstrosityId;
   games: number;
   wins: number;
@@ -53,30 +63,62 @@ export interface DuelMatrixCell {
 }
 
 export interface DuelMatrix {
-  troops: readonly DuelTroopDef[];
+  unit: DuelUnitDef;
+  distances: readonly number[];
   monstrosities: readonly DuelMonstrosityId[];
   rows: readonly (readonly DuelMatrixCell[])[];
+  summaryByMonstrosity: readonly DuelMatrixCell[];
   byCellKey: Readonly<Record<string, DuelMatrixCell>>;
 }
 
 export interface DuelMatrixRunConfig {
-  troops: readonly DuelTroopDef[];
+  units: readonly DuelUnitDef[];
+  distances: readonly number[];
   monstrosities?: readonly DuelMonstrosityId[];
-  distance: number;
   iterations: number;
   turnLimit?: number;
 }
 
-export function duelCellKey(troopId: string, monstrosity: DuelMonstrosityId): string {
-  return `${troopId}::${monstrosity}`;
+export function duelCellKey(
+  unitId: string,
+  distance: number,
+  monstrosity: DuelMonstrosityId,
+): string {
+  return `${unitId}::d${distance}::${monstrosity}`;
+}
+
+export function normalizeDuelDistances(distances: readonly number[]): number[] {
+  const unique = Array.from(new Set(distances)).sort((a, b) => a - b);
+  if (unique.length === 0) {
+    throw new Error('Aucune distance sélectionnée pour le duel.');
+  }
+  for (const d of unique) {
+    if (!Number.isInteger(d) || d < DUEL_MIN_DISTANCE || d > DUEL_MAX_DISTANCE) {
+      throw new Error(
+        `Distance de duel invalide (${d}) : attendue entre ${DUEL_MIN_DISTANCE} et ${DUEL_MAX_DISTANCE}.`,
+      );
+    }
+  }
+  return unique;
+}
+
+function unitToSquad(unit: DuelUnitDef): {
+  squad: Partial<Record<string, LoadoutId>>;
+  squadArmors: Partial<Record<string, ArmorId>>;
+} {
+  return {
+    squad: unit.loadout ? { L: unit.loadout } : {},
+    squadArmors: unit.armor ? { L: unit.armor } : {},
+  };
 }
 
 const avg = (xs: readonly number[]): number =>
   xs.length > 0 ? xs.reduce((a, b) => a + b, 0) / xs.length : 0;
 
-/** Agrège une liste de résultats de duel pour une cellule `(troupe, monstruosité)`. */
+/** Agrège une liste de résultats de duel pour une cellule `(unité, distance, monstruosité)`. */
 export function aggregateDuelCell(
-  troopId: string,
+  unitId: string,
+  distance: number,
   monstrosity: DuelMonstrosityId,
   results: readonly DuelResult[],
 ): DuelMatrixCell {
@@ -86,7 +128,8 @@ export function aggregateDuelCell(
   const finished = results.filter((r) => r.outcome !== 'ABORTED');
 
   return {
-    troopId,
+    unitId,
+    distance,
     monstrosity,
     games: results.length,
     wins,
@@ -103,68 +146,97 @@ export function aggregateDuelCell(
   };
 }
 
-/** Construit le tableau croisé (lignes = troupes, colonnes = monstruosités). */
+/** Construit le tableau croisé (lignes = distances, colonnes = monstruosités) pour une unité. */
 export function buildDuelMatrix(
-  troops: readonly DuelTroopDef[],
+  unit: DuelUnitDef,
+  distances: readonly number[],
   monstrosities: readonly DuelMonstrosityId[],
   entries: readonly DuelMatrixEntry[],
 ): DuelMatrix {
+  const sortedDistances = normalizeDuelDistances(distances);
   const buckets = new Map<string, DuelResult[]>();
+  const summaryBuckets = new Map<DuelMonstrosityId, DuelResult[]>();
+
   for (const e of entries) {
-    const key = duelCellKey(e.troopId, e.result.monstrosity);
+    if (e.unitId !== unit.id) continue;
+    const key = duelCellKey(e.unitId, e.result.distance, e.result.monstrosity);
     const list = buckets.get(key);
     if (list) list.push(e.result);
     else buckets.set(key, [e.result]);
+
+    if (sortedDistances.includes(e.result.distance)) {
+      const sumList = summaryBuckets.get(e.result.monstrosity);
+      if (sumList) sumList.push(e.result);
+      else summaryBuckets.set(e.result.monstrosity, [e.result]);
+    }
   }
 
   const byCellKey: Record<string, DuelMatrixCell> = {};
-  const rows = troops.map((troop) =>
+  const rows = sortedDistances.map((distance) =>
     monstrosities.map((monstrosity) => {
-      const key = duelCellKey(troop.id, monstrosity);
-      const cell = aggregateDuelCell(troop.id, monstrosity, buckets.get(key) ?? []);
+      const key = duelCellKey(unit.id, distance, monstrosity);
+      const cell = aggregateDuelCell(unit.id, distance, monstrosity, buckets.get(key) ?? []);
       byCellKey[key] = cell;
       return cell;
     }),
   );
 
-  return { troops, monstrosities, rows, byCellKey };
+  const summaryByMonstrosity = monstrosities.map((monstrosity) =>
+    aggregateDuelCell(unit.id, 0, monstrosity, summaryBuckets.get(monstrosity) ?? []),
+  );
+
+  return {
+    unit,
+    distances: sortedDistances,
+    monstrosities,
+    rows,
+    summaryByMonstrosity,
+    byCellKey,
+  };
 }
 
-/** Déplie la matrice en tâches unitaires (graines 1..N par cellule). */
+/** Déplie la matrice en tâches unitaires 1v1 (graines 1..N par cellule). */
 export function expandDuelTasks(config: DuelMatrixRunConfig): DuelMatrixTask[] {
   const monstrosities = config.monstrosities ?? DUEL_MONSTROSITY_IDS;
+  const distances = normalizeDuelDistances(config.distances);
   if (!Number.isInteger(config.iterations) || config.iterations < 1) {
     throw new Error(`Nombre d'itérations invalide (${config.iterations}) : attendu >= 1.`);
   }
   const tasks: DuelMatrixTask[] = [];
   let index = 0;
-  for (const troop of config.troops) {
-    for (const monstrosity of monstrosities) {
-      for (let seed = 1; seed <= config.iterations; seed++) {
-        tasks.push({
-          index: index++,
-          troopId: troop.id,
-          squad: troop.squad,
-          squadArmors: troop.squadArmors,
-          monstrosity,
-          distance: config.distance,
-          seed,
-          turnLimit: config.turnLimit,
-        });
+  for (const unit of config.units) {
+    const { squad, squadArmors } = unitToSquad(unit);
+    for (const distance of distances) {
+      for (const monstrosity of monstrosities) {
+        for (let seed = 1; seed <= config.iterations; seed++) {
+          tasks.push({
+            index: index++,
+            unitId: unit.id,
+            squad,
+            squadArmors,
+            attackerCount: DUEL_DEFAULT_ATTACKERS,
+            monstrosity,
+            distance,
+            seed,
+            turnLimit: config.turnLimit,
+          });
+        }
       }
     }
   }
   return tasks;
 }
 
-/** Exécute une matrice complète de manière synchrone (tests et vérifications). */
-export function runDuelMatrix(config: DuelMatrixRunConfig): DuelMatrix {
+/** Exécute une matrice complète de manière synchrone pour un ensemble d'unités. */
+export function runDuelMatrix(config: DuelMatrixRunConfig): Record<string, DuelMatrix> {
   const monstrosities = config.monstrosities ?? DUEL_MONSTROSITY_IDS;
-  const tasks = expandDuelTasks({ ...config, monstrosities });
+  const distances = normalizeDuelDistances(config.distances);
+  const tasks = expandDuelTasks({ ...config, distances, monstrosities });
   const entries: DuelMatrixEntry[] = tasks.map((t) => ({
-    troopId: t.troopId,
+    unitId: t.unitId,
     result: runDuel({
       distance: t.distance,
+      attackerCount: t.attackerCount,
       monstrosity: t.monstrosity,
       squad: t.squad,
       squadArmors: t.squadArmors,
@@ -172,5 +244,27 @@ export function runDuelMatrix(config: DuelMatrixRunConfig): DuelMatrix {
       turnLimit: t.turnLimit,
     }),
   }));
-  return buildDuelMatrix(config.troops, monstrosities, entries);
+
+  const out: Record<string, DuelMatrix> = {};
+  for (const unit of config.units) {
+    out[unit.id] = buildDuelMatrix(unit, distances, monstrosities, entries);
+  }
+  return out;
+}
+
+/** Exécute la matrice (distances × monstruosités) pour une seule unité. */
+export function runDuelUnitMatrix(config: {
+  unit: DuelUnitDef;
+  distances: readonly number[];
+  monstrosities?: readonly DuelMonstrosityId[];
+  iterations: number;
+  turnLimit?: number;
+}): DuelMatrix {
+  return runDuelMatrix({
+    units: [config.unit],
+    distances: config.distances,
+    monstrosities: config.monstrosities,
+    iterations: config.iterations,
+    turnLimit: config.turnLimit,
+  })[config.unit.id];
 }
