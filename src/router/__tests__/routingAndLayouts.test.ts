@@ -1,7 +1,7 @@
 import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { renderToReadableStream, renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter, matchRoutes } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { GameProvider } from '../../hooks/useGame';
 import { PwaProvider } from '../../pwa/usePwa';
 import { AppRouter } from '../AppRouter';
@@ -25,6 +25,21 @@ function renderRoute(initialEntry: string): string {
       ),
     ),
   );
+}
+
+async function renderRouteAsync(initialEntry: string): Promise<string> {
+  const tree = createElement(
+    MemoryRouter,
+    { initialEntries: [initialEntry] },
+    createElement(
+      PwaProvider,
+      null,
+      createElement(GameProvider, null, createElement(AppRouter)),
+    ),
+  );
+  const stream = await renderToReadableStream(tree);
+  await stream.allReady;
+  return renderToStaticMarkup(tree);
 }
 
 describe('router basename & route resolution', () => {
@@ -55,26 +70,28 @@ describe('router basename & route resolution', () => {
 });
 
 describe('composable layouts mounted per route', () => {
-  it('mounts RootLayout alone on / (HomePage)', () => {
-    const html = renderRoute(ROUTES.home);
+  it('mounts RootLayout alone on / (HomePage)', async () => {
+    const html = await renderRouteAsync(ROUTES.home);
     expect(html).toContain('data-layout="root"');
     expect(html).not.toContain('data-layout="page"');
     expect(html).not.toContain('data-layout="game"');
     expect(html).toContain('Prochain contrat');
   });
 
-  it('mounts RootLayout + PageLayout with breadcrumbs on content pages', () => {
+  it('mounts RootLayout + PageLayout with breadcrumbs on content pages', async () => {
     const cases = [
       { path: ROUTES.camp, marker: 'CHANTIER D’INSTRUCTION' },
       { path: ROUTES.missions, marker: 'CONTRATS &amp; ÉPAVES' },
       { path: ROUTES.shop, marker: 'COMPTOIR DU CONSORTIUM' },
       { path: ROUTES.squad, marker: 'ATELIER D&#x27;ÉQUIPAGE' },
+      { path: ROUTES.encyclopedia, marker: 'ENCYCLOPÉDIE DU SECTEUR' },
+      { path: ROUTES.timeline, marker: 'CHRONOLOGIE DE DÉBLOCAGE' },
       { path: ROUTES.codex, marker: 'MANUEL — RÈGLES STRICTES' },
       { path: ROUTES.settings, marker: 'PARAMÈTRES' },
     ];
 
     for (const { path, marker } of cases) {
-      const html = renderRoute(path);
+      const html = await renderRouteAsync(path);
       expect(html).toContain('data-layout="root"');
       expect(html).toContain('data-layout="page"');
       expect(html).toContain("Fil d&#x27;Ariane");
@@ -83,14 +100,14 @@ describe('composable layouts mounted per route', () => {
     }
   });
 
-  it('mounts GameLayout on /jeu and adds ModalLayout overlay on /jeu/* modal routes', () => {
-    const gameHtml = renderRoute(ROUTES.game);
+  it('mounts GameLayout on /jeu and adds ModalLayout overlay on /jeu/* modal routes', async () => {
+    const gameHtml = await renderRouteAsync(ROUTES.game);
     expect(gameHtml).toContain('data-layout="game"');
     expect(gameHtml).not.toContain('data-layout="root"');
     expect(gameHtml).not.toContain('data-layout="modal"');
 
     for (const modalRoute of [ROUTES.gameShop, ROUTES.gameSquad, ROUTES.gameLog]) {
-      const html = renderRoute(modalRoute);
+      const html = await renderRouteAsync(modalRoute);
       expect(html).toContain('data-layout="game"');
       expect(html).toContain('data-layout="modal"');
       expect(html).toContain('role="dialog"');
@@ -104,5 +121,49 @@ describe('composable layouts mounted per route', () => {
     expect(html).toContain('data-layout="page"');
     expect(html).toContain('404');
     expect(html).toContain('SECTEUR HORS CARTE TÉLÉMÉTRIQUE');
+  });
+
+  it('charge toutes les pages joueurs en React.lazy avec un repli Suspense discret (A15)', async () => {
+    const rawRouteObjects = import.meta.glob<string>('/src/router/routeObjects.ts', {
+      query: '?raw',
+      import: 'default',
+      eager: true,
+    })['/src/router/routeObjects.ts'];
+    for (const page of [
+      'HomePage',
+      'CampPage',
+      'MissionsPage',
+      'ShopPage',
+      'SquadPage',
+      'EncyclopediaPage',
+      'TimelinePage',
+      'CodexPage',
+      'SettingsPage',
+    ]) {
+      expect(rawRouteObjects).not.toMatch(new RegExp(`import\\s*\\{\\s*${page}\\s*\\}`));
+      expect(rawRouteObjects).toContain(`import('../pages/${page}')`);
+    }
+
+    vi.resetModules();
+    vi.doMock('../../pages/ShopPage', () => new Promise(() => {}));
+    const { AppRouter: FreshRouter } = await import('../AppRouter');
+    const { GameProvider: FreshGameProvider } = await import('../../hooks/useGame');
+    const { PwaProvider: FreshPwaProvider } = await import('../../pwa/usePwa');
+    const fallbackHtml = renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        { initialEntries: [ROUTES.shop] },
+        createElement(
+          FreshPwaProvider,
+          null,
+          createElement(FreshGameProvider, null, createElement(FreshRouter)),
+        ),
+      ),
+    );
+    vi.doUnmock('../../pages/ShopPage');
+    vi.resetModules();
+
+    expect(fallbackHtml).toContain('data-route-fallback="true"');
+    expect(fallbackHtml).toContain('Chargement du secteur');
   });
 });

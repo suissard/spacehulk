@@ -1,5 +1,5 @@
 import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { renderToReadableStream, renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { ARMOR_CATALOG, ARMOR_ORDER } from '../../game/armors';
@@ -17,23 +17,24 @@ import {
 } from '../../components/encyclopedia/encyclopediaModel';
 import { EncyclopediaPage } from '../EncyclopediaPage';
 
-function renderRoute(route: string): string {
-  return renderToStaticMarkup(
+async function renderRoute(route: string): Promise<string> {
+  const tree = createElement(
+    MemoryRouter,
+    { initialEntries: [route] },
     createElement(
-      MemoryRouter,
-      { initialEntries: [route] },
-      createElement(
-        PwaProvider,
-        null,
-        createElement(GameProvider, null, createElement(AppRouter)),
-      ),
+      PwaProvider,
+      null,
+      createElement(GameProvider, null, createElement(AppRouter)),
     ),
   );
+  const stream = await renderToReadableStream(tree);
+  await stream.allReady;
+  return renderToStaticMarkup(tree);
 }
 
 describe('EncyclopediaPage — rendu, complétude des catalogues et fiches', () => {
-  it('monte /encyclopedie et /jeu/encyclopedie avec le lien de navigation et les 3 sections', () => {
-    const html = renderRoute(ROUTES.encyclopedia);
+  it('monte /encyclopedie et /jeu/encyclopedie avec le lien de navigation et les 3 sections', async () => {
+    const html = await renderRoute(ROUTES.encyclopedia);
     expect(html).toContain('data-layout="root"');
     expect(html).toContain('data-layout="page"');
     expect(html).toContain('ENCYCLOPÉDIE DU SECTEUR');
@@ -42,7 +43,7 @@ describe('EncyclopediaPage — rendu, complétude des catalogues et fiches', () 
     expect(html).toContain('Armures (4)');
     expect(html).toContain('Monstres (6)');
 
-    const modalHtml = renderRoute(ROUTES.gameEncyclopedia);
+    const modalHtml = await renderRoute(ROUTES.gameEncyclopedia);
     expect(modalHtml).toContain('data-layout="game"');
     expect(modalHtml).toContain('data-layout="modal"');
     expect(modalHtml).toContain('role="dialog"');

@@ -1,5 +1,5 @@
 import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { renderToReadableStream, renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { GameProvider } from '../../hooks/useGame';
@@ -7,23 +7,24 @@ import { PwaProvider } from '../../pwa/usePwa';
 import { AppRouter } from '../../router/AppRouter';
 import { ROUTES } from '../../router/routes';
 
-function renderPage(route: string): string {
-  return renderToStaticMarkup(
+async function renderPage(route: string): Promise<string> {
+  const tree = createElement(
+    MemoryRouter,
+    { initialEntries: [route] },
     createElement(
-      MemoryRouter,
-      { initialEntries: [route] },
-      createElement(
-        PwaProvider,
-        null,
-        createElement(GameProvider, null, createElement(AppRouter)),
-      ),
+      PwaProvider,
+      null,
+      createElement(GameProvider, null, createElement(AppRouter)),
     ),
   );
+  const stream = await renderToReadableStream(tree);
+  await stream.allReady;
+  return renderToStaticMarkup(tree);
 }
 
 describe('pages interactives : contrôles, textes critiques et accessibilité (M9/M11)', () => {
-  it('HomePage affiche le déploiement rapide, les 4 indicateurs et les 5 cartes de navigation', () => {
-    const html = renderPage(ROUTES.home);
+  it('HomePage affiche le déploiement rapide, les 4 indicateurs et les 5 cartes de navigation', async () => {
+    const html = await renderPage(ROUTES.home);
     expect(html).toContain('Prochain contrat');
     expect(html).toContain('JOUER');
     expect(html).toContain('Briefing');
@@ -36,8 +37,8 @@ describe('pages interactives : contrôles, textes critiques et accessibilité (M
     expect(html).not.toMatch(/id="home-next-mission-title"[^>]*truncate/);
   });
 
-  it('ShopPage expose les 3 onglets catégories, le statut live et les articles du catalogue', () => {
-    const html = renderPage(ROUTES.shop);
+  it('ShopPage expose les 3 onglets catégories, le statut live et les articles du catalogue', async () => {
+    const html = await renderPage(ROUTES.shop);
     expect(html).toContain('COMPTOIR DU CONSORTIUM');
     expect(html).toContain('Rôles');
     expect(html).toContain('Armes');
@@ -48,39 +49,39 @@ describe('pages interactives : contrôles, textes critiques et accessibilité (M
     expect(html).toContain('Opérateur CEM');
   });
 
-  it('CampPage et MissionsPage présentent les chapitres de tutoriel et les modes de contrat', () => {
-    const campHtml = renderPage(ROUTES.camp);
+  it('CampPage et MissionsPage présentent les chapitres de tutoriel et les modes de contrat', async () => {
+    const campHtml = await renderPage(ROUTES.camp);
     expect(campHtml).toContain('TUTO I');
     expect(campHtml).toContain('TUTO IV');
 
-    const missionsHtml = renderPage(ROUTES.missions);
+    const missionsHtml = await renderPage(ROUTES.missions);
     expect(missionsHtml).toContain('CONTRATS &amp; ÉPAVES');
     expect(missionsHtml).toContain('Contrats');
   });
 
-  it('SquadPage, CodexPage et SettingsPage rendent leurs contrôles interactifs essentiels', () => {
-    const squadHtml = renderPage(ROUTES.squad);
+  it('SquadPage, CodexPage et SettingsPage rendent leurs contrôles interactifs essentiels', async () => {
+    const squadHtml = await renderPage(ROUTES.squad);
     expect(squadHtml).toContain('Consortium Fer-Rouille');
     expect(squadHtml).toContain('Chef d&#x27;équipe');
 
-    const codexHtml = renderPage(ROUTES.codex);
+    const codexHtml = await renderPage(ROUTES.codex);
     expect(codexHtml).toContain('MANUEL');
     // B6 : raccourci cycle Ferrailleur documenté sur N / Maj+N
     expect(codexHtml).toContain('N');
 
-    const settingsHtml = renderPage(ROUTES.settings);
+    const settingsHtml = await renderPage(ROUTES.settings);
     expect(settingsHtml).toContain('PARAMÈTRES');
     expect(settingsHtml).toContain('Audio');
     expect(settingsHtml).toContain('Service worker');
     expect(settingsHtml).toContain('Forcer le rechargement depuis le serveur');
   });
 
-  it('LogPage (modale) et NotFoundPage rendent correctement', () => {
-    const logHtml = renderPage(ROUTES.gameLog);
+  it('LogPage (modale) et NotFoundPage rendent correctement', async () => {
+    const logHtml = await renderPage(ROUTES.gameLog);
     expect(logHtml).toContain('role="dialog"');
     expect(logHtml).toContain('Journal');
 
-    const notFoundHtml = renderPage('/route-inconnue-404');
+    const notFoundHtml = await renderPage('/route-inconnue-404');
     expect(notFoundHtml).toContain('404');
     expect(notFoundHtml).toContain('Retour');
   });
