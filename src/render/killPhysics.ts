@@ -37,6 +37,16 @@ export interface KillPhysicsFrame {
   readonly speed: number;
 }
 
+export interface KillImpactEvent {
+  readonly kind: 'BOUNCE' | 'EXPLOSION';
+  readonly tMs: number;
+  readonly x: number;
+  readonly y: number;
+  readonly normalX: number;
+  readonly normalY: number;
+  readonly speed: number;
+}
+
 export interface KillPhysicsSimulation {
   readonly startX: number;
   readonly startY: number;
@@ -50,6 +60,9 @@ export interface KillPhysicsSimulation {
   readonly durationMs: number;
   readonly hitWall: boolean;
   readonly impactSpeed: number;
+  readonly bounces: number;
+  readonly exploded: boolean;
+  readonly impacts: readonly KillImpactEvent[];
   readonly frames: readonly KillPhysicsFrame[];
 }
 
@@ -103,13 +116,14 @@ function resolveLaunchDirection(
   if (len > 1e-6) {
     return { dirX: dx / len, dirY: dy / len };
   }
-  // Repli si origine et cible coïncident : sens opposé à l'orientation du monstre
   return { dirX: -DIR_DX[dir], dirY: -DIR_DY[dir] };
 }
 
 /**
- * Simule de manière pure et déterministe la projection d'un corps abattu
- * (Étape 1 : glissade amortie proportionnelle à `force / mass`, arrêtée sur obstacle).
+ * Simule de manière pure et déterministe la physique post-mortem d'un monstre :
+ * - glissade amortie proportionnelle à `force / mass`,
+ * - au contact d'un obstacle, explosion si `v_n >= EXPLODE_SPEED_THRESHOLD`,
+ *   sinon rebond amorti borné à `MAX_BOUNCES`.
  */
 export function simulateKillPhysics(
   input: KillPhysicsInput,
@@ -142,16 +156,18 @@ export function simulateKillPhysics(
       durationMs: 0,
       hitWall: false,
       impactSpeed: 0,
+      bounces: 0,
+      exploded: false,
+      impacts: [],
       frames: [{ tMs: 0, x: startX, y: startY, angle: baseAngle, speed: 0 }],
     };
   }
 
   const rng = createRng(input.seed);
-  const spinRate = (rng.next() - 0.5) * 3.2;
+  let spinRate = (rng.next() - 0.5) * 3.2;
   const r = KILL_PHYSICS_CONSTANTS.BODY_RADIUS;
-  const dt = KILL_PHYSICS_CONSTANTS.SUBSTEP_S;
-  const decay = Math.exp(-KILL_PHYSICS_CONSTANTS.DAMPING * dt);
-  const maxSteps = Math.ceil(KILL_PHYSICS_CONSTANTS.MAX_DURATION_S / dt);
+  const baseDt = KILL_PHYSICS_CONSTANTS.SUBSTEP_S;
+  const maxDuration = KILL_PHYSICS_CONSTANTS.MAX_DURATION_S;
 
   let cx = startX;
   let cy = startY;
@@ -160,14 +176,25 @@ export function simulateKillPhysics(
   let angle = baseAngle;
   let distance = 0;
   let hitWall = false;
-  let impactSpeed = 0;
+  let firstImpactSpeed = 0;
+  let bounces = 0;
+  let exploded = false;
   let tS = 0;
+  let sampleAcc = 0;
 
+  const impacts: KillImpactEvent[] = [];
   const frames: KillPhysicsFrame[] = [
     { tMs: 0, x: cx, y: cy, angle, speed: initialSpeed },
   ];
 
-  for (let step = 1; step <= maxSteps; step++) {
+  while (tS < maxDuration) {
+    const curSpeed = Math.hypot(vx, vy);
+    if (curSpeed <= KILL_PHYSICS_CONSTANTS.STOP_SPEED) break;
+
+    // Sous-pas adaptatif garantissant un déplacement <= 0.06 case (anti-tunneling)
+    const dt = Math.min(baseDt, 0.06 / Math.max(1, curSpeed));
+    const decay = Math.exp(-KILL_PHYSICS_CONSTANTS.DAMPING * dt);
+
     const prevX = cx;
     const prevY = cy;
     const nextX = cx + vx * dt;
@@ -190,18 +217,81 @@ export function simulateKillPhysics(
 
     distance += Math.hypot(cx - prevX, cy - prevY);
     tS += dt;
+    sampleAcc += dt;
 
     if (blockedX || blockedY) {
       hitWall = true;
-      impactSpeed = Math.hypot(blockedX ? vx : 0, blockedY ? vy : 0);
-      frames.push({
-        tMs: Math.round(tS * 1000),
+      let nx = blockedX ? -Math.sign(vx) : 0;
+      let ny = blockedY ? -Math.sign(vy) : 0;
+      const nLen = Math.hypot(nx, ny);
+      if (nLen > 0) {
+        nx /= nLen;
+        ny /= nLen;
+      }
+      const normalSpeed =
+        blockedX && blockedY
+          ? Math.abs(vx * nx + vy * ny)
+          : blockedX
+            ? Math.abs(vx)
+            : Math.abs(vy);
+
+      if (firstImpactSpeed === 0) {
+        firstImpactSpeed = normalSpeed;
+      }
+
+      const tMs = Math.round(tS * 1000);
+
+      if (normalSpeed >= KILL_PHYSICS_CONSTANTS.EXPLODE_SPEED_THRESHOLD) {
+        exploded = true;
+        impacts.push({
+          kind: 'EXPLOSION',
+          tMs,
+          x: cx,
+          y: cy,
+          normalX: nx,
+          normalY: ny,
+          speed: normalSpeed,
+        });
+        frames.push({ tMs, x: cx, y: cy, angle, speed: 0 });
+        break;
+      }
+
+      bounces += 1;
+      impacts.push({
+        kind: 'BOUNCE',
+        tMs,
         x: cx,
         y: cy,
-        angle,
-        speed: 0,
+        normalX: nx,
+        normalY: ny,
+        speed: normalSpeed,
       });
-      break;
+
+      if (bounces >= KILL_PHYSICS_CONSTANTS.MAX_BOUNCES) {
+        frames.push({ tMs, x: cx, y: cy, angle, speed: 0 });
+        break;
+      }
+
+      if (blockedX && blockedY) {
+        vx = -vx * KILL_PHYSICS_CONSTANTS.RESTITUTION;
+        vy = -vy * KILL_PHYSICS_CONSTANTS.RESTITUTION;
+      } else if (blockedX) {
+        vx = -vx * KILL_PHYSICS_CONSTANTS.RESTITUTION;
+        vy = vy * KILL_PHYSICS_CONSTANTS.TANGENTIAL_FRICTION;
+      } else {
+        vy = -vy * KILL_PHYSICS_CONSTANTS.RESTITUTION;
+        vx = vx * KILL_PHYSICS_CONSTANTS.TANGENTIAL_FRICTION;
+      }
+
+      spinRate = (rng.next() - 0.5) * 4.0;
+      const postBounceSpeed = Math.hypot(vx, vy);
+      frames.push({ tMs, x: cx, y: cy, angle, speed: postBounceSpeed });
+      sampleAcc = 0;
+
+      if (postBounceSpeed <= KILL_PHYSICS_CONSTANTS.STOP_SPEED) {
+        break;
+      }
+      continue;
     }
 
     vx *= decay;
@@ -209,7 +299,8 @@ export function simulateKillPhysics(
     const speed = Math.hypot(vx, vy);
     angle += spinRate * dt * Math.min(1, speed / 4);
 
-    if (step % 2 === 0 || speed <= KILL_PHYSICS_CONSTANTS.STOP_SPEED) {
+    if (sampleAcc >= baseDt * 2 || speed <= KILL_PHYSICS_CONSTANTS.STOP_SPEED) {
+      sampleAcc = 0;
       frames.push({
         tMs: Math.round(tS * 1000),
         x: cx,
@@ -217,10 +308,6 @@ export function simulateKillPhysics(
         angle,
         speed,
       });
-    }
-
-    if (speed <= KILL_PHYSICS_CONSTANTS.STOP_SPEED) {
-      break;
     }
   }
 
@@ -236,7 +323,10 @@ export function simulateKillPhysics(
     displacement: Math.hypot(cx - startX, cy - startY),
     durationMs: Math.round(tS * 1000),
     hitWall,
-    impactSpeed,
+    impactSpeed: firstImpactSpeed,
+    bounces,
+    exploded,
+    impacts,
     frames,
   };
 }

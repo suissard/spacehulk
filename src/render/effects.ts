@@ -1,9 +1,11 @@
 import { dirToAngle } from '../game/board';
+import { createRng } from '../game/rng';
 import type { FxEvent, GameState, Point, VisualEffect } from '../game/types';
 import { drawShotEffect, drawTorchEffect } from './drawShots';
 import {
   sampleKillPhysicsAt,
   simulateKillPhysics,
+  type KillImpactEvent,
   type KillPhysicsBoard,
   type KillPhysicsSimulation,
 } from './killPhysics';
@@ -58,7 +60,8 @@ export function pushFxEvents(
     if (ev.kind === 'EFFECT') {
       if (ev.effect.type === 'KILL_PHYSICS') {
         const sim = simulateKillPhysics(ev.effect, board ?? null);
-        const duration = Math.max(ev.durationMs, sim.durationMs + 120);
+        const explosionTail = sim.exploded ? 320 : 120;
+        const duration = Math.max(ev.durationMs, sim.durationMs + explosionTail);
         effects.push({
           ...ev.effect,
           start: now,
@@ -309,7 +312,20 @@ function drawProjectedBody(
   elapsedMs: number,
   tileSize: number,
 ): void {
-  if (elapsedMs < 0 || elapsedMs > sim.durationMs + 120) return;
+  if (elapsedMs < 0) return;
+
+  for (const impact of sim.impacts) {
+    if (elapsedMs < impact.tMs) continue;
+    const age = elapsedMs - impact.tMs;
+    if (impact.kind === 'EXPLOSION' && age <= 340) {
+      drawWallExplosionBurst(ctx, impact, age / 340, ef.seed, tileSize);
+    } else if (impact.kind === 'BOUNCE' && age <= 200) {
+      drawBounceSplashBurst(ctx, impact, age / 200, tileSize);
+    }
+  }
+
+  if (sim.exploded && elapsedMs >= sim.durationMs) return;
+  if (elapsedMs > sim.durationMs + 120) return;
   const frame = sampleKillPhysicsAt(sim, elapsedMs);
   const cx = frame.x * tileSize;
   const cy = frame.y * tileSize;
@@ -327,6 +343,62 @@ function drawProjectedBody(
   ctx.ellipse(0, 0, r * 1.12, r * 0.85, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
+  ctx.restore();
+}
+
+function drawBounceSplashBurst(
+  ctx: CanvasRenderingContext2D,
+  impact: KillImpactEvent,
+  p: number,
+  tileSize: number,
+): void {
+  const cx = impact.x * tileSize;
+  const cy = impact.y * tileSize;
+  const e = easeOutQuad(Math.max(0, Math.min(1, p)));
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, 1 - p) * 0.65;
+  ctx.fillStyle = '#65a30d';
+  for (let i = -1; i <= 1; i++) {
+    const baseAngle = Math.atan2(impact.normalY, impact.normalX) + i * 0.55;
+    const dist = tileSize * (0.14 + e * 0.28);
+    ctx.beginPath();
+    ctx.arc(cx + Math.cos(baseAngle) * dist, cy + Math.sin(baseAngle) * dist, Math.max(1.2, tileSize * 0.055 * (1 - p * 0.4)), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawWallExplosionBurst(
+  ctx: CanvasRenderingContext2D,
+  impact: KillImpactEvent,
+  p: number,
+  seed: number,
+  tileSize: number,
+): void {
+  const cx = impact.x * tileSize;
+  const cy = impact.y * tileSize;
+  const e = easeOutQuad(Math.max(0, Math.min(1, p)));
+  const normalAngle = Math.atan2(impact.normalY, impact.normalX);
+  const rng = createRng(seed ^ 0x51f23a19);
+
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, 1 - p) * 0.85;
+  ctx.fillStyle = '#4d7c0f';
+  ctx.beginPath();
+  ctx.arc(cx, cy, tileSize * (0.18 + e * 0.36), 0, Math.PI * 2);
+  ctx.fill();
+
+  const drops = 9;
+  for (let i = 0; i < drops; i++) {
+    const spread = (rng.next() - 0.5) * Math.PI * 1.1;
+    const a = normalAngle + spread;
+    const reach = tileSize * (0.2 + rng.next() * 0.65) * e;
+    const rad = Math.max(1.2, tileSize * (0.045 + rng.next() * 0.05) * (1 - p * 0.5));
+    ctx.fillStyle = i % 2 === 0 ? '#65a30d' : '#a3e635';
+    ctx.beginPath();
+    ctx.arc(cx + Math.cos(a) * reach, cy + Math.sin(a) * reach, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.restore();
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getEdgeKey } from '../../game/board';
-import { getBodyMass } from '../../game/d100';
+import { KILL_PHYSICS_CONSTANTS, getBodyMass } from '../../game/d100';
 import { fireRiveterAt } from '../../game/combat';
 import { createInitialState, applyGameAction } from '../../game/engine';
 import { REFERENCE_MISSIONS } from '../../game/__fixtures__/referenceMissions';
@@ -269,6 +269,138 @@ describe('physique de mort — Étape 1 : projection selon force, masse et obsta
       expect(physA.effect.force).toBeGreaterThan(0);
       expect(physA.effect.kind).toBe('sonic');
       expect(physA.effect.mass).toBe(1.0);
+    }
+  });
+});
+
+describe('physique de mort — Étape 2 : impact sur obstacle, rebond et explosion murale', () => {
+  it('déclenche une explosion en gerbe au-dessus du seuil de vitesse résiduelle', () => {
+    const board = openBoard(12, 7);
+    board.grid[3][7] = 0; // mur juste derrière en x=7
+    const sim = simulateKillPhysics(
+      {
+        x: 6,
+        y: 3,
+        originX: 3,
+        originY: 3,
+        force: 3.2, // v0 = 19.2 > 8.5
+        mass: 1.0,
+        bodyId: 'spored_host',
+        color: '#a3e635',
+        seed: 101,
+      },
+      board,
+    );
+
+    expect(sim.hitWall).toBe(true);
+    expect(sim.impactSpeed).toBeGreaterThanOrEqual(KILL_PHYSICS_CONSTANTS.EXPLODE_SPEED_THRESHOLD);
+    expect(sim.exploded).toBe(true);
+    expect(sim.bounces).toBe(0);
+    expect(sim.impacts).toHaveLength(1);
+    expect(sim.impacts[0].kind).toBe('EXPLOSION');
+    expect(sim.endX).toBeLessThan(7);
+  });
+
+  it('fait rebondir avec amortissement sous le seuil et borne le nombre de rebonds', () => {
+    // Couloir étroit de 2 cases (x=4..5) fermé par des murs en x=3 et x=6
+    const board = openBoard(10, 7);
+    for (let y = 0; y < 7; y++) {
+      board.grid[y][3] = 0;
+      board.grid[y][6] = 0;
+    }
+
+    // Vitesse sous le seuil d'explosion (force 1.3 -> v0 = 7.8 < 8.5)
+    const sim = simulateKillPhysics(
+      {
+        x: 5,
+        y: 3,
+        originX: 4,
+        originY: 3,
+        force: 1.3,
+        mass: 1.0,
+        bodyId: 'spored_host',
+        color: '#a3e635',
+        seed: 202,
+      },
+      board,
+    );
+
+    expect(sim.hitWall).toBe(true);
+    expect(sim.impactSpeed).toBeLessThan(KILL_PHYSICS_CONSTANTS.EXPLODE_SPEED_THRESHOLD);
+    expect(sim.exploded).toBe(false);
+    expect(sim.bounces).toBeGreaterThanOrEqual(1);
+    expect(sim.bounces).toBeLessThanOrEqual(KILL_PHYSICS_CONSTANTS.MAX_BOUNCES);
+    expect(sim.impacts.every((imp) => imp.kind === 'BOUNCE')).toBe(true);
+
+    // Chaque rebond perd strictement de l'énergie
+    for (let i = 1; i < sim.impacts.length; i++) {
+      expect(sim.impacts[i].speed).toBeLessThan(sim.impacts[i - 1].speed);
+    }
+    expect(sim.frames[sim.frames.length - 1].speed).toBeLessThanOrEqual(
+      KILL_PHYSICS_CONSTANTS.STOP_SPEED,
+    );
+  });
+
+  it('ne traverse jamais un mur ni un sas fermé sur aucune image, même à très forte vitesse', () => {
+    // Caisson étroit (x=4..5, y=3..4) entouré de murs et d'un sas fermé
+    const board = openBoard(10, 8);
+    for (let y = 0; y < 8; y++) {
+      for (let x = 0; x < 10; x++) {
+        if (x < 4 || x > 5 || y < 3 || y > 4) board.grid[y][x] = 0;
+      }
+    }
+    // Vitesse sous le seuil d'explosion en diagonale → rebonds multiples dans le caisson
+    const bounceSim = simulateKillPhysics(
+      {
+        x: 5,
+        y: 4,
+        originX: 4,
+        originY: 3,
+        force: 1.5, // v0 = 9.0, impact ~7.4 < 8.5 -> rebonds
+        mass: 1.0,
+        bodyId: 'spored_host',
+        color: '#a3e635',
+        seed: 303,
+      },
+      board,
+    );
+
+    expect(bounceSim.bounces).toBeGreaterThanOrEqual(1);
+    expect(bounceSim.bounces).toBeLessThanOrEqual(KILL_PHYSICS_CONSTANTS.MAX_BOUNCES);
+    for (const f of bounceSim.frames) {
+      const tx = Math.floor(f.x);
+      const ty = Math.floor(f.y);
+      expect(tx).toBeGreaterThanOrEqual(4);
+      expect(tx).toBeLessThanOrEqual(5);
+      expect(ty).toBeGreaterThanOrEqual(3);
+      expect(ty).toBeLessThanOrEqual(4);
+      expect(board.grid[ty][tx]).toBe(1);
+    }
+
+    // Très haute vitesse (force 5.0 sur Rampant léger) → ne traverse jamais le mur non plus
+    const fastSim = simulateKillPhysics(
+      {
+        x: 5,
+        y: 4,
+        originX: 4,
+        originY: 3,
+        force: 5.0,
+        mass: 0.7,
+        bodyId: 'spored_creeper',
+        color: '#a3e635',
+        seed: 304,
+      },
+      board,
+    );
+    expect(fastSim.exploded).toBe(true);
+    for (const f of fastSim.frames) {
+      const tx = Math.floor(f.x);
+      const ty = Math.floor(f.y);
+      expect(tx).toBeGreaterThanOrEqual(4);
+      expect(tx).toBeLessThanOrEqual(5);
+      expect(ty).toBeGreaterThanOrEqual(3);
+      expect(ty).toBeLessThanOrEqual(4);
+      expect(board.grid[ty][tx]).toBe(1);
     }
   });
 });
