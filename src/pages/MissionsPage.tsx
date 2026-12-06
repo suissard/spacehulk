@@ -11,7 +11,13 @@ import { TUTORIAL_MISSIONS } from '../game/tutorial';
 import type { MissionDef, WinType } from '../game/types';
 import { ROLE_UNLOCK_SCHEDULE, isLoadoutUnlocked } from '../game/unlocks';
 import { getIndividualLoadoutBonus } from '../game/individuals';
-import { useGame } from '../hooks/useGame';
+import {
+  useEconomy,
+  useGameDispatch,
+  useGameState,
+  usePreferences,
+  useUiOverlay,
+} from '../hooks/useGame';
 import { formatTextWithSalvagerNames } from '../paint/storage';
 import { formatCurrencyAmount, formatTabularCounter } from '../utils/layoutStability';
 import { TIMER_PRESETS, formatTimerPreset } from '../utils/preferences';
@@ -55,29 +61,29 @@ export interface MissionsPageProps {
 }
 
 export function MissionsPage({ inModal = false }: MissionsPageProps) {
+  const { state } = useGameState();
   const {
-    state,
     progression,
-    purchasedLoadouts,
-    unlockedLoadouts,
     individualsState,
     paintConfig,
     squadLoadouts,
-    openOnboarding,
-    openPaint,
-    dispatch,
-    startSelectedMission,
     timerEnabled,
     setTimerEnabled,
     timerSeconds,
     setTimerSeconds,
+  } = usePreferences();
+  const { purchasedLoadouts, unlockedLoadouts } = useEconomy();
+  const {
+    openOnboarding,
+    openPaint,
     missionsTab,
     setMissionsTab,
     missionsProcNumber,
     setMissionsProcNumber,
     missionsTutorialIdx,
     setMissionsTutorialIdx,
-  } = useGame();
+  } = useUiOverlay();
+  const { dispatch, startSelectedMission } = useGameDispatch();
 
   const nextUncompleted = useMemo(() => getNextUncompletedMission(progression), [progression]);
   const [seedInput, setSeedInput] = useState(() => String(missionsProcNumber));

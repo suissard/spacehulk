@@ -1,6 +1,6 @@
 import { getSelectedSalvager } from '../game/board';
 import { getVisibleStatusBadges } from '../game/d100';
-import { useGame } from '../hooks/useGame';
+import { useGameDispatch, useGameState, usePreferences, useUiOverlay } from '../hooks/useGame';
 import { getSalvagerConfig } from '../paint/storage';
 import { getSalvagerLoadoutId } from '../paint/salvagerSvg';
 import { formatTabularCounter, getFixedApPipCount } from '../utils/layoutStability';
@@ -22,7 +22,10 @@ const STATUS_BADGE_CLASSES: Record<SalvagerStatusTone, string> = {
 };
 
 export function SquadBar() {
-  const { state, paintConfig, dispatch, pingSalvagerLocator } = useGame();
+  const { state } = useGameState();
+  const { paintConfig } = usePreferences();
+  const { dispatch } = useGameDispatch();
+  const { pingSalvagerLocator } = useUiOverlay();
   const sel = getSelectedSalvager(state);
   const statusInfo = getSalvagerStatusInfo(sel);
   const activePaint = getSalvagerConfig(paintConfig, sel?.code ?? 'L');

@@ -3,7 +3,13 @@ import { ActionButton } from '../components/ActionButton';
 import { LOADOUT_CATALOG } from '../game/squad';
 import { TUTORIAL_MISSIONS } from '../game/tutorial';
 import { ROLE_UNLOCK_SCHEDULE, isLoadoutUnlocked } from '../game/unlocks';
-import { useGame } from '../hooks/useGame';
+import {
+  useEconomy,
+  useGameDispatch,
+  useGameState,
+  usePreferences,
+  useUiOverlay,
+} from '../hooks/useGame';
 import { formatTabularCounter } from '../utils/layoutStability';
 import { getTutorialProgressKey } from '../utils/progression';
 
@@ -12,15 +18,11 @@ export interface CampPageProps {
 }
 
 export function CampPage({ inModal = false }: CampPageProps) {
-  const {
-    state,
-    progression,
-    purchasedLoadouts,
-    individualsState,
-    completeOnboarding,
-    openPaint,
-    startTutorialMission,
-  } = useGame();
+  const { state } = useGameState();
+  const { progression, individualsState } = usePreferences();
+  const { purchasedLoadouts } = useEconomy();
+  const { completeOnboarding, openPaint } = useUiOverlay();
+  const { startTutorialMission } = useGameDispatch();
 
   const nextUnfinishedTutorial =
     TUTORIAL_MISSIONS.find((m) => !progression.completed[getTutorialProgressKey(m.id)]) ??

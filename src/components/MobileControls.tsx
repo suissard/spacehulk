@@ -21,7 +21,7 @@ import {
   weaponStartingAmmo,
 } from '../game/weapons';
 import { RULES } from '../game/rules';
-import { useGame } from '../hooks/useGame';
+import { useGameDispatch, useGameState, usePreferences, useUiOverlay } from '../hooks/useGame';
 import {
   getActionVariant,
   getFireActionKey,
@@ -48,21 +48,10 @@ interface ActionBtnSpec {
 }
 
 export function MobileControls() {
-  const {
-    state,
-    dispatch,
-    canUndo,
-    undo,
-    aiSpeed,
-    cycleAiSpeed,
-    skippingAi,
-    skipAiTurn,
-    canReopenEndModal,
-    reopenEndModal,
-    openMissions,
-    requestEndTurn,
-    requestToggleDoor,
-  } = useGame();
+  const { state, canUndo, skippingAi, canReopenEndModal } = useGameState();
+  const { dispatch, undo, skipAiTurn, requestEndTurn, requestToggleDoor } = useGameDispatch();
+  const { aiSpeed, cycleAiSpeed } = usePreferences();
+  const { reopenEndModal, openMissions } = useUiOverlay();
 
   const m = getSelectedSalvager(state);
   const visible = getVisibleControlIds(state, canUndo);

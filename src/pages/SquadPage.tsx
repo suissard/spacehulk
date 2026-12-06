@@ -22,7 +22,7 @@ import {
 import type { ArmorId, LoadoutId } from '../game/types';
 import { kitsValue, getKitDef } from '../economy/kits';
 import { planSquadDeployment } from '../economy/deployment';
-import { useEconomy, useGame, useUiOverlay } from '../hooks/useGame';
+import { useEconomy, useGameState, usePreferences, useUiOverlay } from '../hooks/useGame';
 import {
   CONSORTIUM_PRESETS,
   createDefaultPalette,
@@ -45,26 +45,27 @@ export interface SquadPageProps {
 }
 
 export function SquadPage({ inModal = false }: SquadPageProps) {
+  const { state, squadEditorMission } = useGameState();
   const {
-    state,
     progression,
-    economy,
-    purchasedLoadouts,
-    unlockedLoadouts,
-    closePaint,
-    openShop,
     paintConfig,
     squadLoadouts,
     squadArmors,
     individualsState,
     assignIndividualToSlot,
     rotateIndividualsPool,
-    squadEditorMission,
     applySquadEditorConfig,
-  } = useGame();
-
-  const { kitStock, kitsEnforced, armorStock, armorsEnforced } = useEconomy();
-  const { setShopCategory } = useUiOverlay();
+  } = usePreferences();
+  const {
+    economy,
+    purchasedLoadouts,
+    unlockedLoadouts,
+    kitStock,
+    kitsEnforced,
+    armorStock,
+    armorsEnforced,
+  } = useEconomy();
+  const { closePaint, openShop, setShopCategory } = useUiOverlay();
   const openArmory = () => {
     setShopCategory('dotations');
     openShop();

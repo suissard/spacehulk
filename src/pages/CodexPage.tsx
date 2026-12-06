@@ -16,7 +16,7 @@ function tiersOf(presetId: string): number[] {
     .filter(([, weights]) => (weights[presetId] ?? 0) > 0)
     .map(([tier]) => Number(tier));
 }
-import { useGame } from '../hooks/useGame';
+import { usePreferences, useUiOverlay } from '../hooks/useGame';
 import { getSalvagerConfig } from '../paint/storage';
 import { ActionButton } from '../components/ActionButton';
 
@@ -25,7 +25,8 @@ export interface CodexPageProps {
 }
 
 export function CodexPage({ inModal = false }: CodexPageProps) {
-  const { paintConfig, openOnboarding } = useGame();
+  const { paintConfig } = usePreferences();
+  const { openOnboarding } = useUiOverlay();
   const torchName = getSalvagerConfig(paintConfig, 'Z').name;
   const foremanName = getSalvagerConfig(paintConfig, 'L').name;
   const c = RULES.salvagerCosts;

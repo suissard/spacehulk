@@ -220,10 +220,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
 }
 
 /**
- * Façade de compatibilité agrégeant les 4 contextes spécialisés (`useUiOverlay`,
- * `usePreferences`, `useEconomy`, `useGameState` / `useGameDispatch`).
- * Les composants sensibles aux re-rendus fréquents (ex. 1 Hz du sablier) peuvent
- * consommer directement le contexte granulaire pertinent.
+ * @deprecated Façade de compatibilité conservée uniquement pour la rétrocompatibilité des tests
+ * d'intégration (`useGameContexts.test.ts`). Tous les composants et pages de l'application
+ * consomment directement les hooks granulaires (`useUiOverlay`, `usePreferences`, `useEconomy`,
+ * `useGameState`, `useGameDispatch`, `useTurnTimer`).
  */
 export function useGame(): GameContextValue {
   const ui = useUiOverlay();

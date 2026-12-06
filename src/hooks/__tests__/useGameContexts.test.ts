@@ -157,4 +157,17 @@ describe('M6 architecture: modular contexts, zero TS module cycles, pure src/gam
     }
     expect(offenders).toEqual([]);
   });
+
+  it('keeps all components, pages and router free of deprecated useGame() calls (A1)', () => {
+    const callers: string[] = [];
+    for (const [key, content] of Object.entries(RAW_SRC_FILES)) {
+      if (key.includes('__tests__') || key.endsWith('.test.ts') || key.endsWith('/useGame.ts')) {
+        continue;
+      }
+      if (/\buseGame\s*\(/.test(content)) {
+        callers.push(key.replace(/^\.\.\/\.\.\//, ''));
+      }
+    }
+    expect(callers).toEqual([]);
+  });
 });

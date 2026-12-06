@@ -3,7 +3,7 @@ import { MilestoneItemIcon } from '../components/UnlockMilestoneModal';
 import { UnlockTimelineRail } from '../components/UnlockTimelineRail';
 import { groupTimelineMilestones } from '../components/unlockTimelineRailLayout';
 import { buildUnlockTimeline, formatContractsLabel } from '../economy/unlockTimeline';
-import { useGame } from '../hooks/useGame';
+import { useEconomy, usePreferences } from '../hooks/useGame';
 import { getCompletedLevelsCount } from '../utils/progression';
 
 export interface TimelinePageProps {
@@ -11,7 +11,8 @@ export interface TimelinePageProps {
 }
 
 export function TimelinePage({ inModal = false }: TimelinePageProps) {
-  const { progression, unlockedLoadouts, economy } = useGame();
+  const { progression } = usePreferences();
+  const { unlockedLoadouts, economy } = useEconomy();
 
   const completedLevels = getCompletedLevelsCount(progression);
   const unlockedSet = useMemo(() => new Set(unlockedLoadouts), [unlockedLoadouts]);

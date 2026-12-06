@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { RULES } from '../game/rules';
 import { getTutorialCoachTip } from '../game/tutorial';
-import { useGame } from '../hooks/useGame';
+import { useGameDispatch, useGameState, useUiOverlay } from '../hooks/useGame';
 import { ActionButton } from './ActionButton';
 
 const PANEL =
@@ -13,14 +13,9 @@ const PANEL =
  * Phase de Coordination, ciblage CEM.
  */
 export function TacticalPrompts() {
-  const {
-    state,
-    turnBanner,
-    dispatch,
-    doorPickerChoices,
-    selectDoorFromPicker,
-    closeDoorPicker,
-  } = useGame();
+  const { state, doorPickerChoices } = useGameState();
+  const { turnBanner } = useUiOverlay();
+  const { dispatch, selectDoorFromPicker, closeDoorPicker } = useGameDispatch();
   const [coachCollapsed, setCoachCollapsed] = useState(false);
   if (state.phase === 'GAMEOVER' || !state.started) return null;
 

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { AccountSection } from '../components/AccountSection';
 import { AdminToolsLinks } from '../components/AdminToolsLinks';
 import { ActionButton } from '../components/ActionButton';
-import { useGame } from '../hooks/useGame';
+import { usePreferences, useUiOverlay } from '../hooks/useGame';
 import {
   formatAppBuildInfo,
   getServiceWorkerStatusLabel,
@@ -49,13 +49,8 @@ export interface SettingsPageProps {
 }
 
 export function SettingsPage({ inModal = false }: SettingsPageProps) {
-  const {
-    notify,
-    cleanModePref,
-    setCleanModePref,
-    audioEnabled,
-    toggleAudio,
-  } = useGame();
+  const { notify } = useUiOverlay();
+  const { cleanModePref, setCleanModePref, audioEnabled, toggleAudio } = usePreferences();
   const {
     version,
     buildDate,

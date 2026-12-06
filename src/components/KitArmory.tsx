@@ -3,8 +3,7 @@ import { KIT_CATALOG, KIT_LIMITS, evaluateKitPurchase, kitCount, type KitDef } f
 import { CURRENCY_SYMBOL } from '../game/shop';
 import { LOADOUT_CATALOG } from '../game/squad';
 import { describeLoadoutUnlockRequirement } from '../game/unlocks';
-import { useEconomy, useGame } from '../hooks/useGame';
-import { usePreferences } from '../hooks/usePreferencesContext';
+import { useEconomy, usePreferences } from '../hooks/useGame';
 import { celebratePurchase, haptic, nope } from '../utils/juice';
 import { formatCurrencyAmount } from '../utils/layoutStability';
 import { ROLE_WEAPON_ACCENT } from '../utils/uxHelpers';
@@ -24,9 +23,16 @@ export interface KitArmoryProps {
  * confirmation d'achat dans la modale de détail (jamais de dépense sur un tap direct).
  */
 export function KitArmory({ onFeedback }: KitArmoryProps) {
-  const { economy, economyMode, economyBusy, kitStock, unlockedLoadouts, buyKit } = useEconomy();
-  const { progression, purchasedLoadouts } = useGame();
-  const { playSounds } = usePreferences();
+  const {
+    economy,
+    economyMode,
+    economyBusy,
+    kitStock,
+    unlockedLoadouts,
+    purchasedLoadouts,
+    buyKit,
+  } = useEconomy();
+  const { progression, playSounds } = usePreferences();
 
   const [selectedKit, setSelectedKit] = useState<KitDef | null>(null);
   const [selectedQty, setSelectedQty] = useState<1 | 3>(1);

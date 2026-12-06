@@ -13,7 +13,13 @@ import {
 } from '../game/shop';
 import { TUTORIAL_MISSIONS } from '../game/tutorial';
 import { ROLE_UNLOCK_SCHEDULE } from '../game/unlocks';
-import { useGame } from '../hooks/useGame';
+import {
+  useEconomy,
+  useGameDispatch,
+  useGameState,
+  usePreferences,
+  useUiOverlay,
+} from '../hooks/useGame';
 import { ROUTES } from '../domain/routes';
 import { formatCurrencyAmount, formatTabularCounter } from '../utils/layoutStability';
 import {
@@ -23,18 +29,11 @@ import {
 } from '../utils/progression';
 
 export function HomePage() {
-  const {
-    state,
-    progression,
-    shopProgression,
-    economy,
-    economyMode,
-    unlockedLoadouts,
-    timerEnabled,
-    timerSeconds,
-    startSelectedMission,
-    resumeGame,
-  } = useGame();
+  const { state } = useGameState();
+  const { progression, timerEnabled, timerSeconds } = usePreferences();
+  const { shopProgression, economy, economyMode, unlockedLoadouts } = useEconomy();
+  const { startSelectedMission } = useGameDispatch();
+  const { resumeGame } = useUiOverlay();
 
   const nextMissionNum = useMemo(() => getNextUncompletedMission(progression), [progression]);
   const nextMission = useMemo(() => getProceduralMission(nextMissionNum), [nextMissionNum]);

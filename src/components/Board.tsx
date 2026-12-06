@@ -7,7 +7,7 @@ import {
   getSelectedSalvager,
 } from '../game/board';
 import type { Point } from '../game/types';
-import { useGame } from '../hooks/useGame';
+import { useGameDispatch, useGameState, usePreferences, useUiOverlay } from '../hooks/useGame';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { getSalvagerConfig } from '../paint/storage';
 import { getSalvagerLoadoutId } from '../paint/salvagerSvg';
@@ -41,22 +41,14 @@ export function Board() {
   const {
     state,
     visuals,
-    paused,
     halted,
-    paintConfig,
     salvagerVariantKeys,
-    turnBanner,
-    locatorPing,
     canReopenEndModal,
-    reopenEndModal,
-    cleanModePref,
     doorPickerChoices,
-    openDoorPicker,
-    closeDoorPicker,
-    selectDoorFromPicker,
-    dispatch,
-    notify,
-  } = useGame();
+  } = useGameState();
+  const { openDoorPicker, closeDoorPicker, selectDoorFromPicker, dispatch } = useGameDispatch();
+  const { paused, turnBanner, locatorPing, reopenEndModal, notify } = useUiOverlay();
+  const { paintConfig, cleanModePref } = usePreferences();
   const reducedMotion = useReducedMotion();
   // `null` = suit automatiquement le cran par défaut (~10 cases de large) de la carte active
   const [zoomLevel, setZoomLevel] = useState<number | null>(null);

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { getSelectedSalvager } from '../game/board';
 import { buildD100TargetPreview } from '../game/d100';
 import { getMeleeTargetForSalvager, getVisibleSporedForSalvager } from '../game/pathfinding';
-import { useGame } from '../hooks/useGame';
+import { useGameDispatch, useGameState, usePreferences, useUiOverlay } from '../hooks/useGame';
 import { usePwa } from '../pwa/usePwa';
 import { getHudLayoutConfig, resolveHudLayoutMode } from '../utils/hudLayout';
 import { formatTabularCounter } from '../utils/layoutStability';
@@ -15,11 +15,10 @@ const MENU_ITEM_CLS =
   'min-h-[44px] w-full px-2.5 py-1.5 rounded-md flex items-center justify-between gap-2 text-left text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition cursor-pointer';
 
 export function Hud() {
+  const { state } = useGameState();
+  const { dispatch, abandonMission } = useGameDispatch();
+  const { audioEnabled, toggleAudio, aiSpeed, cycleAiSpeed } = usePreferences();
   const {
-    state,
-    audioEnabled,
-    dispatch,
-    toggleAudio,
     goHome,
     openShop,
     openMissions,
@@ -29,10 +28,7 @@ export function Hud() {
     openLog,
     paused,
     togglePause,
-    aiSpeed,
-    cycleAiSpeed,
-    abandonMission,
-  } = useGame();
+  } = useUiOverlay();
   const { isOnline, needRefresh } = usePwa();
 
   const [viewportWidth, setViewportWidth] = useState<number>(() =>

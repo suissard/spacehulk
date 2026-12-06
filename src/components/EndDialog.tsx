@@ -2,7 +2,13 @@ import { useEffect, useRef, type CSSProperties } from 'react';
 import { LOADOUT_CATALOG } from '../game/squad';
 import { getNextTutorialMission } from '../game/tutorial';
 import { getNextRoleUnlock } from '../game/unlocks';
-import { useGame, usePreferences } from '../hooks/useGame';
+import {
+  useEconomy,
+  useGameDispatch,
+  useGameState,
+  usePreferences,
+  useUiOverlay,
+} from '../hooks/useGame';
 import { useCountUp } from '../hooks/useCountUp';
 import { haptic, sparkBurst } from '../utils/juice';
 import { formatCurrencyAmount, formatTabularCounter } from '../utils/layoutStability';
@@ -10,22 +16,12 @@ import { ActionButton } from './ActionButton';
 import { ModalDialog } from './ModalDialog';
 
 export function EndDialog() {
-  const {
-    state,
-    progression,
-    purchasedLoadouts,
-    lastVictoryReward,
-    victoryRewardNote,
-    newlyUnlockedLoadouts,
-    showEndModal,
-    dismissEndModal,
-    replayMission,
-    startNextTutorialMission,
-    startNextProceduralMission,
-    openMissionsFromEnd,
-    goHome,
-  } = useGame();
-  const { playSounds } = usePreferences();
+  const { state, showEndModal } = useGameState();
+  const { replayMission, startNextTutorialMission, startNextProceduralMission } = useGameDispatch();
+  const { progression, playSounds } = usePreferences();
+  const { purchasedLoadouts, lastVictoryReward, victoryRewardNote, newlyUnlockedLoadouts } =
+    useEconomy();
+  const { dismissEndModal, openMissionsFromEnd, goHome } = useUiOverlay();
   const gameOver = state.gameOver;
   const victory = gameOver?.victory ?? false;
   const aliveCount = state.salvagers.filter((u) => u.alive).length;

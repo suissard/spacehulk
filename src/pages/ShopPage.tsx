@@ -18,7 +18,7 @@ import {
   type ShopItemDef,
 } from '../game/shop';
 import { describeLoadoutUnlockRequirement } from '../game/unlocks';
-import { useEconomy, useGame, usePreferences, useUiOverlay } from '../hooks/useGame';
+import { useEconomy, usePreferences, useUiOverlay } from '../hooks/useGame';
 import type { ShopCategoryTab } from '../hooks/useUiOverlayContext';
 import { celebratePurchase, flash, haptic, nope } from '../utils/juice';
 import { formatCurrencyAmount, formatTabularCounter } from '../utils/layoutStability';
@@ -43,11 +43,11 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
     economyMode,
     economyBusy,
     shopProgression: progression,
+    purchasedLoadouts,
     buyShopItem,
     kitStock,
     armorStock,
   } = useEconomy();
-  const { purchasedLoadouts } = useGame();
   const { equipConsortiumToSquad, equipWeaponFinishToSquad, playSounds } = usePreferences();
 
   const totalKits = KIT_CATALOG.reduce((sum, k) => sum + kitCount(kitStock, k.loadoutId), 0);

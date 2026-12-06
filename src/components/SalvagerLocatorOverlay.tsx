@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useGame } from '../hooks/useGame';
+import { useGameState, useUiOverlay } from '../hooks/useGame';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import {
   computeSalvagerLocatorSegment,
@@ -11,8 +11,8 @@ import {
  * sélectionné dans `SquadBar` directement à son exosquelette sur le plateau.
  */
 export function SalvagerLocatorOverlay() {
+  const { state, showEndModal } = useGameState();
   const {
-    state,
     locatorPing,
     showOnboarding,
     showMissions,
@@ -20,8 +20,7 @@ export function SalvagerLocatorOverlay() {
     showRules,
     showSettings,
     showLog,
-    showEndModal,
-  } = useGame();
+  } = useUiOverlay();
   const reducedMotion = useReducedMotion();
   const [segment, setSegment] = useState<(LocatorSegment & { seq: number }) | null>(null);
 
