@@ -38,6 +38,7 @@ import {
   buildSporedSnapshot,
   computeCover,
   computeKnockbackImpactDamage,
+  computeObstacleImpactSpeed,
   createInitialSalvagerD100State,
   createInitialSporedD100State,
   getBodyMass,
@@ -674,6 +675,11 @@ function resolveKnockbackOnSporedD100(
   attackerPos: Point,
   sporedId: string,
   color: string,
+  options?: {
+    readonly knockback?: KnockbackSpec | null;
+    readonly hits?: number;
+    readonly verb?: string;
+  },
 ): { state: GameState; repelled: boolean; killed: boolean } {
   const current = state.spored.find((s) => s.id === sporedId && s.alive);
   if (!current) return { state, repelled: false, killed: false };
@@ -683,18 +689,37 @@ function resolveKnockbackOnSporedD100(
       ...state,
       spored: state.spored.map((s) => (s.id === current.id ? { ...s, x: dest.x, y: dest.y } : s)),
     };
-    next = appendFloatingText(next, dest.x, dest.y, 'RECUL', color);
-    next = appendLog(next, `• Le choc repousse ${sporedLabel(current)} d'une case.`, 'muted');
+    const isSonic = options?.knockback?.kind === 'sonic';
+    next = appendFloatingText(next, dest.x, dest.y, isSonic ? 'REPOUSSÉ' : 'RECUL', color);
+    next = appendLog(
+      next,
+      isSonic
+        ? `• L'onde sonique repousse ${sporedLabel(current)} d'une case.`
+        : `• Le choc repousse ${sporedLabel(current)} d'une case.`,
+      'muted',
+    );
     return { state: next, repelled: true, killed: false };
   }
-  const armor = D100_ENEMY_ARMORS[getEnemyProfile(current).bodyId] ?? D100_ENEMY_ARMORS.spored_host;
-  const shock = computeKnockbackImpactDamage(armor);
+  const profile = getEnemyProfile(current);
+  const armor = D100_ENEMY_ARMORS[profile.bodyId] ?? D100_ENEMY_ARMORS.spored_host;
+  const kbForce = options?.knockback?.force ?? 0;
+  const shock =
+    kbForce > 0
+      ? computeKnockbackImpactDamage(armor, {
+          impactSpeed: computeObstacleImpactSpeed({
+            force: kbForce,
+            mass: getBodyMass(profile.bodyId),
+            hits: options?.hits ?? 1,
+          }),
+        })
+      : computeKnockbackImpactDamage(armor);
   if (shock <= 0) return { state, repelled: false, killed: false };
   const prev = current.d100 ?? createInitialSporedD100State(current);
   const nextHp = Math.max(0, prev.hp - shock);
   if (nextHp <= 0) {
     let next = removeSpored(state, current.id);
     next = emitSporedKillFx(next, current, attackerPos, null, '#a3e635');
+    next = appendFloatingText(next, current.x, current.y, 'IMPACT !', '#84cc16');
     next = appendLog(
       next,
       `💥 ${sporedLabel(current)} s'écrase contre l'obstacle (-${Math.round(shock)} PV) !`,
@@ -708,6 +733,7 @@ function resolveKnockbackOnSporedD100(
       s.id === current.id ? { ...s, d100: { ...prev, hp: nextHp } } : s,
     ),
   };
+  next = appendFloatingText(next, current.x, current.y, `-${Math.round(shock)} MUR`, color);
   next = appendLog(
     next,
     `• ${sporedLabel(current)} heurte un obstacle (-${Math.round(shock)} PV).`,
@@ -1220,10 +1246,13 @@ export function fireRiveterAt(
       dmgRounded > 0 ? `-${dmgRounded} PV` : 'BLOQUÉ',
       '#fbbf24',
     );
-    if (result.appliedStatuses.includes('KNOCKBACK')) {
-      const kb = resolveKnockbackOnSporedD100(next, salvager, target.id, profile.color);
+    if (def.special === 'REPEL' || result.appliedStatuses.includes('KNOCKBACK')) {
+      const kb = resolveKnockbackOnSporedD100(next, salvager, target.id, profile.color, {
+        knockback: resolveWeaponKnockback(launcher, ammo),
+        hits,
+      });
       next = kb.state;
-      skipRepel = kb.repelled;
+      skipRepel = true;
       if (kb.killed) targetKilled = true;
     }
   } else {
@@ -1543,7 +1572,10 @@ export function resolveCloseAssault(
         if (res.hits > 0) {
           next = logAppliedStatuses(next, foe, res.appliedStatuses);
           if (res.appliedStatuses.includes('KNOCKBACK')) {
-            const kb = resolveKnockbackOnSporedD100(next, salvager, spored.id, '#94a3b8');
+            const kb = resolveKnockbackOnSporedD100(next, salvager, spored.id, '#94a3b8', {
+              knockback: salvagerWeapon.knockback ?? null,
+              hits: res.hits,
+            });
             next = kb.state;
             if (kb.killed) next = evaluateEndConditions(next, { type: 'KILL' });
           }

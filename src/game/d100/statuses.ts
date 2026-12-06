@@ -1,4 +1,5 @@
 import type { UnitD100State } from '../types';
+import { KILL_PHYSICS_CONSTANTS } from './knockback';
 import type {
   ActiveStatusEffect,
   PoweredArmor,
@@ -285,12 +286,33 @@ export function tickUnitStatuses(
   };
 }
 
-/** Dégâts de choc cinétique (2 PV) quand un recul est bloqué par un obstacle ou un sas fermé. */
+export interface KnockbackImpactDamageOptions {
+  readonly impactSpeed?: number;
+  readonly maxRawDamage?: number;
+}
+
+/**
+ * Dégâts de choc cinétique quand un recul est bloqué par un obstacle ou un sas fermé.
+ * Sans option, conserve le repli historique de 2 PV modulé par la résistance cinétique ;
+ * avec `impactSpeed`, croît avec la vitesse d'impact et reste strictement borné.
+ */
 export function computeKnockbackImpactDamage(
   armor: Pick<PoweredArmor, 'typeResistances'>,
+  options?: KnockbackImpactDamageOptions,
 ): number {
+  const maxRaw = Math.max(
+    0,
+    options?.maxRawDamage ?? KILL_PHYSICS_CONSTANTS.MAX_OBSTACLE_IMPACT_DAMAGE,
+  );
+  const rawDamage =
+    options?.impactSpeed !== undefined
+      ? Math.min(
+          maxRaw,
+          Math.max(0, options.impactSpeed) * KILL_PHYSICS_CONSTANTS.IMPACT_DAMAGE_PER_SPEED,
+        )
+      : 2;
   const kineticRes = Math.max(0, armor.typeResistances.KINETIC ?? 0);
-  return Math.round(2 * Math.max(0, 1 - kineticRes / 100) * 100) / 100;
+  return Math.round(rawDamage * Math.max(0, 1 - kineticRes / 100) * 100) / 100;
 }
 
 export function hasActiveStatus(

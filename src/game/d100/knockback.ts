@@ -53,3 +53,23 @@ export function computeResidualSpeed(launchSpeed: number, distanceTiles: number)
   const d = Math.max(0, Number.isFinite(distanceTiles) ? distanceTiles : 0);
   return Math.max(0, launchSpeed - KILL_PHYSICS_CONSTANTS.DAMPING * d);
 }
+
+/**
+ * Calcule de manière déterministe la vitesse d'impact contre un obstacle bloquant
+ * lors d'une projection de règle (armes qui repoussent).
+ */
+export function computeObstacleImpactSpeed(params: {
+  readonly force: number;
+  readonly mass: number;
+  readonly hits?: number;
+  readonly obstacleDistanceTiles?: number;
+}): number {
+  if (!Number.isFinite(params.force) || params.force <= 0) return 0;
+  const hits = Math.max(1, Math.floor(params.hits ?? 1));
+  const effectiveForce = params.force * (1 + 0.25 * (hits - 1));
+  const v0 = computeLaunchSpeed(effectiveForce, params.mass);
+  return computeResidualSpeed(
+    v0,
+    params.obstacleDistanceTiles ?? KILL_PHYSICS_CONSTANTS.ADJACENT_OBSTACLE_GAP,
+  );
+}
