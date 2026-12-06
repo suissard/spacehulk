@@ -1,47 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActionButton } from '../../components/ActionButton';
+import { ARMOR_CATALOG, ARMOR_ORDER } from '../../game/armors';
 import type { SegmentDef } from '../../game/generator';
+import { SQUAD_SLOTS } from '../../game/missions';
+import { SALVAGER_AI_PROFILES, type SalvagerAiProfileId } from '../../game/salvagerAi';
 import {
-  GENERATION_KEEPS_LAYOUT,
   MAX_EXPERIMENT_TASKS,
-  METRIC_LABELS,
   analyzeExperiment,
-  baseValue,
-  categoricalOptions,
   countCells,
   experimentVariants,
-  slotsWearingArmor,
-  type BaseSquad,
-  factorCatalog,
-  factorKey,
-  factorLabel,
-  isCategorical,
-  levelLabel,
   packSamples,
-  suggestedLevels,
   toSamples,
   unpackSamples,
   validateFactors,
-  type ExperimentMetric,
   type ExperimentSample,
-  type FactorDef,
-  type FactorTarget,
-  type PackedSamples,
 } from '../../game/sim/experiment';
-import {
-  describeMapSource,
-  isGeneratedSource,
-  mapSimilarity,
-  resolveMapDetailed,
-  spawnMetrics,
-  type MapSource,
-  type SimJob,
-} from '../../game/sim/jobs';
-import { SALVAGER_AI_PROFILES, type SalvagerAiProfileId } from '../../game/salvagerAi';
-import type { ArmorId, MissionDef, WinType } from '../../game/types';
-import { ARMOR_CATALOG, ARMOR_ORDER } from '../../game/armors';
-import { SQUAD_SLOTS } from '../../game/missions';
+import type { SimJob } from '../../game/sim/jobs';
 import type { SimVariant } from '../../game/sim/variants';
+import type { ArmorId, MissionDef } from '../../game/types';
 import { useSimulationRunner } from '../../hooks/useSimulationRunner';
 import {
   describeDevError,
@@ -55,589 +31,25 @@ import {
   AdminField,
   AdminPanel,
   DataTable,
-  StatTile,
   adminInputClass,
 } from './adminUi';
-import { ImpactChart, InteractionMatrix, MainEffects, PairHeatmap } from './experimentCharts';
-import { formatDelta, formatMetric } from './experimentFormat';
+import { ExperimentFactorEditor } from './ExperimentFactorEditor';
+import { ExperimentGenerationPreview } from './ExperimentGenerationPreview';
+import { ExperimentResultsPanel } from './ExperimentResultsPanel';
+import {
+  BASE_LABEL,
+  EST_GAMES_PER_SECOND,
+  EXPERIMENT_PRESETS,
+  baseSquad,
+  makeFactorRow,
+  rowToFactor,
+  type ExperimentRun,
+  type FactorRow,
+  type SavedExperiment,
+} from './experimentPresets';
 import { MapPicker } from './SimMapPicker';
 import { CompositionTable } from './SimVariantsEditor';
 import { DEFAULT_MAP_FORM, buildMaps, type MapForm } from './simMapForm';
-import { TableToggle } from './simCharts';
-
-/** Ligne de l'éditeur : le texte des niveaux numériques est conservé tel que saisi. */
-interface FactorRow {
-  id: number;
-  target: FactorTarget;
-  text: string;
-  picks: string[];
-}
-
-interface SavedExperiment {
-  experiment: { name: string; factors: FactorDef[]; base?: BaseSquad };
-  samples: PackedSamples;
-}
-
-interface ExperimentRun {
-  name: string;
-  factors: FactorDef[];
-  base?: BaseSquad;
-}
-
-const BASE_LABEL = 'Escouade de base';
-
-const WIN_TYPE_LABELS: Readonly<Record<WinType, string>> = {
-  PURGE_ROOM: 'Purge de la Baie',
-  BOX_RETRIEVAL: 'Boîte Noire',
-  KILL_COUNT: 'Abattages',
-  SURVIVE_TURNS: 'Survie',
-  REACH_EXIT: 'Sortie',
-};
-
-/** Débit indicatif du mode rapide (parties / s) pour estimer la durée. */
-const EST_GAMES_PER_SECOND = 20;
-
-/** Escouade de base sans entrées vides (sérialisable, comparée entre lancements). */
-function baseSquad(v: SimVariant): BaseSquad {
-  const clean = (o?: Record<string, unknown>) =>
-    o && Object.keys(o).length ? (o as Record<string, never>) : undefined;
-  return { squad: clean(v.squad), squadArmors: clean(v.squadArmors) };
-}
-
-let nextRowId = 1;
-
-function makeRow(target: FactorTarget, levels = suggestedLevels(target)): FactorRow {
-  return {
-    id: nextRowId++,
-    target,
-    text: isCategorical(target) ? '' : levels.join(', '),
-    picks: isCategorical(target) ? levels.map(String) : [],
-  };
-}
-
-function parseLevels(text: string): number[] {
-  const seen = new Set<number>();
-  for (const part of text.split(/[,;\s]+/)) {
-    if (!part) continue;
-    const n = Number(part.replace(',', '.'));
-    if (Number.isFinite(n)) seen.add(Math.round(n));
-  }
-  return [...seen];
-}
-
-function rowToFactor(row: FactorRow): FactorDef {
-  return {
-    target: row.target,
-    levels: isCategorical(row.target) ? [...row.picks] : parseLevels(row.text),
-  };
-}
-
-const PRESETS: readonly {
-  id: string;
-  label: string;
-  name: string;
-  maps: Partial<MapForm>;
-  factors: [FactorTarget, (number | string)[]][];
-}[] = [
-  {
-    id: 'purge',
-    label: 'Hypothèse Purge',
-    name: 'Rendre la Purge plus accessible',
-    maps: { campaignOn: false, segmentsOn: true, segWinType: 'PURGE_ROOM', segFrom: 1, segTo: 8 },
-    factors: [
-      [{ kind: 'turns' }, [0, 4, 8]],
-      [{ kind: 'balance', key: 'reinforcePerTurn' }, [0, 1, 2]],
-      [{ kind: 'weapon', id: 'TORCH_PURGER', key: 'range' }, [8, 12, 16]],
-      [{ kind: 'generation', key: 'minSpawnDistance' }, [8, 11, 14]],
-    ],
-  },
-  {
-    id: 'box',
-    label: 'Hypothèse Boîte Noire',
-    name: 'Rendre la Boîte Noire plus accessible',
-    maps: {
-      campaignOn: false,
-      segmentsOn: true,
-      segWinType: 'BOX_RETRIEVAL',
-      segFrom: 1,
-      segTo: 8,
-    },
-    factors: [
-      [{ kind: 'turns' }, [0, 4, 8]],
-      [{ kind: 'balance', key: 'reinforcePerTurn' }, [0, 1, 2]],
-      [{ kind: 'balance', key: 'cpBonus' }, [0, 1, 2]],
-      [{ kind: 'generation', key: 'minSpawnDistance' }, [8, 11, 14]],
-    ],
-  },
-];
-
-/** Qui porte le châssis visé par un facteur d'armure, selon l'escouade de base. */
-function ArmorCoverage({ armor, base }: { armor: ArmorId; base: BaseSquad }) {
-  const { wearing, unknown } = slotsWearingArmor(armor, base);
-  if (wearing.length === 0 && unknown.length === 0) {
-    return (
-      <div className="text-[11px] text-[var(--rust-400)]">
-        ⚠ Aucun Ferrailleur de l’escouade de base ne porte ce châssis : ce facteur sera sans effet.
-        Équipez-en au moins un dans « Escouade ».
-      </div>
-    );
-  }
-  return (
-    <div className="text-[11px] text-[var(--lidar-300)]">
-      {wearing.length > 0
-        ? `Porté par : ${wearing.join(', ')}`
-        : 'Porté par aucun emplacement fixé'}
-      {unknown.length > 0 && ` · ${unknown.join(', ')} : selon le contrat`}
-    </div>
-  );
-}
-
-function FactorEditor({
-  rows,
-  onChange,
-  base,
-}: {
-  rows: FactorRow[];
-  onChange: (rows: FactorRow[]) => void;
-  base: BaseSquad;
-}) {
-  const catalog = useMemo(() => factorCatalog(), []);
-  const groups = useMemo(() => [...new Set(catalog.map((o) => o.group))], [catalog]);
-  const used = new Set(rows.map((r) => factorKey(r.target)));
-  const [pick, setPick] = useState('');
-  const update = (id: number, patch: Partial<FactorRow>) =>
-    onChange(rows.map((r) => (r.id === id ? { ...r, ...patch } : r)));
-
-  return (
-    <div className="space-y-3">
-      {rows.length === 0 && (
-        <p className="text-sm text-[var(--text-muted)]">
-          Aucun facteur. Ajoutez les paramètres à moduler, ou partez d’une hypothèse prête.
-        </p>
-      )}
-      {rows.map((row) => {
-        const factor = rowToFactor(row);
-        const categorical = isCategorical(row.target);
-        return (
-          <div
-            key={row.id}
-            className="grid gap-2 rounded-xl border border-[var(--border-subtle)] bg-slate-950/40 p-3 md:grid-cols-[minmax(0,16rem)_1fr_auto] md:items-start"
-          >
-            <div className="min-w-0">
-              <div className="truncate text-sm font-semibold text-[var(--text-primary)]">
-                {factorLabel(row.target)}
-              </div>
-              <div className="text-[11px] text-[var(--text-muted)]">
-                Valeur du jeu : {baseValue(row.target)}
-              </div>
-              {row.target.kind === 'armor' && <ArmorCoverage armor={row.target.id} base={base} />}
-              {row.target.kind === 'generation' && (
-                <div className="text-[11px] text-[var(--lidar-300)]">
-                  {GENERATION_KEEPS_LAYOUT[row.target.key]
-                    ? 'Régénère la carte : même disposition sur les tronçons, seuls les Échos bougent.'
-                    : 'Régénère la carte : la disposition change.'}
-                </div>
-              )}
-            </div>
-            <div className="min-w-0 space-y-1">
-              {categorical ? (
-                <div className="flex flex-wrap gap-1">
-                  {categoricalOptions(row.target).map((opt) => {
-                    const on = row.picks.includes(opt);
-                    return (
-                      <button
-                        key={opt}
-                        type="button"
-                        aria-pressed={on}
-                        onClick={() =>
-                          update(row.id, {
-                            picks: on ? row.picks.filter((p) => p !== opt) : [...row.picks, opt],
-                          })
-                        }
-                        className={`min-h-[28px] rounded-md border px-2 text-[11px] ${
-                          on
-                            ? 'border-[var(--amber-500)] bg-[var(--amber-500)]/15 text-[var(--text-primary)]'
-                            : 'border-[var(--border-default)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
-                        }`}
-                      >
-                        {levelLabel(row.target, opt)}
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <input
-                  className={`${adminInputClass} w-full`}
-                  value={row.text}
-                  onChange={(e) => update(row.id, { text: e.target.value })}
-                  placeholder="ex. 0, 2, 4"
-                  aria-label={`Niveaux de ${factorLabel(row.target)}`}
-                />
-              )}
-              <div className="text-[11px] text-[var(--text-secondary)] sh-tabular">
-                {factor.levels.length} niveau(x) :{' '}
-                {factor.levels.map((l) => levelLabel(row.target, l)).join(' · ') || '—'}
-              </div>
-            </div>
-            <ActionButton
-              variant="defense"
-              size="sm"
-              onClick={() => onChange(rows.filter((r) => r.id !== row.id))}
-            >
-              Retirer
-            </ActionButton>
-          </div>
-        );
-      })}
-      <div className="flex flex-wrap items-end gap-2">
-        <AdminField label="Ajouter un facteur">
-          <select
-            className={`${adminInputClass} min-w-[18rem]`}
-            value={pick}
-            onChange={(e) => setPick(e.target.value)}
-          >
-            <option value="">— choisir un paramètre —</option>
-            {groups.map((g) => (
-              <optgroup key={g} label={g}>
-                {catalog
-                  .filter((o) => o.group === g)
-                  .map((o) => {
-                    const key = factorKey(o.target);
-                    return (
-                      <option key={key} value={key} disabled={used.has(key)}>
-                        {o.label}
-                      </option>
-                    );
-                  })}
-              </optgroup>
-            ))}
-          </select>
-        </AdminField>
-        <ActionButton
-          variant="neutre"
-          size="sm"
-          disabled={!pick || used.has(pick)}
-          onClick={() => {
-            const opt = catalog.find((o) => factorKey(o.target) === pick);
-            if (opt) onChange([...rows, makeRow(opt.target)]);
-            setPick('');
-          }}
-        >
-          + Ajouter
-        </ActionButton>
-      </div>
-    </div>
-  );
-}
-
-interface PreviewRow {
-  map: string;
-  setting: string;
-  similarity: number;
-  fallback: boolean;
-  blips: number;
-  minBlip: number | null;
-  breaches: number;
-  minBreach: number | null;
-}
-
-/** Nombre maximal de cartes régénérées dans l'aperçu (coût de génération). */
-const PREVIEW_MAX_MAPS = 8;
-
-/**
- * Aperçu des facteurs de génération : régénère chaque carte pour chaque combinaison de
- * réglages et la compare à la carte d'origine (disposition, Échos, distances réelles).
- */
-function GenerationPreview({
-  factors,
-  maps,
-  customSegments,
-}: {
-  factors: FactorDef[];
-  maps: MapSource[];
-  customSegments: readonly SegmentDef[];
-}) {
-  const [rows, setRows] = useState<PreviewRow[] | null>(null);
-  const gen = factors.filter((f) => f.target.kind === 'generation');
-  const signature = JSON.stringify([gen, maps.length]);
-  const [computedFor, setComputedFor] = useState('');
-  const generated = maps.filter(isGeneratedSource);
-
-  const compute = () => {
-    const combos = experimentVariants(gen);
-    const out: PreviewRow[] = [];
-    for (const source of generated.slice(0, PREVIEW_MAX_MAPS)) {
-      const base = resolveMapDetailed(source, customSegments).mission;
-      for (const v of combos) {
-        const r = resolveMapDetailed(source, customSegments, v.generation);
-        const m = spawnMetrics(r.mission);
-        out.push({
-          map: describeMapSource(source),
-          setting: v.label,
-          similarity: mapSimilarity(base, r.mission),
-          fallback: r.fallback,
-          blips: m.blips,
-          minBlip: m.minBlipDistance,
-          breaches: m.breaches,
-          minBreach: m.minBreachDistance,
-        });
-      }
-    }
-    setRows(out);
-    setComputedFor(signature);
-  };
-
-  const identical = rows?.filter((r) => r.similarity === 1).length ?? 0;
-  const fallbacks = rows?.filter((r) => r.fallback).length ?? 0;
-  const stale = rows && computedFor !== signature;
-
-  return (
-    <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-slate-950/40 p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="text-xs font-semibold text-[var(--text-primary)]">
-          Effet sur les cartes
-          <span className="ml-2 font-normal text-[var(--text-muted)]">
-            {generated.length === 0
-              ? 'aucune carte générée : les facteurs de génération seront sans effet'
-              : `régénération de ${Math.min(generated.length, PREVIEW_MAX_MAPS)} carte(s) sur ${generated.length}`}
-          </span>
-        </div>
-        <ActionButton
-          variant="neutre"
-          size="sm"
-          disabled={generated.length === 0}
-          onClick={compute}
-        >
-          {rows ? 'Revérifier' : 'Vérifier les cartes'}
-        </ActionButton>
-      </div>
-      {rows && (
-        <>
-          <p
-            className={`text-[11px] ${stale ? 'text-[var(--amber-300)]' : 'text-[var(--text-secondary)]'}`}
-          >
-            {stale && 'Réglages modifiés depuis la vérification. '}
-            {identical}/{rows.length} carte(s) à disposition identique
-            {fallbacks > 0 && ` · ${fallbacks} contrat(s) de secours (aucune carte valide)`} ·
-            distance réelle = plus courte distance (en cases) entre le déploiement et un Écho ou une
-            brèche.
-          </p>
-          <TableToggle>
-            <DataTable
-              rows={rows}
-              columns={[
-                { key: 'map', label: 'Carte', render: (r) => r.map },
-                { key: 'set', label: 'Réglages', render: (r) => r.setting },
-                {
-                  key: 'same',
-                  label: 'Disposition',
-                  render: (r) =>
-                    r.fallback ? (
-                      <span className="text-[var(--rust-400)]">secours</span>
-                    ) : r.similarity === 1 ? (
-                      'identique'
-                    ) : (
-                      <span className="text-[var(--amber-300)]">
-                        {r.similarity ? `${pct(r.similarity)} des cases` : 'autre taille'}
-                      </span>
-                    ),
-                },
-                { key: 'blips', label: 'Échos', align: 'right', render: (r) => r.blips },
-                {
-                  key: 'dblip',
-                  label: 'Dist. min. Échos',
-                  align: 'right',
-                  render: (r) => r.minBlip ?? '—',
-                },
-                { key: 'br', label: 'Brèches', align: 'right', render: (r) => r.breaches },
-                {
-                  key: 'dbr',
-                  label: 'Dist. min. brèches',
-                  align: 'right',
-                  render: (r) => r.minBreach ?? '—',
-                },
-              ]}
-            />
-          </TableToggle>
-        </>
-      )}
-    </div>
-  );
-}
-
-function ExperimentResults({
-  factors,
-  samples,
-}: {
-  factors: FactorDef[];
-  samples: ExperimentSample[];
-}) {
-  const [metric, setMetric] = useState<ExperimentMetric>('win');
-  const [winType, setWinType] = useState<WinType | 'ALL'>('ALL');
-  const [pair, setPair] = useState<[number, number] | null>(null);
-  const winTypes = useMemo(() => [...new Set(samples.map((s) => s.winType))], [samples]);
-  const filtered = useMemo(
-    () => (winType === 'ALL' ? samples : samples.filter((s) => s.winType === winType)),
-    [samples, winType],
-  );
-  const analysis = useMemo(
-    () => analyzeExperiment(factors, filtered, metric),
-    [factors, filtered, metric],
-  );
-  const ranked = [...analysis.factors].sort((a, b) => b.eta2 - a.eta2);
-  const top = ranked[0];
-  const topPair =
-    analysis.interactions.length > 0
-      ? ([...analysis.interactions].sort((a, b) => b.eta2 - a.eta2)[0] ?? null)
-      : null;
-  const activePair: [number, number] | null =
-    pair ?? (ranked.length >= 2 ? [ranked[0].index, ranked[1].index] : null);
-  const best = analysis.cells[0];
-  const worst = analysis.cells[analysis.cells.length - 1];
-
-  if (analysis.samples === 0)
-    return <p className="text-sm text-[var(--text-muted)]">Aucune partie pour ce filtre.</p>;
-
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-3">
-        <AdminField label="Métrique analysée">
-          <select
-            className={adminInputClass}
-            value={metric}
-            onChange={(e) => setMetric(e.target.value as ExperimentMetric)}
-          >
-            {(Object.keys(METRIC_LABELS) as ExperimentMetric[]).map((m) => (
-              <option key={m} value={m}>
-                {METRIC_LABELS[m]}
-              </option>
-            ))}
-          </select>
-        </AdminField>
-        {winTypes.length > 1 && (
-          <AdminField label="Type de contrat">
-            <select
-              className={adminInputClass}
-              value={winType}
-              onChange={(e) => setWinType(e.target.value as WinType | 'ALL')}
-            >
-              <option value="ALL">Tous ({samples.length})</option>
-              {winTypes.map((w) => (
-                <option key={w} value={w}>
-                  {WIN_TYPE_LABELS[w]} ({samples.filter((s) => s.winType === w).length})
-                </option>
-              ))}
-            </select>
-          </AdminField>
-        )}
-      </div>
-
-      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-        <StatTile
-          label="Parties analysées"
-          value={analysis.samples}
-          detail={`${analysis.cells.length} combinaison(s)`}
-        />
-        <StatTile
-          label={METRIC_LABELS[metric]}
-          value={formatMetric(metric, analysis.overall.mean)}
-          detail={`IC 95 % : ${formatMetric(metric, analysis.overall.low, 0)}–${formatMetric(metric, analysis.overall.high, 0)}`}
-        />
-        <StatTile
-          label="Facteur le plus influent"
-          value={<span className="text-base">{top ? top.label : '—'}</span>}
-          detail={
-            top ? `η² ${pct(top.eta2, 1)} · écart ${formatDelta(metric, top.range)}` : undefined
-          }
-        />
-        <StatTile
-          label="Meilleure combinaison"
-          value={best ? formatMetric(metric, best.mean) : '—'}
-          detail={best ? best.labels.join(' · ') : undefined}
-        />
-      </div>
-
-      <AdminPanel title="Impact des facteurs" className="!bg-slate-950/40">
-        <ImpactChart analysis={analysis} />
-      </AdminPanel>
-
-      {factors.length >= 2 && (
-        <AdminPanel title="Grille des interactions" className="!bg-slate-950/40">
-          <p className="text-[11px] text-[var(--text-muted)]">
-            Part de la variance de « {METRIC_LABELS[metric].toLowerCase()} » expliquée par chaque
-            facteur (diagonale) et par chaque couple au-delà de leurs effets propres. Cliquez une
-            case pour voir le détail du couple.
-            {topPair && topPair.eta2 > 0.02 && (
-              <>
-                {' '}
-                Interaction la plus forte : {analysis.factors[topPair.a].label} ×{' '}
-                {analysis.factors[topPair.b].label} ({pct(topPair.eta2, 1)}).
-              </>
-            )}
-          </p>
-          <div className="grid gap-4 xl:grid-cols-[auto_1fr]">
-            <InteractionMatrix analysis={analysis} selected={activePair} onSelect={setPair} />
-            {activePair && <PairHeatmap analysis={analysis} a={activePair[0]} b={activePair[1]} />}
-          </div>
-        </AdminPanel>
-      )}
-
-      <AdminPanel title="Effet de chaque niveau" className="!bg-slate-950/40">
-        <MainEffects analysis={analysis} />
-      </AdminPanel>
-
-      <AdminPanel title="Combinaisons" className="!bg-slate-950/40">
-        <p className="text-[11px] text-[var(--text-muted)]">
-          Écart entre la meilleure et la pire combinaison :{' '}
-          {best && worst ? formatDelta(metric, Math.abs(best.mean - worst.mean)) : '—'}. Les petites
-          cellules ont des intervalles larges : augmentez les parties par carte pour trancher.
-        </p>
-        <DataTable
-          rows={analysis.cells.slice(0, 10)}
-          columns={[
-            ...factors.map((f, i) => ({
-              key: `f${i}`,
-              label: factorLabel(f.target),
-              render: (c: (typeof analysis.cells)[number]) => c.labels[i],
-            })),
-            {
-              key: 'value',
-              label: METRIC_LABELS[metric],
-              align: 'right' as const,
-              render: (c) => formatMetric(metric, c.mean),
-            },
-            {
-              key: 'ci',
-              label: 'IC 95 %',
-              align: 'right' as const,
-              render: (c) => `${formatMetric(metric, c.low, 0)}–${formatMetric(metric, c.high, 0)}`,
-            },
-            { key: 'n', label: 'Parties', align: 'right' as const, render: (c) => c.n },
-          ]}
-        />
-        <TableToggle>
-          <DataTable
-            rows={analysis.cells}
-            columns={[
-              ...factors.map((f, i) => ({
-                key: `f${i}`,
-                label: factorLabel(f.target),
-                render: (c: (typeof analysis.cells)[number]) => c.labels[i],
-              })),
-              {
-                key: 'value',
-                label: METRIC_LABELS[metric],
-                align: 'right' as const,
-                render: (c) => formatMetric(metric, c.mean),
-              },
-              { key: 'n', label: 'Parties', align: 'right' as const, render: (c) => c.n },
-            ]}
-          />
-        </TableToggle>
-      </AdminPanel>
-    </div>
-  );
-}
 
 export function ExperimentPage() {
   const [name, setName] = useState('');
@@ -730,11 +142,11 @@ export function ExperimentPage() {
   const current = loaded ?? (ran && liveSamples.length ? { ...ran, samples: liveSamples } : null);
 
   const applyPreset = (id: string) => {
-    const p = PRESETS.find((x) => x.id === id);
+    const p = EXPERIMENT_PRESETS.find((x) => x.id === id);
     if (!p) return;
     setName(p.name);
     setMapForm((f) => ({ ...f, ...p.maps }));
-    setRows(p.factors.map(([t, levels]) => makeRow(t, levels)));
+    setRows(p.factors.map(([t, levels]) => makeFactorRow(t, levels)));
   };
 
   const launch = () => {
@@ -778,7 +190,7 @@ export function ExperimentPage() {
     const { experiment, samples } = data;
     setLoaded({ ...experiment, samples: unpackSamples(samples) });
     setName(experiment.name);
-    setRows(experiment.factors.map((f) => makeRow(f.target, f.levels)));
+    setRows(experiment.factors.map((f) => makeFactorRow(f.target, f.levels)));
     setBase({ label: BASE_LABEL, ...experiment.base });
   };
 
@@ -806,7 +218,7 @@ export function ExperimentPage() {
 
       <AdminPanel
         title="Hypothèse"
-        actions={PRESETS.map((p) => (
+        actions={EXPERIMENT_PRESETS.map((p) => (
           <ActionButton key={p.id} variant="neutre" size="sm" onClick={() => applyPreset(p.id)}>
             {p.label}
           </ActionButton>
@@ -871,7 +283,7 @@ export function ExperimentPage() {
       </AdminPanel>
 
       <AdminPanel title="Facteurs et niveaux">
-        <FactorEditor rows={rows} onChange={setRows} base={baseSquad(base)} />
+        <ExperimentFactorEditor rows={rows} onChange={setRows} base={baseSquad(base)} />
         <p className="text-[11px] text-[var(--text-muted)]">
           Les réglages « Contrat » ne s’appliquent qu’aux cartes générées (campagne, tronçons) ; les
           tours supplémentaires, qu’aux contrats à limite de tours.
@@ -886,7 +298,7 @@ export function ExperimentPage() {
           segments={segments}
         />
         {factors.some((f) => f.target.kind === 'generation') && issues.length === 0 && (
-          <GenerationPreview
+          <ExperimentGenerationPreview
             factors={factors}
             maps={maps}
             customSegments={job.customSegments ?? []}
@@ -1037,7 +449,7 @@ export function ExperimentPage() {
               Analyse provisoire : elle se met à jour au fil des parties.
             </p>
           )}
-          <ExperimentResults factors={current.factors} samples={current.samples} />
+          <ExperimentResultsPanel factors={current.factors} samples={current.samples} />
         </AdminPanel>
       )}
 
