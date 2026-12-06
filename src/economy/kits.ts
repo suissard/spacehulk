@@ -2,8 +2,8 @@
  * Dotations d'outils : équipement CONSOMMABLE des rôles spécialistes.
  *
  * Modèle (partagé front ⇄ serveur, bundlé dans `economy.cjs`, doit rester pur) :
- * - le RÔLE (qualification) reste permanent : il se débloque par les contrats ou au
- *   comptoir (`role:*`) et donne le droit d'acheter ses dotations ;
+ * - le RÔLE (qualification) reste permanent : il se débloque par les contrats
+ *   et donne le droit d'acheter ses dotations ;
  * - la DOTATION est le matériel physique d'un Ferrailleur spécialiste. Il en faut une
  *   par spécialiste déployé dans un contrat rémunéré ;
  * - au lancement, le serveur RÉSERVE les dotations déployées (débit du stock) ;
@@ -25,8 +25,6 @@ export const KIT_LIMITS = {
   maxPerPurchase: 5,
   /** Taille maximale d'équipe déclarée au lancement. */
   maxDeployed: 5,
-  /** Dotations offertes avec l'achat d'une qualification au comptoir. */
-  licenceStarterKits: 1,
 } as const;
 
 export interface KitDef {
@@ -211,7 +209,7 @@ export function evaluateKitPurchase(
   if (!roleUnlocked) {
     return fail(
       'ROLE_LOCKED',
-      `Qualification verrouillée : débloquez-la (contrats ou comptoir) avant d’acheter des ${kit.name}.`,
+      `Qualification verrouillée : terminez les contrats requis avant d’acheter des ${kit.name}.`,
       quantity,
     );
   }

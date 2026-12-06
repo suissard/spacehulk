@@ -84,8 +84,8 @@ export function HomePage() {
       to: ROUTES.shop,
       icon: '🛒',
       title: 'Comptoir',
-      subtitle: 'Rôles, armes & livrées',
-      tooltip: "Débloquer des rôles, finitions d'armes et consortiums avec vos Crédits",
+      subtitle: 'Armures, armes & livrées',
+      tooltip: "Acheter des armures, dotations, finitions d'armes et consortiums avec vos Crédits",
       badge: buyableCount,
     },
     {

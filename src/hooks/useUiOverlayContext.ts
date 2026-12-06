@@ -39,7 +39,7 @@ export interface LocatorPing {
 
 export type AppScreen = 'home' | 'game';
 /** Onglets du comptoir : `armures` = châssis consommables, `dotations` = armes consommables, `armes` = finitions cosmétiques. */
-export type ShopCategoryTab = 'armures' | 'dotations' | 'roles' | 'armes' | 'apparences';
+export type ShopCategoryTab = 'armures' | 'dotations' | 'armes' | 'apparences';
 export type MissionsTab = 'tutorial' | 'procedural';
 
 export interface UiOverlayContextValue {

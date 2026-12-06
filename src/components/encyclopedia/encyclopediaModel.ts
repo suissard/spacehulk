@@ -36,7 +36,7 @@ import {
 } from '../../game/d100/catalogs';
 import type { DamageType, StatusEffectType } from '../../game/d100/types';
 import { getKitDef, STANDARD_ISSUE_LOADOUTS } from '../../economy/kits';
-import { CURRENCY_SYMBOL, SHOP_CATALOG_META } from '../../economy/catalogMeta';
+import { CURRENCY_SYMBOL } from '../../economy/catalogMeta';
 
 export type EncyclopediaCategory = 'weapon' | 'armor' | 'monster';
 export type EncyclopediaFilterCategory = 'all' | EncyclopediaCategory;
@@ -138,13 +138,6 @@ function formatLoadoutPrice(loadoutId: LoadoutId): { priceCredits: number | null
   const kit = getKitDef(loadoutId);
   if (!kit) return { priceCredits: null, priceLabel: '—' };
   return { priceCredits: kit.price, priceLabel: `${kit.price} ${CURRENCY_SYMBOL}` };
-}
-
-function getLicenseInfo(loadoutId: LoadoutId): string | null {
-  const meta = SHOP_CATALOG_META.find((item) => item.loadoutId === loadoutId);
-  if (!meta) return null;
-  const req = (meta.requiredLevels ?? 0) > 0 ? `, ${meta.requiredLevels} contrat(s) requis` : '';
-  return `Qualification « ${meta.name} » : ${meta.price} ${CURRENCY_SYMBOL}${req}`;
 }
 
 function buildRangedWeaponEntry(def: RangedWeaponDef, sortOrder: number): EncyclopediaEntry {
@@ -251,8 +244,6 @@ function buildRangedWeaponEntry(def: RangedWeaponDef, sortOrder: number): Encycl
     `Armure minimale : ${minArmor.categoryLabel} (${minArmor.shortName})`,
     ...describeWeaponRules(def),
   ];
-  const license = getLicenseInfo(loadoutId);
-  if (license) affinities.push(license);
   if (equipDef?.description) affinities.push(equipDef.description);
 
   return {
@@ -344,8 +335,6 @@ function buildMeleeWeaponEntry(meta: MeleeWeaponMeta, sortOrder: number): Encycl
     `Armure minimale : ${minArmor.categoryLabel} (${minArmor.shortName})`,
     ...(loadoutMeta?.mechanics ?? []),
   ];
-  const license = getLicenseInfo(meta.loadoutId);
-  if (license) affinities.push(license);
 
   const dmgText = d100Melee ? `${d100Melee.minDamage}–${d100Melee.maxDamage} PV` : 'Contact';
   return {

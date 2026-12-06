@@ -434,7 +434,6 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
           onEquipArmor={handleSelectArmor}
           onEquipLoadout={handleEquipLoadout}
           onOpenArmorShop={openArmorShop}
-          onOpenShop={openShop}
           onApplyConsortium={handleApplyConsortiumToCurrent}
           onApplyWeaponFinish={handleApplyWeaponFinishToCurrent}
           onApplyPaletteToSquad={handleApplyPaletteToSquad}

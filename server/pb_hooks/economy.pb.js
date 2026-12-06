@@ -452,16 +452,6 @@ routerAdd(
       }
       out = { itemId: decision.item.id, message: decision.message };
       s.addInventory(txApp, userId, decision.item.id, 'purchase');
-      // Licence de rôle : dotation(s) de départ offerte(s).
-      const starter = s.rules.getKitDef(decision.item.loadoutId);
-      if (starter) {
-        const added = [];
-        for (let i = 0; i < s.rules.KIT_LIMITS.licenceStarterKits; i += 1) {
-          added.push(starter.loadoutId);
-        }
-        s.saveKitStock(txApp, wallet, s.rules.depositKits(s.kitStockOf(wallet), added));
-        out.message = `${decision.message} ${added.length} ${starter.name} offert${added.length > 1 ? 's' : ''}.`;
-      }
       s.applyDelta(txApp, wallet, -decision.price, {
         reason: 'purchase',
         refId: decision.item.id,

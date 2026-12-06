@@ -18,7 +18,7 @@ export const ECONOMY_SCHEMA_VERSION = 1 as const;
 export const CURRENCY_NAME = 'Crédits de Salvage';
 export const CURRENCY_SYMBOL = '¤';
 
-export type ShopCategory = 'roles' | 'armes' | 'apparences';
+export type ShopCategory = 'armes' | 'apparences';
 
 export interface WeaponFinishDef {
   id: string;
@@ -42,7 +42,6 @@ export interface ShopItemDef {
   icon: string;
   requiredLevels?: number;
   requiredLoadout?: LoadoutId;
-  loadoutId?: LoadoutId;
   consortiumPreset?: ConsortiumPreset;
   weaponFinish?: WeaponFinishDef;
 }
@@ -296,184 +295,6 @@ export function applyWeaponFinishToPalette(
 }
 
 export const SHOP_CATALOG: readonly ShopItemDef[] = [
-  // Rôles (certification anticipée cohérente avec unlocks.ts — aucun avantage pay-to-win)
-  {
-    id: 'role:TORCH_PURGER',
-    category: 'roles',
-    name: LOADOUT_CATALOG.TORCH_PURGER.roleLabel,
-    subtitle: LOADOUT_CATALOG.TORCH_PURGER.weaponLabel,
-    description: 'Purge de zone à courte portée (6 cartouches, tue sur 2+). Déblocable aussi au Chantier IV ou après 1 contrat.',
-    price: 75,
-    icon: LOADOUT_CATALOG.TORCH_PURGER.icon,
-    requiredLevels: 0,
-    loadoutId: 'TORCH_PURGER',
-  },
-  {
-    id: 'role:BREACH_SAW',
-    category: 'roles',
-    name: LOADOUT_CATALOG.BREACH_SAW.roleLabel,
-    subtitle: LOADOUT_CATALOG.BREACH_SAW.weaponLabel,
-    description: 'Découpe automatique des sas blindés en 1 PA tout en conservant le Rivetier Lourd.',
-    price: 110,
-    icon: LOADOUT_CATALOG.BREACH_SAW.icon,
-    requiredLevels: 0,
-    loadoutId: 'BREACH_SAW',
-  },
-  {
-    id: 'role:ROTARY_AUTOCANNON',
-    category: 'roles',
-    name: LOADOUT_CATALOG.ROTARY_AUTOCANNON.roleLabel,
-    subtitle: LOADOUT_CATALOG.ROTARY_AUTOCANNON.weaponLabel,
-    description: 'Rafale 3D6 sur 5+ avec Alerte sans enrayage et 1 rechargement tactique.',
-    price: 150,
-    icon: LOADOUT_CATALOG.ROTARY_AUTOCANNON.icon,
-    requiredLevels: 1,
-    loadoutId: 'ROTARY_AUTOCANNON',
-  },
-  {
-    id: 'role:DUAL_SHEARS',
-    category: 'roles',
-    name: LOADOUT_CATALOG.DUAL_SHEARS.roleLabel,
-    subtitle: LOADOUT_CATALOG.DUAL_SHEARS.weaponLabel,
-    description: 'Spécialiste contact : double cisaille haute pénétration pour verrouiller les goulets.',
-    price: 200,
-    icon: LOADOUT_CATALOG.DUAL_SHEARS.icon,
-    requiredLevels: 2,
-    loadoutId: 'DUAL_SHEARS',
-  },
-  {
-    id: 'role:RAM_SHIELD',
-    category: 'roles',
-    name: LOADOUT_CATALOG.RAM_SHIELD.roleLabel,
-    subtitle: LOADOUT_CATALOG.RAM_SHIELD.weaponLabel,
-    description: '+1 en mêlée de face et Bouclier de Coque (-1 dé ennemi en défense).',
-    price: 260,
-    icon: LOADOUT_CATALOG.RAM_SHIELD.icon,
-    requiredLevels: 3,
-    loadoutId: 'RAM_SHIELD',
-  },
-  {
-    id: 'role:CEM_OPERATOR',
-    category: 'roles',
-    name: LOADOUT_CATALOG.CEM_OPERATOR.roleLabel,
-    subtitle: LOADOUT_CATALOG.CEM_OPERATOR.weaponLabel,
-    description: 'Maîtrise des modules CEM (Analyse, Barrière, Décharge) et Pique CEM.',
-    price: 340,
-    icon: LOADOUT_CATALOG.CEM_OPERATOR.icon,
-    requiredLevels: 4,
-    loadoutId: 'CEM_OPERATOR',
-  },
-  {
-    id: 'role:PULSE_CARBINE',
-    category: 'roles',
-    name: LOADOUT_CATALOG.PULSE_CARBINE.roleLabel,
-    subtitle: LOADOUT_CATALOG.PULSE_CARBINE.weaponLabel,
-    description: 'Mise à niveau du Rivetier : rafale à 3 coups, Alerte fiable.',
-    price: 100,
-    icon: LOADOUT_CATALOG.PULSE_CARBINE.icon,
-    requiredLevels: 0,
-    loadoutId: 'PULSE_CARBINE',
-  },
-  {
-    id: 'role:ARC_PROJECTOR',
-    category: 'roles',
-    name: LOADOUT_CATALOG.ARC_PROJECTOR.roleLabel,
-    subtitle: LOADOUT_CATALOG.ARC_PROJECTOR.weaponLabel,
-    description: 'Arc électrique à courte portée qui rebondit sur un Sporulé adjacent.',
-    price: 160,
-    icon: LOADOUT_CATALOG.ARC_PROJECTOR.icon,
-    requiredLevels: 1,
-    loadoutId: 'ARC_PROJECTOR',
-  },
-  {
-    id: 'role:CRYO_FLECHETTE',
-    category: 'roles',
-    name: LOADOUT_CATALOG.CRYO_FLECHETTE.roleLabel,
-    subtitle: LOADOUT_CATALOG.CRYO_FLECHETTE.weaponLabel,
-    description: 'Nuée de fléchettes à courte portée, Alerte sans enrayage et gel.',
-    price: 150,
-    icon: LOADOUT_CATALOG.CRYO_FLECHETTE.icon,
-    requiredLevels: 1,
-    loadoutId: 'CRYO_FLECHETTE',
-  },
-  {
-    id: 'role:COHERENT_BEAM',
-    category: 'roles',
-    name: LOADOUT_CATALOG.COHERENT_BEAM.roleLabel,
-    subtitle: LOADOUT_CATALOG.COHERENT_BEAM.weaponLabel,
-    description: 'Tir de précision haute vélocité à toute distance, sans Alerte.',
-    price: 200,
-    icon: LOADOUT_CATALOG.COHERENT_BEAM.icon,
-    requiredLevels: 2,
-    loadoutId: 'COHERENT_BEAM',
-  },
-  {
-    id: 'role:SONIC_CANNON',
-    category: 'roles',
-    name: LOADOUT_CATALOG.SONIC_CANNON.roleLabel,
-    subtitle: LOADOUT_CATALOG.SONIC_CANNON.weaponLabel,
-    description: 'Onde de choc qui repousse les Sporulés survivants.',
-    price: 210,
-    icon: LOADOUT_CATALOG.SONIC_CANNON.icon,
-    requiredLevels: 2,
-    loadoutId: 'SONIC_CANNON',
-  },
-  {
-    id: 'role:HELIO_PLASMA',
-    category: 'roles',
-    name: LOADOUT_CATALOG.HELIO_PLASMA.roleLabel,
-    subtitle: LOADOUT_CATALOG.HELIO_PLASMA.weaponLabel,
-    description: 'Cellule plasma haute pénétration, 8 charges, surchauffe sur échec critique.',
-    price: 260,
-    icon: LOADOUT_CATALOG.HELIO_PLASMA.icon,
-    requiredLevels: 3,
-    loadoutId: 'HELIO_PLASMA',
-  },
-  {
-    id: 'role:THERMAL_LANCE',
-    category: 'roles',
-    name: LOADOUT_CATALOG.THERMAL_LANCE.roleLabel,
-    subtitle: LOADOUT_CATALOG.THERMAL_LANCE.weaponLabel,
-    description: 'Purge de section sans feu persistant (4 charges, portée 8).',
-    price: 240,
-    icon: LOADOUT_CATALOG.THERMAL_LANCE.icon,
-    requiredLevels: 3,
-    loadoutId: 'THERMAL_LANCE',
-  },
-  {
-    id: 'role:SWARM_MISSILES',
-    category: 'roles',
-    name: LOADOUT_CATALOG.SWARM_MISSILES.roleLabel,
-    subtitle: LOADOUT_CATALOG.SWARM_MISSILES.weaponLabel,
-    description: 'Explosion sur la cible et les 8 cases voisines (alliés compris).',
-    price: 300,
-    icon: LOADOUT_CATALOG.SWARM_MISSILES.icon,
-    requiredLevels: 4,
-    loadoutId: 'SWARM_MISSILES',
-  },
-  {
-    id: 'role:MAG_RAIL',
-    category: 'roles',
-    name: LOADOUT_CATALOG.MAG_RAIL.roleLabel,
-    subtitle: LOADOUT_CATALOG.MAG_RAIL.weaponLabel,
-    description: 'Projectile perforant qui frappe aussi le Sporulé suivant.',
-    price: 320,
-    icon: LOADOUT_CATALOG.MAG_RAIL.icon,
-    requiredLevels: 4,
-    loadoutId: 'MAG_RAIL',
-  },
-  {
-    id: 'role:GRAVITY_LANCE',
-    category: 'roles',
-    name: LOADOUT_CATALOG.GRAVITY_LANCE.roleLabel,
-    subtitle: LOADOUT_CATALOG.GRAVITY_LANCE.weaponLabel,
-    description: 'Une seule touche abat le Mycète-Mère ou une Souche. 3 charges.',
-    price: 380,
-    icon: LOADOUT_CATALOG.GRAVITY_LANCE.icon,
-    requiredLevels: 5,
-    loadoutId: 'GRAVITY_LANCE',
-  },
-
   // Armes (finitions cosmétiques SVG, zéro bonus statistique)
   {
     id: 'weapon:cuivre-usine',
@@ -680,14 +501,8 @@ export function creditCurrency(economy: EconomyData, amount: number): EconomyDat
 }
 
 export function getPurchasedLoadoutIds(economy: EconomyData): LoadoutId[] {
-  const result: LoadoutId[] = [];
-  for (const id of economy.purchasedIds) {
-    const item = ITEM_BY_ID[id];
-    if (item?.loadoutId) {
-      result.push(item.loadoutId);
-    }
-  }
-  return result;
+  // Les rôles ne sont plus vendus au Comptoir (A4) ; conservé pour compatibilité d'API.
+  return economy.purchasedIds.length >= 0 ? [] : [];
 }
 
 export function getPurchasedConsortiumPresets(economy: EconomyData): ConsortiumPreset[] {
@@ -718,7 +533,6 @@ export function getShopItemState(
   progression: ProgressionData,
 ): ShopItemEvaluation {
   const purchasedSet = new Set(economy.purchasedIds);
-  const purchasedLoadouts = getPurchasedLoadoutIds(economy);
 
   if (purchasedSet.has(item.id)) {
     return {
@@ -726,15 +540,6 @@ export function getShopItemState(
       ownedViaProgression: false,
       canBuy: false,
       reason: 'Déjà acquis dans votre inventaire.',
-    };
-  }
-
-  if (item.loadoutId && isLoadoutUnlocked(item.loadoutId, progression)) {
-    return {
-      status: 'owned',
-      ownedViaProgression: true,
-      canBuy: false,
-      reason: 'Déjà certifié grâce à vos contrats remplis.',
     };
   }
 
@@ -750,7 +555,7 @@ export function getShopItemState(
 
   if (
     item.requiredLoadout &&
-    !isLoadoutUnlocked(item.requiredLoadout, progression, purchasedLoadouts)
+    !isLoadoutUnlocked(item.requiredLoadout, progression)
   ) {
     const reqMeta = LOADOUT_CATALOG[item.requiredLoadout];
     return {

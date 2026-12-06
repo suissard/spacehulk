@@ -52,7 +52,6 @@ export interface SquadArmorySectionProps {
   onEquipArmor: (armorId: ArmorId) => void;
   onEquipLoadout: (loadoutId: LoadoutId, overrideArmorId?: ArmorId) => void;
   onOpenArmorShop: () => void;
-  onOpenShop: () => void;
   onApplyConsortium: (palette: Readonly<PaintPalette>) => void;
   onApplyWeaponFinish: (finish: WeaponFinishDef) => void;
   onApplyPaletteToSquad: () => void;
@@ -82,7 +81,6 @@ export function SquadArmorySection({
   onEquipArmor,
   onEquipLoadout,
   onOpenArmorShop,
-  onOpenShop,
   onApplyConsortium,
   onApplyWeaponFinish,
   onApplyPaletteToSquad,
@@ -521,19 +519,15 @@ export function SquadArmorySection({
           detailLoadoutId && detailMeta && (
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
               {!detailUnlocked && !detailMandatory ? (
-                <>
-                  <ActionButton
-                    variant="valider"
-                    size="lg"
-                    onClick={() => {
-                      setDetailLoadoutId(null);
-                      onOpenShop();
-                    }}
-                    className="font-orbitron flex-1"
-                  >
-                    🛒 Débloquer au Comptoir
-                  </ActionButton>
-                </>
+                <ActionButton
+                  variant="neutre"
+                  size="lg"
+                  disabled
+                  ariaDisabled
+                  className="font-orbitron flex-1"
+                >
+                  🔒 Verrouillé (contrats requis)
+                </ActionButton>
               ) : detailArmorIncompat && detailMinArmor ? (
                 <>
                   <ActionButton

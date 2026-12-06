@@ -37,16 +37,17 @@ describe('pages interactives : contrôles, textes critiques et accessibilité (M
     expect(html).not.toMatch(/id="home-next-mission-title"[^>]*truncate/);
   });
 
-  it('ShopPage expose les 3 onglets catégories, le statut live et les articles du catalogue', async () => {
+  it('ShopPage expose les 4 onglets catégories (sans Rôles), le statut live et les articles du catalogue', async () => {
     const html = await renderPage(ROUTES.shop);
     expect(html).toContain('COMPTOIR DU CONSORTIUM');
-    expect(html).toContain('Rôles');
+    expect(html).toContain('Armures');
     expect(html).toContain('Armes');
     expect(html).toContain('Finitions');
     expect(html).toContain('Consortiums');
+    expect(html).not.toContain('<span>Rôles</span>');
     expect(html).toContain('role="status"');
-    expect(html).toContain('Opérateur Thermique');
-    expect(html).toContain('Opérateur CEM');
+    expect(html).toContain('Chalumeau Purgeur');
+    expect(html).toContain('Pique &amp; Modules CEM');
   });
 
   it('CampPage et MissionsPage présentent les chapitres de tutoriel et les modes de contrat', async () => {

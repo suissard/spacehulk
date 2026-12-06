@@ -18,8 +18,8 @@ L’encyclopédie **lit directement** les catalogues et modules existants. Aucun
   - Lanceurs : `src/game/d100/catalogs.ts:275-501` (`D100_LAUNCHERS`, 13 lanceurs mappés via `RANGED_MAPPING` dans `src/game/d100/adapter.ts:49-102`).
   - Munitions d100 : `src/game/d100/catalogs.ts:503-730` (`D100_AMMUNITIONS`, associées par `compatibleAmmoCategory` / `RANGED_MAPPING`).
 - **Prix et accès boutique** :
-  - Dotations consommables : `src/economy/kits.ts:43-60` (`KIT_CATALOG`), équipement de base gratuit `STANDARD_ISSUE_LOADOUTS` (`src/economy/kits.ts:40`).
-  - Licences de spécialistes : `src/economy/catalogMeta.ts:95-111` (`SHOP_CATALOG_META`, entrées `role:*`).
+  - Dotations consommables : `src/economy/kits.ts` (`KIT_CATALOG`), équipement de base gratuit `STANDARD_ISSUE_LOADOUTS` (`src/economy/kits.ts`).
+  - Déblocage des qualifications : `src/game/unlocks.ts` (`ROLE_UNLOCK_SCHEDULE` par contrats réussis ou Chantier IV).
 
 ### 1.2 Armes de mêlée & équipements tactiques de main gauche
 - **Catalogue d’équipement & sprites** : `src/game/catalog/equipment.ts:120-157` (main droite mêlée : `pneumatic_ram`, `dual_shear_right`) et `src/game/catalog/equipment.ts:320-435` (main gauche : `hydraulic_claw`, `plasma_cutter`, `breach_saw`, `dual_shear_left`, `hull_shield`, `cem_pike`, `utility_blade`).

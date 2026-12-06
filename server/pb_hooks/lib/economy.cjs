@@ -352,22 +352,6 @@ var LOADOUT_LABELS = {
   GRAVITY_LANCE: { roleLabel: "Gravitiste", weaponLabel: "Lance \xE0 Singularit\xE9" }
 };
 var SHOP_CATALOG_META = [
-  { id: "role:TORCH_PURGER", category: "roles", name: "Op\xE9rateur Thermique", price: 75, requiredLevels: 0, loadoutId: "TORCH_PURGER" },
-  { id: "role:BREACH_SAW", category: "roles", name: "Br\xE8che", price: 110, requiredLevels: 0, loadoutId: "BREACH_SAW" },
-  { id: "role:ROTARY_AUTOCANNON", category: "roles", name: "Arme Lourde", price: 150, requiredLevels: 1, loadoutId: "ROTARY_AUTOCANNON" },
-  { id: "role:DUAL_SHEARS", category: "roles", name: "D\xE9coupeur", price: 200, requiredLevels: 2, loadoutId: "DUAL_SHEARS" },
-  { id: "role:RAM_SHIELD", category: "roles", name: "Bouclier", price: 260, requiredLevels: 3, loadoutId: "RAM_SHIELD" },
-  { id: "role:CEM_OPERATOR", category: "roles", name: "Op\xE9rateur CEM", price: 340, requiredLevels: 4, loadoutId: "CEM_OPERATOR" },
-  { id: "role:PULSE_CARBINE", category: "roles", name: "Op\xE9rateur Lyre", price: 100, requiredLevels: 0, loadoutId: "PULSE_CARBINE" },
-  { id: "role:ARC_PROJECTOR", category: "roles", name: "\xC9lectro-Soudeur", price: 160, requiredLevels: 1, loadoutId: "ARC_PROJECTOR" },
-  { id: "role:CRYO_FLECHETTE", category: "roles", name: "Cryo-Tireur", price: 150, requiredLevels: 1, loadoutId: "CRYO_FLECHETTE" },
-  { id: "role:COHERENT_BEAM", category: "roles", name: "Pointeur Laser", price: 200, requiredLevels: 2, loadoutId: "COHERENT_BEAM" },
-  { id: "role:SONIC_CANNON", category: "roles", name: "Sonicien", price: 210, requiredLevels: 2, loadoutId: "SONIC_CANNON" },
-  { id: "role:HELIO_PLASMA", category: "roles", name: "Plasmiste", price: 260, requiredLevels: 3, loadoutId: "HELIO_PLASMA" },
-  { id: "role:THERMAL_LANCE", category: "roles", name: "Thermiste Arc", price: 240, requiredLevels: 3, loadoutId: "THERMAL_LANCE" },
-  { id: "role:SWARM_MISSILES", category: "roles", name: "Artilleur Frelon", price: 300, requiredLevels: 4, loadoutId: "SWARM_MISSILES" },
-  { id: "role:MAG_RAIL", category: "roles", name: "Tireur Magn\xE9tique", price: 320, requiredLevels: 4, loadoutId: "MAG_RAIL" },
-  { id: "role:GRAVITY_LANCE", category: "roles", name: "Gravitiste", price: 380, requiredLevels: 5, loadoutId: "GRAVITY_LANCE" },
   { id: "weapon:cuivre-usine", category: "armes", name: "Cuivre Usin\xE9", price: 60, requiredLevels: 0 },
   { id: "weapon:neon-cyan", category: "armes", name: "Arc Lidar Cyan", price: 90, requiredLevels: 1 },
   { id: "weapon:chalumeau-forge", category: "armes", name: "Forge Industrielle", price: 120, requiredLoadout: "TORCH_PURGER" },
@@ -415,33 +399,14 @@ function calculateMissionReward(params) {
     isFirstClear: params.isFirstClear
   };
 }
-function getPurchasedLoadoutIdsFromMeta(economy) {
-  const result = [];
-  for (const id of economy.purchasedIds) {
-    const item = META_BY_ID[id];
-    if (item == null ? void 0 : item.loadoutId) {
-      result.push(item.loadoutId);
-    }
-  }
-  return result;
-}
 function getShopItemMetaState(item, economy, progression) {
   const purchasedSet = new Set(economy.purchasedIds);
-  const purchasedLoadouts = getPurchasedLoadoutIdsFromMeta(economy);
   if (purchasedSet.has(item.id)) {
     return {
       status: "owned",
       ownedViaProgression: false,
       canBuy: false,
       reason: "D\xE9j\xE0 acquis dans votre inventaire."
-    };
-  }
-  if (item.loadoutId && isLoadoutUnlocked(item.loadoutId, progression)) {
-    return {
-      status: "owned",
-      ownedViaProgression: true,
-      canBuy: false,
-      reason: "D\xE9j\xE0 certifi\xE9 gr\xE2ce \xE0 vos contrats remplis."
     };
   }
   const completedLevels = getCompletedLevelsCount(progression);
@@ -453,7 +418,7 @@ function getShopItemMetaState(item, economy, progression) {
       reason: `Pr\xE9requis : ${item.requiredLevels} contrat${item.requiredLevels > 1 ? "s" : ""} rempli${item.requiredLevels > 1 ? "s" : ""} (${completedLevels}/${item.requiredLevels}).`
     };
   }
-  if (item.requiredLoadout && !isLoadoutUnlocked(item.requiredLoadout, progression, purchasedLoadouts)) {
+  if (item.requiredLoadout && !isLoadoutUnlocked(item.requiredLoadout, progression)) {
     const reqMeta = LOADOUT_LABELS[item.requiredLoadout];
     return {
       status: "locked",
@@ -580,9 +545,7 @@ var KIT_LIMITS = {
   /** Quantité maximale par achat. */
   maxPerPurchase: 5,
   /** Taille maximale d'équipe déclarée au lancement. */
-  maxDeployed: 5,
-  /** Dotations offertes avec l'achat d'une qualification au comptoir. */
-  licenceStarterKits: 1
+  maxDeployed: 5
 };
 var STANDARD_ISSUE_LOADOUTS = ["HEAVY_RIVETER", "FOREMAN_CUTTER"];
 var KIT_CATALOG = [
@@ -702,7 +665,7 @@ function evaluateKitPurchase(loadoutId, quantityRaw, balance, stock, roleUnlocke
   if (!roleUnlocked) {
     return fail(
       "ROLE_LOCKED",
-      `Qualification verrouill\xE9e : d\xE9bloquez-la (contrats ou comptoir) avant d\u2019acheter des ${kit.name}.`,
+      `Qualification verrouill\xE9e : terminez les contrats requis avant d\u2019acheter des ${kit.name}.`,
       quantity
     );
   }
@@ -1150,15 +1113,10 @@ function evaluatePurchase(itemId, balance, ownedIds, validatedKeys) {
     message: res.message
   };
 }
-function isRoleUnlockedForKits(loadoutId, ownedIds, validatedKeys) {
-  const purchased = [];
-  for (const id of ownedIds) {
-    const item = getShopItemMetaById(id);
-    if (item == null ? void 0 : item.loadoutId) purchased.push(item.loadoutId);
-  }
-  return isLoadoutUnlocked(loadoutId, progressionFromKeys(validatedKeys), purchased);
+function isRoleUnlockedForKits(loadoutId, _ownedIds, validatedKeys) {
+  return isLoadoutUnlocked(loadoutId, progressionFromKeys(validatedKeys));
 }
-var COSMETIC_POOL = SHOP_CATALOG_META.filter((i) => i.category !== "roles").map((i) => i.id);
+var COSMETIC_POOL = SHOP_CATALOG_META.map((i) => i.id);
 var BOOSTERS = [
   {
     id: "conteneur-scelle",
@@ -1267,7 +1225,6 @@ function computeLegacyImport(raw, validatedKeys = [], ownedIds = [], cap = ECONO
   };
   const items = Array.from(new Set(ids)).map((id) => getShopItemMetaById(String(id))).filter((item) => {
     if (!item) return false;
-    if (item.category === "roles" || item.id.startsWith("role:")) return false;
     return getShopItemMetaState(item, probeEconomy, progression).status === "available";
   }).sort((a, b) => a.price - b.price);
   let spent = 0;

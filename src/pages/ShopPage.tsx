@@ -4,12 +4,9 @@ import { ArmorArmory } from '../components/ArmorArmory';
 import { BoosterPanel } from '../components/BoosterPanel';
 import { CurrencyCounter } from '../components/CurrencyCounter';
 import { KitArmory } from '../components/KitArmory';
-import { RoleWeaponIcon } from '../components/RoleWeaponIcon';
 import { CosmeticDetailModal } from '../components/ux/CosmeticDetailModal';
-import { WeaponDetailModal } from '../components/ux/WeaponDetailModal';
-import { getLoadoutCardBadges } from '../components/ux/equipmentStats';
 import { ARMOR_KIT_CATALOG, armorCount } from '../economy/armors';
-import { KIT_CATALOG, KIT_LIMITS, kitCount } from '../economy/kits';
+import { KIT_CATALOG, kitCount } from '../economy/kits';
 import {
   CURRENCY_SYMBOL,
   SHOP_CATALOG,
@@ -17,17 +14,14 @@ import {
   type ShopCategory,
   type ShopItemDef,
 } from '../game/shop';
-import { describeLoadoutUnlockRequirement } from '../game/unlocks';
 import { useEconomy, usePlayerProfile, useUiOverlay, useUiPreferences } from '../hooks/useGame';
 import type { ShopCategoryTab } from '../hooks/useUiOverlayContext';
 import { celebratePurchase, flash, haptic, nope } from '../utils/juice';
 import { formatCurrencyAmount, formatTabularCounter } from '../utils/layoutStability';
-import { ROLE_WEAPON_ACCENT } from '../utils/uxHelpers';
 
 const CATEGORIES: readonly { id: ShopCategoryTab; label: string; icon: string }[] = [
   { id: 'armures', label: 'Armures', icon: '🛡️' },
   { id: 'dotations', label: 'Armes', icon: '🔫' },
-  { id: 'roles', label: 'Rôles', icon: '⚒️' },
   { id: 'armes', label: 'Finitions', icon: '✨' },
   { id: 'apparences', label: 'Consortiums', icon: '🎨' },
 ];
@@ -43,7 +37,6 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
     economyMode,
     economyBusy,
     shopProgression: progression,
-    purchasedLoadouts,
     buyShopItem,
     kitStock,
     armorStock,
@@ -64,7 +57,6 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
 
   const countsByCategory = useMemo(() => {
     const counts: Record<ShopCategory, { owned: number; total: number }> = {
-      roles: { owned: 0, total: 0 },
       armes: { owned: 0, total: 0 },
       apparences: { owned: 0, total: 0 },
     };
@@ -270,7 +262,7 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
         <div
           role="tablist"
           aria-label="Catégories du comptoir"
-          className="flex overflow-x-auto gap-1.5 pb-0.5 sm:grid sm:grid-cols-5 sm:overflow-visible"
+          className="flex overflow-x-auto gap-1.5 pb-0.5 sm:grid sm:grid-cols-4 sm:overflow-visible"
         >
           {CATEGORIES.map((cat) => {
             const active = cat.id === shopCategory;
@@ -365,7 +357,6 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
 
             const swatch = item.consortiumPreset?.swatch ?? item.weaponFinish?.swatch ?? null;
             const accent = item.consortiumPreset?.accent ?? item.weaponFinish?.accent ?? '#fbbf24';
-            const badges = item.loadoutId ? getLoadoutCardBadges(item.loadoutId) : [];
 
             return (
               <button
@@ -399,14 +390,7 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
                       className="w-10 h-10 rounded-lg border border-[var(--border-default)] bg-slate-950 flex items-center justify-center shrink-0 text-base"
                       style={swatch ? { backgroundColor: swatch, borderColor: accent } : undefined}
                     >
-                      {item.loadoutId ? (
-                        <RoleWeaponIcon
-                          loadout={item.loadoutId}
-                          className={`w-5 h-5 ${ROLE_WEAPON_ACCENT[item.loadoutId]}`}
-                        />
-                      ) : swatch ? null : (
-                        item.icon
-                      )}
+                      {swatch ? null : item.icon}
                     </span>
                     <div className="min-w-0">
                       <h3 className="font-orbitron text-xs sm:text-sm font-bold text-[var(--text-primary)] leading-tight break-words">
@@ -425,22 +409,9 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
                   </span>
                 </div>
 
-                {badges.length > 0 ? (
-                  <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold text-[var(--text-secondary)]">
-                    {badges.map((badge) => (
-                      <span
-                        key={badge}
-                        className="px-1.5 py-0.5 rounded bg-slate-950/85 border border-slate-800 sh-tabular"
-                      >
-                        {badge}
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-xs text-[var(--text-secondary)] leading-snug">
-                    {item.description}
-                  </p>
-                )}
+                <p className="text-xs text-[var(--text-secondary)] leading-snug">
+                  {item.description}
+                </p>
 
                 <p className="text-[11px] text-[var(--text-muted)] leading-snug break-words">
                   {evalState.reason}
@@ -478,52 +449,14 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
         )}
       </div>
 
-      {/* Modale détail Rôle / Arme */}
-      <WeaponDetailModal
-        open={Boolean(selectedItem?.loadoutId)}
-        loadoutId={selectedItem?.loadoutId ?? null}
-        onClose={() => setSelectedItem(null)}
-        statusBadge={selectedBadge}
-        priceLabel={
-          selectedItem
-            ? selectedIsOwned
-              ? 'Déjà acquis'
-              : `${selectedItem.price} ${CURRENCY_SYMBOL}`
-            : null
-        }
-        unlockInfo={
-          selectedItem?.loadoutId
-            ? {
-                unlocked: Boolean(selectedIsOwned),
-                requirementText: describeLoadoutUnlockRequirement(
-                  selectedItem.loadoutId,
-                  progression,
-                  purchasedLoadouts,
-                ),
-              }
-            : null
-        }
-        stockInfo={
-          selectedItem?.loadoutId
-            ? {
-                enforced: economyMode === 'online',
-                stock: kitCount(kitStock, selectedItem.loadoutId),
-                maxStock: KIT_LIMITS.maxStockPerKit,
-                isConsumable: true,
-              }
-            : null
-        }
-        footer={selectedItem?.loadoutId ? renderPurchaseFooter(selectedItem) : null}
-      />
-
       {/* Modale détail Finition / Consortium */}
       <CosmeticDetailModal
-        open={Boolean(selectedItem && !selectedItem.loadoutId)}
-        item={selectedItem && !selectedItem.loadoutId ? selectedItem : null}
+        open={Boolean(selectedItem)}
+        item={selectedItem}
         onClose={() => setSelectedItem(null)}
         statusBadge={selectedBadge}
         statusReason={selectedEval?.reason ?? ''}
-        footer={selectedItem && !selectedItem.loadoutId ? renderPurchaseFooter(selectedItem) : null}
+        footer={selectedItem ? renderPurchaseFooter(selectedItem) : null}
       />
     </div>
   );

@@ -1,7 +1,3 @@
-import {
-  DEFAULT_SALVAGE_PALETTE,
-  type PaintPalette,
-} from '../domain/paintPalette';
 import { createRng, hashString, mixSeed } from './rng';
 import { SQUAD_SLOTS } from './missions';
 import type { LoadoutId } from './types';
@@ -22,7 +18,6 @@ export interface Individual {
   name: string;
   callsign: string;
   trait: string;
-  palette: PaintPalette;
   preferredLoadoutId: LoadoutId;
   affinities: readonly WeaponAffinity[];
 }
@@ -133,37 +128,6 @@ const TRAITS = [
   'Régleur de turbine',
 ] as const;
 
-const HULL_SWATCHES = [
-  '#9a4219',
-  '#475569',
-  '#3f6212',
-  '#7c2d12',
-  '#1e3a8a',
-  '#581c87',
-  '#78350f',
-  '#334155',
-] as const;
-
-const ACCENT_SWATCHES = [
-  '#f59e0b',
-  '#22d3ee',
-  '#84cc16',
-  '#fb7185',
-  '#38bdf8',
-  '#fbbf24',
-  '#a78bfa',
-  '#34d399',
-] as const;
-
-const VISOR_SWATCHES = [
-  '#38bdf8',
-  '#22d3ee',
-  '#fbbf24',
-  '#a3e635',
-  '#f472b6',
-  '#60a5fa',
-] as const;
-
 function makeAffinity(loadoutId: LoadoutId, delta: -1 | 1, rng: ReturnType<typeof createRng>): WeaponAffinity {
   if (MELEE_ONLY_LOADOUTS.has(loadoutId)) {
     return { loadoutId, rangedHitMod: 0, meleeMod: delta };
@@ -176,7 +140,7 @@ function makeAffinity(loadoutId: LoadoutId, delta: -1 | 1, rng: ReturnType<typeo
 
 /**
  * Génère un individu complet de manière 100 % déterministe à partir d'une graine.
- * Même graine ⇒ même nom, même apparence et mêmes affinités.
+ * Même graine ⇒ même nom, même trait et mêmes affinités.
  */
 export function generateIndividual(
   rawSeed: number,
@@ -190,20 +154,6 @@ export function generateIndividual(
   const name = `${first} ${last}`;
   const callsign = `${first.slice(0, 1)}${last.slice(0, 2)}`.toUpperCase();
   const trait = rng.pick(TRAITS);
-
-  const hull = rng.pick(HULL_SWATCHES);
-  const accent = rng.pick(ACCENT_SWATCHES);
-  const visor = rng.pick(VISOR_SWATCHES);
-  const palette: PaintPalette = {
-    ...DEFAULT_SALVAGE_PALETTE,
-    tronc: hull,
-    casque: hull,
-    epauliereDroite: hull,
-    epauliereGauche: hull,
-    bordureEpauliereDroite: accent,
-    bordureEpauliereGauche: accent,
-    yeux: visor,
-  };
 
   const pool = candidateLoadouts.length > 0 ? candidateLoadouts : ALL_LOADOUT_IDS;
   const shuffled = rng.shuffle(pool);
@@ -226,7 +176,6 @@ export function generateIndividual(
     name,
     callsign,
     trait,
-    palette,
     preferredLoadoutId: primaryId,
     affinities,
   };
@@ -410,10 +359,6 @@ function sanitizeIndividual(raw: unknown, fallbackSeed: number): Individual {
     ? o.affinities.map(sanitizeAffinity).filter((a): a is WeaponAffinity => a !== null)
     : [];
   const affinities = rawAffinities.length > 0 ? rawAffinities : base.affinities;
-  const paletteObj = o.palette && typeof o.palette === 'object' ? (o.palette as Partial<PaintPalette>) : null;
-  const palette: PaintPalette = paletteObj
-    ? { ...base.palette, ...paletteObj }
-    : base.palette;
 
   return {
     id: typeof o.id === 'string' && o.id.trim().length > 0 ? o.id : base.id,
@@ -421,7 +366,6 @@ function sanitizeIndividual(raw: unknown, fallbackSeed: number): Individual {
     name,
     callsign,
     trait,
-    palette,
     preferredLoadoutId,
     affinities,
   };

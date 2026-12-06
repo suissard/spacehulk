@@ -8,9 +8,8 @@ Document de conception — « Terra Nullius — Salvage Tactique · 2300 ».
 
 | Catalogue / Domaine | Fichier & lignes | Champ de déblocage existant | Nombre d'objets |
 | --- | --- | --- | --- |
-| **Rôles (qualifications)** | `src/game/unlocks.ts:25-117` (`ROLE_UNLOCK_SCHEDULE`) | `minLevelsCompleted` (0 à 14) + `altTutorialId` (`tuto4`) | 18 |
+| **Rôles (qualifications)** | `src/game/unlocks.ts:25-117` (`ROLE_UNLOCK_SCHEDULE`) | `minLevelsCompleted` (0 à 14) + `altTutorialId` (`tuto4`) — unique source de déblocage (`A4`) | 18 |
 | **Armures (châssis)** | `src/game/armors.ts:44-137` (`ARMOR_CATALOG`) et `src/economy/armors.ts:33-55` (`ARMOR_KIT_CATALOG`) | `requiredLevels` (`LIGHT`: 0, `MEDIUM`: 0, `HEAVY`: 0, `SUPER_HEAVY`: 2) | 4 |
-| **Boutique — Rôles (anticipation)** | `src/game/shop.ts:300-475` (`SHOP_CATALOG`, catégorie `roles`) et `src/economy/catalogMeta.ts:96-111` | `requiredLevels` (0 à 5) : prérequis de **licence anticipée payante**, distinct de la progression gratuite (`ROLE_UNLOCK_SCHEDULE`) | 16 |
 | **Boutique — Finitions d'armes** | `src/game/shop.ts:478-521` (`SHOP_CATALOG`, catégorie `armes`) | `requiredLevels` sur 2 objets (`cuivre-usine`: 0, `neon-cyan`: 1) ; `requiredLoadout` sur 2 objets (`chalumeau-forge` → `TORCH_PURGER`, `bobine-cem` → `CEM_OPERATOR`) | 4 |
 | **Boutique — Livrées / Consortiums** | `src/game/shop.ts:524-567` (`SHOP_CATALOG`, catégorie `apparences`) | `requiredLevels` (`laiton-lourd`: 0, `noir-carbone`: 1, `braise-soudure`: 3, `chrome-directoire`: 5) | 4 |
 | **Armes à distance** | `src/game/weapons.ts:67-378` (`RANGED_WEAPONS`) | **Aucun champ propre** ; liées 1-pour-1 à un `LoadoutId` via `RANGED_TO_LOADOUT` (`src/components/encyclopedia/encyclopediaModel.ts:115-129`) | 13 |
@@ -33,7 +32,7 @@ Document de conception — « Terra Nullius — Salvage Tactique · 2300 ».
 
 Chaque entrée `UnlockTimelineItem` de la chronologie possède un unique entier `requiredContracts: number` (nombre de contrats hors chantier d'instruction requis, `0` = disponible dès le départ). Il n'existe **jamais** deux champs concurrents pour un même objet :
 
-1. **Rôles (`role`)** : `ROLE_UNLOCK_SCHEDULE[id].minLevelsCompleted` (`src/game/unlocks.ts`). Note : `SHOP_CATALOG` définit un `requiredLevels` plus bas pour l'achat anticipé au Comptoir, mais la chronologie représente la **progression par contrats** (seule source de déblocage naturel).
+1. **Rôles (`role`)** : `ROLE_UNLOCK_SCHEDULE[id].minLevelsCompleted` (`src/game/unlocks.ts`) — seule source de déblocage naturel (l'onglet marchand « Rôles » a été retiré en `A4`).
 2. **Armes à distance (`ranged`)** : dérivé de `ROLE_UNLOCK_SCHEDULE[RANGED_TO_LOADOUT[weaponId]].minLevelsCompleted` (ordre de puissance et palier d'apparition identiques au rôle porteur).
 3. **Armes de mêlée (`melee`)** : dérivé de `ROLE_UNLOCK_SCHEDULE[meleeMeta.loadoutId].minLevelsCompleted`.
 4. **Dotations (`kit`)** : dérivé de `ROLE_UNLOCK_SCHEDULE[kit.loadoutId].minLevelsCompleted`.

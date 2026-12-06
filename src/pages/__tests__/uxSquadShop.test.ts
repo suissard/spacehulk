@@ -139,10 +139,11 @@ describe('Refonte UX mobile-first Escouade & Comptoir (étape 4)', () => {
     const richEcon = { ...createEmptyEconomy(), balance: 200 };
     const poorEcon = { ...createEmptyEconomy(), balance: 10 };
 
-    const torchItem = SHOP_CATALOG.find((i) => i.id === 'role:TORCH_PURGER')!;
-    expect(getShopItemState(torchItem, richEcon, prog).canBuy).toBe(true);
-    expect(getShopItemState(torchItem, poorEcon, prog).status).toBe('insufficient_funds');
-    expect(getShopItemState(torchItem, poorEcon, prog).reason).toContain('Solde insuffisant');
+    expect(SHOP_CATALOG.some((i) => (i.category as string) === 'roles')).toBe(false);
+    const laitonItem = SHOP_CATALOG.find((i) => i.id === 'skin:laiton-lourd')!;
+    expect(getShopItemState(laitonItem, richEcon, prog).canBuy).toBe(true);
+    expect(getShopItemState(laitonItem, poorEcon, prog).status).toBe('insufficient_funds');
+    expect(getShopItemState(laitonItem, poorEcon, prog).reason).toContain('Solde insuffisant');
 
     expect(evaluateArmorPurchase('HEAVY', 1, 200, {}, 0).ok).toBe(true);
     expect(evaluateArmorPurchase('SUPER_HEAVY', 1, 200, {}, 0).errorCode).toBe('LEVEL_LOCKED');

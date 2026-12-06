@@ -322,7 +322,7 @@ export function Hud() {
                   size="icon"
                   onClick={openShop}
                   aria-label="Ouvrir le Comptoir"
-                  data-tooltip="Comptoir : débloquer des rôles, équipements et consortiums"
+                  data-tooltip="Comptoir : acheter des armures, dotations, finitions et consortiums"
                 >
                   <span aria-hidden="true">🛒</span>
                 </ActionButton>

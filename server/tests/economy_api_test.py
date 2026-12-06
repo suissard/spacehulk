@@ -227,25 +227,29 @@ try:
     )
     assert s_led in (200, 201), f"seed ledger échoué: {s_led} {r_led}"
 
-    # 4. Achats, idempotence et prérequis serveur (BREACH_SAW = 110 Cr)
+    # 4. Achats, idempotence et prérequis serveur (skin:laiton-lourd = 80 Cr ; anciens rôles refusés)
     bal = call("GET", "/economy/state", A)[1]["balance"]
+    s_role, r_role = call(
+        "POST", "/economy/shop/buy", A, {"itemId": "role:BREACH_SAW", "idempotencyKey": idem()}
+    )
+    check("achat d'un rôle retiré du catalogue refusé (UNKNOWN_ITEM)", s_role == 400 and r_role.get("code") == "UNKNOWN_ITEM", r_role)
     k = idem()
     s, r1 = call(
-        "POST", "/economy/shop/buy", A, {"itemId": "role:BREACH_SAW", "idempotencyKey": k}
+        "POST", "/economy/shop/buy", A, {"itemId": "skin:laiton-lourd", "idempotencyKey": k}
     )
-    check("achat Scie de Brèche (BREACH_SAW)", s == 200 and r1["state"]["balance"] == bal - 110, r1.get("purchase"))
+    check("achat Directoire Laiton (skin:laiton-lourd)", s == 200 and r1["state"]["balance"] == bal - 80, r1.get("purchase"))
     s, r2 = call(
-        "POST", "/economy/shop/buy", A, {"itemId": "role:BREACH_SAW", "idempotencyKey": k}
+        "POST", "/economy/shop/buy", A, {"itemId": "skin:laiton-lourd", "idempotencyKey": k}
     )
     check(
         "rejeu idempotent sans double débit",
         s == 200
-        and r2["state"]["balance"] == bal - 110
-        and r2["purchase"]["itemId"] == "role:BREACH_SAW",
+        and r2["state"]["balance"] == bal - 80
+        and r2["purchase"]["itemId"] == "skin:laiton-lourd",
         r2.get("purchase"),
     )
     s, r = call(
-        "POST", "/economy/shop/buy", A, {"itemId": "role:BREACH_SAW", "idempotencyKey": idem()}
+        "POST", "/economy/shop/buy", A, {"itemId": "skin:laiton-lourd", "idempotencyKey": idem()}
     )
     check("rachat refusé (déjà possédé)", s == 400 and r.get("code") == "ALREADY_OWNED", r)
     s, r = call(
@@ -352,7 +356,7 @@ try:
     s, r_late = call("POST", "/economy/missions/complete", B, {"token": tb, "outcome": {}})
     check("victoire en attente validée une fois la fenêtre libérée", s == 200 and r_late.get("reward"), r_late)
 
-    # 6 bis. Dotations d'outils consommables (A : proc:1 validé, licence BREACH_SAW achetée)
+    # 6 bis. Dotations d'outils consommables (A : proc:1 validé -> TORCH_PURGER débloqué)
     def kits_of(user_token):
         return call("GET", "/economy/state", user_token)[1].get("kits", {})
 
@@ -370,7 +374,7 @@ try:
 
     wallet_rec = call("GET", f"/collections/wallets/records?filter=user='{IA}'", SU)[1]["items"][0]
     call("PATCH", f"/collections/wallets/records/{wallet_rec['id']}", SU, {"balance": 1000})
-    check("licence de rôle = 1 dotation offerte", kits_of(A) == {"BREACH_SAW": 1}, kits_of(A))
+    check("stock initial de dotations vide", kits_of(A) == {}, kits_of(A))
     s, r = call(
         "POST", "/economy/kits/buy", A, {"loadoutId": "CEM_OPERATOR", "quantity": 1, "idempotencyKey": idem()}
     )
@@ -396,21 +400,21 @@ try:
     call("POST", "/economy/kits/buy", A, {"loadoutId": "TORCH_PURGER", "quantity": 5, "idempotencyKey": idem()})
     s, r = call("POST", "/economy/kits/buy", A, {"loadoutId": "TORCH_PURGER", "quantity": 5, "idempotencyKey": idem()})
     check("plafond de soute (10)", s == 400 and r.get("code") == "STOCK_FULL", r)
-    check("stock après achats", kits_of(A) == {"BREACH_SAW": 1, "TORCH_PURGER": 8}, kits_of(A))
+    check("stock après achats", kits_of(A) == {"TORCH_PURGER": 8}, kits_of(A))
 
-    s, r = start(A, "proc:2", ["TORCH_PURGER", "BREACH_SAW", "BREACH_SAW"])
+    s, r = start(A, "proc:2", ["TORCH_PURGER"] * 9)
     check(
         "lancement refusé si dotations insuffisantes (stock intact)",
         s == 200 and r.get("token") is None and r.get("code") == "KITS_MISSING"
-        and kits_of(A) == {"BREACH_SAW": 1, "TORCH_PURGER": 8},
+        and kits_of(A) == {"TORCH_PURGER": 8},
         r,
     )
-    s, r = start(A, "proc:2", ["TORCH_PURGER", "BREACH_SAW", "HEAVY_RIVETER"])
+    s, r = start(A, "proc:2", ["TORCH_PURGER", "TORCH_PURGER", "HEAVY_RIVETER"])
     tk = r.get("token")
     check(
         "lancement réserve les dotations (Rivetier Lourd ignoré)",
-        s == 200 and tk and r.get("kits") == ["TORCH_PURGER", "BREACH_SAW"]
-        and kits_of(A) == {"TORCH_PURGER": 7},
+        s == 200 and tk and r.get("kits") == ["TORCH_PURGER", "TORCH_PURGER"]
+        and kits_of(A) == {"TORCH_PURGER": 6},
         r,
     )
     age(tk)
@@ -421,18 +425,18 @@ try:
         {
             "token": tk,
             "outcome": {"kills": 4, "salvagersAlive": 4, "squadTotal": 5, "turns": 8,
-                        "survivingKits": ["TORCH_PURGER", "TORCH_PURGER", "CEM_OPERATOR"]},
+                        "survivingKits": ["TORCH_PURGER", "CEM_OPERATOR"]},
         },
     )
     check(
         "victoire : survivant rendu, mort perdu, pas de dotation inventée",
-        s == 200 and r.get("kits") == {"returned": ["TORCH_PURGER"], "lost": ["BREACH_SAW"]}
-        and r["state"]["kits"] == {"TORCH_PURGER": 8},
+        s == 200 and r.get("kits") == {"returned": ["TORCH_PURGER"], "lost": ["TORCH_PURGER"]}
+        and r["state"]["kits"] == {"TORCH_PURGER": 7},
         r,
     )
     s, r = start(A, "proc:2", ["TORCH_PURGER", "TORCH_PURGER"])
     s, r = start(A, "proc:2", [])
-    check("abandon (relance) : dotations engagées perdues", kits_of(A) == {"TORCH_PURGER": 6}, kits_of(A))
+    check("abandon (relance) : dotations engagées perdues", kits_of(A) == {"TORCH_PURGER": 5}, kits_of(A))
     tf = r.get("token")
     s, r = call(
         "POST", "/economy/missions/fail", A,
@@ -449,13 +453,13 @@ try:
     check(
         "défaite : survivant rendu (une seule fois)",
         s == 200 and r.get("kits") == {"returned": ["TORCH_PURGER"], "lost": []}
-        and r["state"]["kits"] == {"TORCH_PURGER": 6},
+        and r["state"]["kits"] == {"TORCH_PURGER": 5},
         r,
     )
     s, r = call("POST", "/economy/missions/fail", A, {"token": tf, "outcome": {}})
     check("défaite déjà clôturée (409)", s == 409, r)
     s, r = start(A, "tuto:tuto1", ["TORCH_PURGER"])
-    check("tutoriel : aucune dotation engagée", r.get("kits") == [] and kits_of(A) == {"TORCH_PURGER": 6}, r)
+    check("tutoriel : aucune dotation engagée", r.get("kits") == [] and kits_of(A) == {"TORCH_PURGER": 5}, r)
 
     # 6 ter. Armures consommables : achat, solde, stock max, idempotence, déploiement/restitution (A12)
     def armors_of(user_token):

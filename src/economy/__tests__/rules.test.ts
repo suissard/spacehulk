@@ -194,9 +194,9 @@ describe('conteneurs scellés', () => {
       expect(lvl0Ids).toContain(rolled.itemId);
     }
 
-    // Une fois 5 contrats validés + Opérateur CEM débloqué, ils réapparaissent dans le pool
-    const veteranKeys = ['proc:1', 'proc:2', 'proc:3', 'proc:4', 'proc:5', 'proc:6'];
-    const veteranIds = boosterWeights(booster, veteranKeys, ['role:CEM_OPERATOR']).map(
+    // Une fois 9 contrats validés (débloque CEM_OPERATOR), tous les cosmétiques réapparaissent dans le pool
+    const veteranKeys = ['proc:1', 'proc:2', 'proc:3', 'proc:4', 'proc:5', 'proc:6', 'proc:7', 'proc:8', 'proc:9'];
+    const veteranIds = boosterWeights(booster, veteranKeys, []).map(
       (w) => w.itemId,
     );
     expect(veteranIds).toContain('skin:chrome-directoire');
@@ -343,7 +343,6 @@ describe('bundle serveur', () => {
         price: item.price,
         ...(item.requiredLevels !== undefined ? { requiredLevels: item.requiredLevels } : {}),
         ...(item.requiredLoadout !== undefined ? { requiredLoadout: item.requiredLoadout } : {}),
-        ...(item.loadoutId !== undefined ? { loadoutId: item.loadoutId } : {}),
       })),
     );
   });

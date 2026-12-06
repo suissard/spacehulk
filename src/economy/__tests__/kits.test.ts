@@ -103,10 +103,11 @@ describe('dotations : achat', () => {
     expect(evaluateKitPurchase('HEAVY_RIVETER', 1, 1000, {}, true).errorCode).toBe('UNKNOWN_KIT');
   });
 
-  it('rôle débloqué par contrats validés ou licence achetée', () => {
+  it('rôle débloqué uniquement par contrats validés ou Chantier IV (A4 : plus de licence boutique)', () => {
     expect(isRoleUnlockedForKits('BREACH_SAW', [], [])).toBe(false);
-    expect(isRoleUnlockedForKits('BREACH_SAW', ['role:BREACH_SAW'], [])).toBe(true);
+    expect(isRoleUnlockedForKits('BREACH_SAW', ['role:BREACH_SAW'], [])).toBe(false);
     expect(isRoleUnlockedForKits('BREACH_SAW', [], ['proc:1', 'proc:2'])).toBe(true);
+    expect(isRoleUnlockedForKits('TORCH_PURGER', [], ['tuto:tuto4'])).toBe(true);
   });
 });
 

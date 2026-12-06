@@ -311,19 +311,14 @@ export function evaluatePurchase(
 
 /**
  * Qualification utilisable pour les dotations : débloquée par les contrats validés
- * par le serveur ou par une licence `role:*` acquise.
+ * par le serveur.
  */
 export function isRoleUnlockedForKits(
   loadoutId: LoadoutId,
-  ownedIds: readonly string[],
+  _ownedIds: readonly string[],
   validatedKeys: readonly string[],
 ): boolean {
-  const purchased: LoadoutId[] = [];
-  for (const id of ownedIds) {
-    const item = getShopItemMetaById(id);
-    if (item?.loadoutId) purchased.push(item.loadoutId);
-  }
-  return isLoadoutUnlocked(loadoutId, progressionFromKeys(validatedKeys), purchased);
+  return isLoadoutUnlocked(loadoutId, progressionFromKeys(validatedKeys));
 }
 
 // ---------------------------------------------------------------------------
@@ -342,7 +337,7 @@ export interface BoosterDef {
   duplicateRefundRate: number;
 }
 
-const COSMETIC_POOL = SHOP_CATALOG_META.filter((i) => i.category !== 'roles').map((i) => i.id);
+const COSMETIC_POOL = SHOP_CATALOG_META.map((i) => i.id);
 
 export const BOOSTERS: readonly BoosterDef[] = [
   {
@@ -536,7 +531,6 @@ export function computeLegacyImport(
     .map((id) => getShopItemMetaById(String(id)))
     .filter((item): item is ShopItemMeta => {
       if (!item) return false;
-      if (item.category === 'roles' || item.id.startsWith('role:')) return false;
       return getShopItemMetaState(item, probeEconomy, progression).status === 'available';
     })
     .sort((a, b) => a.price - b.price);

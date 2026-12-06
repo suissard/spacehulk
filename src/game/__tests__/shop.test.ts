@@ -136,7 +136,7 @@ describe('economy rewards and persistence (localStorage)', () => {
     expect(econ.balance).toBe(180);
     expect(econ.totalEarned).toBe(180);
 
-    const buy = purchaseShopItem(econ, 'role:TORCH_PURGER', createEmptyProgression());
+    const buy = purchaseShopItem(econ, 'weapon:cuivre-usine', createEmptyProgression());
     expect(buy.ok).toBe(true);
     expect(saveEconomy(buy.economy, storage)).toBe(true);
     expect(store.has(ECONOMY_STORAGE_KEY)).toBe(true);
@@ -154,12 +154,12 @@ describe('economy rewards and persistence (localStorage)', () => {
         version: ECONOMY_SCHEMA_VERSION,
         balance: -10,
         totalEarned: 25,
-        purchasedIds: ['role:TORCH_PURGER', 'role:TORCH_PURGER', 'unknown:item', 42],
+        purchasedIds: ['weapon:cuivre-usine', 'weapon:cuivre-usine', 'unknown:item', 42],
       }),
     );
     expect(sanitized.balance).toBe(0);
     expect(sanitized.totalEarned).toBe(25);
-    expect(sanitized.purchasedIds).toEqual(['role:TORCH_PURGER']);
+    expect(sanitized.purchasedIds).toEqual(['weapon:cuivre-usine']);
 
     // Storage throwing quota / security error
     const throwingStorage = {
@@ -179,16 +179,16 @@ describe('shop purchases, prerequisites, and unlocks coherence', () => {
   it('handles valid purchase, insufficient funds, duplicate purchase, and missing prerequisites', () => {
     const emptyProg = createEmptyProgression();
 
-    // Solde insuffisant
+    // Solde insuffisant (weapon:cuivre-usine coûte 60 Cr)
     const poor = creditCurrency(createEmptyEconomy(), 40);
-    const failFunds = purchaseShopItem(poor, 'role:TORCH_PURGER', emptyProg);
+    const failFunds = purchaseShopItem(poor, 'weapon:cuivre-usine', emptyProg);
     expect(failFunds.ok).toBe(false);
     expect(failFunds.errorCode).toBe('INSUFFICIENT_FUNDS');
     expect(failFunds.economy.balance).toBe(40);
 
-    // Prérequis de niveaux manquant (ROTARY_AUTOCANNON exige 1 contrat)
+    // Prérequis de niveaux manquant (skin:noir-carbone exige 1 contrat)
     const rich = creditCurrency(createEmptyEconomy(), 500);
-    const failLevel = purchaseShopItem(rich, 'role:ROTARY_AUTOCANNON', emptyProg);
+    const failLevel = purchaseShopItem(rich, 'skin:noir-carbone', emptyProg);
     expect(failLevel.ok).toBe(false);
     expect(failLevel.errorCode).toBe('PREREQUISITE_MISSING');
     expect(failLevel.economy.balance).toBe(500);
@@ -198,53 +198,51 @@ describe('shop purchases, prerequisites, and unlocks coherence', () => {
     expect(failRoleReq.ok).toBe(false);
     expect(failRoleReq.errorCode).toBe('PREREQUISITE_MISSING');
 
-    // Achat valide de TORCH_PURGER puis déblocage de weapon:chalumeau-forge
-    const buyTorch = purchaseShopItem(rich, 'role:TORCH_PURGER', emptyProg);
-    expect(buyTorch.ok).toBe(true);
-    expect(buyTorch.economy.balance).toBe(500 - 75);
-    expect(buyTorch.economy.purchasedIds).toContain('role:TORCH_PURGER');
+    // Achat valide de weapon:cuivre-usine
+    const buyCopper = purchaseShopItem(rich, 'weapon:cuivre-usine', emptyProg);
+    expect(buyCopper.ok).toBe(true);
+    expect(buyCopper.economy.balance).toBe(500 - 60);
+    expect(buyCopper.economy.purchasedIds).toContain('weapon:cuivre-usine');
 
     // Achat en doublon refusé
-    const buyDuplicate = purchaseShopItem(buyTorch.economy, 'role:TORCH_PURGER', emptyProg);
+    const buyDuplicate = purchaseShopItem(buyCopper.economy, 'weapon:cuivre-usine', emptyProg);
     expect(buyDuplicate.ok).toBe(false);
     expect(buyDuplicate.errorCode).toBe('ALREADY_OWNED');
-    expect(buyDuplicate.economy.balance).toBe(425);
+    expect(buyDuplicate.economy.balance).toBe(440);
 
-    // Maintenant weapon:chalumeau-forge devient achetable grâce au rôle acheté
-    const buyForge = purchaseShopItem(buyTorch.economy, 'weapon:chalumeau-forge', emptyProg);
+    // Maintenant weapon:chalumeau-forge devient achetable dès 1 contrat validé (débloque TORCH_PURGER)
+    const prog1 = progressionWithLevels(1);
+    const buyForge = purchaseShopItem(buyCopper.economy, 'weapon:chalumeau-forge', prog1);
     expect(buyForge.ok).toBe(true);
-    expect(buyForge.economy.balance).toBe(425 - 120);
+    expect(buyForge.economy.balance).toBe(440 - 120);
 
-    // Article inconnu
+    // Article inconnu et anciens rôles retirés du Comptoir (A4)
     const unknown = purchaseShopItem(rich, 'does:not:exist', emptyProg);
     expect(unknown.ok).toBe(false);
     expect(unknown.errorCode).toBe('UNKNOWN_ITEM');
+    expect(purchaseShopItem(rich, 'role:TORCH_PURGER', emptyProg).errorCode).toBe('UNKNOWN_ITEM');
   });
 
-  it('marks progression-unlocked roles as already owned and keeps unlocks.ts coherent', () => {
-    const prog1 = progressionWithLevels(1); // débloque TORCH_PURGER gratuitement
-    const rich = creditCurrency(createEmptyEconomy(), 500);
-    const torchItem = getShopItemById('role:TORCH_PURGER')!;
-    const evalTorch = getShopItemState(torchItem, rich, prog1);
-    expect(evalTorch.status).toBe('owned');
-    expect(evalTorch.ownedViaProgression).toBe(true);
-    expect(evalTorch.canBuy).toBe(false);
+  it('removes role items from SHOP_CATALOG while preserving progression-based role unlocks (A4)', () => {
+    expect(SHOP_CATALOG.some((item) => (item.category as string) === 'roles')).toBe(false);
+    expect(SHOP_CATALOG.some((item) => item.id.startsWith('role:'))).toBe(false);
+    expect(getShopItemById('role:TORCH_PURGER')).toBeNull();
+    expect(getPurchasedLoadoutIds(createEmptyEconomy())).toEqual([]);
 
-    const buyAttempt = purchaseShopItem(rich, 'role:TORCH_PURGER', prog1);
-    expect(buyAttempt.ok).toBe(false);
-    expect(buyAttempt.errorCode).toBe('ALREADY_OWNED');
-
-    // Un rôle acheté au comptoir complète unlocks.ts sans casser l'API existante
     const emptyProg = createEmptyProgression();
-    const bought = purchaseShopItem(rich, 'role:BREACH_SAW', emptyProg);
-    expect(bought.ok).toBe(true);
-    const purchasedLoadouts = getPurchasedLoadoutIds(bought.economy);
-    expect(purchasedLoadouts).toEqual(['BREACH_SAW']);
+    const prog1 = progressionWithLevels(1);
+    const prog2 = progressionWithLevels(2);
+    const rich = creditCurrency(createEmptyEconomy(), 500);
 
-    expect(isLoadoutUnlocked('BREACH_SAW', emptyProg)).toBe(false);
-    expect(isLoadoutUnlocked('BREACH_SAW', emptyProg, purchasedLoadouts)).toBe(true);
-    expect(getUnlockedLoadoutList(emptyProg, purchasedLoadouts)).toContain('BREACH_SAW');
-    expect(getNextRoleUnlock(emptyProg, purchasedLoadouts)?.loadoutId).toBe('TORCH_PURGER');
+    const copper = getShopItemById('weapon:cuivre-usine')!;
+    expect(getShopItemState(copper, rich, emptyProg).status).toBe('available');
+
+    expect(isLoadoutUnlocked('TORCH_PURGER', emptyProg)).toBe(false);
+    expect(isLoadoutUnlocked('TORCH_PURGER', prog1)).toBe(true);
+    expect(isLoadoutUnlocked('BREACH_SAW', prog1)).toBe(false);
+    expect(isLoadoutUnlocked('BREACH_SAW', prog2)).toBe(true);
+    expect(getUnlockedLoadoutList(prog2)).toContain('BREACH_SAW');
+    expect(getNextRoleUnlock(emptyProg)?.loadoutId).toBe('TORCH_PURGER');
   });
 
   it('verifies catalog integrity, unique consortium hashes, and cosmetic weapon finishes', () => {
