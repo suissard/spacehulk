@@ -27,6 +27,7 @@
 - **Description** : `useGame()` agrège les 4 contextes (`ui`, `prefs`, `eco`, `gameState`, `gameDispatch`) dans un seul `useMemo`. 14 consommateurs l'appellent encore, dont les 7 composants de la partie (`Board`, `Hud`, `MobileControls`, `SquadBar`, `TacticalPrompts`, `SalvagerLocatorOverlay`, `EndDialog`) et 7 pages (`HomePage`, `CampPage`, `MissionsPage`, `CodexPage`, `SettingsPage`, `SquadPage`, `LogPage`). En parallèle, `useGameSession.ts:457-461` sérialise l'intégralité de `store.game` dans `localStorage` (debounce 400 ms) à chaque changement de référence, donc toutes les secondes quand `TICK_TIMER` tourne.
 - **Conséquence concrète** : re-rendu de tout l'arbre de jeu et écriture synchrone complète dans `localStorage` à 1 Hz pendant le tour Ferrailleurs, pénalisant l'autonomie et la fluidité sur mobile d'entrée de gamme.
 - **Correctif proposé** : migrer les 14 consommateurs vers les hooks granulaires existants (`useGameState`, `useGameDispatch`, `useEconomyContext`, `usePreferencesContext`, `useUiOverlayContext`), isoler `timeLeft` dans un store `useSyncExternalStore` lu uniquement par le composant sablier, et ignorer les mises à jour purement liées au sablier dans l'effet d'autosave (ou espacer à 5 s). **Effort : moyen**.
+- → [x] corrigé — `6fbf0a0`, `11cce0d`, `08e0cf1`, `8cc6eb5` (sablier isolé via `useSyncExternalStore` dans `turnTimerStore` / `TurnTimerBadge`, autosave découplé du tic via `isOnlyTimeLeftChanged` + injection du `timeLeft` courant, et 17/17 consommateurs migrés vers les hooks granulaires ; export `useGame()` conservé `@deprecated` uniquement pour la compatibilité de `useGameContexts.test.ts`)
 
 #### A2 — Concentration excessive dans les hooks d'état et pages majeures
 - **Gravité** : `mineur`
@@ -373,9 +374,9 @@
 
 Compte rendu détaillé : [`docs/comptes-rendus/2026-12-06-audit-vague-1.md`](comptes-rendus/2026-12-06-audit-vague-1.md).
 
-### Vague 2 — Branche `fix/audit-vague-2` (base `main` = `602d589`)
+### Vague 2 — Branche `fix/audit-vague-2` (base `main` = `602d589`) et suite `refactor/A1-useGame` (base `main` = `2bbaea1`)
 
-> `A1` et `A2` sont explicitement reportés (refontes structurelles).
+> `A1` a été exécuté sur `refactor/A1-useGame` ; `A2` reste explicitement reporté (Vague 3).
 
 | Entrée du plan | Constats | Commits | Statut | Reste à faire |
 |---|---|---|---|---|
@@ -384,5 +385,6 @@ Compte rendu détaillé : [`docs/comptes-rendus/2026-12-06-audit-vague-1.md`](co
 | E3 — CSP serveur (`caddy-sync` + doc prod) et isolation auteur `dev_*` | `A20`, `A19` | `6d01656` (+ `~/bin/caddy-sync`) | `[~]` partiel | Vérification navigateur en conditions réelles derrière Caddy, épinglage SHA-256 `pocketbase.sh` (`A20`), rate-limit dédié `/api/admin/` (`A19`) |
 | E4 — Découpage des pages joueurs en `React.lazy` + `Suspense` | `A15` | `12a9c83` | `[x]` corrigé | Optionnel : préchargement au survol/focus des liens |
 | E5 — Retrait `--superuser-password`, ESLint `pb_migrations`, code mort | `A29`, `A30`, `A5` | `2e24be6` | `A5` `[x]` corrigé · `A29`/`A30` `[~]` partiel | `grant-admin.sh`/`dev-superuser.env` et `sed` dans `dev.sh` (`A29`) ; filtre de branches `ci.yml` et montée de versions (`A30`) |
+| E6 — Refactor `useGame()` → hooks granulaires, sablier `useSyncExternalStore`, autosave hors tick | `A1` | `6fbf0a0`, `11cce0d`, `08e0cf1`, `8cc6eb5` | `[x]` corrigé | Vérification manuelle en navigateur réel ; `A2` explicitement reporté (Vague 3) |
 
-Compte rendu détaillé : [`docs/comptes-rendus/2026-12-06-audit-vague-2.md`](comptes-rendus/2026-12-06-audit-vague-2.md).
+Comptes rendus détaillés : [`docs/comptes-rendus/2026-12-06-audit-vague-2.md`](comptes-rendus/2026-12-06-audit-vague-2.md) et [`docs/comptes-rendus/2026-12-07-refactor-A1.md`](comptes-rendus/2026-12-07-refactor-A1.md).
