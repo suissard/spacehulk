@@ -44,6 +44,8 @@ import {
 } from './gameStore';
 import { useEconomy } from './useEconomyContext';
 import { usePreferences } from './usePreferencesContext';
+import { createTurnTimerStore, type TurnTimerStore } from './turnTimerStore';
+import { TurnTimerProvider } from './useTurnTimer';
 import { useUiOverlay, writeOnboardingSeen } from './useUiOverlayContext';
 
 const END_TURN_CONFIRM_MS = 3000;
@@ -163,6 +165,14 @@ export function GameSessionProvider({
   const [store, rawDispatch] = useReducer(storeReducer, undefined, () =>
     createStore(initialSave ?? createInitialState(0)),
   );
+  const [turnTimerStore] = useState<TurnTimerStore>(() =>
+    createTurnTimerStore({
+      timeLeft: store.game.timeLeft,
+      timerEnabled: store.game.timerEnabled,
+      phase: store.game.phase,
+    }),
+  );
+  const prevTimerResetSeqRef = useRef(store.timerResetSeq);
 
   const [skippingAi, setSkippingAi] = useState(false);
   const [abandonConfirmOpen, setAbandonConfirmOpen] = useState(false);
@@ -448,7 +458,9 @@ export function GameSessionProvider({
 
   const persistSession = useCallback(
     (game: GameState) => {
-      const result = saveGame(game, Date.now(), {
+      const liveTimeLeft = turnTimerStore.getSnapshot().timeLeft;
+      const gameToSave = game.timeLeft === liveTimeLeft ? game : { ...game, timeLeft: liveTimeLeft };
+      const result = saveGame(gameToSave, Date.now(), {
         lentCodes: lentCodesRef.current,
         lentArmorCodes: lentArmorCodesRef.current,
       });
@@ -462,7 +474,7 @@ export function GameSessionProvider({
         );
       }
     },
-    [notify],
+    [notify, turnTimerStore],
   );
 
   // Sauvegarde automatique debouncée
@@ -492,15 +504,41 @@ export function GameSessionProvider({
     };
   }, [persistSession]);
 
-  // Sablier du tour Ferrailleur
+  // Synchronisation du store sablier uniquement sur réinitialisation moteur ou changement de phase/activation
+  useEffect(() => {
+    if (store.timerResetSeq !== prevTimerResetSeqRef.current) {
+      prevTimerResetSeqRef.current = store.timerResetSeq;
+      turnTimerStore.sync({
+        timeLeft: store.game.timeLeft,
+        timerEnabled: store.game.timerEnabled,
+        phase: store.game.phase,
+      });
+      return;
+    }
+    turnTimerStore.syncMeta({
+      timerEnabled: store.game.timerEnabled,
+      phase: store.game.phase,
+    });
+  }, [
+    store.timerResetSeq,
+    store.game.timeLeft,
+    store.game.timerEnabled,
+    store.game.phase,
+    turnTimerStore,
+  ]);
+
+  // Sablier du tour Ferrailleur (1 Hz isolé dans turnTimerStore ; seul l'épuisement dispatche au reducer)
   useEffect(() => {
     if (store.game.phase !== 'SALVAGERS' || !store.game.timerEnabled || halted) return;
     if (store.game.placement) return;
     const id = window.setInterval(() => {
-      rawDispatch({ kind: 'GAME', action: { type: 'TICK_TIMER' }, now: Date.now() });
+      const nextLeft = turnTimerStore.tick();
+      if (nextLeft <= 0) {
+        rawDispatch({ kind: 'GAME', action: { type: 'EXPIRE_TIMER' }, now: Date.now() });
+      }
     }, 1000);
     return () => window.clearInterval(id);
-  }, [store.game.phase, store.game.timerEnabled, store.game.placement, halted]);
+  }, [store.game.phase, store.game.timerEnabled, store.game.placement, halted, turnTimerStore]);
 
   // Boucle pas-à-pas de la phase IA Sporulée
   useEffect(() => {
@@ -736,9 +774,12 @@ export function GameSessionProvider({
   );
 
   return createElement(
-    GameDispatchContext.Provider,
-    { value: dispatchValue },
-    createElement(GameStateContext.Provider, { value: stateValue }, children),
+    TurnTimerProvider,
+    { store: turnTimerStore, children: createElement(
+      GameDispatchContext.Provider,
+      { value: dispatchValue },
+      createElement(GameStateContext.Provider, { value: stateValue }, children),
+    ) },
   );
 }
 

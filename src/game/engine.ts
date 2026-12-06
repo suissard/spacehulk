@@ -1160,15 +1160,19 @@ export function endSalvagerTurn(state: GameState): ActionResult {
   return ok(initAiTurn(state));
 }
 
+function expireTurnTimer(state: GameState): ActionResult {
+  let next = appendLog({ ...state, timeLeft: 0 }, '⏱ Temps écoulé — Phase Sporulée !', 'danger');
+  next = initAiTurn(next);
+  return ok(next, [], '⏱ Chrono écoulé ! Fin automatique du tour de l’équipe.', 'info');
+}
+
 export function tickTimer(state: GameState): ActionResult {
   if (state.phase !== 'SALVAGERS' || !state.timerEnabled || state.placement) {
     return ok(state);
   }
   const timeLeft = state.timeLeft - 1;
   if (timeLeft <= 0) {
-    let next = appendLog({ ...state, timeLeft: 0 }, '⏱ Temps écoulé — Phase Sporulée !', 'danger');
-    next = initAiTurn(next);
-    return ok(next, [], '⏱ Chrono écoulé ! Fin automatique du tour de l’équipe.', 'info');
+    return expireTurnTimer(state);
   }
   return ok({ ...state, timeLeft });
 }
@@ -1247,6 +1251,11 @@ export function dispatchGameAction(
       return endSalvagerTurn(state);
     case 'TICK_TIMER':
       return tickTimer(state);
+    case 'EXPIRE_TIMER':
+      if (state.phase !== 'SALVAGERS' || !state.timerEnabled || state.placement) {
+        return ok(state);
+      }
+      return expireTurnTimer(state);
     case 'CONFIRM_CP':
       return confirmCommandPoints(state);
     case 'REROLL_CP':

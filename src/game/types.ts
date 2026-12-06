@@ -703,6 +703,7 @@ export type GameAction =
   | { type: 'CANVAS_CLICK'; x: number; y: number }
   | { type: 'END_SALVAGER_TURN' }
   | { type: 'TICK_TIMER' }
+  | { type: 'EXPIRE_TIMER' }
   | { type: 'TOGGLE_ENEMY_RANGE' }
   | { type: 'SET_TIMER_ENABLED'; enabled: boolean }
   | { type: 'CONFIRM_CP' }

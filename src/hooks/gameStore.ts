@@ -21,6 +21,8 @@ export interface StoreState {
   lastToastTone: ToastTone;
   eventSeq: number;
   aiDelayMs: number;
+  /** Compteur monotone incrémenté uniquement quand le moteur fixe/réinitialise `timeLeft`. */
+  timerResetSeq: number;
 }
 
 export type StoreAction =
@@ -39,6 +41,7 @@ export function createStore(game: GameState = createInitialState(0)): StoreState
     lastToastTone: 'info',
     eventSeq: 0,
     aiDelayMs: 0,
+    timerResetSeq: 0,
   };
 }
 
@@ -109,6 +112,7 @@ export function storeReducer(prev: StoreState, act: StoreAction): StoreState {
   switch (act.kind) {
     case 'STEP_AI': {
       const res = applyAiStep(prev.game);
+      const timerReset = prev.game.phase !== 'SALVAGERS' && res.state.phase === 'SALVAGERS';
       return {
         ...prev,
         game: res.state,
@@ -118,11 +122,16 @@ export function storeReducer(prev: StoreState, act: StoreAction): StoreState {
         lastToast: null,
         eventSeq: prev.eventSeq + 1,
         aiDelayMs: res.delayMs,
+        timerResetSeq: timerReset ? prev.timerResetSeq + 1 : prev.timerResetSeq,
       };
     }
 
     case 'GAME': {
       const res = applyGameAction(prev.game, act.action);
+      const timerReset =
+        act.action.type === 'START_MISSION' ||
+        act.action.type === 'TICK_TIMER' ||
+        (act.action.type === 'CONFIRM_CP' && prev.game.commandPhase && !res.state.commandPhase);
       return {
         ...prev,
         game: res.state,
@@ -133,6 +142,7 @@ export function storeReducer(prev: StoreState, act: StoreAction): StoreState {
         lastToastTone: res.toastTone ?? 'warning',
         eventSeq: prev.eventSeq + 1,
         aiDelayMs: act.action.type === 'END_SALVAGER_TURN' ? 50 : 0,
+        timerResetSeq: timerReset ? prev.timerResetSeq + 1 : prev.timerResetSeq,
       };
     }
 
@@ -175,6 +185,7 @@ export function storeReducer(prev: StoreState, act: StoreAction): StoreState {
       return {
         ...createStore({ ...act.game, fx: [] }),
         eventSeq: prev.eventSeq + 1,
+        timerResetSeq: prev.timerResetSeq + 1,
       };
   }
 }

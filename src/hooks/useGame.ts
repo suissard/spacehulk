@@ -23,6 +23,7 @@ import { EconomyProvider, useEconomy } from './useEconomyContext';
 import { GameSessionProvider, useGameDispatch, useGameState } from './useGameSession';
 import { PreferencesProvider, usePreferences } from './usePreferencesContext';
 import type { EconomyMode } from './useServerEconomy';
+import { useTurnTimer } from './useTurnTimer';
 import {
   UiOverlayProvider,
   useUiOverlay,
@@ -45,7 +46,7 @@ export type {
   TurnBannerInfo,
 };
 
-export { useEconomy, useGameDispatch, useGameState, usePreferences, useUiOverlay };
+export { useEconomy, useGameDispatch, useGameState, usePreferences, useTurnTimer, useUiOverlay };
 
 export interface GameContextValue {
   state: GameState;

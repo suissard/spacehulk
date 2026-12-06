@@ -9,6 +9,7 @@ import { formatTabularCounter } from '../utils/layoutStability';
 import { getBoxRetrievalFocus, getObjectiveSummary } from '../utils/uxHelpers';
 import { ActionButton } from './ActionButton';
 import { D100TargetPreview } from './D100TargetPreview';
+import { TurnTimerBadge } from './TurnTimerBadge';
 
 const MENU_ITEM_CLS =
   'min-h-[44px] w-full px-2.5 py-1.5 rounded-md flex items-center justify-between gap-2 text-left text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-elevated)] transition cursor-pointer';
@@ -84,14 +85,6 @@ export function Hud() {
 
   const objText = getObjectiveSummary(state);
   const boxDelivering = getBoxRetrievalFocus(state).kind === 'DELIVER_BOX';
-
-  const mins = Math.floor(state.timeLeft / 60);
-  const secs = state.timeLeft % 60;
-  const timerLabel = state.timerEnabled
-    ? `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
-    : '∞';
-  const timerUrgent =
-    state.timerEnabled && state.timeLeft <= 15 && state.phase === 'SALVAGERS';
 
   const phaseMeta =
     state.phase === 'SPORED'
@@ -218,7 +211,7 @@ export function Hud() {
         >
           <div
             className="flex items-center gap-1.5 shrink-0"
-            aria-label={`Tour ${state.turn}, ${state.cp} points de commandement, sablier ${timerLabel}`}
+            aria-label={`Tour ${state.turn}, ${state.cp} points de commandement`}
           >
             <div className="min-h-[40px] px-2 py-1 rounded-md bg-slate-800 border border-[var(--border-default)] text-center min-w-[54px] whitespace-nowrap flex flex-col justify-center">
               <div className="text-[11px] font-semibold text-[var(--text-muted)] uppercase leading-none">
@@ -240,26 +233,7 @@ export function Hud() {
               </div>
             </div>
 
-            {state.timerEnabled && (
-              <div
-                className={`min-h-[40px] px-2 py-1 rounded-md border text-center min-w-[62px] whitespace-nowrap flex flex-col justify-center ${
-                  timerUrgent
-                    ? 'bg-orange-950/85 border-orange-400'
-                    : 'bg-slate-800 border-[var(--border-default)]'
-                }`}
-              >
-                <div className="text-[11px] font-semibold text-[var(--text-muted)] uppercase leading-none">
-                  Temps
-                </div>
-                <div
-                  className={`font-orbitron text-sm font-bold leading-tight sh-tabular ${
-                    timerUrgent ? 'text-orange-300 animate-pulse' : 'text-[var(--lidar-400)]'
-                  }`}
-                >
-                  {timerLabel}
-                </div>
-              </div>
-            )}
+            <TurnTimerBadge />
           </div>
 
           <nav aria-label="Outils de mission" className="flex items-center gap-1 shrink-0">

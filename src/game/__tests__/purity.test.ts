@@ -57,6 +57,7 @@ const SALVAGER_ACTIONS: GameAction[] = [
   { type: 'CANVAS_CLICK', x: 5, y: 8 },
   { type: 'CANVAS_CLICK', x: 7, y: 8 },
   { type: 'TICK_TIMER' },
+  { type: 'EXPIRE_TIMER' },
   { type: 'TOGGLE_ENEMY_RANGE' },
   { type: 'SET_TIMER_ENABLED', enabled: false },
   { type: 'APPLY_SALVAGER_NAMES', namesByCode: { L: 'Test' } },
