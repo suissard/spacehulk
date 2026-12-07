@@ -498,6 +498,11 @@ export function beginSalvagerTurnCore(
             guard: false,
             jammed: false,
             sustainedTarget: null,
+            combatStats: {
+              damageDealt: m.combatStats?.damageDealt ?? 0,
+              kills: m.combatStats?.kills ?? 0,
+              turnsSurvived: Math.max(m.combatStats?.turnsSurvived ?? 1, state.turn),
+            },
             ...(m.d100
               ? {
                   d100: {

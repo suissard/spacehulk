@@ -6,6 +6,13 @@ import {
   type Individual,
   type SquadIndividualsState,
 } from '../../game/individuals';
+import {
+  MAX_VETERAN_LEVEL,
+  VETERAN_LEVEL_THRESHOLDS,
+  describeVeteranBonus,
+  getNextVeteranThreshold,
+  type VeteranProgressionState,
+} from '../../game/veterans';
 import { SQUAD_SLOTS } from '../../game/missions';
 import type { ConsortiumPreset } from '../../paint/palette';
 import { MAX_SALVAGER_NAME_LENGTH, sanitizeSalvagerName, type SquadPaintConfig } from '../../paint/storage';
@@ -39,6 +46,7 @@ export interface SquadRosterSectionProps {
   displayedPreviewSrc: string;
   activeConsortium: ConsortiumPreset | null;
   individualsState: SquadIndividualsState;
+  veteranState?: VeteranProgressionState;
   comparedRecruit: Individual | null;
   mandatoryIds: ReadonlySet<LoadoutId>;
   progression: ProgressionData;
@@ -62,6 +70,7 @@ export function SquadRosterSection({
   displayedPreviewSrc,
   activeConsortium,
   individualsState,
+  veteranState,
   comparedRecruit,
   mandatoryIds,
   progression,
@@ -265,6 +274,11 @@ export function SquadRosterSection({
                 <span className="text-[var(--text-muted)]">· {activeIndividual.trait}</span>
               </div>
               <div className="flex flex-wrap gap-1.5">
+                {(activeIndividual.rangedSkillBonus || activeIndividual.meleeSkillBonus) && (
+                  <span className="px-2 py-0.5 rounded border border-cyan-500/60 bg-cyan-950/75 text-cyan-200 text-xs font-semibold sh-tabular">
+                    Vétéran niv. {activeIndividual.veteranLevel ?? 1} : +{activeIndividual.rangedSkillBonus ?? 0} Tir · +{activeIndividual.meleeSkillBonus ?? 0} Mêlée
+                  </span>
+                )}
                 {activeIndividual.affinities.map((aff) => {
                   const wMeta = LOADOUT_CATALOG[aff.loadoutId];
                   const isPositive = aff.rangedHitMod > 0 || aff.meleeMod > 0;
@@ -329,6 +343,66 @@ export function SquadRosterSection({
           </ActionButton>
         </div>
 
+        {veteranState && (
+          <div
+            data-veteran-panel="true"
+            className="p-2.5 sm:p-3 rounded-xl bg-slate-900/90 border border-cyan-500/40 space-y-1.5 text-xs"
+          >
+            {(() => {
+              const nextThreshold = getNextVeteranThreshold(veteranState.baseLevel);
+              const curFloor = VETERAN_LEVEL_THRESHOLDS[veteranState.baseLevel] ?? 0;
+              const progressPct =
+                nextThreshold === null
+                  ? 100
+                  : Math.max(
+                      0,
+                      Math.min(
+                        100,
+                        Math.round(
+                          ((veteranState.totalData - curFloor) /
+                            Math.max(1, nextThreshold - curFloor)) *
+                            100,
+                        ),
+                      ),
+                    );
+              return (
+                <>
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="font-orbitron font-bold text-cyan-200">
+                      Données de combat &amp; Vétérans · Niveau de base{' '}
+                      <span className="text-[var(--amber-300)] sh-tabular">
+                        {veteranState.baseLevel}/{MAX_VETERAN_LEVEL}
+                      </span>
+                    </span>
+                    <span className="text-[11px] font-semibold text-cyan-100/90 sh-tabular">
+                      {nextThreshold === null
+                        ? `${veteranState.totalData} données · Plafond atteint`
+                        : `${veteranState.totalData} / ${nextThreshold} données`}
+                    </span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-slate-950 border border-slate-800 overflow-hidden">
+                    <div
+                      className="h-full bg-cyan-400 transition-all"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] text-[var(--text-secondary)]">
+                    <span>
+                      Effet : <strong className="text-emerald-300">{describeVeteranBonus(veteranState.baseLevel)}</strong>
+                    </span>
+                    {nextThreshold !== null && (
+                      <span className="text-[var(--text-muted)] sh-tabular">
+                        Palier suivant ({nextThreshold} données) :{' '}
+                        {describeVeteranBonus(veteranState.baseLevel + 1)}
+                      </span>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+        )}
+
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
           {individualsState.pool.map((recruit) => {
             const selected = comparedRecruit?.id === recruit.id;
@@ -377,6 +451,11 @@ export function SquadRosterSection({
                 </div>
 
                 <div className="flex flex-wrap gap-1">
+                  {(recruit.rangedSkillBonus || recruit.meleeSkillBonus) && (
+                    <span className="px-1.5 py-0.5 rounded border border-cyan-500/60 bg-cyan-950/70 text-cyan-200 text-[11px] font-semibold sh-tabular">
+                      +{recruit.rangedSkillBonus ?? 0} Tir · +{recruit.meleeSkillBonus ?? 0} Mêlée
+                    </span>
+                  )}
                   {recruit.affinities.map((aff) => {
                     const pos = aff.rangedHitMod > 0 || aff.meleeMod > 0;
                     return (
@@ -430,6 +509,11 @@ export function SquadRosterSection({
                     <span className="font-orbitron font-bold text-white">{ind.name}</span>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
+                    {(ind.rangedSkillBonus || ind.meleeSkillBonus) && (
+                      <span className="px-2 py-0.5 rounded border border-cyan-500/60 bg-cyan-950/70 text-cyan-200 text-[11px] font-semibold sh-tabular">
+                        +{ind.rangedSkillBonus ?? 0} Tir · +{ind.meleeSkillBonus ?? 0} Mêlée
+                      </span>
+                    )}
                     {ind.affinities.map((aff) => {
                       const pos = aff.rangedHitMod > 0 || aff.meleeMod > 0;
                       return (

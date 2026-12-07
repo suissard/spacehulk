@@ -21,6 +21,7 @@ import {
 import { createInitialState } from '../game/engine';
 import { buildAffinitiesByCode } from '../game/individuals';
 import { getExtractedLoot } from '../game/loot';
+import { computeMissionCombatData } from '../game/veterans';
 import { getMissionByIndex, getProceduralMission } from '../game/missions';
 import { RULES } from '../game/rules';
 import { getPurchasedLoadoutIds } from '../game/shop';
@@ -153,6 +154,8 @@ export function GameSessionProvider({
     squadArmors,
     individualsState,
     registerSessionBridge,
+    recordMissionCombatData,
+    resetCombatDataReport,
   } = usePlayerProfile();
   const {
     economyRef,
@@ -239,6 +242,7 @@ export function GameSessionProvider({
       const targetMission = mission ?? getMissionByIndex(missionIndex);
       victoryRecordedRef.current = false;
       resetVictoryState();
+      resetCombatDataReport?.();
       const unlockedLoadouts = getUnlockedLoadoutList(
         roleProgressionRef.current,
         getPurchasedLoadoutIds(economyRef.current),
@@ -314,6 +318,7 @@ export function GameSessionProvider({
       notify,
       paintConfig,
       paintReturnToRef,
+      resetCombatDataReport,
       resetVictoryState,
       roleProgressionRef,
       serverEconomyRef,
@@ -468,9 +473,16 @@ export function GameSessionProvider({
       survivingArmors: survivingArmorsOf(store.game.salvagers, lentArmorCodesRef.current),
       loot: victory ? getExtractedLoot(store.game).kinds : [],
     };
-    if (victory) recordVictory(params);
-    else recordDefeat(params);
-  }, [store.game, recordVictory, recordDefeat]);
+    if (victory) {
+      recordVictory(params);
+      const combatData = computeMissionCombatData(store.game);
+      if (combatData.totalData > 0) {
+        recordMissionCombatData?.(combatData.totalData, combatData.entries);
+      }
+    } else {
+      recordDefeat(params);
+    }
+  }, [store.game, recordVictory, recordDefeat, recordMissionCombatData]);
 
   const persistSession = useCallback(
     (game: GameState) => {

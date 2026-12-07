@@ -117,6 +117,10 @@ export interface SalvagerTemplate {
   affinityHitMod?: number;
   /** Modificateur d'affinité d'arme en mêlée (+1/-1). */
   affinityMeleeMod?: number;
+  /** Bonus de compétence de tir issu du niveau vétéran (points d100, borné). */
+  rangedSkillBonus?: number;
+  /** Bonus de compétence de mêlée issu du niveau vétéran (points d100, borné). */
+  meleeSkillBonus?: number;
 }
 
 /** Étape d'activation séquentielle d'un Ferrailleur pendant le tour de l'équipe. */
@@ -765,7 +769,16 @@ export type GameAction =
       mission?: MissionDef;
       customLoadouts?: Partial<Record<string, LoadoutId>>;
       customArmors?: Partial<Record<string, ArmorId>>;
-      customAffinities?: Record<string, { individualId: string; hitMod: number; meleeMod: number }>;
+      customAffinities?: Record<
+        string,
+        {
+          individualId: string;
+          hitMod: number;
+          meleeMod: number;
+          rangedSkillBonus?: number;
+          meleeSkillBonus?: number;
+        }
+      >;
       unlockedLoadouts?: readonly LoadoutId[];
     }
   | {
@@ -776,7 +789,16 @@ export type GameAction =
       customNames?: Record<string, string>;
       customLoadouts?: Partial<Record<string, LoadoutId>>;
       customArmors?: Partial<Record<string, ArmorId>>;
-      customAffinities?: Record<string, { individualId: string; hitMod: number; meleeMod: number }>;
+      customAffinities?: Record<
+        string,
+        {
+          individualId: string;
+          hitMod: number;
+          meleeMod: number;
+          rangedSkillBonus?: number;
+          meleeSkillBonus?: number;
+        }
+      >;
       unlockedLoadouts?: readonly LoadoutId[];
       /** Graine de la partie (dés). Fournie hors reducer pour garder celui-ci pur. */
       seed?: number;

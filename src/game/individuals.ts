@@ -1,5 +1,10 @@
 import { createRng, hashString, mixSeed } from './rng';
 import { SQUAD_SLOTS } from './missions';
+import {
+  clampSkillBonus,
+  clampVeteranLevel,
+  getVeteranRecruitSkillBonus,
+} from './veterans';
 import type { LoadoutId } from './types';
 
 export type AffinityDelta = -1 | 0 | 1;
@@ -20,6 +25,12 @@ export interface Individual {
   trait: string;
   preferredLoadoutId: LoadoutId;
   affinities: readonly WeaponAffinity[];
+  /** Niveau de base vétéran appliqué à la génération de cette recrue (non rétroactif). */
+  veteranLevel?: number;
+  /** Bonus de compétence de tir (points d100, borné). */
+  rangedSkillBonus?: number;
+  /** Bonus de compétence de mêlée (points d100, borné). */
+  meleeSkillBonus?: number;
 }
 
 export const ALL_LOADOUT_IDS: readonly LoadoutId[] = [
@@ -139,12 +150,14 @@ function makeAffinity(loadoutId: LoadoutId, delta: -1 | 1, rng: ReturnType<typeo
 }
 
 /**
- * Génère un individu complet de manière 100 % déterministe à partir d'une graine.
- * Même graine ⇒ même nom, même trait et mêmes affinités.
+ * Génère un individu complet de manière 100 % déterministe à partir d'une graine
+ * et du niveau de base vétéran courant (`baseLevel`, non rétroactif sur les recrues déjà générées).
+ * Même graine et même niveau ⇒ même nom, même trait, mêmes affinités et mêmes bonus.
  */
 export function generateIndividual(
   rawSeed: number,
   candidateLoadouts: readonly LoadoutId[] = ALL_LOADOUT_IDS,
+  baseLevel = 0,
 ): Individual {
   const seed = mixSeed(rawSeed, 0x41c64e6d) >>> 0;
   const rng = createRng(seed);
@@ -170,6 +183,9 @@ export function generateIndividual(
     }
   }
 
+  const veteranLevel = clampVeteranLevel(baseLevel);
+  const { rangedSkillBonus, meleeSkillBonus } = getVeteranRecruitSkillBonus(veteranLevel);
+
   return {
     id: `ind-${seed.toString(16).padStart(8, '0')}`,
     seed,
@@ -178,6 +194,7 @@ export function generateIndividual(
     trait,
     preferredLoadoutId: primaryId,
     affinities,
+    ...(veteranLevel > 0 ? { veteranLevel, rangedSkillBonus, meleeSkillBonus } : {}),
   };
 }
 
@@ -213,16 +230,17 @@ export function derivePoolSeed(baseSeed: number, rotationEpoch: number): number 
   return mixSeed(baseSeed, 0x9e3779b9 + Math.max(0, Math.floor(rotationEpoch)) * 7919);
 }
 
-/** Génère un vivier renouvelable de `count` recrues déterministes. */
+/** Génère un vivier renouvelable de `count` recrues déterministes intégrant `veteranLevel`. */
 export function generateRecruitPool(
   baseSeed: number,
   rotationEpoch: number,
   count = 6,
+  veteranLevel = 0,
 ): Individual[] {
   const poolSeed = derivePoolSeed(baseSeed, rotationEpoch);
   const out: Individual[] = [];
   for (let i = 0; i < count; i += 1) {
-    out.push(generateIndividual(mixSeed(poolSeed, i + 1)));
+    out.push(generateIndividual(mixSeed(poolSeed, i + 1), ALL_LOADOUT_IDS, veteranLevel));
   }
   return out;
 }
@@ -359,6 +377,12 @@ function sanitizeIndividual(raw: unknown, fallbackSeed: number): Individual {
     ? o.affinities.map(sanitizeAffinity).filter((a): a is WeaponAffinity => a !== null)
     : [];
   const affinities = rawAffinities.length > 0 ? rawAffinities : base.affinities;
+  const veteranLevel = clampVeteranLevel(o.veteranLevel);
+  const derivedBonus = getVeteranRecruitSkillBonus(veteranLevel);
+  const rangedSkillBonus =
+    o.rangedSkillBonus !== undefined ? clampSkillBonus(o.rangedSkillBonus) : derivedBonus.rangedSkillBonus;
+  const meleeSkillBonus =
+    o.meleeSkillBonus !== undefined ? clampSkillBonus(o.meleeSkillBonus) : derivedBonus.meleeSkillBonus;
 
   return {
     id: typeof o.id === 'string' && o.id.trim().length > 0 ? o.id : base.id,
@@ -368,6 +392,9 @@ function sanitizeIndividual(raw: unknown, fallbackSeed: number): Individual {
     trait,
     preferredLoadoutId,
     affinities,
+    ...(veteranLevel > 0 || rangedSkillBonus > 0 || meleeSkillBonus > 0
+      ? { veteranLevel, rangedSkillBonus, meleeSkillBonus }
+      : {}),
   };
 }
 
@@ -398,6 +425,7 @@ export function deriveAccountIndividualsState(
   userId: string,
   contractCount = 0,
   legacyNamesByCode?: Readonly<Record<string, string>>,
+  veteranLevel = 0,
 ): SquadIndividualsState {
   const baseSeed = seedFromString(userId);
   const rotationEpoch = Number.isFinite(contractCount) && contractCount > 0 ? Math.floor(contractCount) : 0;
@@ -415,7 +443,7 @@ export function deriveAccountIndividualsState(
     baseSeed,
     rotationEpoch,
     assignedByCode,
-    pool: generateRecruitPool(baseSeed, rotationEpoch, 6),
+    pool: generateRecruitPool(baseSeed, rotationEpoch, 6, veteranLevel),
   };
 }
 
@@ -512,16 +540,21 @@ export function parseAndMigrateIndividualsState(
   };
 }
 
-/** Fait tourner le vivier vers le cycle suivant de manière déterministe. */
+/**
+ * Fait tourner le vivier vers le cycle suivant de manière déterministe :
+ * seuls les nouveaux profils générés dans le vivier intègrent `veteranLevel`,
+ * les titulaires et recrues déjà en place restent inchangés.
+ */
 export function rotateIndividualPool(
   state: SquadIndividualsState,
   count = 6,
+  veteranLevel = 0,
 ): SquadIndividualsState {
   const nextEpoch = state.rotationEpoch + 1;
   return {
     ...state,
     rotationEpoch: nextEpoch,
-    pool: generateRecruitPool(state.baseSeed, nextEpoch, count),
+    pool: generateRecruitPool(state.baseSeed, nextEpoch, count, veteranLevel),
   };
 }
 
@@ -558,9 +591,11 @@ export interface SlotAffinitySnapshot {
   individualId: string;
   hitMod: number;
   meleeMod: number;
+  rangedSkillBonus?: number;
+  meleeSkillBonus?: number;
 }
 
-/** Calcule les modificateurs d'affinité par emplacement pour les dotations effectives. */
+/** Calcule les modificateurs d'affinité et bonus vétérans par emplacement pour les dotations effectives. */
 export function buildAffinitiesByCode(
   state: SquadIndividualsState,
   loadoutsByCode: Readonly<Record<string, LoadoutId>>,
@@ -570,10 +605,14 @@ export function buildAffinitiesByCode(
     const lid = loadoutsByCode[code];
     if (!lid) continue;
     const bonus = getIndividualLoadoutBonus(ind, lid);
+    const rangedSkillBonus = clampSkillBonus(ind.rangedSkillBonus);
+    const meleeSkillBonus = clampSkillBonus(ind.meleeSkillBonus);
     out[code] = {
       individualId: ind.id,
       hitMod: bonus.rangedHitMod,
       meleeMod: bonus.meleeMod,
+      ...(rangedSkillBonus > 0 ? { rangedSkillBonus } : {}),
+      ...(meleeSkillBonus > 0 ? { meleeSkillBonus } : {}),
     };
   }
   return out;

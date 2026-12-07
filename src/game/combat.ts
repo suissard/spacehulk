@@ -202,6 +202,33 @@ export function appendEvent(state: GameState, event: GameEvent): GameState {
   return { ...state, events: [...(state.events ?? []), event] };
 }
 
+/** Cumule les dégâts infligés et abattages d'un Ferrailleur pour les données de combat. */
+function recordSalvagerCombatStats(
+  state: GameState,
+  salvagerId: string,
+  damageDealt: number,
+  kills: number,
+): GameState {
+  const dmg = Number.isFinite(damageDealt) ? Math.max(0, Math.round(damageDealt)) : 0;
+  const k = Number.isFinite(kills) ? Math.max(0, Math.floor(kills)) : 0;
+  if (dmg === 0 && k === 0) return state;
+  return {
+    ...state,
+    salvagers: state.salvagers.map((u) => {
+      if (u.id !== salvagerId) return u;
+      const prev = u.combatStats ?? { damageDealt: 0, kills: 0, turnsSurvived: state.turn };
+      return {
+        ...u,
+        combatStats: {
+          damageDealt: prev.damageDealt + dmg,
+          kills: prev.kills + k,
+          turnsSurvived: Math.max(prev.turnsSurvived, state.turn),
+        },
+      };
+    }),
+  };
+}
+
 /** Conservé ici pour compatibilité : la fin de partie vit dans `victory/`. */
 export { triggerGameOver } from './victory';
 
@@ -911,9 +938,9 @@ function resolveKnockbackOnSporedD100(
     readonly hits?: number;
     readonly verb?: string;
   },
-): { state: GameState; repelled: boolean; killed: boolean } {
+): { state: GameState; repelled: boolean; killed: boolean; damage: number } {
   const current = state.spored.find((s) => s.id === sporedId && s.alive);
-  if (!current) return { state, repelled: false, killed: false };
+  if (!current) return { state, repelled: false, killed: false, damage: 0 };
   const dest = getRepelTile(state, attackerPos, current);
   if (dest) {
     let next: GameState = {
@@ -929,7 +956,7 @@ function resolveKnockbackOnSporedD100(
         : `• Le choc repousse ${sporedLabel(current)} d'une case.`,
       'muted',
     );
-    return { state: next, repelled: true, killed: false };
+    return { state: next, repelled: true, killed: false, damage: 0 };
   }
   const profile = getEnemyProfile(current);
   const armor = D100_ENEMY_ARMORS[profile.bodyId] ?? D100_ENEMY_ARMORS.spored_host;
@@ -944,7 +971,7 @@ function resolveKnockbackOnSporedD100(
           }),
         })
       : computeKnockbackImpactDamage(armor);
-  if (shock <= 0) return { state, repelled: false, killed: false };
+  if (shock <= 0) return { state, repelled: false, killed: false, damage: 0 };
   const prev = current.d100 ?? createInitialSporedD100State(current);
   const nextHp = Math.max(0, prev.hp - shock);
   if (nextHp <= 0) {
@@ -956,7 +983,7 @@ function resolveKnockbackOnSporedD100(
       `💥 ${sporedLabel(current)} s'écrase contre l'obstacle (-${Math.round(shock)} PV) !`,
       'kill',
     );
-    return { state: next, repelled: false, killed: true };
+    return { state: next, repelled: false, killed: true, damage: Math.round(shock) };
   }
   let next: GameState = {
     ...state,
@@ -970,7 +997,7 @@ function resolveKnockbackOnSporedD100(
     `• ${sporedLabel(current)} heurte un obstacle (-${Math.round(shock)} PV).`,
     'muted',
   );
-  return { state: next, repelled: false, killed: false };
+  return { state: next, repelled: false, killed: false, damage: Math.round(shock) };
 }
 
 function resolveKnockbackOnSalvagerD100(
@@ -1139,13 +1166,14 @@ function resolveWeaponSpecialD100(
   hits: number,
   rng: () => number,
   skipRepel = false,
-): { state: GameState; sounds: SoundId[]; kills: number } {
+): { state: GameState; sounds: SoundId[]; kills: number; damage: number } {
   const weapon = getRangedWeapon(salvager);
   const def = getWeaponDef(weapon);
   let next = state;
   const sounds: SoundId[] = [];
   let kills = 0;
-  if (!def?.special) return { state, sounds, kills };
+  let damage = 0;
+  if (!def?.special) return { state, sounds, kills, damage };
 
   const attacker = buildSalvagerSnapshot(salvager);
   const { launcher, ammo } = resolveRangedPairForSalvager(salvager);
@@ -1168,6 +1196,7 @@ function resolveWeaponSpecialD100(
         },
         rng,
       );
+      damage += Math.max(0, Math.round(res.totalHpDamage));
       const jumpKilled = res.finalDefenderHP <= 0;
       next = appendSecondaryShot(next, profile, target, jump, res.hits > 0);
       if (jumpKilled) {
@@ -1210,6 +1239,7 @@ function resolveWeaponSpecialD100(
         },
         rng,
       );
+      damage += Math.max(0, Math.round(res.totalHpDamage));
       const behindKilled = res.finalDefenderHP <= 0;
       next = appendSecondaryShot(next, profile, target, behind, res.hits > 0);
       if (behindKilled) {
@@ -1275,6 +1305,7 @@ function resolveWeaponSpecialD100(
           },
           rng,
         );
+        damage += Math.max(0, Math.round(res.totalHpDamage));
         if (res.finalDefenderHP <= 0) {
           next = removeSpored(next, st.id);
           next = emitSporedKillFx(next, st, target, ammo.knockback ?? null, '#fb923c');
@@ -1303,6 +1334,7 @@ function resolveWeaponSpecialD100(
           },
           rng,
         );
+        damage += Math.max(0, Math.round(res.totalHpDamage));
         if (res.finalDefenderHP <= 0) {
           kills += b.count;
           next = removeBlip(next, b.id);
@@ -1342,7 +1374,7 @@ function resolveWeaponSpecialD100(
     case 'ANTI_ALPHA':
       break;
   }
-  return { state: next, sounds, kills };
+  return { state: next, sounds, kills, damage };
 }
 
 export function fireRiveterAt(
@@ -1450,6 +1482,7 @@ export function fireRiveterAt(
   const dmgRounded = Math.round(result.totalHpDamage);
   let targetKilled = killed;
   let skipRepel = false;
+  let kbDamage = 0;
   if (killed) {
     sounds.push('SCREECH');
     next = removeSpored(next, target.id);
@@ -1490,6 +1523,7 @@ export function fireRiveterAt(
       });
       next = kb.state;
       skipRepel = true;
+      kbDamage = kb.damage;
       if (kb.killed) targetKilled = true;
     }
   } else {
@@ -1513,6 +1547,9 @@ export function fireRiveterAt(
   );
   next = special.state;
   sounds.push(...special.sounds);
+  const totalShotKills = (targetKilled ? 1 : 0) + special.kills;
+  const totalShotDamage = Math.max(0, dmgRounded) + kbDamage + special.damage;
+  next = recordSalvagerCombatStats(next, salvagerId, totalShotDamage, totalShotKills);
   next = appendEvent(next, {
     kind: 'SHOT',
     salvagerId,
@@ -1520,7 +1557,7 @@ export function fireRiveterAt(
     overwatch: isOverwatch,
     sustained,
     hits,
-    kills: (targetKilled ? 1 : 0) + special.kills,
+    kills: totalShotKills,
     jammed,
   });
 
@@ -1584,6 +1621,7 @@ export function fireTorchAt(
 
   let burned = 0;
   let spared = 0;
+  let areaDamage = 0;
   for (const st of state.spored) {
     if (!st.alive || !inBlast(st.x, st.y)) continue;
     if (getEnemyProfile(st).immuneFire) {
@@ -1603,6 +1641,7 @@ export function fireTorchAt(
       },
       rng,
     );
+    areaDamage += Math.max(0, Math.round(res.totalHpDamage));
     if (res.finalDefenderHP <= 0) {
       next = removeSpored(next, st.id);
       next = emitSporedKillFx(next, st, salvager, null, '#fb923c');
@@ -1628,6 +1667,7 @@ export function fireTorchAt(
       },
       rng,
     );
+    areaDamage += Math.max(0, Math.round(res.totalHpDamage));
     if (res.finalDefenderHP <= 0) {
       burned += b.count;
       next = removeBlip(next, b.id);
@@ -1668,6 +1708,7 @@ export function fireTorchAt(
   const friendlyKills = state.salvagers.filter(
     (u) => u.alive && !next.salvagers.find((n) => n.id === u.id)?.alive,
   ).length;
+  next = recordSalvagerCombatStats(next, salvagerId, areaDamage, burned);
   next = appendEvent(next, { kind: 'AREA_SHOT', salvagerId, weapon: def.id, kills: burned, friendlyKills });
   next = withShake(next, 7, 360);
   const flameFx = resolveShotFx(salvager);
@@ -1783,6 +1824,7 @@ export function resolveCloseAssault(
     case 'SALVAGER_WINS':
       sounds.push('SCREECH');
       next = removeSpored(next, spored.id);
+      next = recordSalvagerCombatStats(next, salvager.id, dmgRounded, 1);
       next = appendLog(
         next,
         `⚔️ CàC : ${salvager.name} neutralise ${foe} (-${dmgRounded} PV) ${rollInfo}.`,
@@ -1803,6 +1845,8 @@ export function resolveCloseAssault(
     case 'DRAW': {
       if (salvagerAttacked) {
         next = applySporedD100Result(next, spored, res);
+        let kbDamage = 0;
+        let kbKilled = false;
         if (res.hits > 0) next = emitSporedSplashFx(next, spored, salvager);
         next = appendLog(
           next,
@@ -1817,9 +1861,12 @@ export function resolveCloseAssault(
               hits: res.hits,
             });
             next = kb.state;
+            kbDamage = kb.damage;
+            kbKilled = kb.killed;
             if (kb.killed) next = evaluateEndConditions(next, { type: 'KILL' });
           }
         }
+        next = recordSalvagerCombatStats(next, salvager.id, dmgRounded + kbDamage, kbKilled ? 1 : 0);
       } else {
         next = applySalvagerD100Result(next, salvager, res);
         next = appendLog(
@@ -1848,6 +1895,7 @@ export function resolveCloseAssault(
     case 'DEFENDER_TURNS': {
       if (salvagerAttacked) {
         next = applySporedD100Result(next, spored, res);
+        next = recordSalvagerCombatStats(next, salvager.id, dmgRounded, 0);
         const dir = getDirBetween(spored.x, spored.y, salvager.x, salvager.y);
         next = {
           ...next,
@@ -1902,6 +1950,7 @@ export function resolveCemSurge(
 
   let next = state;
   let destroyed = 0;
+  let cemDamage = 0;
   let resisted = false;
   for (const st of state.spored) {
     if (!st.alive || !inZone(st.x, st.y)) continue;
@@ -1922,6 +1971,7 @@ export function resolveCemSurge(
       },
       rng,
     );
+    cemDamage += Math.max(0, Math.round(res.totalHpDamage));
     if (res.finalDefenderHP <= 0) {
       next = removeSpored(next, st.id);
       next = emitSporedKillFx(next, st, salvager, null, '#22d3ee');
@@ -1947,11 +1997,13 @@ export function resolveCemSurge(
       },
       rng,
     );
+    cemDamage += Math.max(0, Math.round(res.totalHpDamage));
     if (res.finalDefenderHP <= 0) {
       destroyed += b.count;
       next = removeBlip(next, b.id);
     }
   }
+  next = recordSalvagerCombatStats(next, salvager.id, cemDamage, destroyed);
   next = appendEffect(next, { type: 'RADAR_PING', x: tx, y: ty, color: '#22d3ee' }, 700);
   next = withShake(next, 4, 260);
   next = appendLog(

@@ -51,6 +51,7 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
     squadLoadouts,
     squadArmors,
     individualsState,
+    veteranState,
     assignIndividualToSlot,
     rotateIndividualsPool,
     applySquadEditorConfig,
@@ -392,6 +393,7 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
           displayedPreviewSrc={displayedPreviewSrc}
           activeConsortium={activeConsortium}
           individualsState={individualsState}
+          veteranState={veteranState}
           comparedRecruit={comparedRecruit}
           mandatoryIds={mandatoryIds}
           progression={progression}

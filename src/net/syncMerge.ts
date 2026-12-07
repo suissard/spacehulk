@@ -6,6 +6,13 @@ import {
   type SquadIndividualsState,
 } from '../game/individuals';
 import {
+  VETERAN_STORAGE_KEY,
+  createEmptyVeteranState,
+  mergeVeteranStates,
+  parseVeteranState,
+  type VeteranProgressionState,
+} from '../game/veterans';
+import {
   PAINT_STORAGE_KEY,
   createDefaultSquadPaintConfig,
   parseSquadPaintConfig,
@@ -27,12 +34,13 @@ import {
 import { SAVE_KEY } from '../utils/savegame';
 
 /** Collections PocketBase des données de confort. */
-export type SyncKind = 'progression' | 'squad_loadout' | 'paint' | 'individuals';
+export type SyncKind = 'progression' | 'squad_loadout' | 'paint' | 'individuals' | 'veterans';
 export const SYNC_KINDS: readonly SyncKind[] = [
   'progression',
   'squad_loadout',
   'paint',
   'individuals',
+  'veterans',
 ];
 
 export interface SyncPayloads {
@@ -40,6 +48,7 @@ export interface SyncPayloads {
   squad_loadout: SquadLoadoutMap | null;
   paint: SquadPaintConfig;
   individuals: SquadIndividualsState;
+  veterans: VeteranProgressionState;
 }
 
 /** Contenu du champ JSON `data` côté serveur. `updatedAt` = horloge du client émetteur (ms). */
@@ -91,6 +100,7 @@ export const SESSION_STORAGE_KEYS: readonly string[] = [
   SQUAD_LOADOUT_STORAGE_KEY,
   SQUAD_ARMOR_STORAGE_KEY,
   INDIVIDUAL_ROSTER_STORAGE_KEY,
+  VETERAN_STORAGE_KEY,
   LOCAL_ARMOR_STOCK_KEY,
   PAINT_STORAGE_KEY,
   SERVER_ECONOMY_CACHE_KEY,
@@ -126,6 +136,8 @@ export function createDefaultPayload<K extends SyncKind>(kind: K): SyncPayloads[
       return createDefaultSquadPaintConfig() as SyncPayloads[K];
     case 'individuals':
       return createDefaultIndividualsState() as SyncPayloads[K];
+    case 'veterans':
+      return createEmptyVeteranState() as SyncPayloads[K];
     default:
       return null as SyncPayloads[K];
   }
@@ -138,7 +150,13 @@ export function createDefaultSyncMeta(): SyncMeta {
   const doc = (): LocalDocMeta => ({ updatedAt: 0, dirty: true });
   return {
     userId: null,
-    docs: { progression: doc(), squad_loadout: doc(), paint: doc(), individuals: doc() },
+    docs: {
+      progression: doc(),
+      squad_loadout: doc(),
+      paint: doc(),
+      individuals: doc(),
+      veterans: doc(),
+    },
   };
 }
 
@@ -174,6 +192,8 @@ export function sanitizePayload<K extends SyncKind>(kind: K, payload: unknown): 
       return parseSquadPaintConfig(JSON.stringify(payload ?? null)) as SyncPayloads[K];
     case 'individuals':
       return parseAndMigrateIndividualsState(payload) as SyncPayloads[K];
+    case 'veterans':
+      return parseVeteranState(payload) as SyncPayloads[K];
     default:
       return parseSquadLoadoutConfig(payload) as SyncPayloads[K];
   }
@@ -278,6 +298,19 @@ export function resolveDoc<K extends SyncKind>(
     const merged = mergeProgression(
       local as ProgressionData,
       remote.payload as ProgressionData,
+    ) as SyncPayloads[K];
+    const push = !stableEqual(merged, remote.payload);
+    return {
+      value: merged,
+      push,
+      changedLocally: !stableEqual(merged, local),
+      updatedAt: push ? Date.now() : remote.updatedAt,
+    };
+  }
+  if (kind === 'veterans') {
+    const merged = mergeVeteranStates(
+      local as VeteranProgressionState,
+      remote.payload as VeteranProgressionState,
     ) as SyncPayloads[K];
     const push = !stableEqual(merged, remote.payload);
     return {

@@ -19,7 +19,7 @@ import { ModalDialog } from './ModalDialog';
 export function EndDialog() {
   const { state, showEndModal } = useGameState();
   const { replayMission, startNextTutorialMission, startNextProceduralMission } = useGameDispatch();
-  const { progression } = usePlayerProfile();
+  const { progression, lastCombatDataReport } = usePlayerProfile();
   const { playSounds } = useUiPreferences();
   const {
     purchasedLoadouts,
@@ -176,6 +176,24 @@ export function EndDialog() {
               </div>
               <span className="font-orbitron text-base font-black text-emerald-300 shrink-0 sh-tabular">
                 +{formatCurrencyAmount(lastLootReward.total)}
+              </span>
+            </div>
+          )}
+
+          {victory && lastCombatDataReport && lastCombatDataReport.totalDataEarned > 0 && (
+            <div className="p-2.5 rounded-xl bg-slate-900/90 border border-cyan-500/60 text-xs flex items-center justify-between gap-2">
+              <div className="text-left min-w-0">
+                <div className="font-orbitron font-bold text-cyan-200">
+                  📡 Données de combat collectées
+                </div>
+                <div className="text-[11px] text-cyan-100/85 truncate sh-tabular">
+                  {lastCombatDataReport.nextLevel > lastCombatDataReport.previousLevel
+                    ? `Niveau de base recrues : ${lastCombatDataReport.previousLevel} → ${lastCombatDataReport.nextLevel} !`
+                    : `Rapportées par ${lastCombatDataReport.entries.filter((e) => e.alive && e.dataEarned > 0).length} survivant(s)`}
+                </div>
+              </div>
+              <span className="font-orbitron text-base font-black text-cyan-300 shrink-0 sh-tabular">
+                +{lastCombatDataReport.totalDataEarned}
               </span>
             </div>
           )}

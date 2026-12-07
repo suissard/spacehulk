@@ -149,9 +149,29 @@ export function parseSavedSession(raw: string | null): SavedSession | null {
     loot: normalizeLootItems(game.loot),
     salvagers: game.salvagers.map((m) => {
       const withD100 = m.d100 ? m : { ...m, d100: createInitialSalvagerD100State(m) };
-      return withD100.carriedLoot
+      const withLoot = withD100.carriedLoot
         ? { ...withD100, carriedLoot: normalizeLootItems(withD100.carriedLoot) }
         : withD100;
+      const cs = withLoot.combatStats;
+      return cs
+        ? {
+            ...withLoot,
+            combatStats: {
+              damageDealt:
+                typeof cs.damageDealt === 'number' && Number.isFinite(cs.damageDealt) && cs.damageDealt >= 0
+                  ? Math.floor(cs.damageDealt)
+                  : 0,
+              kills:
+                typeof cs.kills === 'number' && Number.isFinite(cs.kills) && cs.kills >= 0
+                  ? Math.floor(cs.kills)
+                  : 0,
+              turnsSurvived:
+                typeof cs.turnsSurvived === 'number' && Number.isFinite(cs.turnsSurvived) && cs.turnsSurvived >= 1
+                  ? Math.floor(cs.turnsSurvived)
+                  : Math.max(1, game.turn),
+            },
+          }
+        : withLoot;
     }),
     spored: game.spored.map((st) => {
       const normalized = normalizeLegacySpored(st);

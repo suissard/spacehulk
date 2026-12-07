@@ -260,7 +260,16 @@ export function startMission(
   customLoadouts?: Partial<Record<string, LoadoutId>>,
   unlockedLoadouts?: readonly LoadoutId[],
   customArmors?: SquadArmorMap | null,
-  customAffinities?: Record<string, { individualId: string; hitMod: number; meleeMod: number }>,
+  customAffinities?: Record<
+    string,
+    {
+      individualId: string;
+      hitMod: number;
+      meleeMod: number;
+      rangedSkillBonus?: number;
+      meleeSkillBonus?: number;
+    }
+  >,
 ): ActionResult {
   const rng = deps.rng ?? Math.random;
   const turnTimeLimit = clampTimerSeconds(timerSeconds);
@@ -284,6 +293,8 @@ export function startMission(
         individualId: aff?.individualId ?? tpl.individualId,
         affinityHitMod: aff?.hitMod ?? tpl.affinityHitMod,
         affinityMeleeMod: aff?.meleeMod ?? tpl.affinityMeleeMod,
+        rangedSkillBonus: aff?.rangedSkillBonus ?? tpl.rangedSkillBonus,
+        meleeSkillBonus: aff?.meleeSkillBonus ?? tpl.meleeSkillBonus,
         x: pos.x,
         y: pos.y,
         dir: pos.dir,
@@ -294,6 +305,7 @@ export function startMission(
         guard: false,
         hasBlackBox: false,
         carriedLoot: [],
+        combatStats: { damageDealt: 0, kills: 0, turnsSurvived: 1 },
         ammo: weaponStartingAmmo(weapon),
         sustainedTarget: null,
         activation: 'FRESH',

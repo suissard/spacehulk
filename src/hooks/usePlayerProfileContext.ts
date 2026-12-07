@@ -20,6 +20,13 @@ import {
   syncIndividualNamesFromPaint,
   type SquadIndividualsState,
 } from '../game/individuals';
+import {
+  createEmptyVeteranState,
+  recordCombatData,
+  type MissionCombatDataReport,
+  type SalvagerCombatDataEntry,
+  type VeteranProgressionState,
+} from '../game/veterans';
 import { applyWeaponFinishToPalette, type WeaponFinishDef } from '../game/shop';
 import type { SquadLoadoutMap } from '../game/squad';
 import type { SyncPayloads } from '../net/syncMerge';
@@ -34,6 +41,10 @@ import {
   loadIndividualsState,
   saveIndividualsState,
 } from '../storage/individualStorage';
+import {
+  loadVeteranState,
+  saveVeteranState,
+} from '../storage/veteranStorage';
 import {
   loadSquadArmorMap,
   loadSquadLoadoutConfig,
@@ -55,6 +66,13 @@ export interface PlayerProfileContextValue {
   setIndividualsState: (next: SquadIndividualsState) => void;
   rotateIndividualsPool: () => void;
   assignIndividualToSlot: (slotCode: string, recruitId: string) => void;
+  veteranState: VeteranProgressionState;
+  lastCombatDataReport: MissionCombatDataReport | null;
+  recordMissionCombatData: (
+    totalData: number,
+    entries: SalvagerCombatDataEntry[],
+  ) => void;
+  resetCombatDataReport: () => void;
   cloud: CloudSyncApi;
   /** Enregistre les hooks de liaison avec la session de jeu (application des noms & état en cours). */
   registerSessionBridge: (bridge: {
@@ -101,13 +119,45 @@ export function PlayerProfileProvider({ children }: { children: ReactNode }) {
   const [individualsState, setIndividualsStateRaw] = useState<SquadIndividualsState>(() =>
     loadIndividualsState(getSalvagerNamesByCode(paintConfig)),
   );
+  const [veteranState, setVeteranState] = useState<VeteranProgressionState>(() =>
+    loadVeteranState(),
+  );
+  const veteranStateRef = useRef(veteranState);
+  useEffect(() => {
+    veteranStateRef.current = veteranState;
+  }, [veteranState]);
+  const [lastCombatDataReport, setLastCombatDataReport] =
+    useState<MissionCombatDataReport | null>(null);
+
+  const resetCombatDataReport = useCallback(() => {
+    setLastCombatDataReport(null);
+  }, []);
+
+  const recordMissionCombatData = useCallback(
+    (totalData: number, entries: SalvagerCombatDataEntry[]) => {
+      const prev = veteranStateRef.current;
+      const res = recordCombatData(prev, totalData, totalData > 0);
+      veteranStateRef.current = res.next;
+      saveVeteranState(res.next);
+      setVeteranState(res.next);
+      setLastCombatDataReport({
+        totalDataEarned: res.addedData,
+        previousLevel: res.previousLevel,
+        nextLevel: res.nextLevel,
+        entries,
+      });
+    },
+    [],
+  );
+
   const setIndividualsState = useCallback((next: SquadIndividualsState) => {
     setIndividualsStateRaw(next);
     saveIndividualsState(next);
   }, []);
   const rotateIndividualsPool = useCallback(() => {
+    const level = veteranStateRef.current.baseLevel;
     setIndividualsStateRaw((prev) => {
-      const next = rotateIndividualPool(prev);
+      const next = rotateIndividualPool(prev, 6, level);
       saveIndividualsState(next);
       return next;
     });
@@ -141,8 +191,9 @@ export function PlayerProfileProvider({ children }: { children: ReactNode }) {
       squad_loadout: squadLoadouts,
       paint: paintConfig,
       individuals: individualsState,
+      veterans: veteranState,
     }),
-    [progression, squadLoadouts, paintConfig, individualsState],
+    [progression, squadLoadouts, paintConfig, individualsState, veteranState],
   );
 
   const cloud = useCloudSync(
@@ -166,11 +217,20 @@ export function PlayerProfileProvider({ children }: { children: ReactNode }) {
         saveIndividualsState(next);
         setIndividualsStateRaw(next);
       },
+      veterans: (next) => {
+        veteranStateRef.current = next;
+        saveVeteranState(next);
+        setVeteranState(next);
+      },
     },
     {
       onLogout: () => {
         setSquadArmors(null);
         setIndividualsStateRaw(createDefaultIndividualsState());
+        const emptyVet = createEmptyVeteranState();
+        veteranStateRef.current = emptyVet;
+        setVeteranState(emptyVet);
+        setLastCombatDataReport(null);
       },
     },
   );
@@ -265,6 +325,10 @@ export function PlayerProfileProvider({ children }: { children: ReactNode }) {
       setIndividualsState,
       rotateIndividualsPool,
       assignIndividualToSlot,
+      veteranState,
+      lastCombatDataReport,
+      recordMissionCombatData,
+      resetCombatDataReport,
       cloud,
       registerSessionBridge,
       applyPaintConfig,
@@ -282,6 +346,10 @@ export function PlayerProfileProvider({ children }: { children: ReactNode }) {
       setIndividualsState,
       rotateIndividualsPool,
       assignIndividualToSlot,
+      veteranState,
+      lastCombatDataReport,
+      recordMissionCombatData,
+      resetCombatDataReport,
       cloud,
       registerSessionBridge,
       applyPaintConfig,

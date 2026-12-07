@@ -1,6 +1,7 @@
 import { resolveSalvagerArmor } from '../armors';
 import { getDoorStructure } from '../board';
 import { getEnemyProfile } from '../enemyProfile';
+import { clampSkillBonus } from '../veterans';
 import type {
   Door,
   MeleeWeapon as SalvagerMeleeWeapon,
@@ -161,6 +162,8 @@ export function buildSalvagerSnapshot(salvager: Salvager): CombatantSnapshot {
   const baseArmor = D100_ARMORS[armorId];
   const affinityRanged = (salvager.affinityHitMod ?? 0) * 5;
   const affinityMelee = (salvager.affinityMeleeMod ?? 0) * 5;
+  const veteranRanged = clampSkillBonus(salvager.rangedSkillBonus);
+  const veteranMelee = clampSkillBonus(salvager.meleeSkillBonus);
   const roleMeleeExtra =
     salvager.role !== 'FOREMAN' ? (salvager.meleeBonus ?? 0) * 5 : 0;
   const d100 = salvager.d100;
@@ -170,10 +173,10 @@ export function buildSalvagerSnapshot(salvager: Salvager): CombatantSnapshot {
       ...baseBody,
       maxHP: d100 ? d100.maxHp : baseBody.maxHP,
       currentHP: d100 ? Math.max(0, Math.min(d100.maxHp, d100.hp)) : baseBody.currentHP,
-      rangedSkill: Math.max(5, Math.min(95, baseBody.rangedSkill + affinityRanged)),
+      rangedSkill: Math.max(5, Math.min(95, baseBody.rangedSkill + affinityRanged + veteranRanged)),
       meleeSkill: Math.max(
         5,
-        Math.min(95, baseBody.meleeSkill + affinityMelee + roleMeleeExtra),
+        Math.min(95, baseBody.meleeSkill + affinityMelee + roleMeleeExtra + veteranMelee),
       ),
     },
     armor: d100
@@ -446,7 +449,20 @@ export function estimateD100KillChance(preview: HitPreview, targetHp: number): n
 
 /** Chance de touche (%) estimée pour un tir en État d'Alerte contre un hôte standard à portée nominale. */
 export function getD100OverwatchHitChance(
-  salvager: Pick<Salvager, 'role' | 'armor' | 'loadout' | 'ranged' | 'isTorch' | 'affinityHitMod' | 'affinityMeleeMod' | 'meleeBonus' | 'd100'>,
+  salvager: Pick<
+    Salvager,
+    | 'role'
+    | 'armor'
+    | 'loadout'
+    | 'ranged'
+    | 'isTorch'
+    | 'affinityHitMod'
+    | 'affinityMeleeMod'
+    | 'rangedSkillBonus'
+    | 'meleeSkillBonus'
+    | 'meleeBonus'
+    | 'd100'
+  >,
   nominalDistance = 4,
 ): number {
   const fullSalvager: Salvager = {
@@ -482,7 +498,20 @@ export function getD100OverwatchHitChance(
 
 /** Chance de touche (%) estimée pour un tir de zone (Chalumeau Purgeur / Lance Thermique). */
 export function getD100TorchHitChance(
-  salvager: Pick<Salvager, 'role' | 'armor' | 'loadout' | 'ranged' | 'isTorch' | 'affinityHitMod' | 'affinityMeleeMod' | 'meleeBonus' | 'd100'>,
+  salvager: Pick<
+    Salvager,
+    | 'role'
+    | 'armor'
+    | 'loadout'
+    | 'ranged'
+    | 'isTorch'
+    | 'affinityHitMod'
+    | 'affinityMeleeMod'
+    | 'rangedSkillBonus'
+    | 'meleeSkillBonus'
+    | 'meleeBonus'
+    | 'd100'
+  >,
   target?: Pick<Spored, 'composition' | 'd100'>,
   distance = 4,
 ): number {
