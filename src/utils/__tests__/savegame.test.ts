@@ -174,17 +174,45 @@ describe('savegame serialization & recovery (M9)', () => {
   it('sauvegarde les décals persistants en aller-retour compact et reste compatible avec v2/v3 sans décals', () => {
     const active = startedState();
 
-    // Compatibilité v3 historique (sans champ killDecals)
+    // Compatibilité v3 historique (sans champ killDecals ni hp/maxHp sur les portes)
+    const legacyV3Doors = Object.fromEntries(
+      Object.entries(active.doors).map(([k, d]) => {
+        const copy = { ...d };
+        delete copy.hp;
+        delete copy.maxHp;
+        return [k, copy];
+      }),
+    );
     const legacyV3 = JSON.stringify({
-      version: SAVE_VERSION,
+      version: 3,
       savedAt: 1_700_000_000_000,
-      game: active,
+      game: { ...active, doors: legacyV3Doors },
       lentCodes: [],
       lentArmorCodes: [],
     });
     const parsedLegacyV3 = parseSavedSession(legacyV3);
     expect(parsedLegacyV3).not.toBeNull();
     expect(parsedLegacyV3!.killDecals).toEqual([]);
+    for (const door of Object.values(parsedLegacyV3!.game.doors)) {
+      expect(door.hp).toBeGreaterThan(0);
+      expect(door.maxHp).toBeGreaterThan(0);
+    }
+
+    // Conservation des portes soudées et détruites en SAVE_VERSION courant
+    const doorKeys = Object.keys(active.doors);
+    const modifiedState = {
+      ...active,
+      doors: {
+        ...active.doors,
+        [doorKeys[0]]: { ...active.doors[doorKeys[0]], open: false, welded: true, hp: 55, maxHp: 60 },
+        [doorKeys[1]]: { ...active.doors[doorKeys[1]], open: true, destroyed: true, hp: 0, maxHp: 30 },
+      },
+    };
+    const roundtrip = parseSavedSession(serializeGame(modifiedState, 1_700_000_000_000));
+    expect(roundtrip?.game.doors[doorKeys[0]].welded).toBe(true);
+    expect(roundtrip?.game.doors[doorKeys[0]].hp).toBe(55);
+    expect(roundtrip?.game.doors[doorKeys[1]].destroyed).toBe(true);
+    expect(roundtrip?.game.doors[doorKeys[1]].hp).toBe(0);
 
     // Aller-retour v3 avec décals persistants
     const rawWithDecals = serializeGame(active, 1_700_000_000_000, {
