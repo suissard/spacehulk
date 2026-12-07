@@ -5,6 +5,7 @@ import {
   createEmptyEconomy,
   getShopItemById,
   parseEconomy,
+  sanitizeLocalLedger,
   type EconomyData,
 } from '../game/shop';
 import { LOCAL_ARMOR_STOCK_KEY } from '../net/syncMerge';
@@ -47,6 +48,7 @@ export function saveEconomy(
     const cleanIds = Array.from(
       new Set(data.purchasedIds.filter((id) => typeof id === 'string' && getShopItemById(id) !== null)),
     );
+    const cleanLedger = sanitizeLocalLedger(data.ledger);
     storage.setItem(
       ECONOMY_STORAGE_KEY,
       JSON.stringify({
@@ -54,6 +56,7 @@ export function saveEconomy(
         balance: cleanBalance,
         totalEarned: cleanTotal,
         purchasedIds: cleanIds,
+        ...(cleanLedger.length > 0 ? { ledger: cleanLedger } : {}),
       }),
     );
     return true;

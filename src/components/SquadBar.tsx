@@ -1,5 +1,6 @@
 import { getSelectedSalvager } from '../game/board';
 import { getVisibleStatusBadges } from '../game/d100';
+import { getSalvagerLootCount } from '../game/loot';
 import { useGameDispatch, useGameState, usePlayerProfile, useUiOverlay } from '../hooks/useGame';
 import { getSalvagerConfig } from '../paint/storage';
 import { getSalvagerLoadoutId } from '../paint/salvagerSvg';
@@ -31,6 +32,7 @@ export function SquadBar() {
   const activePaint = getSalvagerConfig(paintConfig, sel?.code ?? 'L');
   const selLoadout = sel ? getSalvagerLoadoutId(sel) : 'FOREMAN_CUTTER';
   const selD100Badges = sel ? getVisibleStatusBadges(sel.d100) : [];
+  const selLootCount = getSalvagerLootCount(sel);
 
   const apCount = sel ? sel.ap : 4;
   const apPips = getFixedApPipCount(apCount, 4);
@@ -66,6 +68,14 @@ export function SquadBar() {
               <span className="text-[10px] font-orbitron font-bold px-1 rounded bg-slate-800 border border-[var(--border-subtle)] text-[var(--text-muted)] shrink-0">
                 {sel?.code ?? 'L'}
               </span>
+              {selLootCount > 0 && (
+                <span
+                  title={`${selLootCount} objet(s) de butin porté(s)`}
+                  className="text-[10px] font-orbitron font-bold px-1.5 py-0.5 rounded bg-emerald-950/90 border border-emerald-500/70 text-emerald-200 shrink-0 sh-tabular"
+                >
+                  ◆ {selLootCount}
+                </span>
+              )}
             </div>
             <div
               title={activeWeapon}
@@ -199,6 +209,15 @@ export function SquadBar() {
                   <RoleWeaponIcon loadout={uLoadout} className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
                 </span>
                 <span className="inline-flex items-center gap-0.5">
+                  {u.alive && getSalvagerLootCount(u) > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="text-[10px] font-bold text-emerald-300"
+                      title={`${getSalvagerLootCount(u)} butin(s)`}
+                    >
+                      ◆
+                    </span>
+                  )}
                   {uD100Badges.length > 0 && (
                     <span
                       aria-hidden="true"

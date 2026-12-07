@@ -89,6 +89,7 @@ import {
   buildCreaturePoolForMission,
   getStepNoise,
 } from './noise';
+import { collectLootAtSalvagerPosition, generateMissionLoot } from './loot';
 import { targetRangeAgainst } from './enemyProfile';
 import { evaluateEndConditions, triggerGameOver } from './victory';
 import type {
@@ -194,6 +195,7 @@ export function createInitialState(
     ladders: board.ladders,
     fireTiles: {},
     blackBoxPos: board.blackBoxPos,
+    loot: [],
     salvagers: [],
     spored: [],
     blips: [],
@@ -241,6 +243,7 @@ export function previewMission(
     sections: board.sections,
     ladders: board.ladders,
     blackBoxPos: board.blackBoxPos,
+    loot: generateMissionLoot(mission, state.rngState),
     noise: NOISE_MIN,
     creaturePool: buildCreaturePoolForMission(mission),
   };
@@ -290,6 +293,7 @@ export function startMission(
         jammed: false,
         guard: false,
         hasBlackBox: false,
+        carriedLoot: [],
         ammo: weaponStartingAmmo(weapon),
         sustainedTarget: null,
         activation: 'FRESH',
@@ -327,6 +331,7 @@ export function startMission(
     ladders: board.ladders,
     fireTiles: {},
     blackBoxPos: board.blackBoxPos,
+    loot: generateMissionLoot(mission, state.rngState),
     salvagers,
     spored: [],
     blips: [],
@@ -584,8 +589,11 @@ export function salvagerMove(
   const m = b.salvager;
   const opt = getSalvagerMoveOptions(state, m).find((o) => o.type === moveType)!;
   const outcome = applyPaidStepOutcome(b.state, m, opt.x, opt.y, deps);
+  const pickup = collectLootAtSalvagerPosition(outcome.state, m.id);
+  const finalToast = outcome.toast ?? pickup.toast;
+  const finalToastTone = outcome.toast ? outcome.toastTone : pickup.toastTone;
   const withPath = appendEffect(
-    outcome.state,
+    pickup.state,
     {
       type: 'MOVE_PATH',
       unitId: m.id,
@@ -596,7 +604,13 @@ export function salvagerMove(
     },
     0,
   );
-  return finishAction(state, withPath, outcome.sounds, outcome.toast, outcome.toastTone);
+  return finishAction(
+    state,
+    withPath,
+    [...outcome.sounds, ...pickup.sounds],
+    finalToast,
+    finalToastTone,
+  );
 }
 
 /**
@@ -690,6 +704,15 @@ export function salvagerMoveToTile(
 
   if (executedMoveSteps >= NOISE_EMISSIONS.sprintMinSteps) {
     cur = addNoise(cur, NOISE_EMISSIONS.sprintBonus);
+  }
+  if (executedMoveSteps > 0) {
+    const pickup = collectLootAtSalvagerPosition(cur, m.id);
+    cur = pickup.state;
+    allSounds.push(...pickup.sounds);
+    if (!lastToast && pickup.toast) {
+      lastToast = pickup.toast;
+      lastToastTone = pickup.toastTone;
+    }
   }
   if (waypoints.length > 1) {
     cur = appendEffect(
@@ -1091,9 +1114,12 @@ export function salvagerShootAndMove(state: GameState, deps: EngineDeps = {}): A
 
   const paidMove = payAction(after, mover.id, 'FWD', fwdCheck.cost);
   const outcome = applyPaidStepOutcome(paidMove, mover, fwdOpt.x, fwdOpt.y, deps);
-  sounds.push(...outcome.sounds);
+  const pickup = collectLootAtSalvagerPosition(outcome.state, mover.id);
+  sounds.push(...outcome.sounds, ...pickup.sounds);
+  const finalToast = outcome.toast ?? pickup.toast;
+  const finalToastTone = outcome.toast ? outcome.toastTone : pickup.toastTone;
   const withPath = appendEffect(
-    outcome.state,
+    pickup.state,
     {
       type: 'MOVE_PATH',
       unitId: mover.id,
@@ -1104,7 +1130,7 @@ export function salvagerShootAndMove(state: GameState, deps: EngineDeps = {}): A
     },
     0,
   );
-  return finishAction(state, withPath, sounds, outcome.toast, outcome.toastTone);
+  return finishAction(state, withPath, sounds, finalToast, finalToastTone);
 }
 
 /** Assaut explicite au corps-à-corps (même si une arme de tir est enrayée ou prête). */

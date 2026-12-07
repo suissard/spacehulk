@@ -3,6 +3,7 @@ import {
   ECONOMY_LIMITS,
   withdrawKits,
   type KitSettlement,
+  type LootRewardBreakdown,
   type MissionOutcome,
 } from '../economy/rules';
 import { ECONOMY_STORAGE_KEY, type MissionRewardBreakdown } from '../game/shop';
@@ -60,6 +61,8 @@ export interface CompletionResult {
   note: string | null;
   /** Bilan des dotations (rendues / perdues) si le serveur a clôturé la mission. */
   kits?: KitSettlement | null;
+  /** Butin extrait et crédité côté serveur. */
+  loot?: LootRewardBreakdown | null;
 }
 
 export interface ActionResult<T = undefined> {
@@ -130,7 +133,12 @@ export interface EconomyApiClient {
     client: PocketBase,
     token: string,
     outcome: MissionOutcome,
-  ) => Promise<{ reward: MissionRewardBreakdown; kits?: KitSettlement; state: ServerEconomyState }>;
+  ) => Promise<{
+    reward: MissionRewardBreakdown;
+    loot?: LootRewardBreakdown;
+    kits?: KitSettlement;
+    state: ServerEconomyState;
+  }>;
   failMission?: (
     client: PocketBase,
     token: string,
@@ -603,7 +611,7 @@ export function createServerEconomyController(
       writeStorageJson(storage, RUN_KEY, null);
       activeTabToken = null;
       accept(res.state);
-      return { reward: res.reward, note: null, kits: res.kits ?? null };
+      return { reward: res.reward, note: null, kits: res.kits ?? null, loot: res.loot ?? null };
     } catch (err) {
       const message = handleError(err);
       if (err instanceof EconomyError && err.isNetwork && uid) {

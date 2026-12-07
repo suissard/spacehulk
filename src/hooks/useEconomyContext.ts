@@ -12,6 +12,7 @@ import {
 } from 'react';
 import type { ProgressionData } from '../domain/progression';
 import {
+  computeLootCredits,
   depositArmors,
   evaluateArmorPurchase,
   getKitDef,
@@ -19,13 +20,16 @@ import {
   progressionFromKeys,
   sanitizeArmorStock,
   sanitizeKitStock,
+  sanitizeLootOutcome,
   settleArmors,
   withdrawArmors,
   type ArmorStock,
   type KitSettlement,
   type KitStock,
+  type LootRewardBreakdown,
 } from '../economy/rules';
 import {
+  appendLocalLedger,
   calculateMissionReward,
   creditCurrency,
   getPurchasedLoadoutIds,
@@ -34,7 +38,7 @@ import {
   type MissionRewardBreakdown,
   type PurchaseResult,
 } from '../game/shop';
-import type { ArmorId, LoadoutId, MissionDef } from '../game/types';
+import type { ArmorId, LoadoutId, LootKind, MissionDef } from '../game/types';
 import { getNewlyUnlockedLoadouts, getUnlockedLoadoutList } from '../game/unlocks';
 import { computeDifficultyProfile } from '../game/generator';
 import type { BoosterResult } from '../net/economyApi';
@@ -68,6 +72,7 @@ export interface EconomyContextValue {
   victoryRewardNote: string | null;
   purchasedLoadouts: readonly LoadoutId[];
   lastVictoryReward: MissionRewardBreakdown | null;
+  lastLootReward: LootRewardBreakdown | null;
   unlockedLoadouts: readonly LoadoutId[];
   newlyUnlockedLoadouts: readonly LoadoutId[];
   serverEconomyRef: MutableRefObject<ServerEconomyApi>;
@@ -104,6 +109,8 @@ export interface MissionEndParams {
   survivingKits?: LoadoutId[];
   /** Armures consommables portées par les survivants (hors prêts de contrat). */
   survivingArmors?: ArmorId[];
+  /** Butin extrait par les survivants. */
+  loot?: LootKind[];
 }
 
 /** Résumé lisible d'un bilan de dotations, sinon null s'il n'y avait rien d'engagé. */
@@ -137,6 +144,7 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
   const localDeployedArmorsRef = useRef<ArmorId[]>([]);
   const [victoryRewardNote, setVictoryRewardNote] = useState<string | null>(null);
   const [lastVictoryReward, setLastVictoryReward] = useState<MissionRewardBreakdown | null>(null);
+  const [lastLootReward, setLastLootReward] = useState<LootRewardBreakdown | null>(null);
   const [newlyUnlockedLoadouts, setNewlyUnlockedLoadouts] = useState<readonly LoadoutId[]>([]);
   const [lastKitSettlement, setLastKitSettlement] = useState<KitSettlement | null>(null);
 
@@ -261,6 +269,7 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
 
   const resetVictoryState = useCallback(() => {
     setLastVictoryReward(null);
+    setLastLootReward(null);
     setVictoryRewardNote(null);
     setNewlyUnlockedLoadouts([]);
     setLastKitSettlement(null);
@@ -275,6 +284,7 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
       squadTotal,
       survivingKits,
       survivingArmors,
+      loot,
     }: MissionEndParams) => {
       const missionKey = getMissionProgressKey(mission);
       const prevProg = progressionRef.current;
@@ -294,6 +304,7 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
 
       if (serverEconomyRef.current.mode !== 'local') {
         setLastVictoryReward(null);
+        setLastLootReward(null);
         setVictoryRewardNote('Validation de la récompense auprès du serveur…');
         void serverEconomyRef.current
           .completeMission(missionKey, {
@@ -303,9 +314,11 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
             turns,
             survivingKits,
             survivingArmors,
+            loot,
           })
           .then((res) => {
             setLastVictoryReward(res.reward);
+            setLastLootReward(res.loot ?? null);
             setLastKitSettlement(res.kits ?? null);
             const kitNote = describeKitSettlement(res.kits);
             setVictoryRewardNote(
@@ -330,11 +343,33 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
         salvagersAlive,
         squadTotal,
       });
-      const nextEcon = creditCurrency(economyRef.current, reward.total);
+      let nextEcon = creditCurrency(economyRef.current, reward.total);
+      nextEcon = appendLocalLedger(nextEcon, {
+        reason: 'mission',
+        delta: reward.total,
+        refId: missionKey,
+        detail: `${mission.code} (${isFirstClear ? '1re victoire' : 'répétition'})`,
+      });
+      const extractedItems = sanitizeLootOutcome(
+        { loot },
+        mission.isTutorial ? { key: missionKey, kind: 'tutorial', tier } : undefined,
+        salvagersAlive,
+      );
+      const lootCredits = computeLootCredits(extractedItems);
+      if (lootCredits > 0) {
+        nextEcon = creditCurrency(nextEcon, lootCredits);
+        nextEcon = appendLocalLedger(nextEcon, {
+          reason: 'loot',
+          delta: lootCredits,
+          refId: missionKey,
+          detail: `${extractedItems.length} objet(s) extrait(s) (${extractedItems.join(', ')})`,
+        });
+      }
       economyRef.current = nextEcon;
       saveEconomy(nextEcon);
       setLocalEconomy(nextEcon);
       setLastVictoryReward(reward);
+      setLastLootReward(lootCredits > 0 ? { items: extractedItems, total: lootCredits } : null);
     },
     [progressionRef, setProgression, settleLocalArmors],
   );
@@ -413,10 +448,18 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
         notify(decision.message, 'warning');
         return { ok: false, message: decision.message };
       }
-      const nextEcon: EconomyData = {
-        ...economyRef.current,
-        balance: economyRef.current.balance - decision.price,
-      };
+      const nextEcon = appendLocalLedger(
+        {
+          ...economyRef.current,
+          balance: economyRef.current.balance - decision.price,
+        },
+        {
+          reason: 'armor_purchase',
+          delta: -decision.price,
+          refId: decision.armor.armorId,
+          detail: `${decision.quantity} × ${decision.armor.name}`,
+        },
+      );
       economyRef.current = nextEcon;
       saveEconomy(nextEcon);
       setLocalEconomy(nextEcon);
@@ -449,9 +492,15 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
         progressionRef.current,
       );
       if (result.ok) {
-        economyRef.current = result.economy;
-        saveEconomy(result.economy);
-        setLocalEconomy(result.economy);
+        const withLedger = appendLocalLedger(result.economy, {
+          reason: 'purchase',
+          delta: -(result.item?.price ?? 0),
+          refId: itemId,
+          detail: result.item?.name,
+        });
+        economyRef.current = withLedger;
+        saveEconomy(withLedger);
+        setLocalEconomy(withLedger);
         notify(`🛒 ${result.message}`, 'success');
       } else {
         notify(result.message, 'warning');
@@ -487,6 +536,7 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
       victoryRewardNote,
       purchasedLoadouts,
       lastVictoryReward,
+      lastLootReward,
       unlockedLoadouts,
       newlyUnlockedLoadouts,
       serverEconomyRef,
@@ -514,6 +564,7 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
       victoryRewardNote,
       purchasedLoadouts,
       lastVictoryReward,
+      lastLootReward,
       unlockedLoadouts,
       newlyUnlockedLoadouts,
       buyShopItem,

@@ -159,7 +159,12 @@ routerAdd(
       const survivingArmors = s.rules.sanitizeArmorList(
         rawOutcome && typeof rawOutcome === 'object' ? rawOutcome.survivingArmors : null,
       );
-      const storedOutcome = Object.assign({}, outcome, { survivingKits, survivingArmors });
+      const loot = s.rules.sanitizeLootOutcome(rawOutcome, mission, outcome.salvagersAlive);
+      const storedOutcome = Object.assign({}, outcome, {
+        survivingKits,
+        survivingArmors,
+        loot,
+      });
       // Non destructif : la victoire passe `pending` (résultat figé). `/missions/start`
       // n'abandonne que les runs `active`, donc lancer la mission suivante ne la perd pas.
       const defer = (code, extra) => {
@@ -211,6 +216,8 @@ routerAdd(
       );
       const firstClear = previousWins.length === 0;
       const reward = s.rules.computeServerReward(mission, firstClear, outcome);
+      const lootCredits = s.rules.computeLootCredits(loot);
+      const lootSummary = { items: loot, total: lootCredits };
 
       run.set('status', 'completed');
       run.set('completedAt', now);
@@ -226,7 +233,14 @@ routerAdd(
         reason: 'mission',
         refId: run.id,
       });
-      out = { reward, kits, armors, state: s.snapshot(txApp, userId) };
+      if (lootCredits > 0) {
+        s.applyDelta(txApp, wallet, lootCredits, {
+          reason: 'loot',
+          refId: run.id,
+          result: lootSummary,
+        });
+      }
+      out = { reward, loot: lootSummary, kits, armors, state: s.snapshot(txApp, userId) };
     });
     if (status !== 200) return e.json(status, out);
     return e.json(200, out);

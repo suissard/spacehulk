@@ -4,6 +4,7 @@ import {
   createInitialSporedD100State,
 } from '../game/d100';
 import { normalizeLegacySpored } from '../game/enemyProfile';
+import { normalizeLootItems } from '../game/loot';
 import { clampNoise, normalizeCreaturePoolState } from '../game/noise';
 import type { GameState } from '../game/types';
 import {
@@ -145,9 +146,13 @@ export function parseSavedSession(raw: string | null): SavedSession | null {
     doors: hydratedDoors,
     noise: typeof game.noise === 'number' ? clampNoise(game.noise) : 0,
     creaturePool: normalizeCreaturePoolState(game.creaturePool, game.mission),
-    salvagers: game.salvagers.map((m) =>
-      m.d100 ? m : { ...m, d100: createInitialSalvagerD100State(m) },
-    ),
+    loot: normalizeLootItems(game.loot),
+    salvagers: game.salvagers.map((m) => {
+      const withD100 = m.d100 ? m : { ...m, d100: createInitialSalvagerD100State(m) };
+      return withD100.carriedLoot
+        ? { ...withD100, carriedLoot: normalizeLootItems(withD100.carriedLoot) }
+        : withD100;
+    }),
     spored: game.spored.map((st) => {
       const normalized = normalizeLegacySpored(st);
       return normalized.d100 ? normalized : { ...normalized, d100: createInitialSporedD100State(normalized) };

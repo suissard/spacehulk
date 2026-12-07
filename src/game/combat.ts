@@ -215,8 +215,9 @@ export function killSalvager(
 
   const sounds: SoundId[] = ['SCREECH'];
   const droppedBox = salvager.hasBlackBox;
+  const lostLootCount = salvager.carriedLoot?.length ?? 0;
   const salvagers = state.salvagers.map((u) =>
-    u.id === salvagerId ? { ...u, alive: false, hasBlackBox: false } : u,
+    u.id === salvagerId ? { ...u, alive: false, hasBlackBox: false, carriedLoot: [] } : u,
   );
 
   let next: GameState = {
@@ -234,6 +235,13 @@ export function killSalvager(
       next,
       `⚠️ La Boîte Noire B-09 est tombée au sol en (${salvager.x},${salvager.y}) !`,
       'objective',
+    );
+  }
+  if (lostLootCount > 0) {
+    next = appendLog(
+      next,
+      `⚠️ Le butin porté par ${salvager.name} (${lostLootCount} objet${lostLootCount > 1 ? 's' : ''}) est perdu !`,
+      'warning',
     );
   }
 

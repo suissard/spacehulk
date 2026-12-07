@@ -92,7 +92,7 @@ describe('achat d’armures (boutique ⇄ serveur PocketBase)', () => {
 
     const allowedReasons = new Set<string>();
     for (const match of allMigrations.matchAll(
-      /['"](mission|purchase|booster|booster_refund|legacy_import|kit_purchase|armor_purchase)['"]/g,
+      /['"](mission|purchase|booster|booster_refund|legacy_import|kit_purchase|armor_purchase|loot)['"]/g,
     )) {
       // Vérifie que le motif apparaît bien dans une liste de valeurs ou ajout à ledger.reason
       allowedReasons.add(match[1]);

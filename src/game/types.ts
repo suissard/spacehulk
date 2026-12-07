@@ -135,6 +135,23 @@ export interface UnitD100State {
   pendingApPenalty?: number;
 }
 
+export type LootKind = 'SAMPLE' | 'RELIC' | 'CAPACITOR';
+
+export interface LootItem {
+  id: string;
+  kind: LootKind;
+  x: number;
+  y: number;
+  /** Valeur en Crédits de Salvage ¤ à l'extraction. */
+  value: number;
+}
+
+export interface SalvagerCombatStats {
+  damageDealt: number;
+  kills: number;
+  turnsSurvived: number;
+}
+
 export interface Salvager extends SalvagerTemplate {
   x: number;
   y: number;
@@ -155,6 +172,10 @@ export interface Salvager extends SalvagerTemplate {
   cem?: number;
   /** État persistant d100 de l'unité. */
   d100?: UnitD100State;
+  /** Objets de butin récupérés pendant le contrat (perdus si le porteur tombe). */
+  carriedLoot?: LootItem[];
+  /** Statistiques de participation au combat pour le calcul des données de combat. */
+  combatStats?: SalvagerCombatStats;
 }
 
 export interface Spored {
@@ -322,6 +343,10 @@ export interface MissionDef {
   tutorialStep?: number;
   /** Vivier limité de créatures sensibles au bruit propres à cette carte. */
   creaturePool?: CreaturePoolSpec;
+  /** Butin prédéfini sur la carte (tests / scénarios fixes). */
+  loot?: readonly LootItem[];
+  /** Désactive le placement automatique de butin sur cette carte. */
+  noLoot?: boolean;
 }
 
 export type GamePhase = 'MENU' | 'SALVAGERS' | 'SPORED' | 'GAMEOVER';
@@ -653,6 +678,8 @@ export interface GameState {
   /** Barrières CEM (Opérateur CEM) : bloquent mouvement et ligne de vue jusqu'à la fin du tour. */
   barrierTiles: Record<string, boolean>;
   blackBoxPos: Point | null;
+  /** Objets de butin encore présents sur le plateau (non récupérés). */
+  loot?: LootItem[];
   salvagers: Salvager[];
   spored: Spored[];
   blips: Blip[];

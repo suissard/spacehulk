@@ -46,11 +46,23 @@ export interface ShopItemDef {
   weaponFinish?: WeaponFinishDef;
 }
 
+export type LocalLedgerReason = 'mission' | 'loot' | 'purchase' | 'armor_purchase';
+
+export interface LocalLedgerEntry {
+  reason: LocalLedgerReason;
+  delta: number;
+  balanceAfter: number;
+  refId: string;
+  at: string;
+  detail?: string;
+}
+
 export interface EconomyData {
   version: typeof ECONOMY_SCHEMA_VERSION;
   balance: number;
   totalEarned: number;
   purchasedIds: string[];
+  ledger?: LocalLedgerEntry[];
 }
 
 export interface MissionRewardParams {
@@ -409,6 +421,44 @@ function isFiniteNonNegInt(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v) && v >= 0;
 }
 
+const VALID_LOCAL_LEDGER_REASONS: ReadonlySet<string> = new Set([
+  'mission',
+  'loot',
+  'purchase',
+  'armor_purchase',
+]);
+
+export function sanitizeLocalLedger(raw: unknown): LocalLedgerEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const out: LocalLedgerEntry[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const o = item as Record<string, unknown>;
+    if (
+      typeof o.reason !== 'string' ||
+      !VALID_LOCAL_LEDGER_REASONS.has(o.reason) ||
+      typeof o.delta !== 'number' ||
+      !Number.isFinite(o.delta) ||
+      typeof o.balanceAfter !== 'number' ||
+      !Number.isFinite(o.balanceAfter) ||
+      o.balanceAfter < 0 ||
+      typeof o.refId !== 'string' ||
+      typeof o.at !== 'string'
+    ) {
+      continue;
+    }
+    out.push({
+      reason: o.reason as LocalLedgerReason,
+      delta: Math.trunc(o.delta),
+      balanceAfter: Math.floor(o.balanceAfter),
+      refId: o.refId.slice(0, 64),
+      at: o.at.slice(0, 40),
+      ...(typeof o.detail === 'string' && o.detail ? { detail: o.detail.slice(0, 160) } : {}),
+    });
+  }
+  return out.slice(-100);
+}
+
 /**
  * Parse et assainit l'état économique versionné depuis `localStorage`.
  * Ne lève jamais d'exception sur JSON corrompu, version inconnue ou entrées invalides.
@@ -442,11 +492,14 @@ export function parseEconomy(raw: string | null): EconomyData {
       }
     }
 
+    const ledger = sanitizeLocalLedger(obj.ledger);
+
     return {
       version: ECONOMY_SCHEMA_VERSION,
       balance,
       totalEarned,
       purchasedIds: Array.from(purchasedSet),
+      ...(ledger.length > 0 ? { ledger } : {}),
     };
   } catch {
     return createEmptyEconomy();
@@ -497,6 +550,26 @@ export function creditCurrency(economy: EconomyData, amount: number): EconomyDat
     ...economy,
     balance: economy.balance + gain,
     totalEarned: economy.totalEarned + gain,
+  };
+}
+
+/** Ajoute une écriture d'audit au registre local (plafonné aux 100 dernières opérations). */
+export function appendLocalLedger(
+  economy: EconomyData,
+  entry: Omit<LocalLedgerEntry, 'balanceAfter' | 'at'> & { at?: string },
+): EconomyData {
+  const nextEntry: LocalLedgerEntry = {
+    reason: entry.reason,
+    delta: Math.trunc(entry.delta),
+    balanceAfter: economy.balance,
+    refId: entry.refId.slice(0, 64),
+    at: (entry.at ?? new Date().toISOString()).slice(0, 40),
+    ...(entry.detail ? { detail: entry.detail.slice(0, 160) } : {}),
+  };
+  const nextLedger = [...(economy.ledger ?? []), nextEntry].slice(-100);
+  return {
+    ...economy,
+    ledger: nextLedger,
   };
 }
 

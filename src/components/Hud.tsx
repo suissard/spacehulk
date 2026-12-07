@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { getSelectedSalvager } from '../game/board';
 import { buildD100TargetPreview } from '../game/d100';
+import { getLootCounters } from '../game/loot';
 import { getMeleeTargetForSalvager, getVisibleSporedForSalvager } from '../game/pathfinding';
 import { useGameDispatch, useGameState, useUiOverlay, useUiPreferences } from '../hooks/useGame';
 import { usePwa } from '../pwa/usePwa';
@@ -82,6 +83,7 @@ export function Hud() {
 
   const objText = getObjectiveSummary(state);
   const boxDelivering = getBoxRetrievalFocus(state).kind === 'DELIVER_BOX';
+  const lootCounters = getLootCounters(state);
 
   const phaseMeta =
     state.phase === 'SPORED'
@@ -232,6 +234,21 @@ export function Hud() {
 
             {state.started && (
               <NoiseGauge noise={state.noise} creaturePool={state.creaturePool} />
+            )}
+
+            {state.started && lootCounters.total > 0 && (
+              <div
+                className="min-h-[40px] px-2 py-1 rounded-md bg-emerald-950/75 border border-emerald-500/60 text-center min-w-[54px] whitespace-nowrap flex flex-col justify-center"
+                title={`Butin récupéré par les survivants : ${lootCounters.carriedAlive}/${lootCounters.total} (${lootCounters.carriedValue} ¤ potentiels)`}
+                aria-label={`Butin récupéré : ${lootCounters.carriedAlive} sur ${lootCounters.total}`}
+              >
+                <div className="text-[10px] font-semibold text-emerald-200 uppercase leading-none">
+                  Butin
+                </div>
+                <div className="font-orbitron text-xs font-bold text-emerald-300 leading-tight sh-tabular">
+                  ◆ {formatTabularCounter(lootCounters.carriedAlive, lootCounters.total)}
+                </div>
+              </div>
             )}
 
             <TurnTimerBadge />

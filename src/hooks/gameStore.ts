@@ -69,7 +69,8 @@ function isUndoableChange(prev: GameState, next: GameState): boolean {
     next.salvagers !== prev.salvagers ||
     next.doors !== prev.doors ||
     next.cp !== prev.cp ||
-    next.blackBoxPos !== prev.blackBoxPos
+    next.blackBoxPos !== prev.blackBoxPos ||
+    next.loot !== prev.loot
   );
 }
 

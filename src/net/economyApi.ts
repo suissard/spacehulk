@@ -6,6 +6,7 @@ import type {
   ArmorStock,
   KitSettlement,
   KitStock,
+  LootRewardBreakdown,
   MissionOutcome,
 } from '../economy/rules';
 import type { ArmorId, LoadoutId } from '../game/types';
@@ -147,6 +148,7 @@ export const economyApi = {
   completeMission: (client: PocketBase, token: string, outcome: MissionOutcome) =>
     send<{
       reward: MissionRewardBreakdown;
+      loot?: LootRewardBreakdown;
       kits?: KitSettlement;
       armors?: ArmorSettlement;
       state: ServerEconomyState;

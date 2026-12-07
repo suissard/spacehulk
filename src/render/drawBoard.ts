@@ -22,6 +22,7 @@ import {
   selectSquadVisibleTiles,
 } from '../game/derived';
 import { getTorchBlastTiles } from '../game/combat';
+import { LOOT_CATALOG } from '../game/lootCatalog';
 import { computeEnemyReach, hasLineOfSight } from '../game/pathfinding';
 import { RULES } from '../game/rules';
 import { getEnemyProfile } from '../game/enemyProfile';
@@ -650,6 +651,7 @@ export function drawBoardLayers(
     if (isOccupied(state, decal.x, decal.y)) continue;
     if (state.fireTiles[`${decal.x},${decal.y}`]) continue;
     if (state.blackBoxPos && state.blackBoxPos.x === decal.x && state.blackBoxPos.y === decal.y) continue;
+    if (state.loot?.some((item) => item.x === decal.x && item.y === decal.y)) continue;
     drawBoardDecal(ctx, decal, tileSize);
   }
 
@@ -980,6 +982,39 @@ export function drawBoardLayers(
     ctx.textBaseline = 'middle';
     ctx.fillText('B-09', cx, cy);
     ctx.restore();
+  }
+
+  // 4b. Objets de butin récupérables au sol (marqueur losange distinct de la Boîte Noire)
+  if (state.loot && state.loot.length > 0) {
+    const pulse = reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(now / 360);
+    for (const item of state.loot) {
+      const def = LOOT_CATALOG[item.kind];
+      const cx = (item.x + 0.5) * tileSize;
+      const cy = (item.y + 0.5) * tileSize;
+      const r = tileSize * 0.28;
+      ctx.save();
+      ctx.globalAlpha = 0.72 + pulse * 0.24;
+      ctx.fillStyle = '#0f172a';
+      ctx.strokeStyle = def.color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - r);
+      ctx.lineTo(cx + r, cy);
+      ctx.lineTo(cx, cy + r);
+      ctx.lineTo(cx - r, cy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      if (tileSize >= 20) {
+        ctx.fillStyle = def.accentColor;
+        ctx.font = `bold ${Math.max(7, Math.floor(tileSize * 0.22))}px Orbitron`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(def.shortLabel, cx, cy + 0.5);
+      }
+      ctx.restore();
+    }
   }
 
   // 5. Surbrillance explicite des cases atteignables + coût en PA

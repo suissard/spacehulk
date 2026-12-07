@@ -21,8 +21,13 @@ export function EndDialog() {
   const { replayMission, startNextTutorialMission, startNextProceduralMission } = useGameDispatch();
   const { progression } = usePlayerProfile();
   const { playSounds } = useUiPreferences();
-  const { purchasedLoadouts, lastVictoryReward, victoryRewardNote, newlyUnlockedLoadouts } =
-    useEconomy();
+  const {
+    purchasedLoadouts,
+    lastVictoryReward,
+    lastLootReward,
+    victoryRewardNote,
+    newlyUnlockedLoadouts,
+  } = useEconomy();
   const { dismissEndModal, openMissionsFromEnd, goHome } = useUiOverlay();
   const gameOver = state.gameOver;
   const victory = gameOver?.victory ?? false;
@@ -154,6 +159,23 @@ export function EndDialog() {
                 className="font-orbitron text-base font-black text-[var(--amber-300)] shrink-0 sh-tabular"
               >
                 +{formatCurrencyAmount(rewardShown)}
+              </span>
+            </div>
+          )}
+
+          {victory && lastLootReward && lastLootReward.total > 0 && (
+            <div className="p-2.5 rounded-xl bg-emerald-950/60 border border-emerald-500/70 text-xs flex items-center justify-between gap-2">
+              <div className="text-left min-w-0">
+                <div className="font-orbitron font-bold text-emerald-200">
+                  ◆ Butin extrait ({lastLootReward.items.length} objet
+                  {lastLootReward.items.length > 1 ? 's' : ''})
+                </div>
+                <div className="text-[11px] text-emerald-100/85 truncate">
+                  Rapporté par les survivants et inscrit au registre
+                </div>
+              </div>
+              <span className="font-orbitron text-base font-black text-emerald-300 shrink-0 sh-tabular">
+                +{formatCurrencyAmount(lastLootReward.total)}
               </span>
             </div>
           )}

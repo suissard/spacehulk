@@ -28,9 +28,23 @@ import {
   type ProgressionData,
 } from '../utils/progression';
 import { isLoadoutUnlocked } from '../game/unlocks';
-import type { ArmorId, LoadoutId } from '../game/types';
+import {
+  LOOT_CATALOG,
+  MAX_LOOT_CREDITS_PER_MISSION,
+  MAX_LOOT_ITEMS_PER_MISSION,
+  computeLootCredits,
+  sanitizeLootList,
+} from '../game/lootCatalog';
+import type { ArmorId, LoadoutId, LootKind } from '../game/types';
 
-export { countCompletedContracts };
+export {
+  LOOT_CATALOG,
+  MAX_LOOT_CREDITS_PER_MISSION,
+  MAX_LOOT_ITEMS_PER_MISSION,
+  computeLootCredits,
+  countCompletedContracts,
+  sanitizeLootList,
+};
 export * from './kits';
 export * from './armors';
 
@@ -226,6 +240,31 @@ export interface MissionOutcome {
   survivingKits?: LoadoutId[];
   /** Armures consommables portées par les Ferrailleurs survivants (rendues au stock). */
   survivingArmors?: ArmorId[];
+  /** Butin extrait par les survivants (vérifié et valorisé côté serveur). */
+  loot?: LootKind[];
+}
+
+export interface LootRewardBreakdown {
+  items: LootKind[];
+  total: number;
+}
+
+/**
+ * Assainit la liste de butin d'une fin de mission côté serveur :
+ * aucun butin en tutoriel ni lorsque tous les Ferrailleurs sont tombés.
+ */
+export function sanitizeLootOutcome(
+  rawOutcome: unknown,
+  mission?: ParsedMissionKey,
+  salvagersAlive?: number,
+): LootKind[] {
+  if (mission?.kind === 'tutorial') return [];
+  if (salvagersAlive !== undefined && salvagersAlive <= 0) return [];
+  const rawLoot =
+    rawOutcome && typeof rawOutcome === 'object'
+      ? (rawOutcome as Record<string, unknown>).loot
+      : null;
+  return sanitizeLootList(rawLoot);
 }
 
 function clampInt(v: unknown, min: number, max: number): number {

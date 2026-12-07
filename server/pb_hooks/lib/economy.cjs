@@ -42,6 +42,9 @@ __export(rules_exports, {
   ECONOMY_LIMITS: () => ECONOMY_LIMITS,
   KIT_CATALOG: () => KIT_CATALOG,
   KIT_LIMITS: () => KIT_LIMITS,
+  LOOT_CATALOG: () => LOOT_CATALOG,
+  MAX_LOOT_CREDITS_PER_MISSION: () => MAX_LOOT_CREDITS_PER_MISSION,
+  MAX_LOOT_ITEMS_PER_MISSION: () => MAX_LOOT_ITEMS_PER_MISSION,
   STANDARD_ISSUE_LOADOUTS: () => STANDARD_ISSUE_LOADOUTS,
   applyArmorBudget: () => applyArmorBudget,
   applyKitBudget: () => applyKitBudget,
@@ -51,6 +54,7 @@ __export(rules_exports, {
   boosterWeights: () => boosterWeights,
   checkMissionEligibility: () => checkMissionEligibility,
   computeLegacyImport: () => computeLegacyImport,
+  computeLootCredits: () => computeLootCredits,
   computeServerReward: () => computeServerReward,
   countCompletedContracts: () => countCompletedContracts,
   depositArmors: () => depositArmors,
@@ -78,6 +82,8 @@ __export(rules_exports, {
   sanitizeArmorStock: () => sanitizeArmorStock,
   sanitizeKitList: () => sanitizeKitList,
   sanitizeKitStock: () => sanitizeKitStock,
+  sanitizeLootList: () => sanitizeLootList,
+  sanitizeLootOutcome: () => sanitizeLootOutcome,
   sanitizeOutcome: () => sanitizeOutcome,
   settleArmors: () => settleArmors,
   settleKits: () => settleKits,
@@ -537,6 +543,69 @@ var TUTORIAL_MISSION_META = [
     maxBlipSize: 2
   }
 ];
+
+// src/game/lootCatalog.ts
+var LOOT_KINDS = ["SAMPLE", "RELIC", "CAPACITOR"];
+var MAX_LOOT_ITEMS_PER_MISSION = 4;
+var MAX_LOOT_CREDITS_PER_MISSION = 72;
+var LOOT_CATALOG = {
+  SAMPLE: {
+    kind: "SAMPLE",
+    name: "\xC9chantillon myc\xE9lien",
+    shortLabel: "\xC9CH",
+    description: "Pr\xE9l\xE8vement biologique scell\xE9 d\u2019\xE9pave (10 \xA4 \xE0 l\u2019extraction).",
+    value: 10,
+    weight: 50,
+    color: "#10b981",
+    accentColor: "#a7f3d0",
+    energyBoost: 0
+  },
+  RELIC: {
+    kind: "RELIC",
+    name: "Relique technique",
+    shortLabel: "REL",
+    description: "Calculateur de bord ancien r\xE9cup\xE9r\xE9 intact (18 \xA4 \xE0 l\u2019extraction).",
+    value: 18,
+    weight: 25,
+    color: "#f59e0b",
+    accentColor: "#fde68a",
+    energyBoost: 0
+  },
+  CAPACITOR: {
+    kind: "CAPACITOR",
+    name: "Capsule d\u2019\xE9nergie",
+    shortLabel: "CAP",
+    description: "Cellule de r\xE9serve : +15 \xC9N imm\xE9diat sur batterie dorsale et 8 \xA4 \xE0 l\u2019extraction.",
+    value: 8,
+    weight: 25,
+    color: "#06b6d4",
+    accentColor: "#a5f3fc",
+    energyBoost: 15
+  }
+};
+var VALID_LOOT_KIND_SET = new Set(LOOT_KINDS);
+function isLootKind(value) {
+  return typeof value === "string" && VALID_LOOT_KIND_SET.has(value);
+}
+function sanitizeLootList(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const entry of raw) {
+    if (out.length >= MAX_LOOT_ITEMS_PER_MISSION) break;
+    if (isLootKind(entry)) {
+      out.push(entry);
+    }
+  }
+  return out;
+}
+function computeLootCredits(kinds) {
+  let total = 0;
+  for (const k of kinds.slice(0, MAX_LOOT_ITEMS_PER_MISSION)) {
+    const def = LOOT_CATALOG[k];
+    if (def) total += def.value;
+  }
+  return Math.min(MAX_LOOT_CREDITS_PER_MISSION, Math.max(0, Math.floor(total)));
+}
 
 // src/economy/kits.ts
 var KIT_LIMITS = {
@@ -1062,6 +1131,12 @@ function missionOutcomeBounds(mission) {
     maxSquad: ECONOMY_LIMITS.maxSquad,
     maxTurns: ECONOMY_LIMITS.maxTurns
   };
+}
+function sanitizeLootOutcome(rawOutcome, mission, salvagersAlive) {
+  if ((mission == null ? void 0 : mission.kind) === "tutorial") return [];
+  if (salvagersAlive !== void 0 && salvagersAlive <= 0) return [];
+  const rawLoot = rawOutcome && typeof rawOutcome === "object" ? rawOutcome.loot : null;
+  return sanitizeLootList(rawLoot);
 }
 function clampInt(v, min, max) {
   const n = typeof v === "number" && Number.isFinite(v) ? Math.floor(v) : min;

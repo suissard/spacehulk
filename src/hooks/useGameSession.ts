@@ -20,6 +20,7 @@ import {
 } from '../economy/deployment';
 import { createInitialState } from '../game/engine';
 import { buildAffinitiesByCode } from '../game/individuals';
+import { getExtractedLoot } from '../game/loot';
 import { getMissionByIndex, getProceduralMission } from '../game/missions';
 import { RULES } from '../game/rules';
 import { getPurchasedLoadoutIds } from '../game/shop';
@@ -456,6 +457,7 @@ export function GameSessionProvider({
     }
     if (!store.game.gameOver || victoryRecordedRef.current) return;
     victoryRecordedRef.current = true;
+    const victory = Boolean(store.game.gameOver.victory);
     const params = {
       mission: store.game.mission,
       turns: store.game.turn,
@@ -464,8 +466,9 @@ export function GameSessionProvider({
       squadTotal: store.game.salvagers.length || 5,
       survivingKits: survivingKitsOf(store.game.salvagers, lentCodesRef.current),
       survivingArmors: survivingArmorsOf(store.game.salvagers, lentArmorCodesRef.current),
+      loot: victory ? getExtractedLoot(store.game).kinds : [],
     };
-    if (store.game.gameOver.victory) recordVictory(params);
+    if (victory) recordVictory(params);
     else recordDefeat(params);
   }, [store.game, recordVictory, recordDefeat]);
 

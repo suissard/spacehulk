@@ -1,5 +1,6 @@
 import { ARMOR_CATALOG, resolveSalvagerArmor } from '../game/armors';
 import { getRangedWeapon } from '../game/combat';
+import { LOOT_CATALOG } from '../game/lootCatalog';
 import {
   D100_ARMORS,
   getVisibleStatusBadges,
@@ -235,6 +236,33 @@ export function UnitDetailSheet({ state, salvager, onClose }: UnitDetailSheetPro
             </div>
           </div>
         </section>
+
+        {/* Butin récupéré (transporté jusqu'à l'extraction) */}
+        {(salvager.carriedLoot?.length ?? 0) > 0 && (
+          <section
+            aria-label="Butin transporté"
+            className="rounded-xl border border-emerald-500/40 bg-emerald-950/25 p-2.5 space-y-1.5 min-w-0"
+          >
+            <h3 className="font-orbitron text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+              Butin transporté ({salvager.carriedLoot!.length})
+            </h3>
+            <div className="flex flex-wrap gap-1.5">
+              {salvager.carriedLoot!.map((item) => {
+                const def = LOOT_CATALOG[item.kind];
+                return (
+                  <span
+                    key={item.id}
+                    className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-slate-900 border border-emerald-500/50 text-emerald-100"
+                  >
+                    <span style={{ color: def.accentColor }}>◆</span>
+                    <span className="font-semibold">{def.name}</span>
+                    <span className="sh-tabular text-[11px] text-amber-300">+{item.value} ¤</span>
+                  </span>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* Aperçu d100 en contexte si une cible est engagée ou en ligne de vue */}
         {contextualPreview && (
