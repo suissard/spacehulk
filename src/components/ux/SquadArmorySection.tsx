@@ -16,16 +16,14 @@ import {
   type SquadIndividualsState,
 } from '../../game/individuals';
 import { SQUAD_SLOTS } from '../../game/missions';
-import type { WeaponFinishDef } from '../../game/shop';
 import { LOADOUT_CATALOG, LOADOUT_ORDER } from '../../game/squad';
 import type { ArmorId, LoadoutId } from '../../game/types';
 import { describeLoadoutUnlockRequirement, getRoleUnlockRule, isLoadoutUnlocked } from '../../game/unlocks';
-import type { ConsortiumPreset, PaintPalette } from '../../paint/palette';
+import type { ConsortiumPreset } from '../../paint/palette';
 import { ROLE_WEAPON_ACCENT } from '../../utils/uxHelpers';
 import { ActionButton } from '../ActionButton';
 import { RoleWeaponIcon } from '../RoleWeaponIcon';
 import { ArmorDetailModal } from './ArmorDetailModal';
-import { SquadCosmeticsPanel } from './SquadCosmeticsPanel';
 import { WeaponDetailModal } from './WeaponDetailModal';
 import { getArmorPreviewUri, getLoadoutCardBadges } from './equipmentStats';
 
@@ -44,18 +42,12 @@ export interface SquadArmorySectionProps {
   kitsEnforced: boolean;
   armorStock: ArmorStock;
   armorsEnforced: boolean;
-  availableConsortiums: readonly ConsortiumPreset[];
-  availableWeaponFinishes: readonly WeaponFinishDef[];
   activeConsortium: ConsortiumPreset | null;
-  showConsortiumOptions: boolean;
-  onToggleConsortiumOptions: () => void;
+  /** Ouvre l'Atelier, où se choisissent les livrées et finitions par Ferrailleur. */
+  onOpenWorkshop: () => void;
   onEquipArmor: (armorId: ArmorId) => void;
   onEquipLoadout: (loadoutId: LoadoutId, overrideArmorId?: ArmorId) => void;
   onOpenArmorShop: () => void;
-  onApplyConsortium: (palette: Readonly<PaintPalette>) => void;
-  onApplyWeaponFinish: (finish: WeaponFinishDef) => void;
-  onApplyPaletteToSquad: () => void;
-  onResetCurrentPaint: () => void;
 }
 
 export function SquadArmorySection({
@@ -73,18 +65,11 @@ export function SquadArmorySection({
   kitsEnforced,
   armorStock,
   armorsEnforced,
-  availableConsortiums,
-  availableWeaponFinishes,
   activeConsortium,
-  showConsortiumOptions,
-  onToggleConsortiumOptions,
+  onOpenWorkshop,
   onEquipArmor,
   onEquipLoadout,
   onOpenArmorShop,
-  onApplyConsortium,
-  onApplyWeaponFinish,
-  onApplyPaletteToSquad,
-  onResetCurrentPaint,
 }: SquadArmorySectionProps) {
   const [detailArmorId, setDetailArmorId] = useState<ArmorId | null>(null);
   const [detailLoadoutId, setDetailLoadoutId] = useState<LoadoutId | null>(null);
@@ -139,7 +124,7 @@ export function SquadArmorySection({
             onClick={onOpenArmorShop}
             className="font-orbitron"
           >
-            🛡️ Boutique d&apos;Armures
+            🛡️ Acheter des armures
           </ActionButton>
         </div>
 
@@ -224,7 +209,7 @@ export function SquadArmorySection({
               Ferrailleur sera déployé en Scaphandre Standard (sauf prêt de contrat).
             </span>
             <ActionButton variant="valider" size="sm" onClick={onOpenArmorShop} className="shrink-0">
-              Acheter au Comptoir
+              Acheter une armure
             </ActionButton>
           </div>
         )}
@@ -358,19 +343,16 @@ export function SquadArmorySection({
         </div>
       </section>
 
-      {/* 5. Livrée Consortium (optionnel, dépliable) */}
-      <SquadCosmeticsPanel
-        salvagerCode={salvagerCode}
-        availableConsortiums={availableConsortiums}
-        availableWeaponFinishes={availableWeaponFinishes}
-        activeConsortium={activeConsortium}
-        showConsortiumOptions={showConsortiumOptions}
-        onToggleConsortiumOptions={onToggleConsortiumOptions}
-        onApplyConsortium={onApplyConsortium}
-        onApplyWeaponFinish={onApplyWeaponFinish}
-        onApplyPaletteToSquad={onApplyPaletteToSquad}
-        onResetCurrentPaint={onResetCurrentPaint}
-      />
+      {/* Les livrées et finitions se choisissent dans l'Atelier (apparence uniquement). */}
+      <div className="p-3 rounded-xl bg-slate-950/80 border border-[var(--border-default)] flex items-center justify-between gap-2 text-xs">
+        <span className="text-[var(--text-secondary)] min-w-0">
+          🎨 Livrée de {salvagerName} :{' '}
+          <strong className="text-[var(--text-primary)]">{activeConsortium?.name ?? 'personnalisée'}</strong>
+        </span>
+        <ActionButton variant="neutre" size="sm" onClick={onOpenWorkshop} className="shrink-0">
+          Changer dans l’Atelier →
+        </ActionButton>
+      </div>
 
       {/* Modale détail Armure (contexte Escouade) */}
       <ArmorDetailModal
@@ -431,7 +413,7 @@ export function SquadArmorySection({
                     onOpenArmorShop();
                   }}
                 >
-                  🛒 Acheter au Comptoir
+                  🛒 Acheter une armure
                 </ActionButton>
               )}
               <ActionButton

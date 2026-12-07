@@ -63,8 +63,11 @@ describe('router basename & route resolution', () => {
     expect(unknownMatch).not.toBeNull();
     expect(unknownMatch!.at(-1)?.route.path).toBe('*');
 
-    expect(resolveRouteMeta('/boutique').pageId).toBe('ShopPage');
-    expect(resolveRouteMeta('/boutique/').pageId).toBe('ShopPage');
+    expect(resolveRouteMeta('/atelier').pageId).toBe('WorkshopPage');
+    expect(resolveRouteMeta('/atelier/').pageId).toBe('WorkshopPage');
+    // L'ancienne adresse du Comptoir reste routée (redirection vers l'Atelier).
+    expect(matchRoutes(routes, '/boutique')?.at(-1)?.route.path).toBe('boutique');
+    expect(matchRoutes(routes, '/jeu/boutique')?.at(-1)?.route.path).toBe('boutique');
     expect(resolveRouteMeta('/inexistant').pageId).toBe('NotFoundPage');
   });
 });
@@ -80,10 +83,11 @@ describe('composable layouts mounted per route', () => {
 
   it('mounts RootLayout + PageLayout with breadcrumbs on content pages', async () => {
     const cases = [
-      { path: ROUTES.camp, marker: 'CHANTIER D’INSTRUCTION' },
+      { path: ROUTES.camp, marker: 'FORMATION' },
       { path: ROUTES.missions, marker: 'CONTRATS &amp; ÉPAVES' },
-      { path: ROUTES.shop, marker: 'COMPTOIR DU CONSORTIUM' },
-      { path: ROUTES.squad, marker: 'ATELIER D&#x27;ÉQUIPAGE' },
+      { path: ROUTES.workshop, marker: 'ATELIER DES LIVRÉES' },
+      { path: ROUTES.squad, marker: 'ESCOUADE' },
+      { path: ROUTES.archives, marker: 'ARCHIVES — CARRIÈRE' },
       { path: ROUTES.encyclopedia, marker: 'ENCYCLOPÉDIE DU SECTEUR' },
       { path: ROUTES.timeline, marker: 'CHRONOLOGIE DE DÉBLOCAGE' },
       { path: ROUTES.codex, marker: 'MANUEL — RÈGLES STRICTES' },
@@ -106,7 +110,7 @@ describe('composable layouts mounted per route', () => {
     expect(gameHtml).not.toContain('data-layout="root"');
     expect(gameHtml).not.toContain('data-layout="modal"');
 
-    for (const modalRoute of [ROUTES.gameShop, ROUTES.gameSquad, ROUTES.gameLog]) {
+    for (const modalRoute of [ROUTES.gameWorkshop, ROUTES.gameSquad, ROUTES.gameLog]) {
       const html = await renderRouteAsync(modalRoute);
       expect(html).toContain('data-layout="game"');
       expect(html).toContain('data-layout="modal"');
@@ -133,7 +137,7 @@ describe('composable layouts mounted per route', () => {
       'HomePage',
       'CampPage',
       'MissionsPage',
-      'ShopPage',
+      'WorkshopPage',
       'SquadPage',
       'EncyclopediaPage',
       'TimelinePage',
@@ -145,14 +149,14 @@ describe('composable layouts mounted per route', () => {
     }
 
     vi.resetModules();
-    vi.doMock('../../pages/ShopPage', () => new Promise(() => {}));
+    vi.doMock('../../pages/WorkshopPage', () => new Promise(() => {}));
     const { AppRouter: FreshRouter } = await import('../AppRouter');
     const { GameProvider: FreshGameProvider } = await import('../../hooks/useGame');
     const { PwaProvider: FreshPwaProvider } = await import('../../pwa/usePwa');
     const fallbackHtml = renderToStaticMarkup(
       createElement(
         MemoryRouter,
-        { initialEntries: [ROUTES.shop] },
+        { initialEntries: [ROUTES.workshop] },
         createElement(
           FreshPwaProvider,
           null,
@@ -160,7 +164,7 @@ describe('composable layouts mounted per route', () => {
         ),
       ),
     );
-    vi.doUnmock('../../pages/ShopPage');
+    vi.doUnmock('../../pages/WorkshopPage');
     vi.resetModules();
 
     expect(fallbackHtml).toContain('data-route-fallback="true"');

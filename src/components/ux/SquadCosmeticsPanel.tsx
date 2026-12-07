@@ -15,7 +15,7 @@ export interface SquadCosmeticsPanelProps {
   onResetCurrentPaint: () => void;
 }
 
-/** Panneau dépliable des livrées de Consortium et finitions d'armes dans l'Atelier d'équipe. */
+/** Panneau dépliable des livrées de Consortium et finitions d'armes dans l'Escouade. */
 export function SquadCosmeticsPanel({
   salvagerCode,
   availableConsortiums,

@@ -1,4 +1,5 @@
 import { BODY_LIST, EQUIPMENT_LIST } from '../game/catalog';
+import { ArchivesTabs } from '../components/ArchivesTabs';
 import { D100_BODIES } from '../game/d100/catalogs';
 import { RULES } from '../game/rules';
 import {
@@ -39,6 +40,7 @@ export function CodexPage({ inModal = false }: CodexPageProps) {
           : 'rounded-2xl border border-[var(--border-default)] bg-[var(--surface-panel)] p-4 sm:p-5 space-y-4 text-sm text-[var(--text-secondary)] leading-relaxed shadow-xl'
       }
     >
+      <ArchivesTabs inModal={inModal} />
       <div className="space-y-3">
         <p>
           <strong className="text-[var(--text-primary)]">PA &amp; Coordination :</strong> Chaque
@@ -150,7 +152,7 @@ export function CodexPage({ inModal = false }: CodexPageProps) {
             Registre des Châssis ({BODY_LIST.length}) &amp; Équipements ({EQUIPMENT_LIST.length})
           </h3>
           <ActionButton variant="neutre" size="sm" onClick={openOnboarding}>
-            🎓 Briefing terrain
+            🎓 Formation terrain
           </ActionButton>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">

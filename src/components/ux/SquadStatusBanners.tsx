@@ -22,7 +22,7 @@ export interface SquadStatusBannersProps {
   onEnforceMandatory: () => void;
 }
 
-/** Bandeaux d'état, de contraintes de contrat et d'alertes de dotation de l'Atelier d'équipe. */
+/** Bandeaux d'état, de contraintes de contrat et d'alertes de dotation de l'Escouade. */
 export function SquadStatusBanners({
   inModal,
   isTutorialMission,
@@ -102,7 +102,7 @@ export function SquadStatusBanners({
                 : '🔫 Aucune dotation engagée : équipe en dotation standard.'}
           </span>
           <ActionButton variant="valider" size="sm" onClick={onOpenArmory} className="shrink-0">
-            🛒 Armes
+            🛒 Dotations
           </ActionButton>
         </div>
       )}

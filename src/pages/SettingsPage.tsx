@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AccountSection } from '../components/AccountSection';
 import { AdminToolsLinks } from '../components/AdminToolsLinks';
 import { ActionButton } from '../components/ActionButton';
+import { TurnTimerSetting } from '../components/TurnTimerSetting';
 import { useUiOverlay, useUiPreferences } from '../hooks/useGame';
 import {
   formatAppBuildInfo,
@@ -137,6 +138,16 @@ export function SettingsPage({ inModal = false }: SettingsPageProps) {
             {CLEAN_MODE_OPTIONS.find((o) => o.value === cleanModePref)?.desc}
           </p>
         </div>
+      </section>
+
+      <section aria-labelledby="settings-tempo-heading" className="space-y-2.5">
+        <h3
+          id="settings-tempo-heading"
+          className="font-orbitron text-xs font-bold uppercase tracking-wider text-[var(--amber-200)]"
+        >
+          Rythme des contrats
+        </h3>
+        <TurnTimerSetting />
       </section>
 
       <section aria-labelledby="settings-audio-heading" className="space-y-2.5">

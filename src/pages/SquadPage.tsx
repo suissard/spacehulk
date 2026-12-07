@@ -3,15 +3,15 @@ import { ActionButton } from '../components/ActionButton';
 import { SquadArmorySection } from '../components/ux/SquadArmorySection';
 import { SquadRosterSection } from '../components/ux/SquadRosterSection';
 import { SquadStatusBanners } from '../components/ux/SquadStatusBanners';
+import {
+  SQUAD_SUPPLY_SECTION_ID,
+  SquadSupplySection,
+  type SupplyTab,
+} from '../components/ux/SquadSupplySection';
 import { isLoadoutCompatibleWithArmor, resolveDefaultArmorForLoadout } from '../game/armors';
 import { composeUnitSpec, resolveLoadoutToUnitSpec } from '../game/catalog';
 import { getProceduralMission, SQUAD_SLOTS } from '../game/missions';
-import {
-  applyWeaponFinishToPalette,
-  getPurchasedConsortiumPresets,
-  getPurchasedWeaponFinishes,
-  type WeaponFinishDef,
-} from '../game/shop';
+import { getPurchasedConsortiumPresets } from '../game/shop';
 import {
   enforceMissionSquadRequirements,
   generateRandomSquadLoadout,
@@ -20,13 +20,21 @@ import {
 } from '../game/squad';
 import type { ArmorId, LoadoutId } from '../game/types';
 import { getKitDef } from '../economy/kits';
-import { planSquadDeployment } from '../economy/deployment';
+import { computeMissingSupplies, planSquadDeployment } from '../economy/deployment';
+import { MissingSuppliesBanner } from '../components/ux/MissingSuppliesBanner';
+import { SquadPresetsPanel } from '../components/ux/SquadPresetsPanel';
+import {
+  removeSquadPreset,
+  upsertSquadPreset,
+  type SquadPreset,
+} from '../game/squadPresets';
+import { loadSquadPresets, saveSquadPresets } from '../storage/squadPresetStorage';
 import { useEconomy, useGameState, usePlayerProfile, useUiOverlay } from '../hooks/useGame';
+import { useReducedMotion } from '../hooks/useReducedMotion';
 import {
   CONSORTIUM_PRESETS,
   createDefaultPalette,
   hashPalette,
-  type PaintPalette,
 } from '../paint/palette';
 import {
   cloneSquadPaintConfig,
@@ -65,15 +73,20 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
     armorStock,
     armorsEnforced,
   } = useEconomy();
-  const { closePaint, openShop, setShopCategory } = useUiOverlay();
-  const openArmory = () => {
-    setShopCategory('dotations');
-    openShop();
+  const { closePaint, openWorkshop } = useUiOverlay();
+  const reducedMotion = useReducedMotion();
+  const [supplyTab, setSupplyTab] = useState<SupplyTab>('dotations');
+  /** Les achats restent dans l'Escouade : on bascule l'onglet et on fait défiler jusqu'au ravitaillement. */
+  const openSupply = (tab: SupplyTab) => {
+    setSupplyTab(tab);
+    window.requestAnimationFrame(() => {
+      document
+        .getElementById(SQUAD_SUPPLY_SECTION_ID)
+        ?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
+    });
   };
-  const openArmorShop = () => {
-    setShopCategory('armures');
-    openShop();
-  };
+  const openArmory = () => openSupply('dotations');
+  const openArmorShop = () => openSupply('armures');
 
   const targetMission = squadEditorMission.isTutorial ? getProceduralMission(1) : squadEditorMission;
 
@@ -105,7 +118,6 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
   const [nameInput, setNameInput] = useState<string>(
     () => paintConfig.salvagers[SQUAD_SLOTS[0].code]?.name ?? SQUAD_SLOTS[0].name,
   );
-  const [showConsortiumOptions, setShowConsortiumOptions] = useState(false);
   const [previewDir, setPreviewDir] = useState<0 | 1 | 2 | 3>(2);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [comparedRecruitId, setComparedRecruitId] = useState<string | null>(null);
@@ -140,10 +152,6 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
     () => [...CONSORTIUM_PRESETS, ...getPurchasedConsortiumPresets(economy)],
     [economy],
   );
-  const availableWeaponFinishes = useMemo(
-    () => getPurchasedWeaponFinishes(economy),
-    [economy],
-  );
 
   const activePaletteHash = useMemo(() => hashPalette(activeEntry.palette), [activeEntry.palette]);
   const activeConsortium = useMemo(
@@ -167,6 +175,18 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
         kitsEnforced ? kitStock : null,
       ),
     [targetMission, loadoutDraft, unlockedLoadouts, kitsEnforced, kitStock],
+  );
+  const missingSupplies = useMemo(
+    () =>
+      computeMissingSupplies(
+        targetMission,
+        loadoutDraft,
+        armorDraft,
+        unlockedLoadouts,
+        kitsEnforced ? kitStock : null,
+        armorsEnforced ? armorStock : null,
+      ),
+    [targetMission, loadoutDraft, armorDraft, unlockedLoadouts, kitsEnforced, kitStock, armorsEnforced, armorStock],
   );
   const downgradedNames = deploymentPlan.downgradedCodes
     .map((code) => {
@@ -244,17 +264,51 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
     setIsCustomLoadout(true);
   };
 
-  const handleApplyWeaponFinishToCurrent = (finish: WeaponFinishDef) => {
-    setPaintDraft((prev) => ({
-      ...prev,
-      salvagers: {
-        ...prev.salvagers,
-        [activeCode]: {
-          ...prev.salvagers[activeCode],
-          palette: applyWeaponFinishToPalette(prev.salvagers[activeCode].palette, finish),
-        },
-      },
-    }));
+
+  const [presets, setPresets] = useState<SquadPreset[]>(() => loadSquadPresets());
+  const [presetFeedback, setPresetFeedback] = useState<string | null>(null);
+
+  const handleSavePreset = (name: string) => {
+    const result = upsertSquadPreset(presets, {
+      name: name.trim() || `Modèle ${presets.length + 1}`,
+      loadouts: loadoutDraft,
+      armors: armorDraft,
+    });
+    if ('error' in result) {
+      setPresetFeedback(result.error);
+      return;
+    }
+    setPresets(result.presets);
+    saveSquadPresets(result.presets);
+    setPresetFeedback(result.replaced ? 'Modèle mis à jour.' : 'Modèle enregistré.');
+  };
+
+  /** Applique un modèle au brouillon : armes verrouillées ou exigences du contrat corrigées, armures incompatibles remplacées. */
+  const handleApplyPreset = (preset: SquadPreset) => {
+    const loadouts = enforceMissionSquadRequirements(preset.loadouts, targetMission, unlockedLoadouts);
+    const armors: Record<string, ArmorId> = {};
+    for (const slot of SQUAD_SLOTS) {
+      const lid = loadouts[slot.code] ?? 'HEAVY_RIVETER';
+      const saved = preset.armors[slot.code];
+      armors[slot.code] =
+        saved && isLoadoutCompatibleWithArmor(lid, saved) ? saved : resolveDefaultArmorForLoadout(lid);
+    }
+    setLoadoutDraft(loadouts);
+    setArmorDraft(armors);
+    setIsCustomLoadout(true);
+    const adjusted = SQUAD_SLOTS.some(
+      (slot) => preset.loadouts[slot.code] && preset.loadouts[slot.code] !== loadouts[slot.code],
+    );
+    setPresetFeedback(
+      `« ${preset.name} » appliqué${adjusted ? ' (ajusté au contrat et aux déblocages)' : ''} : validez avec « Appliquer l’équipe ».`,
+    );
+  };
+
+  const handleDeletePreset = (preset: SquadPreset) => {
+    const next = removeSquadPreset(presets, preset.id);
+    setPresets(next);
+    saveSquadPresets(next);
+    setPresetFeedback(`Modèle « ${preset.name} » supprimé.`);
   };
 
   const handleRandomSquad = () => {
@@ -274,47 +328,8 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
     setIsCustomLoadout(true);
   };
 
-  const handleApplyConsortiumToCurrent = (palette: Readonly<PaintPalette>) => {
-    setPaintDraft((prev) => ({
-      ...prev,
-      salvagers: {
-        ...prev.salvagers,
-        [activeCode]: {
-          ...prev.salvagers[activeCode],
-          palette: { ...palette },
-        },
-      },
-    }));
-  };
 
-  const handleApplyPaletteToSquad = () => {
-    const sourcePalette = { ...activeEntry.palette };
-    setPaintDraft((prev) => {
-      const nextSalvagers = { ...prev.salvagers };
-      for (const tpl of SQUAD_SLOTS) {
-        nextSalvagers[tpl.code] = {
-          ...nextSalvagers[tpl.code],
-          palette: { ...sourcePalette },
-        };
-      }
-      return { ...prev, salvagers: nextSalvagers };
-    });
-  };
 
-  const handleResetCurrentPaint = () => {
-    const defName = getDefaultSalvagerName(activeCode);
-    setNameInput(defName);
-    setPaintDraft((prev) => ({
-      ...prev,
-      salvagers: {
-        ...prev.salvagers,
-        [activeCode]: {
-          name: defName,
-          palette: createDefaultPalette(),
-        },
-      },
-    }));
-  };
 
   const handleResetAll = () => {
     const reset = createDefaultSquadPaintConfig();
@@ -382,6 +397,16 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
           onEnforceMandatory={handleEnforceMandatory}
         />
 
+        <MissingSuppliesBanner missing={missingSupplies} />
+
+        <SquadPresetsPanel
+          presets={presets}
+          feedback={presetFeedback}
+          onSave={handleSavePreset}
+          onApply={handleApplyPreset}
+          onDelete={handleDeletePreset}
+        />
+
         {/* Zones 1 & 2 : Équipe (5 emplacements), Ferrailleur actif et Vivier de recrues */}
         <SquadRosterSection
           paintDraft={paintDraft}
@@ -428,19 +453,15 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
           kitsEnforced={kitsEnforced}
           armorStock={armorStock}
           armorsEnforced={armorsEnforced}
-          availableConsortiums={availableConsortiums}
-          availableWeaponFinishes={availableWeaponFinishes}
           activeConsortium={activeConsortium}
-          showConsortiumOptions={showConsortiumOptions}
-          onToggleConsortiumOptions={() => setShowConsortiumOptions((o) => !o)}
+          onOpenWorkshop={openWorkshop}
           onEquipArmor={handleSelectArmor}
           onEquipLoadout={handleEquipLoadout}
           onOpenArmorShop={openArmorShop}
-          onApplyConsortium={handleApplyConsortiumToCurrent}
-          onApplyWeaponFinish={handleApplyWeaponFinishToCurrent}
-          onApplyPaletteToSquad={handleApplyPaletteToSquad}
-          onResetCurrentPaint={handleResetCurrentPaint}
         />
+
+        {/* Zone 4 : Ravitaillement (achat d'armures et de dotations sans quitter l'escouade) */}
+        <SquadSupplySection tab={supplyTab} onTabChange={setSupplyTab} />
 
         <div className="flex justify-end">
           <ActionButton variant="combat" size="sm" onClick={handleResetAll}>

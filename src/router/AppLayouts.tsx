@@ -18,6 +18,7 @@ import {
   useUiOverlay,
 } from '../hooks/useGame';
 import { useAdminAccess } from '../hooks/useAdminAccess';
+import { useNavUnlocks } from '../hooks/useNavUnlocks';
 import { useKeyboard } from '../hooks/useKeyboard';
 import { GameLayout, ModalLayout, PageLayout, RootLayout, type RootNavItem } from '../layouts';
 import { usePwa } from '../pwa/usePwa';
@@ -42,23 +43,31 @@ export function AppRootLayout() {
   );
 
   const isAdmin = useAdminAccess() === 'granted';
+  const navUnlocks = useNavUnlocks();
   const navItems: readonly RootNavItem[] = useMemo(
     () =>
       withAdminNavItems<RootNavItem>(
         [
           { to: ROUTES.home, label: 'Accueil', icon: '🏠', end: true },
-          { to: ROUTES.camp, label: 'Briefing', icon: '🎓' },
+          { to: ROUTES.camp, label: 'Formation', icon: '🎓' },
           { to: ROUTES.missions, label: 'Contrats', icon: '🗺️' },
-          { to: ROUTES.shop, label: 'Comptoir', icon: '🛒', badgeCount: buyableCount },
-          { to: ROUTES.squad, label: 'Équipe', icon: '⚒️' },
-          { to: ROUTES.encyclopedia, label: 'Encyclopédie', icon: '📚', mobileNav: false },
-          { to: ROUTES.timeline, label: 'Chronologie', icon: '📅', mobileNav: false },
-          { to: ROUTES.codex, label: 'Manuel', icon: '📖', mobileNav: false },
+          // Dévoilement progressif : Escouade puis Atelier apparaissent quand ils servent.
+          ...(navUnlocks.squad ? [{ to: ROUTES.squad, label: 'Escouade', icon: '⚒️' }] : []),
+          ...(navUnlocks.workshop
+            ? [{ to: ROUTES.workshop, label: 'Atelier', icon: '🎨', badgeCount: buyableCount }]
+            : []),
+          {
+            to: ROUTES.archives,
+            label: 'Archives',
+            icon: '📚',
+            mobileNav: false,
+            activePaths: [ROUTES.codex, ROUTES.encyclopedia, ROUTES.timeline],
+          },
         ],
         isAdmin,
         (item) => ({ ...item, mobileNav: false, iconOnly: true }),
       ),
-    [buyableCount, isAdmin],
+    [buyableCount, isAdmin, navUnlocks.squad, navUnlocks.workshop],
   );
 
   const handleInstall = async () => {
@@ -74,28 +83,12 @@ export function AppRootLayout() {
     <>
       <ServerStatusBadge />
       <Link
-        to={ROUTES.encyclopedia}
-        aria-label="Ouvrir l’encyclopédie"
-        data-tooltip="Consulter l’encyclopédie des armes, armures et monstres"
+        to={ROUTES.archives}
+        aria-label="Ouvrir les Archives"
+        data-tooltip="Archives : carrière, manuel, encyclopédie et chronologie"
         className="sh-btn sh-btn--neutre sh-btn--icon md:hidden"
       >
         <span aria-hidden="true">📚</span>
-      </Link>
-      <Link
-        to={ROUTES.timeline}
-        aria-label="Ouvrir la chronologie de déblocage"
-        data-tooltip="Voir la chronologie complète des déblocages"
-        className="sh-btn sh-btn--neutre sh-btn--icon md:hidden"
-      >
-        <span aria-hidden="true">📅</span>
-      </Link>
-      <Link
-        to={ROUTES.codex}
-        aria-label="Ouvrir le manuel tactique"
-        data-tooltip="Consulter le manuel des règles et raccourcis"
-        className="sh-btn sh-btn--neutre sh-btn--icon md:hidden"
-      >
-        <span aria-hidden="true">📖</span>
       </Link>
       <Link
         to={ROUTES.settings}

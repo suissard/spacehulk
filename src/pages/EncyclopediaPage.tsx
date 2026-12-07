@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { ArchivesTabs } from '../components/ArchivesTabs';
 import {
   buildEncyclopediaEntries,
   filterAndSortEncyclopediaEntries,
@@ -86,6 +87,7 @@ export function EncyclopediaPage({ inModal = false }: EncyclopediaPageProps) {
           : 'rounded-2xl border border-[var(--border-default)] bg-[var(--surface-panel)] p-4 sm:p-5 space-y-5 shadow-xl min-w-0'
       }
     >
+      <ArchivesTabs inModal={inModal} />
       {/* Barre de filtres, recherche et tri */}
       <div className="space-y-3">
         <div

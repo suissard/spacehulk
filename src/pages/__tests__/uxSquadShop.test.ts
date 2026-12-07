@@ -15,7 +15,7 @@ import { SHOP_CATALOG, createEmptyEconomy, getShopItemState } from '../../game/s
 import { createEmptyProgression } from '../../domain/progression';
 import { GameProvider } from '../../hooks/useGame';
 import { PwaProvider } from '../../pwa/usePwa';
-import { ShopPage } from '../ShopPage';
+import { WorkshopPage } from '../WorkshopPage';
 import { SquadPage } from '../SquadPage';
 
 function renderWithProviders(element: ReturnType<typeof createElement>, path = '/') {
@@ -106,29 +106,36 @@ describe('Refonte UX mobile-first Escouade & Comptoir (étape 4)', () => {
     expect(html).toContain('✓ Confirmer l’achat ×1 · 40 ¤');
   });
 
-  it('Comptoir : solde toujours visible (page & modale), zéro dépense directe sans modale et états achat explicites', () => {
-    const pageHtml = renderWithProviders(createElement(ShopPage, { inModal: false }), '/boutique');
-    const modalHtml = renderWithProviders(createElement(ShopPage, { inModal: true }), '/jeu/boutique');
+  it('Atelier & Ravitaillement : solde toujours visible, zéro dépense directe sans modale et états achat explicites', () => {
+    const pageHtml = renderWithProviders(createElement(WorkshopPage, { inModal: false }), '/atelier');
+    const modalHtml = renderWithProviders(createElement(WorkshopPage, { inModal: true }), '/jeu/atelier');
 
     for (const html of [pageHtml, modalHtml]) {
       expect(html).toContain('Solde disponible');
       expect(html).toContain('data-juice="currency"');
-      expect(html).toContain('data-kit-card="TORCH_PURGER"');
+      expect(html).not.toContain('data-kit-card=');
       expect(html).not.toContain('truncate');
       expect(html).not.toContain('line-clamp-');
     }
 
+    // Les dotations et armures s'achètent dans l'Escouade (section Ravitaillement)
+    const squadHtml = renderWithProviders(createElement(SquadPage, { inModal: false }), '/escouade');
+    expect(squadHtml).toContain('id="escouade-ravitaillement"');
+    expect(squadHtml).toContain('Ravitaillement');
+    expect(squadHtml).toContain('data-kit-card="TORCH_PURGER"');
+    expect(squadHtml).toContain('data-juice="currency"');
+
     // ArmorArmory & KitArmory n'exposent plus de boutons d'achat direct sur les cartes de liste
     const armorHtml = renderWithProviders(
       createElement(ArmorArmory, { onFeedback: () => undefined }),
-      '/boutique',
+      '/escouade',
     );
     expect(armorHtml).toContain('data-armor-shop-card="HEAVY"');
     expect(armorHtml).not.toContain('×3 (75 ¤)');
 
     const kitHtml = renderWithProviders(
       createElement(KitArmory, { onFeedback: () => undefined }),
-      '/boutique',
+      '/escouade',
     );
     expect(kitHtml).toContain('data-kit-card="TORCH_PURGER"');
     expect(kitHtml).not.toContain('+3 · 45 ¤');

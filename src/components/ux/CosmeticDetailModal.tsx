@@ -82,7 +82,7 @@ export function CosmeticDetailModal({
 
       <p className="text-xs text-[var(--text-muted)] leading-snug">
         Objet purement esthétique : aucun bonus statistique en combat. Une fois acquis, applicable
-        à toute l’équipe en un geste ou personnalisable par Ferrailleur dans l’Atelier d’équipe.
+        à toute l’équipe en un geste ou personnalisable par Ferrailleur dans l’Escouade.
       </p>
     </ModalDialog>
   );

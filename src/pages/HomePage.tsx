@@ -1,16 +1,13 @@
 import { useMemo, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { ActionButton } from '../components/ActionButton';
+import { ResourceStockStrip } from '../components/ResourceStockStrip';
 import { UnlockTimelineRail } from '../components/UnlockTimelineRail';
 import { groupTimelineMilestones } from '../components/unlockTimelineRailLayout';
 import { buildUnlockTimeline } from '../economy/unlockTimeline';
 import { computeDifficultyProfile } from '../game/generator';
 import { getProceduralMission } from '../game/missions';
-import {
-  CURRENCY_NAME,
-  estimateNextMissionReward,
-  selectBuyableCount,
-} from '../game/shop';
+import { CURRENCY_NAME, estimateNextMissionReward, selectBuyableCount } from '../game/shop';
 import { TUTORIAL_MISSIONS } from '../game/tutorial';
 import { ROLE_UNLOCK_SCHEDULE } from '../game/unlocks';
 import {
@@ -21,7 +18,9 @@ import {
   useUiOverlay,
   useUiPreferences,
 } from '../hooks/useGame';
+import { NAV_UNLOCK_HINTS } from '../domain/navUnlocks';
 import { ROUTES } from '../domain/routes';
+import { useNavUnlocks } from '../hooks/useNavUnlocks';
 import { formatCurrencyAmount, formatTabularCounter } from '../utils/layoutStability';
 import {
   getCompletedLevelsCount,
@@ -31,7 +30,7 @@ import {
 
 export function HomePage() {
   const { state } = useGameState();
-  const { progression } = usePlayerProfile();
+  const { progression, resourceState } = usePlayerProfile();
   const { timerEnabled, timerSeconds } = useUiPreferences();
   const { shopProgression, economy, economyMode, unlockedLoadouts } = useEconomy();
   const { startSelectedMission } = useGameDispatch();
@@ -63,56 +62,64 @@ export function HomePage() {
     return groupTimelineMilestones(items);
   }, [completedLevels, unlockedLoadouts, economy.purchasedIds]);
 
-  const sectionCards = [
+  const navUnlocks = useNavUnlocks();
+  const sectionCards: readonly {
+    to: string;
+    icon: string;
+    title: string;
+    subtitle: string;
+    tooltip: string;
+    badge: number;
+    /** Raison du verrouillage (dévoilement progressif), sinon `null`. */
+    lockedHint: string | null;
+  }[] = [
     {
       to: ROUTES.camp,
       icon: '🎓',
-      title: 'Briefing',
+      title: 'Formation',
       subtitle: `Formation ${formatTabularCounter(completedTutorials, TUTORIAL_MISSIONS.length)}`,
       tooltip: 'Apprendre les manœuvres pas à pas en 4 modules',
       badge: 0,
+      lockedHint: null,
     },
     {
       to: ROUTES.missions,
       icon: '🗺️',
       title: 'Contrats',
-      subtitle: 'Épaves & Secteurs',
-      tooltip: 'Choisir un contrat aléatoire, une archive ou un briefing',
+      subtitle: 'Épaves & records',
+      tooltip: 'Choisir un contrat procédural ou en rejouer un pour le record',
       badge: 0,
-    },
-    {
-      to: ROUTES.shop,
-      icon: '🛒',
-      title: 'Comptoir',
-      subtitle: 'Armures, armes & livrées',
-      tooltip: "Acheter des armures, dotations, finitions d'armes et consortiums avec vos Crédits",
-      badge: buyableCount,
+      lockedHint: null,
     },
     {
       to: ROUTES.squad,
       icon: '⚒️',
-      title: 'Équipe',
-      subtitle: `Équipements ${formatTabularCounter(unlockedLoadouts.length, ROLE_UNLOCK_SCHEDULE.length)} & Atelier`,
-      tooltip: 'Composer votre équipe, renommer et peindre les exosquelettes',
+      title: 'Escouade',
+      subtitle: `Équipements ${formatTabularCounter(unlockedLoadouts.length, ROLE_UNLOCK_SCHEDULE.length)} & Ravitaillement`,
+      tooltip: 'Recruter, équiper et acheter armures et dotations pour le prochain contrat',
       badge: 0,
+      lockedHint: navUnlocks.squad ? null : NAV_UNLOCK_HINTS.squad,
     },
     {
-      to: ROUTES.settings,
-      icon: '⚙️',
-      title: 'Paramètres',
-      subtitle: 'Affichage, audio & PWA',
-      tooltip: 'Mode épuré, audio et gestion hors ligne',
-      badge: 0,
+      to: ROUTES.workshop,
+      icon: '🎨',
+      title: 'Atelier',
+      subtitle: 'Finitions & livrées',
+      tooltip:
+        "Acheter et appliquer finitions d'outils et livrées de consortium (apparence uniquement)",
+      badge: buyableCount,
+      lockedHint: navUnlocks.workshop ? null : NAV_UNLOCK_HINTS.workshop,
     },
     {
-      to: ROUTES.codex,
-      icon: '📖',
-      title: 'Manuel',
-      subtitle: 'Règles & châssis',
-      tooltip: 'Consulter le manuel tactique, châssis et raccourcis clavier',
+      to: ROUTES.archives,
+      icon: '📚',
+      title: 'Archives',
+      subtitle: 'Carrière, manuel & encyclopédie',
+      tooltip: 'Records, vétérans, ressources, règles, encyclopédie et chronologie',
       badge: 0,
+      lockedHint: null,
     },
-  ] as const;
+  ];
 
   return (
     <div className="sh-page-enter mx-auto w-full max-w-3xl space-y-3.5">
@@ -250,11 +257,10 @@ export function HomePage() {
         ))}
       </section>
 
+      <ResourceStockStrip state={resourceState} />
+
       {/* Frise compacte des déblocages */}
-      <section
-        aria-label="Chronologie des déblocages"
-        className="flex items-center gap-2 min-w-0"
-      >
+      <section aria-label="Chronologie des déblocages" className="flex items-center gap-2 min-w-0">
         <div className="flex-1 min-w-0">
           <UnlockTimelineRail
             milestones={timelineMilestones}
@@ -271,34 +277,50 @@ export function HomePage() {
 
       {/* Accès aux sections principales (liens réels de routage avec stagger & hover) */}
       <nav aria-label="Sections principales" className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-        {sectionCards.map((card, idx) => (
-          <Link
-            key={card.to}
-            to={card.to}
-            data-tooltip={card.tooltip}
-            style={{ '--stagger-index': idx } as CSSProperties}
-            className="sh-stagger-item sh-menu-card min-h-[78px] p-3 rounded-xl bg-[var(--surface-panel)] border border-[var(--border-default)] flex flex-col items-start justify-between text-left"
-          >
-            <span className="flex items-center justify-between gap-1 w-full">
-              <span className="font-orbitron text-xs sm:text-sm font-bold text-[var(--text-primary)] truncate">
-                {card.icon} {card.title}
+        {sectionCards.map((card, idx) =>
+          card.lockedHint ? (
+            <div
+              key={card.to}
+              aria-disabled="true"
+              style={{ '--stagger-index': idx } as CSSProperties}
+              className="sh-stagger-item min-h-[78px] p-3 rounded-xl bg-slate-950/60 border border-dashed border-[var(--border-subtle)] flex flex-col items-start justify-between text-left opacity-70"
+            >
+              <span className="font-orbitron text-xs sm:text-sm font-bold text-[var(--text-muted)] truncate w-full">
+                🔒 {card.title}
               </span>
-              <span
-                aria-hidden="true"
-                className={`px-1.5 py-0.5 rounded-full text-[10px] font-orbitron font-bold sh-tabular shrink-0 ${
-                  card.badge > 0
-                    ? 'bg-cyan-900 border border-cyan-400 text-cyan-100 visible'
-                    : 'invisible'
-                }`}
-              >
-                {card.badge}
+              <span className="text-[11px] text-[var(--text-muted)] leading-snug">
+                Pour débloquer : {card.lockedHint}.
               </span>
-            </span>
-            <span className="text-[11px] text-[var(--text-secondary)] truncate w-full sh-tabular">
-              {card.subtitle}
-            </span>
-          </Link>
-        ))}
+            </div>
+          ) : (
+            <Link
+              key={card.to}
+              to={card.to}
+              data-tooltip={card.tooltip}
+              style={{ '--stagger-index': idx } as CSSProperties}
+              className="sh-stagger-item sh-menu-card min-h-[78px] p-3 rounded-xl bg-[var(--surface-panel)] border border-[var(--border-default)] flex flex-col items-start justify-between text-left"
+            >
+              <span className="flex items-center justify-between gap-1 w-full">
+                <span className="font-orbitron text-xs sm:text-sm font-bold text-[var(--text-primary)] truncate">
+                  {card.icon} {card.title}
+                </span>
+                <span
+                  aria-hidden="true"
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-orbitron font-bold sh-tabular shrink-0 ${
+                    card.badge > 0
+                      ? 'bg-cyan-900 border border-cyan-400 text-cyan-100 visible'
+                      : 'invisible'
+                  }`}
+                >
+                  {card.badge}
+                </span>
+              </span>
+              <span className="text-[11px] text-[var(--text-secondary)] truncate w-full sh-tabular">
+                {card.subtitle}
+              </span>
+            </Link>
+          ),
+        )}
       </nav>
     </div>
   );

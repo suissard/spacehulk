@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { ArchivesTabs } from '../components/ArchivesTabs';
 import { MilestoneItemIcon } from '../components/UnlockMilestoneModal';
 import { UnlockTimelineRail } from '../components/UnlockTimelineRail';
 import { groupTimelineMilestones } from '../components/unlockTimelineRailLayout';
@@ -35,6 +36,7 @@ export function TimelinePage({ inModal = false }: TimelinePageProps) {
 
   return (
     <div className="sh-page-enter space-y-4 min-w-0 w-full">
+      <ArchivesTabs inModal={inModal} />
       <section
         aria-label={inModal ? 'Frise chronologique (modale)' : 'Frise chronologique complète'}
         className="min-w-0 w-full"

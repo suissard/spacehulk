@@ -35,7 +35,7 @@ import {
   type AppScreen,
   type LocatorPing,
   type MissionsTab,
-  type ShopCategoryTab,
+  type WorkshopCategory,
   type ToastMessage,
   type TurnBannerInfo,
   type UiOverlayInitialTabs,
@@ -45,7 +45,7 @@ export type {
   AppScreen,
   LocatorPing,
   MissionsTab,
-  ShopCategoryTab,
+  WorkshopCategory,
   ToastMessage,
   ToastTone,
   TurnBannerInfo,
@@ -89,8 +89,8 @@ export interface GameContextValue {
   assignIndividualToSlot: (slotCode: string, recruitId: string) => void;
   squadEditorMission: MissionDef;
   salvagerVariantKeys: Readonly<Record<string, string | null>>;
-  shopCategory: ShopCategoryTab;
-  setShopCategory: (cat: ShopCategoryTab) => void;
+  workshopCategory: WorkshopCategory;
+  setWorkshopCategory: (cat: WorkshopCategory) => void;
   missionsTab: MissionsTab;
   setMissionsTab: (tab: MissionsTab) => void;
   missionsProcNumber: number;
@@ -103,7 +103,7 @@ export interface GameContextValue {
   audioEnabled: boolean;
   showOnboarding: boolean;
   showMissions: boolean;
-  showShop: boolean;
+  showWorkshop: boolean;
   showPaint: boolean;
   showRules: boolean;
   showSettings: boolean;
@@ -147,8 +147,8 @@ export interface GameContextValue {
   completeOnboarding: (openMissionPicker?: boolean) => void;
   openMissions: () => void;
   closeMissions: () => void;
-  openShop: () => void;
-  closeShop: () => void;
+  openWorkshop: () => void;
+  closeWorkshop: () => void;
   buyShopItem: (itemId: string) => Promise<{ ok: boolean; message: string }>;
   openBooster: (
     boosterId: string,
@@ -156,7 +156,7 @@ export interface GameContextValue {
   equipConsortiumToSquad: (preset: ConsortiumPreset) => void;
   equipWeaponFinishToSquad: (finish: WeaponFinishDef) => void;
   openPaint: (
-    returnTo?: 'missions' | 'onboarding' | 'shop' | null,
+    returnTo?: 'missions' | 'onboarding' | 'workshop' | null,
     targetMission?: MissionDef | null,
   ) => void;
   closePaint: () => void;
@@ -272,8 +272,8 @@ export function useGame(): GameContextValue {
       assignIndividualToSlot: profile.assignIndividualToSlot,
       squadEditorMission: gameState.squadEditorMission,
       salvagerVariantKeys: gameState.salvagerVariantKeys,
-      shopCategory: ui.shopCategory,
-      setShopCategory: ui.setShopCategory,
+      workshopCategory: ui.workshopCategory,
+      setWorkshopCategory: ui.setWorkshopCategory,
       missionsTab: ui.missionsTab,
       setMissionsTab: ui.setMissionsTab,
       missionsProcNumber: ui.missionsProcNumber,
@@ -286,7 +286,7 @@ export function useGame(): GameContextValue {
       audioEnabled: uiPrefs.audioEnabled,
       showOnboarding: ui.showOnboarding,
       showMissions: ui.showMissions,
-      showShop: ui.showShop,
+      showWorkshop: ui.showWorkshop,
       showPaint: ui.showPaint,
       showRules: ui.showRules,
       showSettings: ui.showSettings,
@@ -328,8 +328,8 @@ export function useGame(): GameContextValue {
       completeOnboarding: ui.completeOnboarding,
       openMissions: ui.openMissions,
       closeMissions: ui.closeMissions,
-      openShop: ui.openShop,
-      closeShop: ui.closeShop,
+      openWorkshop: ui.openWorkshop,
+      closeWorkshop: ui.closeWorkshop,
       buyShopItem: eco.buyShopItem,
       openBooster: eco.openBooster,
       equipConsortiumToSquad: profile.equipConsortiumToSquad,

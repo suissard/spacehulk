@@ -1,12 +1,9 @@
 import { useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ActionButton } from '../components/ActionButton';
-import { ArmorArmory } from '../components/ArmorArmory';
 import { BoosterPanel } from '../components/BoosterPanel';
 import { CurrencyCounter } from '../components/CurrencyCounter';
-import { KitArmory } from '../components/KitArmory';
 import { CosmeticDetailModal } from '../components/ux/CosmeticDetailModal';
-import { ARMOR_KIT_CATALOG, armorCount } from '../economy/armors';
-import { KIT_CATALOG, kitCount } from '../economy/kits';
+import { WorkshopLiveryPanel } from '../components/ux/WorkshopLiveryPanel';
 import {
   CURRENCY_SYMBOL,
   SHOP_CATALOG,
@@ -15,37 +12,34 @@ import {
   type ShopItemDef,
 } from '../game/shop';
 import { useEconomy, usePlayerProfile, useUiOverlay, useUiPreferences } from '../hooks/useGame';
-import type { ShopCategoryTab } from '../hooks/useUiOverlayContext';
+import type { WorkshopCategory } from '../hooks/useUiOverlayContext';
 import { celebratePurchase, flash, haptic, nope } from '../utils/juice';
 import { formatCurrencyAmount, formatTabularCounter } from '../utils/layoutStability';
 
-const CATEGORIES: readonly { id: ShopCategoryTab; label: string; icon: string }[] = [
-  { id: 'armures', label: 'Armures', icon: '🛡️' },
-  { id: 'dotations', label: 'Armes', icon: '🔫' },
+/**
+ * Atelier : uniquement l'apparence (finitions d'outils, livrées de consortium, conteneur scellé).
+ * Les achats qui changent la partie (armures, dotations) se font dans l'Escouade.
+ */
+const CATEGORIES: readonly { id: WorkshopCategory; label: string; icon: string }[] = [
   { id: 'armes', label: 'Finitions', icon: '✨' },
   { id: 'apparences', label: 'Consortiums', icon: '🎨' },
 ];
 
-export interface ShopPageProps {
+export interface WorkshopPageProps {
   inModal?: boolean;
 }
 
-export function ShopPage({ inModal = false }: ShopPageProps) {
-  const { closeShop, openPaint, shopCategory, setShopCategory } = useUiOverlay();
+export function WorkshopPage({ inModal = false }: WorkshopPageProps) {
+  const { closeWorkshop, openPaint, workshopCategory, setWorkshopCategory } = useUiOverlay();
   const {
     economy,
     economyMode,
     economyBusy,
     shopProgression: progression,
     buyShopItem,
-    kitStock,
-    armorStock,
   } = useEconomy();
   const { equipConsortiumToSquad, equipWeaponFinishToSquad } = usePlayerProfile();
   const { playSounds } = useUiPreferences();
-
-  const totalKits = KIT_CATALOG.reduce((sum, k) => sum + kitCount(kitStock, k.loadoutId), 0);
-  const totalArmors = ARMOR_KIT_CATALOG.reduce((sum, a) => sum + armorCount(armorStock, a.armorId), 0);
 
   const cardRefs = useRef(new Map<string, HTMLElement>());
   const [justBought, setJustBought] = useState<{ id: string; n: number } | null>(null);
@@ -70,11 +64,8 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
   }, [economy, progression]);
 
   const items = useMemo(
-    () =>
-      shopCategory === 'dotations' || shopCategory === 'armures'
-        ? []
-        : SHOP_CATALOG.filter((item) => item.category === shopCategory),
-    [shopCategory],
+    () => SHOP_CATALOG.filter((item) => item.category === workshopCategory),
+    [workshopCategory],
   );
 
   const canTransact = economyMode === 'local' || economyMode === 'online';
@@ -127,7 +118,7 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
       return;
     }
     setFeedback({
-      text: `${item.name} est déjà disponible dans l’Atelier d’équipe.`,
+      text: `${item.name} est déjà disponible dans l’Escouade.`,
       tone: 'neutral',
     });
   };
@@ -199,7 +190,10 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
             </strong>
           </span>
           <span className="text-[var(--text-secondary)] sh-tabular">
-            Solde : <strong className="text-amber-300">{economy.balance} {CURRENCY_SYMBOL}</strong>
+            Solde :{' '}
+            <strong className="text-amber-300">
+              {economy.balance} {CURRENCY_SYMBOL}
+            </strong>
           </span>
         </div>
 
@@ -252,29 +246,24 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
           <ActionButton
             variant="neutre"
             size="sm"
-            onClick={() => openPaint('shop')}
+            onClick={() => openPaint('workshop')}
             className="font-orbitron"
           >
-            ⚒️ Équipe
+            ⚒️ Escouade
           </ActionButton>
         </div>
 
         <div
           role="tablist"
-          aria-label="Catégories du comptoir"
-          className="flex overflow-x-auto gap-1.5 pb-0.5 sm:grid sm:grid-cols-4 sm:overflow-visible"
+          aria-label="Catégories de l'Atelier"
+          className="grid grid-cols-2 gap-1.5 pb-0.5"
         >
           {CATEGORIES.map((cat) => {
-            const active = cat.id === shopCategory;
-            const counter =
-              cat.id === 'armures'
-                ? `×${totalArmors}`
-                : cat.id === 'dotations'
-                  ? `×${totalKits}`
-                  : formatTabularCounter(
-                      countsByCategory[cat.id as ShopCategory].owned,
-                      countsByCategory[cat.id as ShopCategory].total,
-                    );
+            const active = cat.id === workshopCategory;
+            const counter = formatTabularCounter(
+              countsByCategory[cat.id].owned,
+              countsByCategory[cat.id].total,
+            );
             return (
               <button
                 key={cat.id}
@@ -282,7 +271,7 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
                 role="tab"
                 aria-selected={active}
                 onClick={() => {
-                  setShopCategory(cat.id);
+                  setWorkshopCategory(cat.id);
                   setSelectedItem(null);
                 }}
                 className={`min-h-[44px] shrink-0 px-3 sm:px-2 rounded-lg border font-orbitron text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer ${
@@ -314,24 +303,17 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
           <span className="leading-snug break-words">
             {feedback?.text ??
               transactBlockedReason ??
-              (shopCategory === 'armures'
-                ? 'Touchez un châssis pour voir ses caractéristiques complètes et l’acheter.'
-                : shopCategory === 'dotations'
-                  ? 'Touchez une arme pour voir ses statistiques complètes et acheter des dotations.'
-                  : 'Touchez une carte pour consulter le détail complet avant d’acheter.')}
+              'Apparence uniquement. Armures et dotations s’achètent dans l’Escouade.'}
           </span>
         </div>
       </div>
 
       {/* Catalogue en cartes compactes et lisibles */}
       <div className={inModal ? 'p-3 sm:p-4 overflow-y-auto flex-1 min-h-0' : 'p-3 sm:p-4'}>
-        {shopCategory === 'armures' && (
-          <ArmorArmory onFeedback={(text, tone) => setFeedback({ text, tone })} />
-        )}
-        {shopCategory === 'dotations' && (
-          <KitArmory onFeedback={(text, tone) => setFeedback({ text, tone })} />
-        )}
-        {(shopCategory === 'armes' || shopCategory === 'apparences') && economyMode !== 'local' && (
+        <div className="mb-3">
+          <WorkshopLiveryPanel />
+        </div>
+        {economyMode !== 'local' && (
           <BoosterPanel canTransact={canTransact} blockedReason={transactBlockedReason} />
         )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -443,7 +425,7 @@ export function ShopPage({ inModal = false }: ShopPageProps) {
           <span>Total cumulé : {formatCurrencyAmount(economy.totalEarned)}</span>
         </div>
         {inModal && (
-          <ActionButton variant="neutre" size="sm" onClick={closeShop}>
+          <ActionButton variant="neutre" size="sm" onClick={closeWorkshop}>
             Fermer
           </ActionButton>
         )}
