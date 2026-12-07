@@ -39,6 +39,8 @@ export interface EnemyProfile {
   sporeVeilRange: number | null;
   /** Hôte Alpha (Mycète-Mère) : aura, priorité de cible. */
   alpha: boolean;
+  /** Peut enfoncer et briser les sas fermés ou soudés (ex. Souche Noueuse). */
+  canBreakDoors: boolean;
   /** « le Sporulé » / « un Sporulé ». */
   definite: string;
   indefinite: string;
@@ -105,6 +107,7 @@ function buildProfile(c: EnemyComposition, key: string): EnemyProfile {
     grapple: parts.some((p) => p.stats.grapple),
     sporeVeilRange: veils.length > 0 ? Math.min(...veils) : null,
     alpha: body.compatibilityTags.includes('mother'),
+    canBreakDoors: Boolean(stats.canBreakDoors),
     definite: labels.definite,
     indefinite: labels.indefinite,
   };
@@ -180,6 +183,7 @@ export function describeEnemyTraits(p: EnemyProfile): string[] {
   if (p.meleeScoring === 'BEST_PLUS_WORST_FRONT') traits.push('Choc violent : frappe lourde en mêlée frontale');
   if (p.backCost !== RULES.sporedCosts.back) traits.push(`Recule pour ${p.backCost} PA`);
   if (p.grapple) traits.push('Saisie : le Ferrailleur qu’elle affronte ne peut plus reculer');
+  if (p.canBreakDoors) traits.push('Bélier : brise les sas fermés ou soudés qui bloquent son passage');
   if (p.sporeVeilRange !== null) traits.push(`Voile de spores : visable à ${p.sporeVeilRange} cases ou moins`);
   const immune = [p.immuneFire && 'feu', p.immuneCem && 'Décharge CEM', p.immuneBlast && 'éclats'].filter(Boolean);
   if (immune.length > 0) traits.push(`Insensible : ${immune.join(', ')}`);

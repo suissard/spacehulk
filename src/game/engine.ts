@@ -26,6 +26,7 @@ import {
   buildBoardFromMission,
   chebyshev,
   getDoorBetween,
+  getBestWeldDoorForSalvager,
   getEdgeKey,
   getFrontDoorForSalvager,
   getLadderPartner,
@@ -44,6 +45,7 @@ import {
   appendLog,
   attackDoor,
   checkTorchTarget,
+  fireDoorAt,
   fireRiveterAt,
   fireTorchAt,
   getRangedWeapon,
@@ -73,6 +75,7 @@ import {
   canStepTo,
   getMeleeTargetForSalvager,
   getSalvagerMoveOptions,
+  getShootableDoorsForSalvager,
   getVisibleSporedForSalvager,
   hasLineOfSight,
   isDirectlyInFront,
@@ -708,6 +711,29 @@ export function salvagerToggleDoor(state: GameState, targetDoorKey?: string | nu
   return finishAction(state, next, ['DOOR']);
 }
 
+export function salvagerWeldDoor(state: GameState, targetDoorKey?: string | null): ActionResult {
+  const b = begin(state, 'WELD_DOOR', targetDoorKey);
+  if (isResult(b)) return b;
+  const m = b.salvager;
+  const doorKey = targetDoorKey ?? getBestWeldDoorForSalvager(state, m)?.key;
+  if (!doorKey || !b.state.doors[doorKey]) return ok(state, [], 'Aucun sas exploitable à souder.');
+  const bonusHp = RULES.door.weldBonusHp;
+  const curDoor = b.state.doors[doorKey];
+  const baseMaxHp = curDoor.maxHp ?? RULES.door.baseHp;
+  const curHp = curDoor.hp ?? baseMaxHp;
+  let next: GameState = {
+    ...b.state,
+    doors: setDoorState(b.state.doors, doorKey, {
+      open: false,
+      welded: true,
+      hp: curHp + bonusHp,
+      maxHp: baseMaxHp + bonusHp,
+    }),
+  };
+  next = appendLog(next, `🔩 ${m.name} soude un sas étanche (passage verrouillé).`, 'door');
+  return finishAction(state, next, ['DOOR']);
+}
+
 export function salvagerOverwatch(state: GameState): ActionResult {
   const b = begin(state, 'OVERWATCH');
   if (isResult(b)) return b;
@@ -903,6 +929,22 @@ export function salvagerAttackDoor(state: GameState, deps: EngineDeps = {}): Act
   const b = begin(state, 'ATTACK_DOOR');
   if (isResult(b)) return b;
   const res = attackDoor(b.state, b.salvager.id, front!.key, deps);
+  return finishAction(state, res.state, res.sounds);
+}
+
+export function salvagerShootDoor(
+  state: GameState,
+  targetDoorKey?: string | null,
+  deps: EngineDeps = {},
+): ActionResult {
+  const b = begin(state, 'SHOOT_DOOR', targetDoorKey);
+  if (isResult(b)) return b;
+  const m = b.salvager;
+  const doorKey = targetDoorKey ?? getShootableDoorsForSalvager(state, m)[0]?.key;
+  if (!doorKey || !b.state.doors[doorKey]) {
+    return ok(state, [], 'Aucun sas verrouillé ou fermé en ligne de vue.');
+  }
+  const res = fireDoorAt(b.state, m.id, doorKey, deps);
   return finishAction(state, res.state, res.sounds);
 }
 
@@ -1344,6 +1386,10 @@ export function dispatchGameAction(
       return salvagerTurn(state, action.deltaDir);
     case 'TOGGLE_DOOR':
       return salvagerToggleDoor(state, action.doorKey);
+    case 'WELD_DOOR':
+      return salvagerWeldDoor(state, action.doorKey);
+    case 'SHOOT_DOOR':
+      return salvagerShootDoor(state, action.doorKey, deps);
     case 'OVERWATCH':
       return salvagerOverwatch(state);
     case 'GUARD':

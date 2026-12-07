@@ -94,6 +94,7 @@ const KEY_ACTIONS: Record<string, GameAction> = {
   t: { type: 'SHOOT_BUTTON' },
   o: { type: 'OVERWATCH' },
   e: { type: 'TOGGLE_DOOR', doorKey: null },
+  b: { type: 'WELD_DOOR', doorKey: null },
   g: { type: 'GUARD' },
   c: { type: 'SPEND_CP' },
   v: { type: 'TOGGLE_ENEMY_RANGE' },

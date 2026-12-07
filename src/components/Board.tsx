@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent, type WheelEvent } from 'react';
-import { canSalvagerAct } from '../game/actions';
+import { canSalvagerAct, checkSalvagerAction } from '../game/actions';
 import {
   actionableDoorTouchesTile,
   findHitActionableDoors,
+  findHitDoors,
   getActionableDoorsForSalvager,
   getSelectedSalvager,
 } from '../game/board';
+import { RULES } from '../game/rules';
 import { resolveClickIntent } from '../game/engine';
 import type { Point } from '../game/types';
 import {
@@ -86,10 +88,12 @@ export function Board() {
   }));
   const [detailsPeek, setDetailsPeek] = useState(false);
   const [hoveredEnemyId, setHoveredEnemyId] = useState<string | null>(null);
+  const [hoveredDoorKey, setHoveredDoorKey] = useState<string | null>(null);
   const [movePreviewBanner, setMovePreviewBanner] = useState<ActiveMovePreview | null>(null);
   const hoveredEnemy = hoveredEnemyId
     ? state.spored.find((s) => s.id === hoveredEnemyId && s.alive) ?? null
     : null;
+  const hoveredDoor = hoveredDoorKey ? state.doors[hoveredDoorKey] ?? null : null;
 
   const autoCleanMode = resolveCleanMode(
     cleanModePref,
@@ -555,6 +559,13 @@ export function Board() {
     const hovered = pt ? state.spored.find((s) => s.alive && s.x === pt.x && s.y === pt.y) : undefined;
     const id = hovered?.id ?? null;
     setHoveredEnemyId((prev) => (prev === id ? prev : id));
+    if (!id) {
+      const floatPt = getTileFloatFromPointer(e);
+      const doorHit = floatPt ? findHitDoors(floatPt.x, floatPt.y, state.doors, 0.3)[0]?.key ?? null : null;
+      setHoveredDoorKey((prev) => (prev === doorHit ? prev : doorHit));
+    } else {
+      setHoveredDoorKey(null);
+    }
   };
 
   const handleMouseUp = () => {
@@ -571,6 +582,7 @@ export function Board() {
     hoverTileRef.current = null;
     syncMovePreview(updateHoverTile(movePreviewUiRef.current, null, movePreviewUiRef.current.inputMode));
     setHoveredEnemyId(null);
+    setHoveredDoorKey(null);
   };
 
   const handleWheel = (e: WheelEvent<HTMLDivElement>) => {
@@ -650,6 +662,37 @@ export function Board() {
           };
           openDoorPicker(edgeHits);
           return;
+        }
+      }
+
+      // 2a-bis. Clic direct sur un sas soudé ou un sas fermé à distance → tir sur porte si possible
+      const allDoorHits = findHitDoors(floatPt.x, floatPt.y, current.doors, 0.32);
+      if (allDoorHits.length >= 1) {
+        const targetDoor = allDoorHits[0];
+        if (!targetDoor.door.open && !targetDoor.door.destroyed) {
+          const shootCheck = checkSalvagerAction(current, sel, 'SHOOT_DOOR', { doorKey: targetDoor.key });
+          if (shootCheck.ok) {
+            clickFeedbackRef.current = {
+              x: pt.x,
+              y: pt.y,
+              accepted: true,
+              start: now,
+              expires: now + 380,
+            };
+            dispatch({ type: 'SHOOT_DOOR', doorKey: targetDoor.key });
+            return;
+          }
+          if (targetDoor.door.welded) {
+            clickFeedbackRef.current = {
+              x: pt.x,
+              y: pt.y,
+              accepted: false,
+              start: now,
+              expires: now + 380,
+            };
+            notify(shootCheck.reason, 'warning');
+            return;
+          }
         }
       }
     }
@@ -800,6 +843,39 @@ export function Board() {
       </div>
 
       {hoveredEnemy && <EnemyInfoCard spored={hoveredEnemy} />}
+
+      {hoveredDoor && !hoveredEnemy && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none absolute top-2 right-2 z-20 max-w-[260px] px-3 py-2 rounded-xl bg-slate-950/95 border border-slate-500/70 text-slate-100 shadow-2xl text-xs"
+        >
+          <div className="font-orbitron font-bold text-amber-300">
+            {hoveredDoor.destroyed
+              ? '💥 Sas détruit'
+              : hoveredDoor.welded
+                ? '🔩 Sas soudé'
+                : hoveredDoor.open
+                  ? '🚪 Sas ouvert'
+                  : '🚪 Sas fermé'}
+          </div>
+          {!hoveredDoor.destroyed && (
+            <div className="mt-1 text-[11px] text-slate-300 sh-tabular">
+              Structure : {hoveredDoor.hp ?? RULES.door.baseHp}/{hoveredDoor.maxHp ?? RULES.door.baseHp} PV
+              {hoveredDoor.welded && ' (renforcé)'}
+            </div>
+          )}
+          <div className="mt-0.5 text-[11px] text-slate-400">
+            {hoveredDoor.destroyed
+              ? 'Passage ouvert et ligne de vue dégagée.'
+              : hoveredDoor.welded
+                ? 'Passage verrouillé · destructible par tir ou Bélier.'
+                : hoveredDoor.open
+                  ? 'Passage ouvert · soudable à 1 case (2 PA).'
+                  : 'Bloque passage et vue · ouvrable, soudable ou destructible.'}
+          </div>
+        </div>
+      )}
 
       {/* Indicateur non bloquant du trajet prévisualisé (coût PA / confirmation / raison de refus) */}
       {movePreviewBanner && !hoveredEnemy && (

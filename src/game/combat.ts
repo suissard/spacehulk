@@ -1,7 +1,10 @@
 import {
+  chebyshev,
   getDirBetween,
+  getDoorEdgeCenter,
   getDoorGroupKeys,
   getDoorGroupPrimaryKey,
+  getDoorStructure,
   getEdgeKey,
   getSectionTiles,
   inBounds,
@@ -34,6 +37,7 @@ import {
   D100_LAUNCHERS,
   STATUS_DEFINITIONS,
   applyStatusEffects,
+  buildDoorSnapshot,
   buildSalvagerSnapshot,
   buildSporedSnapshot,
   computeCover,
@@ -503,7 +507,8 @@ export function checkTorchTarget(
 
 /**
  * Attaque d'un sas fermé devant le Ferrailleur : forcé sur un jet d100 ≤ 17 %,
- * automatiquement avec une Scie de Brèche.
+ * automatiquement avec une Scie de Brèche. Sur un sas soudé, la Scie découpe directement
+ * tandis qu'un assaut ordinaire applique les dégâts de mêlée à sa structure.
  */
 export function attackDoor(
   state: GameState,
@@ -516,10 +521,59 @@ export function attackDoor(
   const door = state.doors[doorKey];
   if (!salvager || !door) return { state, sounds: [] };
   const breachSaw = salvager.melee === 'BREACH_SAW';
+
+  if (door.welded && !breachSaw) {
+    const res = resolveAttack(
+      {
+        kind: 'MELEE',
+        attacker: buildSalvagerSnapshot(salvager),
+        defender: buildDoorSnapshot(door),
+        weapon: resolveMeleeWeaponForSalvager(salvager),
+        defenderWeapon: null,
+      },
+      rng,
+    );
+    const { maxHp } = getDoorStructure(door);
+    const destroyed = res.finalDefenderHP <= 0;
+    const next: GameState = destroyed
+      ? {
+          ...state,
+          doors: setDoorState(state.doors, doorKey, {
+            open: true,
+            destroyed: true,
+            welded: false,
+            hp: 0,
+          }),
+        }
+      : {
+          ...state,
+          doors: setDoorState(state.doors, doorKey, { hp: res.finalDefenderHP }),
+        };
+    const dmg = Math.round(res.totalHpDamage);
+    const logged = appendLog(
+      next,
+      destroyed
+        ? `🪓 ${salvager.name} brise le sas soudé au corps-à-corps (-${dmg} PV) !`
+        : dmg > 0
+          ? `• ${salvager.name} entaille le sas soudé (-${dmg} PV, ${Math.ceil(res.finalDefenderHP)}/${maxHp} PV restants).`
+          : `• ${salvager.name} frappe le sas soudé sans entamer sa structure.`,
+      destroyed ? 'door' : 'muted',
+    );
+    return { state: withShake(logged, destroyed ? 5 : 2, 220), sounds: ['MELEE'] };
+  }
+
   const roll = breachSaw ? 1 : rollD100(rng);
   const destroyed = breachSaw || roll <= 17;
   const next: GameState = destroyed
-    ? { ...state, doors: setDoorState(state.doors, doorKey, { open: true, destroyed: true }) }
+    ? {
+        ...state,
+        doors: setDoorState(state.doors, doorKey, {
+          open: true,
+          destroyed: true,
+          welded: false,
+          hp: 0,
+        }),
+      }
     : state;
   const logged = appendLog(
     next,
@@ -529,6 +583,165 @@ export function attackDoor(
     destroyed ? 'door' : 'muted',
   );
   return { state: withShake(logged, destroyed ? 4 : 2, 200), sounds: ['MELEE'] };
+}
+
+/**
+ * Tir à distance sur un sas fermé ou soudé : applique le pipeline d100 complet
+ * (pénétration, dégâts bruts, RD/Absorption de structure). À 0 PV, le sas est détruit
+ * et libère le passage.
+ */
+export function fireDoorAt(
+  state: GameState,
+  salvagerId: string,
+  doorKey: string,
+  deps: EngineDeps = {},
+): { state: GameState; sounds: SoundId[] } {
+  const rng = deps.rng ?? Math.random;
+  const salvager = state.salvagers.find((u) => u.id === salvagerId && u.alive);
+  const door = state.doors[doorKey];
+  if (!salvager || !door || door.open || door.destroyed) return { state, sounds: [] };
+
+  const weapon = getRangedWeapon(salvager);
+  const def = getWeaponDef(weapon);
+  if (!def || !isDirectWeapon(weapon)) return { state, sounds: [] };
+  const limitedAmmo = def.ammo !== null;
+
+  const { launcher, ammo } = resolveRangedPairForSalvager(salvager);
+  const keys = getDoorGroupKeys(state.doors, doorKey);
+  const members = keys.map((k) => state.doors[k]);
+  const distance = Math.min(
+    ...members.flatMap((d) => [
+      chebyshev(salvager.x, salvager.y, d.x1, d.y1),
+      chebyshev(salvager.x, salvager.y, d.x2, d.y2),
+    ]),
+  );
+
+  const result = resolveAttack(
+    {
+      kind: 'RANGED',
+      attacker: buildSalvagerSnapshot(salvager),
+      defender: buildDoorSnapshot(door),
+      launcher,
+      ammo,
+      distance,
+      coverPenalty: 0,
+    },
+    rng,
+  );
+
+  const hits = result.hits;
+  const { maxHp } = getDoorStructure(door);
+  const destroyed = result.finalDefenderHP <= 0;
+  const jammed = isD100Jam(def.jam, result.criticalFailures, false);
+  const rollsShown = result.projectiles.map((p) => p.roll).join(',');
+  const sounds: SoundId[] = [def.sound];
+  const wasWelded = Boolean(door.welded);
+
+  let next: GameState = {
+    ...state,
+    salvagers: state.salvagers.map((u) => {
+      if (u.id !== salvagerId) return u;
+      return {
+        ...u,
+        sustainedTarget: null,
+        jammed: jammed ? true : u.jammed,
+        ammo: limitedAmmo ? Math.max(0, u.ammo - 1) : u.ammo,
+      };
+    }),
+  };
+
+  const centers = members.map(getDoorEdgeCenter);
+  const edgeCenter = {
+    x: centers.reduce((a, c) => a + c.x, 0) / centers.length,
+    y: centers.reduce((a, c) => a + c.y, 0) / centers.length,
+  };
+  const profile = resolveShotFx(salvager);
+  const fxCount = Math.max(1, Math.round(profile.count));
+  const totalMs = shotDurationMs(profile);
+  const burst: ShotTracer[] = Array.from({ length: fxCount }, (_, i) => ({
+    ex: edgeCenter.x,
+    ey: edgeCenter.y,
+    delay: (i * profile.cadenceMs) / totalMs,
+    hitWall: true,
+    hitTarget: hits > 0,
+  }));
+
+  next = appendEffect(
+    next,
+    {
+      type: 'LASER',
+      x1: salvager.x,
+      y1: salvager.y,
+      x2: edgeCenter.x - 0.5,
+      y2: edgeCenter.y - 0.5,
+      color: profile.color,
+      hit: hits > 0,
+      burst,
+      fx: toShotFxSpec(profile),
+    },
+    totalMs,
+  );
+
+  const dmgRounded = Math.round(result.totalHpDamage);
+  if (destroyed) {
+    sounds.push('EXPLOSION');
+    next = {
+      ...next,
+      doors: setDoorState(next.doors, doorKey, {
+        open: true,
+        destroyed: true,
+        welded: false,
+        hp: 0,
+      }),
+    };
+    next = withShake(next, 5, 240);
+    next = appendLog(
+      next,
+      `💥 ${salvager.name} détruit le sas ${wasWelded ? 'soudé ' : ''}à distance (${dmgRounded} PV) [${rollsShown}] !`,
+      'door',
+    );
+    next = appendFloatingText(next, edgeCenter.x - 0.5, edgeCenter.y - 0.5, 'SAS DÉTRUIT !', '#fb923c');
+  } else if (hits > 0) {
+    next = {
+      ...next,
+      doors: setDoorState(next.doors, doorKey, { hp: result.finalDefenderHP }),
+    };
+    next = withShake(next, 2, 160);
+    next = appendLog(
+      next,
+      dmgRounded > 0
+        ? `🎯 ${salvager.name} endommage le sas ${wasWelded ? 'soudé ' : ''}(-${dmgRounded} PV, ${Math.ceil(result.finalDefenderHP)}/${maxHp} PV restants) [${rollsShown}].`
+        : `• ${salvager.name} touche le sas ${wasWelded ? 'soudé ' : ''}sans percer son blindage [${rollsShown}].`,
+      dmgRounded > 0 ? 'door' : 'muted',
+    );
+    next = appendFloatingText(
+      next,
+      edgeCenter.x - 0.5,
+      edgeCenter.y - 0.5,
+      dmgRounded > 0 ? `-${dmgRounded} PV` : 'BLINDÉ',
+      dmgRounded > 0 ? '#fbbf24' : '#94a3b8',
+    );
+  } else {
+    sounds.push('RICOCHET');
+    next = appendLog(
+      next,
+      `• ${salvager.name} manque le sas blindé [${rollsShown}].`,
+      'muted',
+    );
+    next = appendFloatingText(next, edgeCenter.x - 0.5, edgeCenter.y - 0.5, 'MANQUÉ', '#94a3b8');
+  }
+
+  if (jammed) {
+    sounds.push('JAM');
+    next = withShake(next, 3, 180);
+    next = appendLog(
+      next,
+      `⚠️ ${salvager.name} : [${rollsShown}] ÉCHEC CRITIQUE — ENRAYEMENT !`,
+      'alert',
+    );
+  }
+
+  return { state: next, sounds };
 }
 
 /** Toutes les clés de sas ayant une extrémité dans la section de (x, y). */

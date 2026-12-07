@@ -17,6 +17,7 @@ export type GameSemanticAction =
   | 'shoot-and-move'
   | 'melee-alt'
   | 'attack-door'
+  | 'shoot-door'
   | 'reaction-fire'
   | 'abandon-mission'
   | 'force-reload'
@@ -27,6 +28,7 @@ export type GameSemanticAction =
   | 'turn-right'
   | 'ladder'
   | 'door'
+  | 'weld-door'
   | 'give'
   | 'equip-cosmetic'
   // Actions défensives & commandement (ambre)
@@ -85,6 +87,7 @@ export const ACTION_VARIANT_MAP: Readonly<Record<GameSemanticAction, ActionVaria
   'shoot-and-move': 'combat',
   'melee-alt': 'combat',
   'attack-door': 'combat',
+  'shoot-door': 'combat',
   'reaction-fire': 'combat',
   'abandon-mission': 'combat',
   'force-reload': 'combat',
@@ -96,6 +99,7 @@ export const ACTION_VARIANT_MAP: Readonly<Record<GameSemanticAction, ActionVaria
   'turn-right': 'deplacement',
   ladder: 'deplacement',
   door: 'deplacement',
+  'weld-door': 'deplacement',
   give: 'deplacement',
   'equip-cosmetic': 'deplacement',
 

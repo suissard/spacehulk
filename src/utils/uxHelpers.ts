@@ -33,6 +33,7 @@ import {
 import { checkCemModule, resolveClickIntent } from '../game/engine';
 import {
   getMeleeTargetForSalvager,
+  getShootableDoorsForSalvager,
   getVisibleSporedForSalvager,
   hasLineOfSight,
   isInFrontArc,
@@ -76,6 +77,8 @@ export type TacticalActionKind =
   | 'MELEE'
   | 'OVERWATCH'
   | 'DOOR'
+  | 'WELD_DOOR'
+  | 'SHOOT_DOOR'
   | 'GUARD'
   | 'SPEND_CP'
   | 'END_TURN';
@@ -530,6 +533,8 @@ export type VisibleControlId =
   | 'fire'
   | 'overwatch'
   | 'door'
+  | 'weld-door'
+  | 'shoot-door'
   | 'guard'
   | 'reroll-cp'
   | 'shoot-melee'
@@ -590,6 +595,16 @@ export function getVisibleControlIds(
     }
     if (checkSalvagerAction(state, m, 'DOOR').ok) {
       visible.add('door');
+    }
+    if (checkSalvagerAction(state, m, 'WELD_DOOR').ok) {
+      visible.add('weld-door');
+    }
+    const shootableDoors = getShootableDoorsForSalvager(state, m);
+    if (
+      shootableDoors.length > 0 &&
+      checkSalvagerAction(state, m, 'SHOOT_DOOR', { doorKey: shootableDoors[0].key }).ok
+    ) {
+      visible.add('shoot-door');
     }
     if (checkSalvagerAction(state, m, 'GUARD').ok) {
       visible.add('guard');

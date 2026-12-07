@@ -51,6 +51,12 @@ export const RULES = {
   /** Pique CEM : charges dépensées au maximum automatiquement pour gagner un corps-à-corps. */
   cemPikeAutoMax: 4,
 
+  /** Structure des sas étanches (points de vie et bonus de soudure). */
+  door: {
+    baseHp: 30,
+    weldBonusHp: 30,
+  },
+
   /** Coûts en PA des actions d'un Ferrailleur. */
   salvagerCosts: {
     forward: 1,
@@ -58,6 +64,7 @@ export const RULES = {
     back: 2,
     turn: 1,
     door: 1,
+    weld: 2,
     overwatch: 2,
     guard: 2,
     unjam: 1,

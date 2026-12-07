@@ -4,15 +4,19 @@ import {
   DIR_DY,
   areLadderLinked,
   NEIGHBOR_OFFSETS,
+  chebyshev,
+  getDoorGroupKeys,
   getEdgeKey,
   getLadderPartner,
   getSpendableAp,
   getUnitAt,
+  groupDoorsForRender,
   inBounds,
   isDoorGroupAdjacentToFire,
   isDoorClosedBetween,
   isOccupied,
   isWalkableTile,
+  type DoorRenderGroup,
 } from './board';
 import { RULES } from './rules';
 import { getEnemyProfile, targetRangeAgainst } from './enemyProfile';
@@ -343,10 +347,16 @@ export function findNearestSalvager(
   return best;
 }
 
+export interface StepNeighborOptions {
+  /** Autoriser la traversée des sas soudés (utilisé par l'IA des briseurs de sas comme la Souche). */
+  includeWeldedDoors?: boolean;
+}
+
 /**
  * Voisins atteignables en un pas depuis (x, y) : 8 directions (diagonale autorisée si l'un
  * des deux côtés est libre, sans sas fermé), plus la case liée par une échelle.
- * `withDoors` : les sas fermés sont franchissables (coût d'ouverture signalé).
+ * `withDoors` : les sas fermés sont franchissables (coût d'ouverture signalé ; les sas soudés
+ * restent bloquants sauf si `opts.includeWeldedDoors` est vrai).
  */
 export function getStepNeighbors(
   state: Pick<GameState, 'cols' | 'rows' | 'grid' | 'fireTiles' | 'doors'> &
@@ -354,6 +364,7 @@ export function getStepNeighbors(
   x: number,
   y: number,
   withDoors: boolean,
+  opts?: StepNeighborOptions,
 ): { x: number; y: number; door: boolean }[] {
   const out: { x: number; y: number; door: boolean }[] = [];
   for (const [dx, dy] of NEIGHBOR_OFFSETS) {
@@ -368,7 +379,9 @@ export function getStepNeighbors(
     if (closed) {
       if (!withDoors) continue;
       const key = getEdgeKey(x, y, nx, ny);
-      if (state.doors[key] && isDoorGroupAdjacentToFire(state, key)) continue;
+      const door = state.doors[key];
+      if (door?.welded && !opts?.includeWeldedDoors) continue;
+      if (door && isDoorGroupAdjacentToFire(state, key)) continue;
     }
     out.push({ x: nx, y: ny, door: closed });
   }
@@ -377,6 +390,63 @@ export function getStepNeighbors(
     out.push({ x: ladder.x, y: ladder.y, door: false });
   }
   return out;
+}
+
+/**
+ * Indique si `salvager` voit la porte `doorKey` à portée `maxRange` dans son arc frontal
+ * (au moins un côté d'un battant est visible ou occupé par `salvager` face à l'arête).
+ */
+export function canSeeDoor(
+  state: LosState,
+  salvager: Pick<Salvager, 'x' | 'y' | 'dir' | 'alive'>,
+  doorKey: string,
+  maxRange: number,
+): boolean {
+  if (!salvager.alive) return false;
+  const keys = getDoorGroupKeys(state.doors, doorKey);
+  for (const k of keys) {
+    const d = state.doors[k];
+    if (!d) continue;
+    const d1 = chebyshev(salvager.x, salvager.y, d.x1, d.y1);
+    const d2 = chebyshev(salvager.x, salvager.y, d.x2, d.y2);
+    const pairs: [Point, Point, number][] =
+      d1 <= d2
+        ? [
+            [{ x: d.x1, y: d.y1 }, { x: d.x2, y: d.y2 }, d1],
+            [{ x: d.x2, y: d.y2 }, { x: d.x1, y: d.y1 }, d2],
+          ]
+        : [
+            [{ x: d.x2, y: d.y2 }, { x: d.x1, y: d.y1 }, d2],
+            [{ x: d.x1, y: d.y1 }, { x: d.x2, y: d.y2 }, d1],
+          ];
+    for (const [near, far, nearDist] of pairs) {
+      const distToDoor = Math.max(1, Math.min(nearDist + 1, chebyshev(salvager.x, salvager.y, far.x, far.y)));
+      if (distToDoor > maxRange) continue;
+      if (near.x === salvager.x && near.y === salvager.y) {
+        if (isInFrontArc(salvager.x, salvager.y, salvager.dir, far.x, far.y)) return true;
+        continue;
+      }
+      if (!isInFrontArc(salvager.x, salvager.y, salvager.dir, far.x, far.y)) continue;
+      if (hasLineOfSight(state, salvager.x, salvager.y, salvager.dir, near.x, near.y, maxRange)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** Sas fermés ou soudés (intacts) visables par `salvager` avec son arme directe. */
+export function getShootableDoorsForSalvager(
+  state: LosState,
+  salvager: Salvager | null,
+): DoorRenderGroup[] {
+  if (!salvager || !salvager.alive) return [];
+  const weapon = getRangedWeapon(salvager);
+  if (weapon === null) return [];
+  const maxRange = weaponRange(weapon);
+  return groupDoorsForRender(state.doors).filter(
+    (g) => !g.door.open && !g.door.destroyed && canSeeDoor(state, salvager, g.key, maxRange),
+  );
 }
 
 /**

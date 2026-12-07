@@ -93,7 +93,10 @@ export function fieldAt(field: DistanceField, x: number, y: number): number {
  * Les unités sont ignorées (elles bougent), flammes et barrières bloquent, un sas
  * fermé coûte 1 PA supplémentaire.
  */
-export function computeSalvagerDistanceField(state: BoardState): DistanceField {
+export function computeSalvagerDistanceField(
+  state: BoardState,
+  opts: { includeWeldedDoors?: boolean } = {},
+): DistanceField {
   const { cols, rows } = state;
   const cost = new Float64Array(cols * rows).fill(UNREACHABLE);
   const maxCost = cols * rows * 2 + 2;
@@ -117,7 +120,7 @@ export function computeSalvagerDistanceField(state: BoardState): DistanceField {
       if (cost[idx] < c) continue;
       const x = idx % cols;
       const y = (idx - x) / cols;
-      for (const n of getStepNeighbors(state, x, y, true)) {
+      for (const n of getStepNeighbors(state, x, y, true, opts)) {
         const nc = c + RULES.sporedCosts.step + (n.door ? RULES.sporedCosts.door : 0);
         const nIdx = n.y * cols + n.x;
         if (nc < cost[nIdx]) {
@@ -168,7 +171,8 @@ export function isAdjacentToSalvager(state: BoardState, x: number, y: number): b
 export type AiStep =
   | { kind: 'MOVE'; x: number; y: number; dir: Direction; cost: number }
   | { kind: 'TURN'; dir: Direction; cost: number }
-  | { kind: 'DOOR'; tx: number; ty: number; dir: Direction; cost: number };
+  | { kind: 'DOOR'; tx: number; ty: number; dir: Direction; cost: number }
+  | { kind: 'BREAK_DOOR'; tx: number; ty: number; dir: Direction; cost: number };
 
 export interface ReachNode {
   x: number;
@@ -181,6 +185,8 @@ export interface ReachNode {
   exposure: number;
   /** Nombre de cases en flammes traversées sur le trajet (risque 2+ par case hors Mycète-Mère). */
   fireSteps?: number;
+  /** Si ce nœud se conclut par un bris de sas, case située juste derrière le sas visé. */
+  breakTarget?: Point;
   /** Première action du trajet (null pour la position de départ). */
   firstStep: AiStep | null;
 }
@@ -204,6 +210,8 @@ export interface ReachOptions {
   backCost?: number;
   /** Voile de spores : seuls les tireurs à cette portée ou moins comptent. */
   veilRange?: number | null;
+  /** Autorise l'unité à briser un sas fermé ou soudé au prix du reste de son tour. */
+  canBreakDoors?: boolean;
 }
 
 function exposureCounter(state: BoardState, enabled: boolean, veilRange: number | null = null) {
@@ -235,6 +243,7 @@ export function computeSporedReach(
   const exposureAt = exposureCounter(state, trackExposure, opts.veilRange ?? null);
   const backCost = opts.backCost ?? RULES.sporedCosts.back;
   const best: Map<number, ReachNode>[] = Array.from({ length: apBudget + 1 }, () => new Map());
+  const breakNodes: ReachNode[] = [];
   const keyOf = (x: number, y: number, d: Direction) => (y * cols + x) * 4 + d;
   best[0].set(keyOf(start.x, start.y, start.dir), {
     x: start.x,
@@ -271,7 +280,31 @@ export function computeSporedReach(
         });
       }
 
-      for (const n of getStepNeighbors(state, node.x, node.y, true)) {
+      for (const n of getStepNeighbors(state, node.x, node.y, true, {
+        includeWeldedDoors: opts.canBreakDoors,
+      })) {
+        if (n.door && opts.canBreakDoors) {
+          // Bris de sas fermé ou soudé : exige d'être face au sas et consomme le reste du tour.
+          if (getDirBetween(node.x, node.y, n.x, n.y) === node.dir && a < apBudget) {
+            breakNodes.push({
+              x: node.x,
+              y: node.y,
+              dir: node.dir,
+              ap: apBudget,
+              exposure: node.exposure + exposureAt(node.x, node.y),
+              fireSteps: node.fireSteps ?? 0,
+              breakTarget: { x: n.x, y: n.y },
+              firstStep: node.firstStep ?? {
+                kind: 'BREAK_DOOR',
+                tx: n.x,
+                ty: n.y,
+                dir: node.dir,
+                cost: apBudget - a,
+              },
+            });
+          }
+          continue;
+        }
         if (n.x === start.x && n.y === start.y) continue;
         if (isOccupied(state, n.x, n.y)) continue;
         const dx = n.x - node.x;
@@ -305,7 +338,7 @@ export function computeSporedReach(
     }
   }
 
-  const out: ReachNode[] = [];
+  const out: ReachNode[] = [...breakNodes];
   for (const level of best) out.push(...level.values());
   return out;
 }
@@ -456,6 +489,7 @@ function pinsSalvager(state: BoardState, node: ReachNode): boolean {
 function attackFromNode(
   state: BoardState,
   node: ReachNode,
+  canBreakDoors = false,
 ): { salvager: Salvager; cost: number } | null {
   const tiles: Point[] = [{ x: node.x + DIR_DX[node.dir], y: node.y + DIR_DY[node.dir] }];
   const ladder = getLadderPartner(state, node.x, node.y);
@@ -466,6 +500,7 @@ function attackFromNode(
     const door = isDoorClosedBetween(state, node.x, node.y, t.x, t.y);
     if (door) {
       const doorKey = getEdgeKey(node.x, node.y, t.x, t.y);
+      if (canBreakDoors || state.doors[doorKey]?.welded) continue;
       if (state.doors[doorKey] && isDoorGroupAdjacentToFire(state, doorKey)) continue;
     }
     return { salvager, cost: RULES.sporedCosts.attack + (door ? RULES.sporedCosts.door : 0) };
@@ -494,6 +529,7 @@ export function planSpored(
   const nodes = computeSporedReach(state, { x: from.x, y: from.y, dir: startDir }, ap, true, {
     backCost: enemy.backCost,
     veilRange: enemy.sporeVeilRange,
+    canBreakDoors: enemy.canBreakDoors,
   });
 
   interface RankedAttack {
@@ -542,7 +578,7 @@ export function planSpored(
     const fireSurvival = fireSteps > 0 ? (1 / 6) ** fireSteps : 1;
     const firePenalty = fireSteps > 0 ? AI_WEIGHTS.death * (1 - fireSurvival) : 0;
 
-    const atk = attackFromNode(state, node);
+    const atk = node.breakTarget ? null : attackFromNode(state, node, enemy.canBreakDoors);
     if (atk && remaining >= atk.cost) {
       const attacks = 1 + Math.floor((remaining - atk.cost) / RULES.sporedCosts.attack);
       const score =
@@ -563,7 +599,9 @@ export function planSpored(
       }
     }
 
-    const dist = fieldAt(ctx.field, node.x, node.y);
+    const dist = node.breakTarget
+      ? fieldAt(ctx.field, node.breakTarget.x, node.breakTarget.y)
+      : fieldAt(ctx.field, node.x, node.y);
     if (dist === UNREACHABLE) continue;
     const watchers = watchersAt(node.x, node.y);
     const ambush = watchers === 0 && dist <= enemy.ap + 1 ? AI_WEIGHTS.ambush : 0;
@@ -605,7 +643,9 @@ export function planBlipMove(
   let best: { node: ReachNode; score: number } | null = null;
   const prev = ctx.previousTarget;
   for (const node of nodes) {
-    const dist = fieldAt(ctx.field, node.x, node.y);
+    const dist = node.breakTarget
+      ? fieldAt(ctx.field, node.breakTarget.x, node.breakTarget.y)
+      : fieldAt(ctx.field, node.x, node.y);
     if (dist === UNREACHABLE) continue;
     const keep = prev && prev.x === node.x && prev.y === node.y ? AI_WEIGHTS.keepTarget : 0;
     const score = -AI_WEIGHTS.distance * dist - node.ap * 0.1 + keep;

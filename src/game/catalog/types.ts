@@ -49,6 +49,8 @@ export interface BodyBaseStats {
   backCost?: number;
   /** Corps fongique : immunités. */
   immunities?: readonly EnemyImmunity[];
+  /** Corps fongique : peut briser un sas fermé ou soudé au prix de son tour. */
+  canBreakDoors?: boolean;
 }
 
 /** Article défini / indéfini pour les journaux de combat (« le Sporulé », « un Sporulé »). */

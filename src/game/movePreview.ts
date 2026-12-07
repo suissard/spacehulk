@@ -198,17 +198,22 @@ function diagnoseUnreachableReason(
   chain.reverse();
 
   let sawClosedDoor = false;
+  let sawWeldedDoor = false;
   let sawOccupied = false;
   for (let i = 0; i < chain.length - 1; i++) {
     const a = chain[i];
     const b = chain[i + 1];
     const door = getDoorBetween(state, a.x, a.y, b.x, b.y);
     if (door && !door.open && !door.destroyed) {
-      sawClosedDoor = true;
+      if (door.welded) sawWeldedDoor = true;
+      else sawClosedDoor = true;
     }
     if (getUnitAt(state, b.x, b.y)) sawOccupied = true;
   }
 
+  if (sawWeldedDoor && !sawClosedDoor) {
+    return 'Passage bloqué par un sas soudé.';
+  }
   if (sawClosedDoor) {
     return `Passage bloqué par un sas fermé — ouvrez-le d’abord (${getActionCost('DOOR')} PA).`;
   }

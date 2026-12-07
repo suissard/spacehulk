@@ -113,13 +113,26 @@ export function getDoorGroupPrimaryKey(doors: Record<string, Door>, key: string)
 export function setDoorState(
   doors: Record<string, Door>,
   key: string,
-  patch: Partial<Pick<Door, 'open' | 'destroyed'>>,
+  patch: Partial<Pick<Door, 'open' | 'destroyed' | 'welded' | 'hp' | 'maxHp'>>,
 ): Record<string, Door> {
   const keys = getDoorGroupKeys(doors, key);
   if (keys.length === 0) return doors;
   const next = { ...doors };
   for (const k of keys) next[k] = { ...doors[k], ...patch };
   return next;
+}
+
+/** Retourne les points de structure courants et maximaux d'une porte (gère les anciennes sauvegardes). */
+export function getDoorStructure(
+  door: Pick<Door, 'destroyed' | 'welded' | 'hp' | 'maxHp'>,
+): { hp: number; maxHp: number } {
+  const defaultMax = door.welded
+    ? RULES.door.baseHp + RULES.door.weldBonusHp
+    : RULES.door.baseHp;
+  const maxHp = door.maxHp ?? defaultMax;
+  if (door.destroyed) return { hp: 0, maxHp };
+  const hp = door.hp ?? maxHp;
+  return { hp: Math.max(0, Math.min(maxHp, hp)), maxHp };
 }
 
 /** Un des battants de la porte `key` borde une case en feu (ouverture interdite). */
@@ -354,7 +367,7 @@ export function isDoorClosedBetween(
   y2: number,
 ): boolean {
   const door = getDoorBetween(state, x1, y1, x2, y2);
-  return door ? !door.open : false;
+  return door ? !door.open && !door.destroyed : false;
 }
 
 export interface ActionableDoor {
@@ -493,7 +506,7 @@ export function getActionableDoorsForSalvager(
     seen.add(key);
 
     const door = state.doors[key];
-    if (door.destroyed) continue;
+    if (door.destroyed || door.welded) continue;
     if (!door.open && isDoorGroupAdjacentToFire(state, key)) continue;
 
     const members = keys.map((k) => state.doors[k]);
@@ -526,6 +539,76 @@ export function getActionableDoorsTouchingTile(
   y: number,
 ): ActionableDoor[] {
   return getActionableDoorsForSalvager(state, salvager).filter((d) => actionableDoorTouchesTile(d, x, y));
+}
+
+/** Vérifie si `salvager` est adjacent à la porte `doorKey` (arc frontal ou case bordant directement l'arête). */
+export function isDoorAdjacentToSalvager(
+  state: Pick<GameState, 'doors'>,
+  salvager: Pick<Salvager, 'x' | 'y' | 'dir' | 'alive'>,
+  doorKey: string,
+): boolean {
+  if (!salvager.alive) return false;
+  const keys = getDoorGroupKeys(state.doors, doorKey);
+  if (keys.length === 0) return false;
+  const touchesTile = keys.some((k) => {
+    const d = state.doors[k];
+    return (
+      (d.x1 === salvager.x && d.y1 === salvager.y) ||
+      (d.x2 === salvager.x && d.y2 === salvager.y)
+    );
+  });
+  if (touchesTile) return true;
+  const frontSet = new Set(
+    getFrontDoorEdgesForSalvager(salvager).map(([x1, y1, x2, y2]) => getEdgeKey(x1, y1, x2, y2)),
+  );
+  return keys.some((k) => frontSet.has(k));
+}
+
+/** Retourne la meilleure porte soudable adjacente au Ferrailleur (priorité à l'arête directement devant). */
+export function getBestWeldDoorForSalvager(
+  state: Pick<GameState, 'doors'>,
+  salvager: Salvager | null,
+): { key: string; door: Door } | null {
+  if (!salvager || !salvager.alive) return null;
+  for (const [x1, y1, x2, y2] of getFrontDoorEdgesForSalvager(salvager)) {
+    const edgeKey = getEdgeKey(x1, y1, x2, y2);
+    const d = state.doors[edgeKey];
+    if (d && !d.destroyed && !d.welded) {
+      const primary = getDoorGroupPrimaryKey(state.doors, edgeKey);
+      return { key: primary, door: state.doors[primary] };
+    }
+  }
+  for (let dIdx = 0; dIdx < 4; dIdx++) {
+    const nx = salvager.x + DIR_DX[dIdx];
+    const ny = salvager.y + DIR_DY[dIdx];
+    const edgeKey = getEdgeKey(salvager.x, salvager.y, nx, ny);
+    const d = state.doors[edgeKey];
+    if (d && !d.destroyed && !d.welded) {
+      const primary = getDoorGroupPrimaryKey(state.doors, edgeKey);
+      return { key: primary, door: state.doors[primary] };
+    }
+  }
+  return null;
+}
+
+/** Hit-test sur toutes les portes du plateau (pour infobulle au survol et tirs sur sas). */
+export function findHitDoors(
+  tileFloatX: number,
+  tileFloatY: number,
+  doors: Record<string, Door>,
+  hitRadiusTiles = 0.34,
+): DoorRenderGroup[] {
+  const groups = groupDoorsForRender(doors);
+  const hits: { group: DoorRenderGroup; dist: number }[] = [];
+  for (const g of groups) {
+    const centers = g.keys.map((k) => getDoorEdgeCenter(doors[k]));
+    const dist = distanceToSegment(tileFloatX, tileFloatY, centers[0], centers[centers.length - 1]);
+    if (dist <= hitRadiusTiles) {
+      hits.push({ group: g, dist });
+    }
+  }
+  hits.sort((a, b) => a.dist - b.dist);
+  return hits.map((h) => h.group);
 }
 
 /**
@@ -635,14 +718,40 @@ export function buildBoardFromMission(mission: MissionDef): {
   const entryPoints: Point[] = [];
 
   for (const [x1, y1, x2, y2] of mission.doors) {
-    doors[getEdgeKey(x1, y1, x2, y2)] = { x1, y1, x2, y2, open: false };
+    doors[getEdgeKey(x1, y1, x2, y2)] = {
+      x1,
+      y1,
+      x2,
+      y2,
+      open: false,
+      hp: RULES.door.baseHp,
+      maxHp: RULES.door.baseHp,
+    };
   }
   for (const [x1, y1, x2, y2] of mission.wideDoors ?? []) {
     const [tx1, ty1, tx2, ty2] = getWideDoorTwinEdge(x1, y1, x2, y2);
     const key = getEdgeKey(x1, y1, x2, y2);
     const twinKey = getEdgeKey(tx1, ty1, tx2, ty2);
-    doors[key] = { x1, y1, x2, y2, open: false, pair: twinKey };
-    doors[twinKey] = { x1: tx1, y1: ty1, x2: tx2, y2: ty2, open: false, pair: key };
+    doors[key] = {
+      x1,
+      y1,
+      x2,
+      y2,
+      open: false,
+      hp: RULES.door.baseHp,
+      maxHp: RULES.door.baseHp,
+      pair: twinKey,
+    };
+    doors[twinKey] = {
+      x1: tx1,
+      y1: ty1,
+      x2: tx2,
+      y2: ty2,
+      open: false,
+      hp: RULES.door.baseHp,
+      maxHp: RULES.door.baseHp,
+      pair: key,
+    };
   }
   for (let y = 0; y < rows; y++) {
     for (let x = 0; x < cols; x++) {

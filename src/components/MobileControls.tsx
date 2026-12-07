@@ -13,7 +13,11 @@ import {
   getD100OverwatchHitChance,
   getD100TorchHitChance,
 } from '../game/d100';
-import { getMeleeTargetForSalvager, getVisibleSporedForSalvager } from '../game/pathfinding';
+import {
+  getMeleeTargetForSalvager,
+  getShootableDoorsForSalvager,
+  getVisibleSporedForSalvager,
+} from '../game/pathfinding';
 import {
   getWeaponDef,
   isAreaWeapon,
@@ -238,6 +242,34 @@ export function MobileControls() {
       tooltip: `Détruire définitivement le sas fermé devant vous au corps-à-corps (${m.melee === 'BREACH_SAW' ? 'réussite auto' : 'seuil 17 %'}) (${pa('ATTACK_DOOR')})`,
       onClick: () => dispatch({ type: 'ATTACK_DOOR' }),
     });
+  }
+
+  if (visible.has('weld-door')) {
+    contextualActions.push({
+      key: 'weld-door',
+      label: '🔩 Souder',
+      sublabel: `${pa('WELD_DOOR')} · Verrou`,
+      ariaLabel: `Souder un sas étanche, ${pa('WELD_DOOR')}, raccourci B`,
+      variant: getActionVariant('weld-door'),
+      tooltip: `Souder un sas adjacent : verrouille définitivement le passage des deux camps et renforce sa structure (+${RULES.door.weldBonusHp} PV) (${pa('WELD_DOOR')}) [B]`,
+      onClick: () => dispatch({ type: 'WELD_DOOR', doorKey: null }),
+    });
+  }
+
+  if (visible.has('shoot-door') && m) {
+    const firstDoor = getShootableDoorsForSalvager(state, m)[0];
+    if (firstDoor) {
+      const hp = firstDoor.door.hp ?? RULES.door.baseHp;
+      const maxHp = firstDoor.door.maxHp ?? RULES.door.baseHp;
+      contextualActions.push({
+        key: 'shoot-door',
+        label: '🎯 Tirer sas',
+        sublabel: `${pa('SHOOT_DOOR')} · ${hp}/${maxHp} PV`,
+        variant: getActionVariant('shoot-door'),
+        tooltip: `Tirer sur le sas ${firstDoor.door.welded ? 'soudé ' : ''}en ligne de vue pour l'endommager ou le détruire (${hp}/${maxHp} PV) (${pa('SHOOT_DOOR')})`,
+        onClick: () => dispatch({ type: 'SHOOT_DOOR', doorKey: firstDoor.key }),
+      });
+    }
   }
 
   if (visible.has('guard') && m) {

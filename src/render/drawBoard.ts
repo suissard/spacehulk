@@ -419,18 +419,55 @@ export function drawEdgeDoor(
   span: 1 | 2 = 1,
 ): void {
   const { x1, y1, x2, y2 } = door;
-  const prog = openProgress;
   const isVertical = x1 !== x2;
   const thick = Math.max(5, Math.floor(tileSize * 0.18));
   const len = tileSize * span;
+
+  ctx.save();
+
+  if (door.destroyed) {
+    // Passage détruit : moignons de chambranle calcinés aux deux bords, ouverture libre au centre.
+    const stub = Math.max(3, Math.floor(tileSize * 0.14));
+    ctx.fillStyle = '#334155';
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 1;
+    if (isVertical) {
+      const bx = Math.max(x1, x2) * tileSize;
+      const by = Math.min(y1, y2) * tileSize;
+      ctx.fillRect(bx - thick / 2, by + 2, thick, stub);
+      ctx.strokeRect(bx - thick / 2, by + 2, thick, stub);
+      ctx.fillRect(bx - thick / 2, by + len - 2 - stub, thick, stub);
+      ctx.strokeRect(bx - thick / 2, by + len - 2 - stub, thick, stub);
+    } else {
+      const bx = Math.min(x1, x2) * tileSize;
+      const by = Math.max(y1, y2) * tileSize;
+      ctx.fillRect(bx + 2, by - thick / 2, stub, thick);
+      ctx.strokeRect(bx + 2, by - thick / 2, stub, thick);
+      ctx.fillRect(bx + len - 2 - stub, by - thick / 2, stub, thick);
+      ctx.strokeRect(bx + len - 2 - stub, by - thick / 2, stub, thick);
+    }
+    ctx.restore();
+    return;
+  }
+
+  const welded = Boolean(door.welded);
+  const prog = welded ? 0 : openProgress;
   const closedLen = (len - 4) * (1 - prog * 0.72);
   const halfLeaf = Math.max(2, closedLen / 2);
 
-  ctx.save();
   if (highlighted) {
-    ctx.shadowColor = '#22d3ee';
+    ctx.shadowColor = welded ? '#f97316' : '#22d3ee';
     ctx.shadowBlur = 10;
   }
+
+  const fillColor = welded ? '#9a3412' : prog > 0.7 ? '#475569' : '#22d3ee';
+  const strokeColor = welded
+    ? '#fdba74'
+    : highlighted
+      ? '#fde047'
+      : prog > 0.7
+        ? '#94a3b8'
+        : '#f59e0b';
 
   if (isVertical) {
     const bx = Math.max(x1, x2) * tileSize;
@@ -444,13 +481,26 @@ export function drawEdgeDoor(
       ctx.stroke();
       ctx.setLineDash([]);
     }
-    ctx.fillStyle = prog > 0.7 ? '#475569' : '#22d3ee';
-    ctx.strokeStyle = highlighted ? '#fde047' : prog > 0.7 ? '#94a3b8' : '#f59e0b';
-    ctx.lineWidth = highlighted ? 2 : 1.2;
+    ctx.fillStyle = fillColor;
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = highlighted || welded ? 1.8 : 1.2;
     ctx.fillRect(bx - thick / 2, by + 2, thick, halfLeaf);
     ctx.strokeRect(bx - thick / 2, by + 2, thick, halfLeaf);
     ctx.fillRect(bx - thick / 2, by + len - 2 - halfLeaf, thick, halfLeaf);
     ctx.strokeRect(bx - thick / 2, by + len - 2 - halfLeaf, thick, halfLeaf);
+
+    if (welded) {
+      // Barres et points de soudure orange vif en travers du joint
+      ctx.strokeStyle = '#fb923c';
+      ctx.lineWidth = 2;
+      const midY = by + len / 2;
+      ctx.beginPath();
+      ctx.moveTo(bx - thick * 0.9, midY - 6);
+      ctx.lineTo(bx + thick * 0.9, midY + 6);
+      ctx.moveTo(bx + thick * 0.9, midY - 6);
+      ctx.lineTo(bx - thick * 0.9, midY + 6);
+      ctx.stroke();
+    }
   } else {
     const bx = Math.min(x1, x2) * tileSize;
     const by = Math.max(y1, y2) * tileSize;
@@ -463,14 +513,47 @@ export function drawEdgeDoor(
       ctx.stroke();
       ctx.setLineDash([]);
     }
-    ctx.fillStyle = prog > 0.7 ? '#475569' : '#22d3ee';
-    ctx.strokeStyle = highlighted ? '#fde047' : prog > 0.7 ? '#94a3b8' : '#f59e0b';
-    ctx.lineWidth = highlighted ? 2 : 1.2;
+    ctx.fillStyle = fillColor;
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = highlighted || welded ? 1.8 : 1.2;
     ctx.fillRect(bx + 2, by - thick / 2, halfLeaf, thick);
     ctx.strokeRect(bx + 2, by - thick / 2, halfLeaf, thick);
     ctx.fillRect(bx + len - 2 - halfLeaf, by - thick / 2, halfLeaf, thick);
     ctx.strokeRect(bx + len - 2 - halfLeaf, by - thick / 2, halfLeaf, thick);
+
+    if (welded) {
+      ctx.strokeStyle = '#fb923c';
+      ctx.lineWidth = 2;
+      const midX = bx + len / 2;
+      ctx.beginPath();
+      ctx.moveTo(midX - 6, by - thick * 0.9);
+      ctx.lineTo(midX + 6, by + thick * 0.9);
+      ctx.moveTo(midX - 6, by + thick * 0.9);
+      ctx.lineTo(midX + 6, by - thick * 0.9);
+      ctx.stroke();
+    }
   }
+
+  // Jauge compacte de structure quand le sas est endommagé
+  if (!door.open && door.hp !== undefined && door.maxHp !== undefined && door.hp < door.maxHp) {
+    const ratio = Math.max(0, Math.min(1, door.hp / Math.max(1, door.maxHp)));
+    const barW = Math.max(14, Math.floor(tileSize * 0.5));
+    const barH = 3.5;
+    const cx = isVertical
+      ? Math.max(x1, x2) * tileSize
+      : Math.min(x1, x2) * tileSize + len / 2;
+    const cy = isVertical
+      ? Math.min(y1, y2) * tileSize + len / 2
+      : Math.max(y1, y2) * tileSize;
+    const bxBar = cx - barW / 2;
+    const byBar = isVertical ? cy - barH / 2 : cy - thick / 2 - barH - 2;
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+    ctx.fillRect(bxBar - 1, byBar - 1, barW + 2, barH + 2);
+    ctx.fillStyle = ratio > 0.5 ? '#fbbf24' : '#ef4444';
+    ctx.fillRect(bxBar, byBar, Math.round(barW * ratio), barH);
+  }
+
   ctx.restore();
 }
 

@@ -1,9 +1,11 @@
 import {
   DIR_DX,
   DIR_DY,
+  getBestWeldDoorForSalvager,
   getEdgeKey,
   getFrontDoorForSalvager,
   getSpendableAp,
+  isDoorAdjacentToSalvager,
   isDoorGroupAdjacentToFire,
 } from './board';
 import { getRangedWeapon } from './combat';
@@ -12,11 +14,14 @@ import {
   isAreaWeapon,
   isDirectWeapon,
   weaponHasLimitedAmmo,
+  weaponRange,
   weaponStartingAmmo,
 } from './weapons';
 import {
+  canSeeDoor,
   getMeleeTargetForSalvager,
   getSalvagerMoveOptions,
+  getShootableDoorsForSalvager,
   getGrapplingSpored,
   getVisibleSporedForSalvager,
 } from './pathfinding';
@@ -36,11 +41,13 @@ export type SalvagerActionKind =
   | MoveType
   | 'TURN'
   | 'DOOR'
+  | 'WELD_DOOR'
   | 'OVERWATCH'
   | 'GUARD'
   | 'UNJAM'
   | 'MELEE'
   | 'SHOOT'
+  | 'SHOOT_DOOR'
   | 'SHOOT_AND_MOVE'
   | 'TORCH'
   | 'RELOAD'
@@ -70,6 +77,8 @@ export function getActionCost(kind: SalvagerActionKind): number {
       return c.turn;
     case 'DOOR':
       return c.door;
+    case 'WELD_DOOR':
+      return c.weld;
     case 'OVERWATCH':
       return c.overwatch;
     case 'GUARD':
@@ -80,6 +89,7 @@ export function getActionCost(kind: SalvagerActionKind): number {
     case 'ATTACK_DOOR':
       return c.melee;
     case 'SHOOT':
+    case 'SHOOT_DOOR':
       return c.shoot;
     case 'SHOOT_AND_MOVE':
       return c.shoot + c.forward;
@@ -202,10 +212,54 @@ export function checkSalvagerAction(
         : getFrontDoorForSalvager(state, salvager);
       if (!found) return refuse(cost, 'Aucun sas blindé devant ce Ferrailleur.');
       if (found.door.destroyed) return refuse(cost, 'Ce sas a été cisaillé.');
+      if (found.door.welded) return refuse(cost, 'Ce sas est soudé et ne peut plus être ouvert.');
       if (!found.door.open && isDoorGroupAdjacentToFire(state, found.key)) {
         return refuse(cost, "Impossible d'ouvrir un sas donnant sur une section en feu.");
       }
       return needAp(state, salvager, cost, 'actionner un sas');
+    }
+
+    case 'WELD_DOOR': {
+      const found = ctx.doorKey
+        ? state.doors[ctx.doorKey] && isDoorAdjacentToSalvager(state, salvager, ctx.doorKey)
+          ? { key: ctx.doorKey, door: state.doors[ctx.doorKey] }
+          : null
+        : getBestWeldDoorForSalvager(state, salvager);
+      if (!found) return refuse(cost, 'Aucun sas adjacent à souder.');
+      if (found.door.destroyed) return refuse(cost, 'Ce sas est détruit et ne peut plus être soudé.');
+      if (found.door.welded) return refuse(cost, 'Ce sas est déjà soudé.');
+      return needAp(state, salvager, cost, 'souder le sas');
+    }
+
+    case 'SHOOT_DOOR': {
+      if (weapon === null || !def) return refuse(cost, "Ce Ferrailleur n'a pas d'arme de tir.");
+      if (isAreaWeapon(weapon)) return refuse(cost, `Le ${def.name} vise une section.`);
+      if (dry) {
+        return refuse(
+          cost,
+          def.reloadAmmo === null
+            ? `${def.name} à sec : plus aucune munition.`
+            : salvager.reloaded
+              ? `${def.name} à sec (rechargement déjà utilisé).`
+              : `${def.name} à sec — rechargez-le (${getActionCost('RELOAD')} PA).`,
+        );
+      }
+      if (salvager.jammed) return refuse(cost, 'Outil enrayé !');
+      const ap = needAp(state, salvager, cost, 'tirer sur le sas');
+      if (!ap.ok) return ap;
+      if (ctx.doorKey) {
+        const d = state.doors[ctx.doorKey];
+        if (!d) return refuse(cost, 'Sas introuvable.');
+        if (d.destroyed || d.open) return refuse(cost, 'Ce sas est déjà ouvert.');
+        if (!canSeeDoor(state, salvager, ctx.doorKey, weaponRange(weapon))) {
+          return refuse(cost, 'Sas hors ligne de vue frontale ou hors portée.');
+        }
+        return ap;
+      }
+      if (getShootableDoorsForSalvager(state, salvager).length === 0) {
+        return refuse(cost, 'Aucun sas fermé en ligne de vue frontale.');
+      }
+      return ap;
     }
 
     case 'ATTACK_DOOR':

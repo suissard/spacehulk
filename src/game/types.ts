@@ -15,8 +15,14 @@ export interface Door {
   x2: number;
   y2: number;
   open: boolean;
-  /** Sas cisaillé au corps-à-corps : ouvert définitivement, ne peut plus être refermé. */
+  /** Sas cisaillé ou détruit : ouvert définitivement, ne peut plus être refermé ni soudé. */
   destroyed?: boolean;
+  /** Sas soudé par un Ferrailleur : fermé, impossible à ouvrir normalement, structure renforcée. */
+  welded?: boolean;
+  /** Points de structure actuels du sas. */
+  hp?: number;
+  /** Points de structure maximaux du sas. */
+  maxHp?: number;
   /**
    * Sas de 2 cases : clé (`getEdgeKey`) de l'arête jumelle. Les deux battants changent
    * toujours d'état ensemble (voir `setDoorState`).
@@ -726,6 +732,8 @@ export type GameAction =
   | { type: 'MOVE_TO_TILE'; x: number; y: number }
   | { type: 'TURN_SALVAGER'; deltaDir: -1 | 1 }
   | { type: 'TOGGLE_DOOR'; doorKey?: string | null }
+  | { type: 'WELD_DOOR'; doorKey?: string | null }
+  | { type: 'SHOOT_DOOR'; doorKey: string }
   | { type: 'OVERWATCH' }
   | { type: 'GUARD' }
   | { type: 'UNJAM' }

@@ -1,3 +1,4 @@
+import { getDoorStructure } from '../game/board';
 import {
   createInitialSalvagerD100State,
   createInitialSporedD100State,
@@ -14,7 +15,7 @@ import {
 /** Clé localStorage de la partie en cours. Changer `SAVE_VERSION` invalide les anciennes sauvegardes. */
 export const SAVE_KEY = 'terranullius_save_v2';
 export const LEGACY_SAVE_VERSION = 2;
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 export interface SaveSessionMeta {
   lentCodes?: readonly string[];
@@ -107,7 +108,9 @@ export function parseSavedSession(raw: string | null): SavedSession | null {
   }
   if (!isObject(data)) return null;
   const version = data.version;
-  if (version !== SAVE_VERSION && version !== LEGACY_SAVE_VERSION) return null;
+  if (typeof version !== 'number' || !Number.isInteger(version) || version < LEGACY_SAVE_VERSION || version > SAVE_VERSION) {
+    return null;
+  }
   if (!isObject(data.game)) return null;
   const g = data.game;
   const valid =
@@ -128,9 +131,17 @@ export function parseSavedSession(raw: string | null): SavedSession | null {
     typeof g.timeLeft === 'number';
   if (!valid) return null;
   const game = g as unknown as GameState;
-  // Sauvegardes antérieures : normalisation des compositions et hydratation d100.
+  const hydratedDoors = Object.fromEntries(
+    Object.entries(game.doors).map(([key, door]) => {
+      if (door.hp !== undefined && door.maxHp !== undefined) return [key, door];
+      const { hp, maxHp } = getDoorStructure(door);
+      return [key, { ...door, hp, maxHp }];
+    }),
+  );
+  // Sauvegardes antérieures : normalisation des compositions, portes et hydratation d100.
   const hydratedGame: GameState = {
     ...game,
+    doors: hydratedDoors,
     salvagers: game.salvagers.map((m) =>
       m.d100 ? m : { ...m, d100: createInitialSalvagerD100State(m) },
     ),

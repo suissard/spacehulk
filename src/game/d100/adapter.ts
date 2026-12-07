@@ -1,6 +1,8 @@
 import { resolveSalvagerArmor } from '../armors';
+import { getDoorStructure } from '../board';
 import { getEnemyProfile } from '../enemyProfile';
 import type {
+  Door,
   MeleeWeapon as SalvagerMeleeWeapon,
   RangedWeaponId,
   Salvager,
@@ -212,6 +214,57 @@ export function buildSporedSnapshot(spored: Pick<Spored, 'composition' | 'd100'>
           empDisabled: d100.empDisabled ?? false,
         }
       : baseArmor,
+  };
+}
+
+/**
+ * Construit le snapshot d100 d'un sas blindé (normal ou soudé) pour les tirs à distance.
+ * Les portes soudées doublent la réduction fixe, augmentent l'absorption et la structure max.
+ */
+export function buildDoorSnapshot(
+  door: Pick<Door, 'destroyed' | 'welded' | 'hp' | 'maxHp'>,
+): CombatantSnapshot {
+  const { hp, maxHp } = getDoorStructure(door);
+  const welded = Boolean(door.welded);
+  return {
+    body: {
+      id: welded ? 'door_welded' : 'door_standard',
+      name: welded ? 'Sas blindé soudé' : 'Sas blindé',
+      maxHP: maxHp,
+      currentHP: hp,
+      rangedSkill: 0,
+      meleeSkill: 0,
+      baseDodge: 0,
+      baseStrength: 0,
+      baseAP: 0,
+      initiative: 0,
+      statusResistances: {
+        BLEED: 100,
+        BURN: 100,
+        SEVERE_BURN: 100,
+        STUN: 100,
+        SERVO_LOCK: 100,
+        ANNIHILATION: 100,
+      },
+      mass: 10,
+    },
+    armor: {
+      id: welded ? 'door_armor_welded' : 'door_armor_standard',
+      name: welded ? 'Blindage soudé' : 'Blindage de sas',
+      maxIntegrity: maxHp,
+      currentIntegrity: hp,
+      fixedReduction: welded ? 6 : 3,
+      absorptionPercent: welded ? 25 : 15,
+      typeResistances: welded
+        ? { KINETIC: 20, FIRE: 35, ELECTRIC: 50, PLASMA: -10, ANTIMATTER: -25 }
+        : { KINETIC: 10, FIRE: 25, ELECTRIC: 50, PLASMA: -20, ANTIMATTER: -30 },
+      maxEnergy: 0,
+      currentEnergy: 0,
+      energyDrainPerTurn: 0,
+      servoStrengthBonus: 0,
+      servoDodgeBonus: 0,
+      unpoweredPenalty: 0,
+    },
   };
 }
 

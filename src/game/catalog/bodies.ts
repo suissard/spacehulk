@@ -334,6 +334,7 @@ export const BODY_CATALOG: Readonly<Record<string, BodyDef>> = {
       meleeDice: 3,
       meleeBonus: 0,
       wounds: 2,
+      canBreakDoors: true,
     },
     allowedSlots: ['left', 'right'],
     compatibilityTags: ['fungal', 'mycelium', 'brute'],

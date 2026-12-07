@@ -2,6 +2,7 @@ import { getRangedWeapon, weaponOverwatchRange } from './weapons';
 import {
   NEIGHBOR_OFFSETS,
   chebyshev,
+  getDoorEdgeCenter,
   getEdgeKey,
   isDoorGroupAdjacentToFire,
   isDoorClosedBetween,
@@ -18,6 +19,7 @@ import {
   killSalvager,
   killSporedFromStatusTick,
   resolveCloseAssault,
+  withShake,
 } from './combat';
 import {
   AI_PATIENCE_TURNS,
@@ -1057,7 +1059,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
       if (step.kind === 'DOOR') {
         const edgeKey = getEdgeKey(blip.x, blip.y, step.tx, step.ty);
         const doorObj = current.doors[edgeKey];
-        if (doorObj && !doorObj.open && isDoorGroupAdjacentToFire(current, edgeKey)) {
+        if (doorObj && (doorObj.welded || (!doorObj.open && isDoorGroupAdjacentToFire(current, edgeKey)))) {
           finishBlip();
           continue;
         }
@@ -1211,12 +1213,15 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
         continue;
       }
 
-      const field = computeSalvagerDistanceField(current);
+      const enemyProfile = getEnemyProfile(st);
+      const field = computeSalvagerDistanceField(current, {
+        includeWeldedDoors: enemyProfile.canBreakDoors,
+      });
       const plan = planSpored(current, st, st.ap, {
         field,
         previousTarget: ai.activeTarget,
         aggressive: (st.idleTurns ?? 0) >= AI_PATIENCE_TURNS,
-        enemy: getEnemyProfile(st),
+        enemy: enemyProfile,
       });
 
       if (plan.kind === 'WAIT') {
@@ -1231,6 +1236,10 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
         const target = current.salvagers.find((m) => m.id === plan.salvagerId)!;
         if (isDoorClosedBetween(current, st.x, st.y, target.x, target.y)) {
           const edgeKey = getEdgeKey(st.x, st.y, target.x, target.y);
+          if (current.doors[edgeKey]?.welded) {
+            finishSpored();
+            continue;
+          }
           current = {
             ...current,
             doors: setDoorState(current.doors, edgeKey, { open: true }),
@@ -1244,10 +1253,42 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
 
       ai.activeTarget = { x: plan.node.x, y: plan.node.y };
       const step = plan.node.firstStep!;
+      if (step.kind === 'BREAK_DOOR') {
+        const edgeKey = getEdgeKey(st.x, st.y, step.tx, step.ty);
+        const doorObj = current.doors[edgeKey];
+        const wasWelded = Boolean(doorObj?.welded);
+        const center = doorObj ? getDoorEdgeCenter(doorObj) : null;
+        current = {
+          ...current,
+          doors: setDoorState(current.doors, edgeKey, {
+            open: true,
+            destroyed: true,
+            welded: false,
+            hp: 0,
+          }),
+        };
+        updateSpored(st.id, { dir: step.dir, ap: 0 });
+        current = withShake(current, 6, 260);
+        if (center) {
+          current = appendEffect(current, { type: 'MELEE_SLASH', x: center.x, y: center.y }, 260);
+          current = appendEffect(
+            current,
+            { type: 'KILL_BURST', x: center.x, y: center.y, color: wasWelded ? '#fb923c' : '#94a3b8' },
+            360,
+          );
+          current = appendFloatingText(current, center.x, center.y, '💥 SAS BRISÉ', '#fb923c');
+        }
+        current = appendLog(
+          current,
+          `💥 ${capitalize(enemyProfile.definite)} enfonce et brise le sas${wasWelded ? ' soudé' : ''} !`,
+          'danger',
+        );
+        return afterSporedAction(st.id, null, ['MELEE', 'DOOR'], 260);
+      }
       if (step.kind === 'DOOR') {
         const edgeKey = getEdgeKey(st.x, st.y, step.tx, step.ty);
         const doorObj = current.doors[edgeKey];
-        if (doorObj && !doorObj.open && isDoorGroupAdjacentToFire(current, edgeKey)) {
+        if (doorObj && (doorObj.welded || (!doorObj.open && isDoorGroupAdjacentToFire(current, edgeKey)))) {
           finishSpored();
           continue;
         }
