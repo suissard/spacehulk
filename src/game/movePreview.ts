@@ -12,7 +12,8 @@ import {
 } from './board';
 import { getEnemyProfile } from './enemyProfile';
 import {
-  canStepTo,
+  canSalvagerCrossAlly,
+  canSalvagerTransitTo,
   getGrapplingSpored,
   getSalvagerMoveOptions,
 } from './pathfinding';
@@ -225,8 +226,9 @@ function diagnoseUnreachableReason(
 
 /**
  * Planifie le déplacement optimal d'un Ferrailleur vers `(tx, ty)` en réutilisant
- * exactement les coûts (`getActionCost`) et contraintes (`canStepTo`, agrippement, échelles)
- * du moteur. Source unique de vérité pour la prévisualisation et `MOVE_TO_TILE`.
+ * exactement les coûts (`getActionCost`) et contraintes (`canSalvagerTransitTo`, agrippement,
+ * échelles) du moteur. Un allié en armure standard ou plus légère peut être traversé, sans
+ * s'arrêter sur sa case. Source unique de vérité pour la prévisualisation et `MOVE_TO_TILE`.
  */
 export function planSalvagerMove(
   state: GameState,
@@ -343,9 +345,12 @@ export function planSalvagerMove(
         break;
       }
 
+      // Sur la case d'un allié traversé : on ne peut que poursuivre en ligne (ni pivot, ni échelle).
+      const onAlly = !(cx === salvager.x && cy === salvager.y) && canSalvagerCrossAlly(state, salvager, cx, cy);
+
       // 1. Pivots sur place (-1 / +1)
       const turnCost = getActionCost('TURN');
-      if (cost + turnCost <= MAX_SEARCH_AP) {
+      if (!onAlly && cost + turnCost <= MAX_SEARCH_AP) {
         for (const deltaDir of [-1, 1] as const) {
           const nd = ((d + deltaDir + 4) % 4) as Direction;
           const nIdx = idxOf(cx, cy, nd);
@@ -375,7 +380,7 @@ export function planSalvagerMove(
         const [dx, dy] = stepDeltaForMove(d, moveType);
         const nx = cx + dx;
         const ny = cy + dy;
-        if (!canStepTo(state, cx, cy, nx, ny)) continue;
+        if (!canSalvagerTransitTo(state, salvager, cx, cy, nx, ny)) continue;
         const nIdx = idxOf(nx, ny, d);
         const nextFire = curNode.fire + (isFireTile(state, nx, ny) ? 1 : 0);
         const nextActions = curNode.actions + 1;
@@ -395,7 +400,7 @@ export function planSalvagerMove(
 
       // 3. Échelle
       const ladder = getLadderPartner(state, cx, cy);
-      if (ladder && isWalkableTile(state, ladder.x, ladder.y) && !getUnitAt(state, ladder.x, ladder.y)) {
+      if (!onAlly && ladder && isWalkableTile(state, ladder.x, ladder.y) && !getUnitAt(state, ladder.x, ladder.y)) {
         const ladderCost = getActionCost('LADDER');
         const nextAp = cost + ladderCost;
         if (nextAp <= MAX_SEARCH_AP) {

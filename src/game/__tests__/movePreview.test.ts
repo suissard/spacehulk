@@ -131,3 +131,55 @@ describe('Axe 1 — planSalvagerMove & MOVE_TO_TILE (source unique de vérité)'
     expect(adj.cost).toBe(1);
   });
 });
+
+describe('Traversée d’un allié (sans s’y arrêter)', () => {
+  function withAllyAt(armor: 'MEDIUM' | 'HEAVY', moverArmor: 'MEDIUM' | 'HEAVY' = 'MEDIUM'): GameState {
+    const s = startedCorridor();
+    return {
+      ...s,
+      blips: [],
+      spored: [],
+      salvagers: s.salvagers.map((m) =>
+        m.id === 'm1'
+          ? { ...m, armor: moverArmor }
+          : m.id === 'm2'
+            ? { ...m, x: 5, y: 8, dir: 1, armor, alive: true }
+            : m,
+      ),
+    };
+  }
+
+  it('traverse un allié en armure standard pour atteindre la case suivante', () => {
+    const s = withAllyAt('MEDIUM');
+    const mover = s.salvagers.find((m) => m.id === 'm1')!;
+    const preview = planSalvagerMove(s, mover, 6, 8);
+    expect(preview.possible).toBe(true);
+    expect(preview.cost).toBe(2 * RULES.salvagerCosts.forward);
+    expect(preview.tiles).toEqual([
+      { x: 5, y: 8 },
+      { x: 6, y: 8 },
+    ]);
+
+    const res = applyGameAction(s, { type: 'MOVE_TO_TILE', x: 6, y: 8 });
+    const after = res.state.salvagers.find((u) => u.id === 'm1')!;
+    expect([after.x, after.y]).toEqual([6, 8]);
+    const ally = res.state.salvagers.find((u) => u.id === 'm2')!;
+    expect([ally.x, ally.y]).toEqual([5, 8]);
+  });
+
+  it("refuse de s'arrêter sur la case de l'allié", () => {
+    const s = withAllyAt('MEDIUM');
+    const preview = planSalvagerMove(s, s.salvagers.find((m) => m.id === 'm1')!, 5, 8);
+    expect(preview.possible).toBe(false);
+  });
+
+  it('une armure supérieure au standard ne se traverse pas et ne traverse pas', () => {
+    const crossesAlly = (st: GameState) =>
+      planSalvagerMove(st, st.salvagers.find((m) => m.id === 'm1')!, 6, 8).tiles.some(
+        (t) => t.x === 5 && t.y === 8,
+      );
+    expect(crossesAlly(withAllyAt('MEDIUM'))).toBe(true);
+    expect(crossesAlly(withAllyAt('HEAVY'))).toBe(false);
+    expect(crossesAlly(withAllyAt('MEDIUM', 'HEAVY'))).toBe(false);
+  });
+});

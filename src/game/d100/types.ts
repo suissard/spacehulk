@@ -231,6 +231,8 @@ export interface RangedAttackInput {
   readonly ammo: Ammunition;
   readonly distance: number;
   readonly coverPenalty?: number;
+  /** Multiplicateur du seuil de touche (ex. 0.5 pour un tir en mouvement). Défaut : 1. */
+  readonly accuracyMultiplier?: number;
   readonly rules?: CombatRuleOptions;
 }
 

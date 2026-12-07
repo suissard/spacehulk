@@ -1,3 +1,4 @@
+import { enemyCompositionOf } from '../enemyProfile';
 import { describe, expect, it } from 'vitest';
 import { getEdgeKey } from '../board';
 import { startMission } from '../engine';
@@ -77,14 +78,39 @@ describe('pathfinding & line of sight', () => {
     expect(hasLineOfSight(withFire, 4, 8, 1, 6, 8, 18)).toBe(true);
     expect(hasLineOfSight(withFire, 4, 8, 1, 7, 8, 18)).toBe(false);
 
-    // Une unité intermédiaire bloque la LdV derrière elle, mais reste elle-même visible
+    // Une seule unité ordinaire ne masque pas la vue : on voit (et tire) à travers elle
     const withBlocker: GameState = {
       ...withFire,
       fireTiles: {},
       spored: [{ id: 's1', x: 6, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
     };
     expect(hasLineOfSight(withBlocker, 4, 8, 1, 6, 8, 18)).toBe(true);
-    expect(hasLineOfSight(withBlocker, 4, 8, 1, 7, 8, 18)).toBe(false);
+    expect(hasLineOfSight(withBlocker, 4, 8, 1, 7, 8, 18)).toBe(true);
+
+    // Deux unités ordinaires (ici un Sporulé et un Ferrailleur allié) coupent la vue au-delà
+    const lask = withBlocker.salvagers.find((m) => m.id === 'm1')!;
+    const withTwo: GameState = {
+      ...withBlocker,
+      salvagers: withBlocker.salvagers.map((m) =>
+        m.id === 'm2' ? { ...m, x: 5, y: 8, armor: 'MEDIUM' as const, alive: true } : m,
+      ),
+    };
+    expect(lask.x).toBe(4);
+    expect(hasLineOfSight(withTwo, 4, 8, 1, 6, 8, 18)).toBe(true);
+    expect(hasLineOfSight(withTwo, 4, 8, 1, 7, 8, 18)).toBe(false);
+
+    // Une grosse armure (ou une grosse souche) masque à elle seule
+    const withBrute: GameState = {
+      ...withBlocker,
+      spored: [
+        {
+          ...withBlocker.spored[0],
+          composition: enemyCompositionOf('spored_brute'),
+        },
+      ],
+    };
+    expect(hasLineOfSight(withBrute, 4, 8, 1, 6, 8, 18)).toBe(true);
+    expect(hasLineOfSight(withBrute, 4, 8, 1, 7, 8, 18)).toBe(false);
   });
 
   it('respects doors, fire obstacles and force barriers across step neighbors and enemy reach', () => {

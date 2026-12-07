@@ -1383,6 +1383,7 @@ export function fireRiveterAt(
   targetId: string,
   isOverwatch: boolean,
   deps: EngineDeps = {},
+  opts: { accuracyMultiplier?: number } = {},
 ): { state: GameState; sounds: SoundId[] } {
   const rng = deps.rng ?? Math.random;
   const salvager = state.salvagers.find((u) => u.id === salvagerId && u.alive);
@@ -1409,6 +1410,7 @@ export function fireRiveterAt(
       ammo,
       distance,
       coverPenalty: cover.penalty,
+      accuracyMultiplier: opts.accuracyMultiplier,
     },
     rng,
   );

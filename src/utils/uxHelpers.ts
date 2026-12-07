@@ -5,9 +5,6 @@ import {
   getDoorBetween,
   getSelectedSalvager,
   inBounds,
-  isDoorClosedBetween,
-  isOccupied,
-  isWalkableTile,
   sameSection,
   type ActionableDoor,
 } from '../game/board';
@@ -620,15 +617,7 @@ export function getVisibleControlIds(
 
     const weapon = getRangedWeapon(m);
     if (checkSalvagerAction(state, m, 'SHOOT_AND_MOVE').ok) {
-      const fx = m.x + DIR_DX[m.dir];
-      const fy = m.y + DIR_DY[m.dir];
-      const frontClearOrEnemy =
-        isWalkableTile(state, fx, fy) &&
-        !isDoorClosedBetween(state, m.x, m.y, fx, fy) &&
-        (!isOccupied(state, fx, fy) || state.spored.some((s) => s.alive && s.x === fx && s.y === fy));
-      if (frontClearOrEnemy) {
-        visible.add('shoot-and-move');
-      }
+      visible.add('shoot-and-move');
     }
     const meleeTarget = getMeleeTargetForSalvager(state, m);
     if (meleeTarget && weapon !== null) {

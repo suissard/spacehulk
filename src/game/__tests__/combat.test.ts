@@ -21,6 +21,16 @@ import {
 } from '../ai';
 import { computeSalvagerDistanceField, planSpored } from '../aiPlanning';
 import type { GameState, Spored } from '../types';
+import { RULES } from '../rules';
+import { getHitPreview } from '../d100/resolver';
+import {
+  D100_AMMUNITIONS,
+  D100_ARMORS,
+  D100_BODIES,
+  D100_ENEMY_ARMORS,
+  D100_ENEMY_MELEE_WEAPONS,
+  D100_LAUNCHERS,
+} from '../d100/catalogs';
 import { enemyCompositionOf, MOTHER_ENEMY_PRESET_ID } from '../enemyProfile';
 import { REFERENCE_MISSIONS } from '../__fixtures__/referenceMissions';
 
@@ -508,7 +518,7 @@ describe('combat resolution d100 (riveter, torch, close assault)', () => {
     expect(optionsWithBarrier.some((o) => o.x === fwdX && o.y === fwdY)).toBe(false);
   });
 
-  it('SHOOT_AND_MOVE: tire puis avance d’une case tout droit pour coût(tir) + coût(avance), et gère un obstacle sans exception', () => {
+  it('SHOOT_AND_MOVE (Avancer et tirer) : avance d’une case puis tire pour 1 PA, et refuse si le pas est bloqué', () => {
     const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
       rng: () => 0.5,
     }).state;
@@ -523,39 +533,65 @@ describe('combat resolution d100 (riveter, torch, close assault)', () => {
       selectedSalvagerId: 'm1',
     };
 
-    expect(getActionCost('SHOOT_AND_MOVE')).toBe(getActionCost('SHOOT') + getActionCost('FWD'));
+    expect(getActionCost('SHOOT_AND_MOVE')).toBe(RULES.moveAndShoot.cost);
+    expect(getActionCost('SHOOT_AND_MOVE')).toBe(1);
 
     const okRes = dispatchGameAction(openState, { type: 'SHOOT_AND_MOVE' }, { rng: () => 0.01 });
     const mAfter = okRes.state.salvagers.find((u) => u.id === 'm1')!;
-    expect(okRes.state.spored.find((s) => s.id === 's1')!.alive).toBe(false);
     expect([mAfter.x, mAfter.y, mAfter.dir]).toEqual([6, 8, 1]);
-    expect(mAfter.ap).toBe(4 - getActionCost('SHOOT_AND_MOVE'));
+    expect(okRes.state.spored.find((s) => s.id === 's1')!.alive).toBe(false);
+    expect(mAfter.ap).toBe(4 - 1);
 
+    // Un allié devant (on ne peut pas s'arrêter sur sa case) : action refusée, rien ne change.
     const blockedState: GameState = {
       ...openState,
       salvagers: openState.salvagers.map((u) =>
         u.id === 'm2' ? { ...u, x: 6, y: 8, dir: 1, alive: true } : u,
       ),
-      spored: [makeSpored('s1', 6, 7)],
     };
-    const blockedRes = dispatchGameAction(
-      blockedState,
-      { type: 'SHOOT_AND_MOVE' },
-      { rng: () => 0.01 },
-    );
-    const mBlocked = blockedRes.state.salvagers.find((u) => u.id === 'm1')!;
-    expect(blockedRes.state.spored.find((s) => s.id === 's1')!.alive).toBe(false);
-    expect([mBlocked.x, mBlocked.y, mBlocked.dir]).toEqual([5, 8, 1]);
-    expect(mBlocked.ap).toBe(4 - getActionCost('SHOOT'));
-    expect(blockedRes.toast).toContain('avance impossible');
+    const blockedRes = dispatchGameAction(blockedState, { type: 'SHOOT_AND_MOVE' }, { rng: () => 0.01 });
+    expect(blockedRes.state.salvagers.find((u) => u.id === 'm1')!.x).toBe(5);
+    expect(blockedRes.state.spored.find((s) => s.id === 's1')!.alive).toBe(true);
+    expect(blockedRes.toast).toContain('bloqué');
 
-    const lowApState: GameState = {
+    const noApState: GameState = {
       ...openState,
-      salvagers: openState.salvagers.map((u) => (u.id === 'm1' ? { ...u, ap: 1 } : u)),
+      cp: 0,
+      salvagers: openState.salvagers.map((u) => (u.id === 'm1' ? { ...u, ap: 0 } : u)),
     };
-    const lowRes = dispatchGameAction(lowApState, { type: 'SHOOT_AND_MOVE' }, { rng: () => 0.01 });
-    expect(lowRes.state.spored.find((s) => s.id === 's1')!.alive).toBe(true);
-    expect(lowRes.state.salvagers.find((u) => u.id === 'm1')!.ap).toBe(1);
-    expect(lowRes.toast).toContain('2 PA requis');
+    const noApRes = dispatchGameAction(noApState, { type: 'SHOOT_AND_MOVE' }, { rng: () => 0.01 });
+    expect(noApRes.state.spored.find((s) => s.id === 's1')!.alive).toBe(true);
+    expect(noApRes.toast).toContain('1 PA requis');
+  });
+
+  it('le tir en mouvement divise par deux le seuil de touche', () => {
+    const attacker = { body: D100_BODIES.salvager_standard, armor: D100_ARMORS.MEDIUM };
+    const defender = { body: D100_BODIES.spored_host, armor: D100_ENEMY_ARMORS.spored_host };
+    const launcher = D100_LAUNCHERS.heavy_riveter;
+    const ammo = Object.values(D100_AMMUNITIONS).find(
+      (a) => a.ammoCategory === launcher.compatibleAmmoCategory,
+    )!;
+    const input = { kind: 'RANGED' as const, attacker, defender, launcher, ammo, distance: 3 };
+    const full = getHitPreview(input);
+    const moving = getHitPreview({ ...input, accuracyMultiplier: RULES.moveAndShoot.accuracyMultiplier });
+    expect(moving.rawHitThreshold).toBeCloseTo(full.rawHitThreshold / 2);
+  });
+});
+
+describe('Équilibrage des Sporulés de base', () => {
+  it('un Sporulé Infesté tue un Ferrailleur en armure standard en ~3 coups (pas de one-shot)', () => {
+    const preview = getHitPreview({
+      kind: 'MELEE',
+      attacker: { body: D100_BODIES.spored_host, armor: D100_ENEMY_ARMORS.spored_host },
+      defender: { body: D100_BODIES.salvager_standard, armor: D100_ARMORS.MEDIUM },
+      weapon: D100_ENEMY_MELEE_WEAPONS.fungal_claws,
+      defenderEnergyAfter: 100,
+    } as Parameters<typeof getHitPreview>[0]);
+    const hp = D100_BODIES.salvager_standard.maxHP;
+    // Même un coup critique (×1,5) ne tue pas d'un coup.
+    expect(preview.maxHpDamage * 1.5).toBeLessThan(hp);
+    const avg = (preview.minHpDamage + preview.maxHpDamage) / 2;
+    expect(hp / avg).toBeGreaterThanOrEqual(2.5);
+    expect(hp / avg).toBeLessThanOrEqual(3.5);
   });
 });

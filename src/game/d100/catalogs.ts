@@ -856,9 +856,10 @@ export const D100_ENEMY_MELEE_WEAPONS: Readonly<Record<string, MeleeWeapon>> = {
     name: 'Griffes Mycéliennes',
     handlingMod: 0,
     damageType: 'KINETIC',
-    minDamage: 21,
-    maxDamage: 31,
-    strengthScaling: 0.5,
+    // Calibré pour qu'un Ferrailleur en armure standard encaisse ~3 coups (7,5 à 10,7 PV par coup).
+    minDamage: 7,
+    maxDamage: 11,
+    strengthScaling: 0.2,
     armorPenetration: 45,
     armorWearMultiplier: 0.8,
     energyDrainMultiplier: 0,

@@ -55,7 +55,7 @@ export const LOADOUT_CATALOG: Record<LoadoutId, LoadoutMetadata> = {
     shortLabel: 'Chef',
     icon: '⚔️',
     accentClass: 'border-amber-400/70 text-amber-200',
-    mechanicSummary: 'Coordination (relance des PC) · Rivetier Lourd · Parade (+1)',
+    mechanicSummary: 'Coordination · Rivetier Lourd · Parade (+1)',
     mechanics: [
       `Coordination : tant qu'un Chef d'équipe vit, permet de relancer les Points de Commandement 1×/tour.`,
       `Tir : Rivetier Lourd (résolution d100, +10 % en Tir Soutenu, Alerte ${RULES.salvagerCosts.overwatch} PA).`,

@@ -49,14 +49,14 @@ function openMission1(): GameState {
 }
 
 describe('Phase de Commandement', () => {
-  it("tire les PC immédiatement sans modale bloquante, et le Chef d'équipe peut faire retirer une seule fois avant la 1re action", () => {
+  it("accorde autant de PC que de membres vivants de l'escouade +1, sans modale ni relance", () => {
     const s = started(0);
     expect(s.commandPhase).toBe(false);
-    expect(s.cpRerollAvailable).toBe(true);
-    const rerolled = act(s, { type: 'REROLL_CP' }, [6]);
-    expect(rerolled.cp).toBe(6);
-    expect(rerolled.cpRerollAvailable).toBe(false);
-    expect(dispatchGameAction(rerolled, { type: 'REROLL_CP' }).toast).toBeTruthy();
+    const alive = s.salvagers.filter((m) => m.alive).length;
+    const bonus = s.mission.balance?.cpBonus ?? 0;
+    expect(s.cp).toBe(alive + 1 + bonus);
+    expect(s.cpRerollAvailable).toBe(false);
+    expect(dispatchGameAction(s, { type: 'REROLL_CP' }).toast).toBeTruthy();
   });
 
   it("sans Chef d'équipe en vie, pas de retirage ; toute action ferme la fenêtre de retirage", () => {

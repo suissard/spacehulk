@@ -32,6 +32,18 @@ export function clampZoomIndex(index: number, count: number): number {
   return Math.min(max, Math.max(0, Math.round(index)));
 }
 
+/** Bornes du zoom libre : de la carte entière (1) jusqu'au gros plan, avec de la marge. */
+export function freeZoomBounds(presets: ZoomPresetConfig): { min: number; max: number } {
+  const top = presets.scales[presets.scales.length - 1] ?? 1;
+  return { min: 1, max: Math.max(3, top * 1.6) };
+}
+
+/** Borne une échelle de zoom libre (valeur non finie = vue globale). */
+export function clampFreeZoom(scale: number, bounds: { min: number; max: number }): number {
+  if (!Number.isFinite(scale)) return bounds.min;
+  return Math.min(bounds.max, Math.max(bounds.min, scale));
+}
+
 /**
  * Calcule l'échelle de zoom visant `targetVisibleCols` cases visibles en largeur
  * (par défaut 10), quel que soit le format de carte ou l'orientation de la vue.

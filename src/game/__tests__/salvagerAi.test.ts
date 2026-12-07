@@ -296,9 +296,11 @@ describe('IA des Ferrailleurs — décisions ponctuelles', () => {
 
   it('tire sur un Sporulé au contact plutôt que de finir son tour', () => {
     const base = duel();
+    // Seul le Chef de tête reste en jeu : les autres verraient l'ennemi à travers lui.
     const state: GameState = {
       ...base,
       cpRerollAvailable: false,
+      salvagers: base.salvagers.map((m) => (m.code === 'L' ? m : { ...m, alive: false })),
       spored: [{ id: 's_adj', x: 5, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
     };
     const action = chooseSalvagerAction(state, prudent)!;

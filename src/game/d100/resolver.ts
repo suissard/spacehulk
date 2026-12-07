@@ -132,13 +132,15 @@ export function getHitPreview(input: AttackInput): HitPreview {
     const rangePenalty =
       Math.max(0, input.distance - effectiveOptimalRange) * input.launcher.rangeFalloffPerTile;
     const coverPenalty = input.coverPenalty ?? 0;
+    const accuracyMultiplier = input.accuracyMultiplier ?? 1;
     const rawHitThreshold =
-      input.attacker.body.rangedSkill +
-      input.launcher.accuracyMod +
-      input.ammo.accuracyMod -
-      defenderStats.effectiveDodge -
-      rangePenalty -
-      coverPenalty;
+      (input.attacker.body.rangedSkill +
+        input.launcher.accuracyMod +
+        input.ammo.accuracyMod -
+        defenderStats.effectiveDodge -
+        rangePenalty -
+        coverPenalty) *
+      accuracyMultiplier;
     const hitThreshold = clamp(rawHitThreshold, 5, 95);
     const critThreshold = Math.max(0, input.ammo.critChance + input.launcher.critBonus);
 

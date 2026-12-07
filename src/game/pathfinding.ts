@@ -68,6 +68,45 @@ export function canStepTo(
   return canPassBetween(state, x, y, nx, ny);
 }
 
+/**
+ * Vrai si `mover` peut traverser (sans s'y arrêter) la case (x, y) occupée par un allié :
+ * seuls les châssis listés dans `RULES.passThroughArmors` (armure standard ou plus légère)
+ * se laissent traverser, et peuvent traverser. Aucun Sporulé ni Écho ne doit s'y trouver.
+ */
+export function canSalvagerCrossAlly(
+  state: Pick<GameState, 'salvagers' | 'spored' | 'blips'>,
+  mover: Pick<Salvager, 'id' | 'armor'>,
+  x: number,
+  y: number,
+): boolean {
+  const allowed = RULES.passThroughArmors;
+  if (!allowed.includes(mover.armor ?? 'MEDIUM')) return false;
+  const ally = state.salvagers.find((u) => u.alive && u.id !== mover.id && u.x === x && u.y === y);
+  if (!ally || !allowed.includes(ally.armor ?? 'MEDIUM')) return false;
+  if (state.spored.some((u) => u.alive && u.x === x && u.y === y)) return false;
+  return !state.blips.some((u) => u.alive && u.x === x && u.y === y);
+}
+
+/**
+ * Pas d'un Ferrailleur en transit : comme `canStepTo`, mais la case d'arrivée peut être
+ * celle d'un allié traversable (le Ferrailleur ne doit pas s'y arrêter).
+ */
+export function canSalvagerTransitTo(
+  state: Pick<GameState, 'cols' | 'rows' | 'grid' | 'fireTiles' | 'doors' | 'salvagers' | 'spored' | 'blips'>,
+  mover: Pick<Salvager, 'id' | 'armor'>,
+  x: number,
+  y: number,
+  nx: number,
+  ny: number,
+): boolean {
+  if (canStepTo(state, x, y, nx, ny)) return true;
+  return (
+    isWalkableTile(state, nx, ny) &&
+    canSalvagerCrossAlly(state, mover, nx, ny) &&
+    canPassBetween(state, x, y, nx, ny)
+  );
+}
+
 export function isInFrontArc(
   ux: number,
   uy: number,
@@ -92,14 +131,40 @@ export type LosState = Pick<
 > &
   Partial<Pick<GameState, 'barrierTiles' | 'ladders'>>;
 
+/** Score de masquage infini : la case coupe la vue à elle seule (cloison, feu, barrière…). */
+const OPAQUE = Number.POSITIVE_INFINITY;
+
+/**
+ * Score de masquage de ligne de vue de l'unité (ou de l'Écho) en (x, y), 0 si la case est libre.
+ * Table de réglage : `RULES.lineOfSight`.
+ */
+export function getUnitLosOcclusion(
+  state: Pick<GameState, 'salvagers' | 'spored' | 'blips'>,
+  x: number,
+  y: number,
+): number {
+  const los = RULES.lineOfSight;
+  const occ = getUnitAt(state, x, y);
+  if (!occ) return 0;
+  if (occ.type === 'SALVAGER') {
+    return los.salvagerArmor[occ.unit.armor ?? 'MEDIUM'] ?? los.unit;
+  }
+  if (occ.type === 'SPORED') {
+    return los.sporedBody[getEnemyProfile(occ.unit).bodyId] ?? los.unit;
+  }
+  return los.unit;
+}
+
 /**
  * Ligne de vue d'une unité en (ux, uy) orientée `dir` vers la case (tx, ty).
  *
- * Rayon tracé de centre à centre dans l'arc frontal (3, 5, 7… cases par rang). Bloquent :
- * cloisons, sas fermés, cases en feu, Barrières CEM et toute unité ou Écho.
+ * Rayon tracé de centre à centre dans l'arc frontal (3, 5, 7… cases par rang). Cloisons,
+ * sas fermés, cases en feu et Barrières CEM coupent la vue. Les unités et Échos traversés
+ * cumulent leur score de masquage (`RULES.lineOfSight`) : la vue est coupée dès que le total
+ * atteint le seuil — il faut donc deux unités ordinaires, ou une seule grosse armure.
  * Règle des coins : un rayon passant exactement par l'intersection de deux cases diagonales
- * n'est bloqué que si **les deux** cases sont obstruées. Deux cases reliées par une échelle
- * sont adjacentes et de face : elles se voient toujours.
+ * ne subit que le plus faible masquage des deux cases latérales. Deux cases reliées par une
+ * échelle sont adjacentes et de face : elles se voient toujours.
  */
 export function hasLineOfSight(
   state: LosState,
@@ -120,18 +185,28 @@ export function hasLineOfSight(
   if (dist > maxRange) return false;
   if (!inBounds(state, tx, ty) || state.grid[ty][tx] === 0) return false;
 
-  const isCellOpaque = (x: number, y: number): boolean =>
+  const threshold = RULES.lineOfSight.threshold;
+  let occlusion = 0;
+
+  const cellOcclusion = (x: number, y: number): number =>
     !inBounds(state, x, y) ||
     state.grid[y][x] === 0 ||
-    Boolean(state.fireTiles[`${x},${y}`]) ||
-    Boolean(state.barrierTiles?.[`${x},${y}`]) ||
-    isOccupied(state, x, y);
+    state.fireTiles[`${x},${y}`] ||
+    state.barrierTiles?.[`${x},${y}`]
+      ? OPAQUE
+      : getUnitLosOcclusion(state, x, y);
 
-  /** Passage par le coin entre (cx, cy) et (nx, ny) via la case latérale (sx, sy). */
-  const sideObstructed = (cx: number, cy: number, sx: number, sy: number, nx: number, ny: number) =>
-    isCellOpaque(sx, sy) ||
-    isDoorClosedBetween(state, cx, cy, sx, sy) ||
-    isDoorClosedBetween(state, sx, sy, nx, ny);
+  /** Masquage du passage par le coin entre (cx, cy) et (nx, ny) via la case latérale (sx, sy). */
+  const sideOcclusion = (cx: number, cy: number, sx: number, sy: number, nx: number, ny: number) =>
+    isDoorClosedBetween(state, cx, cy, sx, sy) || isDoorClosedBetween(state, sx, sy, nx, ny)
+      ? OPAQUE
+      : cellOcclusion(sx, sy);
+
+  /** Ajoute le masquage d'une case intermédiaire ; vrai si la vue est coupée. */
+  const blocks = (amount: number): boolean => {
+    occlusion += amount;
+    return occlusion >= threshold;
+  };
 
   // Traversée exacte de grille (DDA rationnelle sans dérive flottante) depuis le centre (ux+0.5, uy+0.5)
   const sx = Math.sign(dx);
@@ -152,34 +227,28 @@ export function hasLineOfSight(
       if (isDoorClosedBetween(state, cx, cy, nx, cy)) return false;
       cx = nx;
       k++;
-      if (cx === tx && cy === ty) return true;
-      if (isCellOpaque(cx, cy)) return false;
     } else if (rhs < lhs) {
       const ny = cy + sy;
       if (isDoorClosedBetween(state, cx, cy, cx, ny)) return false;
       cy = ny;
       m++;
-      if (cx === tx && cy === ty) return true;
-      if (isCellOpaque(cx, cy)) return false;
     } else {
-      // Le rayon passe exactement par un coin de grille : bloqué seulement si les deux
-      // cases latérales sont obstruées (cloison, feu, barrière, unité ou sas fermé).
+      // Le rayon passe exactement par un coin de grille : seul le plus faible masquage des
+      // deux cases latérales compte (deux cloisons coupent la vue, une seule non).
       const nx = cx + sx;
       const ny = cy + sy;
-      if (
-        sideObstructed(cx, cy, cx + sx, cy, nx, ny) &&
-        sideObstructed(cx, cy, cx, cy + sy, nx, ny)
-      ) {
-        return false;
-      }
-
+      const corner = Math.min(
+        sideOcclusion(cx, cy, cx + sx, cy, nx, ny),
+        sideOcclusion(cx, cy, cx, cy + sy, nx, ny),
+      );
+      if (corner === OPAQUE || blocks(corner)) return false;
       cx = nx;
       cy = ny;
       k++;
       m++;
-      if (cx === tx && cy === ty) return true;
-      if (isCellOpaque(cx, cy)) return false;
     }
+    if (cx === tx && cy === ty) return true;
+    if (blocks(cellOcclusion(cx, cy))) return false;
   }
   return true;
 }
@@ -313,6 +382,22 @@ export function getVisibleSporedForSalvager(state: GameState, m: Salvager | null
       (a, b) =>
         Math.abs(a.x - m.x) + Math.abs(a.y - m.y) - (Math.abs(b.x - m.x) + Math.abs(b.y - m.y)),
     );
+}
+
+/**
+ * Cible d'« Avancer et tirer » : Sporulé visible le plus proche depuis la case située
+ * directement devant le Ferrailleur (après son pas en avant), ou `null`.
+ */
+export function getMoveAndShootTarget(state: GameState, m: Salvager | null): Spored | null {
+  if (!m || !m.alive) return null;
+  const fwd = getSalvagerMoveOptions(state, m).find((o) => o.type === 'FWD');
+  if (!fwd) return null;
+  const moved: Salvager = { ...m, x: fwd.x, y: fwd.y };
+  const movedState: GameState = {
+    ...state,
+    salvagers: state.salvagers.map((u) => (u.id === m.id ? moved : u)),
+  };
+  return getVisibleSporedForSalvager(movedState, moved)[0] ?? null;
 }
 
 export function getOverwatchTiles(state: GameState, m: Salvager): Point[] {
