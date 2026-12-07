@@ -244,5 +244,5 @@ describe('Axe 4 — IA de l’unité Alpha (Chitine Alpha / Mycète-Mère)', () 
       return trace;
     };
     expect(traceOf(17)).toEqual(traceOf(17));
-  });
+  }, 30_000); // 4 parties complètes : dépasse les 5 s par défaut sous charge CI
 });
