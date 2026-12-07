@@ -156,6 +156,7 @@ export function GameSessionProvider({
     registerSessionBridge,
     recordMissionCombatData,
     resetCombatDataReport,
+    recordExtractedResources,
   } = usePlayerProfile();
   const {
     economyRef,
@@ -261,13 +262,13 @@ export function GameSessionProvider({
       const finalLoadouts = deployment.loadouts;
       if (deployment.downgradedKitCodes.length > 0) {
         notify(
-          `⚠️ Dotations insuffisantes : ${deployment.downgradedKitCodes.length} Ferrailleur${deployment.downgradedKitCodes.length > 1 ? 's' : ''} déployé${deployment.downgradedKitCodes.length > 1 ? 's' : ''} à la Riveteuse standard (rachat au Comptoir › Armes).`,
+          `⚠️ Dotations insuffisantes : ${deployment.downgradedKitCodes.length} Ferrailleur${deployment.downgradedKitCodes.length > 1 ? 's' : ''} déployé${deployment.downgradedKitCodes.length > 1 ? 's' : ''} à la Riveteuse standard (rachat dans Escouade › Ravitaillement).`,
           'warning',
         );
       }
       if (deployment.downgradedArmorCodes.length > 0) {
         notify(
-          `⚠️ Armures insuffisantes : ${deployment.downgradedArmorCodes.length} Ferrailleur${deployment.downgradedArmorCodes.length > 1 ? 's' : ''} déployé${deployment.downgradedArmorCodes.length > 1 ? 's' : ''} en Scaphandre Standard (rachat au Comptoir › Armures).`,
+          `⚠️ Armures insuffisantes : ${deployment.downgradedArmorCodes.length} Ferrailleur${deployment.downgradedArmorCodes.length > 1 ? 's' : ''} déployé${deployment.downgradedArmorCodes.length > 1 ? 's' : ''} en Scaphandre Standard (rachat dans Escouade › Ravitaillement).`,
           'warning',
         );
       }
@@ -475,6 +476,8 @@ export function GameSessionProvider({
     };
     if (victory) {
       recordVictory(params);
+      // Ressources durables : seuls les objets ramenés par des survivants comptent.
+      recordExtractedResources?.(getExtractedLoot(store.game).items);
       const combatData = computeMissionCombatData(store.game);
       if (combatData.totalData > 0) {
         recordMissionCombatData?.(combatData.totalData, combatData.entries);
@@ -482,7 +485,7 @@ export function GameSessionProvider({
     } else {
       recordDefeat(params);
     }
-  }, [store.game, recordVictory, recordDefeat, recordMissionCombatData]);
+  }, [store.game, recordVictory, recordDefeat, recordMissionCombatData, recordExtractedResources]);
 
   const persistSession = useCallback(
     (game: GameState) => {

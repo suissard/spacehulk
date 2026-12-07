@@ -1,6 +1,8 @@
 import { ARMOR_CATALOG, resolveSalvagerArmor } from '../game/armors';
 import { getRangedWeapon } from '../game/combat';
+import { isEnergyUnlimited } from '../game/d100';
 import { LOOT_CATALOG } from '../game/lootCatalog';
+import { RARITY_DEFS, getLootRarity } from '../game/resources';
 import {
   D100_ARMORS,
   getVisibleStatusBadges,
@@ -136,7 +138,8 @@ export function UnitDetailSheet({ state, salvager, onClose }: UnitDetailSheetPro
             </div>
           </div>
 
-          {maxEnergy > 0 && (
+          {/* Batterie masquée tant que l'énergie est illimitée (mécanique en sommeil). */}
+          {maxEnergy > 0 && !isEnergyUnlimited() && (
             <div className="sm:col-span-2 rounded-xl border border-[var(--border-subtle)] bg-slate-950/75 p-2.5 space-y-1.5 min-w-0">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-semibold text-[var(--text-secondary)]">Batterie dorsale</span>
@@ -256,6 +259,9 @@ export function UnitDetailSheet({ state, salvager, onClose }: UnitDetailSheetPro
                   >
                     <span style={{ color: def.accentColor }}>◆</span>
                     <span className="font-semibold">{def.name}</span>
+                    <span className={`text-[11px] font-bold ${RARITY_DEFS[getLootRarity(item)].textClass}`}>
+                      {RARITY_DEFS[getLootRarity(item)].label}
+                    </span>
                     <span className="sh-tabular text-[11px] text-amber-300">+{item.value} ¤</span>
                   </span>
                 );

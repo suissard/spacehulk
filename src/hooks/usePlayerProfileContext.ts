@@ -28,6 +28,9 @@ import {
   type VeteranProgressionState,
 } from '../game/veterans';
 import { applyWeaponFinishToPalette, type WeaponFinishDef } from '../game/shop';
+import { addExtractedResources, type ResourceGain, type ResourceState } from '../game/resources';
+import type { LootItem } from '../game/types';
+import { loadResourceState, saveResourceState } from '../storage/resourceStorage';
 import type { SquadLoadoutMap } from '../game/squad';
 import type { SyncPayloads } from '../net/syncMerge';
 import {
@@ -73,6 +76,11 @@ export interface PlayerProfileContextValue {
     entries: SalvagerCombatDataEntry[],
   ) => void;
   resetCombatDataReport: () => void;
+  /** Stock durable de ressources (nature × rareté). */
+  resourceState: ResourceState;
+  /** Ressources gagnées au dernier contrat réussi (bilan de fin). */
+  lastResourceGains: ResourceGain[];
+  recordExtractedResources: (items: readonly Pick<LootItem, 'kind' | 'rarity'>[]) => void;
   cloud: CloudSyncApi;
   /** Enregistre les hooks de liaison avec la session de jeu (application des noms & état en cours). */
   registerSessionBridge: (bridge: {
@@ -146,6 +154,20 @@ export function PlayerProfileProvider({ children }: { children: ReactNode }) {
         nextLevel: res.nextLevel,
         entries,
       });
+    },
+    [],
+  );
+
+  const [resourceState, setResourceState] = useState<ResourceState>(() => loadResourceState());
+  const resourceStateRef = useRef(resourceState);
+  const [lastResourceGains, setLastResourceGains] = useState<ResourceGain[]>([]);
+  const recordExtractedResources = useCallback(
+    (items: readonly Pick<LootItem, 'kind' | 'rarity'>[]) => {
+      const res = addExtractedResources(resourceStateRef.current, items);
+      resourceStateRef.current = res.next;
+      saveResourceState(res.next);
+      setResourceState(res.next);
+      setLastResourceGains(res.gains);
     },
     [],
   );
@@ -329,6 +351,9 @@ export function PlayerProfileProvider({ children }: { children: ReactNode }) {
       lastCombatDataReport,
       recordMissionCombatData,
       resetCombatDataReport,
+      resourceState,
+      lastResourceGains,
+      recordExtractedResources,
       cloud,
       registerSessionBridge,
       applyPaintConfig,
@@ -350,6 +375,9 @@ export function PlayerProfileProvider({ children }: { children: ReactNode }) {
       lastCombatDataReport,
       recordMissionCombatData,
       resetCombatDataReport,
+      resourceState,
+      lastResourceGains,
+      recordExtractedResources,
       cloud,
       registerSessionBridge,
       applyPaintConfig,

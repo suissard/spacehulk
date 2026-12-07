@@ -90,7 +90,9 @@ describe('UnitDetailSheet — fiche de détail consultative au tap', () => {
     expect(html).toContain('min-w-0');
     expect(html).toContain('16 / 26 PV');
     expect(html).toContain('28 / 40');
-    expect(html).toContain('18 / 24 EN');
+    // Batterie masquée tant que l'énergie est illimitée (réglage par défaut).
+    expect(html).not.toContain('18 / 24 EN');
+    expect(html).not.toContain('Batterie dorsale');
     expect(html).toContain('Saignement');
     expect(html).toContain('Rivetier Lourd');
     expect(html).toContain('data-d100-preview="true"');

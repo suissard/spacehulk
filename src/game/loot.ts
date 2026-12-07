@@ -8,6 +8,7 @@ import {
   isLootKind,
 } from './lootCatalog';
 import { createRng, hashString, mixSeed } from './rng';
+import { RARITY_DEFS, getLootRarity, isResourceRarity, pickRarity } from './resources';
 import type { GameState, LootItem, LootKind, MissionDef, Point, Salvager, SoundId, ToastTone } from './types';
 
 export {
@@ -43,6 +44,7 @@ function sanitizeExplicitLoot(items: readonly LootItem[]): LootItem[] {
     out.push({
       id: typeof item.id === 'string' && item.id ? item.id : `loot-${out.length + 1}`,
       kind: item.kind,
+      ...(isResourceRarity(item.rarity) ? { rarity: item.rarity } : {}),
       x: Math.floor(item.x),
       y: Math.floor(item.y),
       value: def.value,
@@ -111,12 +113,15 @@ export function generateMissionLoot(mission: MissionDef, matchSeed = 0): LootIte
     }
   }
 
+  // Flux de rareté séparé : n'altère ni le placement ni la nature du butin existant.
+  const rarityRng = createRng(mixSeed(lootSeed, 0x52415245));
   return picked.map((pt, idx) => {
     const kind = pickLootKind(rng.next());
     const def = LOOT_CATALOG[kind];
     return {
       id: `loot-${idx + 1}`,
       kind,
+      rarity: pickRarity(rarityRng.next()),
       x: pt.x,
       y: pt.y,
       value: def.value,
@@ -137,6 +142,7 @@ export function normalizeLootItems(raw: unknown): LootItem[] {
     out.push({
       id: typeof o.id === 'string' && o.id ? o.id : `loot-${out.length + 1}`,
       kind: o.kind,
+      ...(isResourceRarity(o.rarity) ? { rarity: o.rarity } : {}),
       x: Math.floor(o.x),
       y: Math.floor(o.y),
       value: def.value,
@@ -196,7 +202,9 @@ export function collectLootAtSalvagerPosition(
     }),
   };
 
-  const names = picked.map((item) => LOOT_CATALOG[item.kind].name).join(', ');
+  const names = picked
+    .map((item) => `${LOOT_CATALOG[item.kind].name} (${RARITY_DEFS[getLootRarity(item)].label})`)
+    .join(', ');
   const valueGain = picked.reduce((sum, item) => sum + item.value, 0);
   const actualEnergyGain =
     energyGain > 0 && mover.d100 && mover.d100.maxEnergy > 0

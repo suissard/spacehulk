@@ -1,4 +1,5 @@
 import { useEffect, useRef, type CSSProperties } from 'react';
+import { ResourceGainList } from './ResourceStockStrip';
 import { LOADOUT_CATALOG } from '../game/squad';
 import { getNextTutorialMission } from '../game/tutorial';
 import { getNextRoleUnlock } from '../game/unlocks';
@@ -19,7 +20,7 @@ import { ModalDialog } from './ModalDialog';
 export function EndDialog() {
   const { state, showEndModal } = useGameState();
   const { replayMission, startNextTutorialMission, startNextProceduralMission } = useGameDispatch();
-  const { progression, lastCombatDataReport } = usePlayerProfile();
+  const { progression, lastCombatDataReport, lastResourceGains } = usePlayerProfile();
   const { playSounds } = useUiPreferences();
   const {
     purchasedLoadouts,
@@ -195,6 +196,13 @@ export function EndDialog() {
               <span className="font-orbitron text-base font-black text-cyan-300 shrink-0 sh-tabular">
                 +{lastCombatDataReport.totalDataEarned}
               </span>
+            </div>
+          )}
+
+          {victory && lastResourceGains.length > 0 && (
+            <div className="p-2.5 rounded-xl bg-slate-900/90 border border-purple-500/50 text-xs text-left space-y-1.5">
+              <div className="font-orbitron font-bold text-purple-200">🧪 Ressources ajoutées au stock</div>
+              <ResourceGainList gains={lastResourceGains} />
             </div>
           )}
 

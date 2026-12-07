@@ -93,7 +93,10 @@ export const LOCAL_ARMOR_STOCK_KEY = 'terranullius_armor_stock_v1';
  *   `terranullius_timer_enabled_v1`, `terranullius_clean_mode_v1`,
  *   `terranullius_audio_enabled_v1`) ;
  * - indicateur d'onboarding vu (`terranullius_onboarding_seen_v1`) ;
- * - économie locale hors ligne (`terranullius_economy_v1`).
+ * - économie locale hors ligne (`terranullius_economy_v1`) ;
+ * - stock de ressources par rareté (`terranullius_resources_v1`) et modèles d'équipement
+ *   (`terranullius_squad_presets_v1`) : pas encore synchronisés avec le compte, donc gardés
+ *   sur l'appareil pour ne pas être perdus à la déconnexion.
  */
 export const SESSION_STORAGE_KEYS: readonly string[] = [
   PROGRESSION_STORAGE_KEY,
