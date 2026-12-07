@@ -11,7 +11,7 @@ import { getEdgeKey } from '../board';
 import { enemyCompositionOf, MOTHER_ENEMY_PRESET_ID } from '../enemyProfile';
 import { applyGameAction, createInitialState, startMission } from '../engine';
 import { getProceduralMission } from '../missions';
-import { runMatch } from '../sim/runMatch';
+import { createMatchStepper, runMatch } from '../sim/runMatch';
 import type { GameState, MissionDef, TileType } from '../types';
 
 function openCorridorState(): GameState {
@@ -221,5 +221,28 @@ describe('Axe 4 — IA de l’unité Alpha (Chitine Alpha / Mycète-Mère)', () 
     const a = runMatch({ mission, seed: 17 });
     const b = runMatch({ mission, seed: 17 });
     expect(a).toEqual(b);
+
+    const traceOf = (seed: number) => {
+      const stepper = createMatchStepper({ mission, seed });
+      const trace: string[] = [];
+      for (let i = 0; i < 60; i++) {
+        const frame = stepper.next();
+        if (!frame) break;
+        const s = frame.state;
+        trace.push(
+          JSON.stringify({
+            turn: s.turn,
+            phase: s.phase,
+            noise: s.noise,
+            pool: s.creaturePool.remaining,
+            salvagers: s.salvagers.map((u) => [u.id, u.x, u.y, u.dir, u.alive]),
+            spored: s.spored.map((u) => [u.id, u.x, u.y, u.dir, u.alive]),
+            blips: s.blips.map((u) => [u.id, u.x, u.y, u.count, u.alive]),
+          }),
+        );
+      }
+      return trace;
+    };
+    expect(traceOf(17)).toEqual(traceOf(17));
   });
 });

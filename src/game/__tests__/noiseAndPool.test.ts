@@ -3,6 +3,7 @@ import { REFERENCE_MISSIONS } from '../__fixtures__/referenceMissions';
 import { initAiTurn, runAiTurnToCompletion, stepAiTurn } from '../ai';
 import { getEdgeKey } from '../board';
 import { explodeAutocannon } from '../combat';
+import { enemyCompositionOf } from '../enemyProfile';
 import { applyGameAction, createInitialState } from '../engine';
 import { computeDifficultyProfile, generateSegmentMission } from '../generator';
 import { buildGuaranteedFallbackMission } from '../generator/fallback';
@@ -100,7 +101,34 @@ describe('Bruit — génération, décroissance, bornes et seuils qualitatifs', 
     const exploded = explodeAutocannon(base, gordo.id, { rng: () => 0.5 }).state;
     expect(exploded.noise).toBeGreaterThanOrEqual(NOISE_EMISSIONS.explosion);
 
-    // 5. Décroissance en fin de tour Sporulé
+    // 5. Bris de sas par une Souche Noueuse + Décroissance en fin de tour Sporulé
+    const brute = enemyCompositionOf('spored_brute');
+    const bruteBreak: GameState = {
+      ...base,
+      noise: 0,
+      entryPoints: [],
+      blips: [],
+      salvagers: base.salvagers.map((m, idx) =>
+        idx === 0 ? { ...m, x: 3, y: 8, dir: 1, alive: true } : { ...m, alive: false },
+      ),
+      spored: [
+        {
+          id: 's_brute',
+          x: 5,
+          y: 8,
+          dir: 3,
+          ap: 4,
+          actedThisTurn: false,
+          alive: true,
+          composition: brute,
+        },
+      ],
+    };
+    const afterBrute = runAiTurnToCompletion(bruteBreak, { rng: () => 0.99 }).state;
+    expect(afterBrute.doors[d1].destroyed).toBe(true);
+    // 16 émis au bris - 15 de décroissance en fin de tour = 1
+    expect(afterBrute.noise).toBe(NOISE_EMISSIONS.doorBreakBySpored - NOISE_DECAY_PER_TURN);
+
     const noisyEnd: GameState = {
       ...base,
       noise: 45,
