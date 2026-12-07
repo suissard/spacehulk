@@ -36,15 +36,27 @@ import {
   getHitPreview,
   resolveMeleeWeaponForSalvager,
 } from './d100';
-import { getDefaultEnemyProfile, type EnemyProfile } from './enemyProfile';
+import { getDefaultEnemyProfile, getEnemyProfile, type EnemyProfile } from './enemyProfile';
 import { getStepNeighbors, hasLineOfSight, isDirectlyInFront } from './pathfinding';
 import { RULES } from './rules';
-import type { Direction, GameState, Point, Salvager } from './types';
+import type { Direction, GameState, Point, Salvager, Spored } from './types';
 
 export const UNREACHABLE = Number.POSITIVE_INFINITY;
 
-/** Nombre de tours d'attente au-delà duquel une unité sporulée passe en mode « assaut ». */
+/** Nombre de tours d'attente au-delà duquel un Écho / une Alpha passe en mode « assaut ». */
 export const AI_PATIENCE_TURNS = 2;
+
+/** Paramètres explicites de temporisation et de ralliement de l'unité Alpha (`profile.alpha`). */
+export const ALPHA_RALLY_PARAMS = {
+  /** Rayon (distance de Tchebychev) dans lequel un allié est considéré comme rallié. */
+  rallyRadius: 4,
+  /** Rayon d'attraction des monstres proches vers une Alpha qui temporise. */
+  attractionRadius: 8,
+  /** Nombre minimal d'alliés ralliés déclenchant l'assaut coordonné. */
+  minRalliedAllies: 2,
+  /** Plafond de tours d'attente avant assaut forcé (garantit l'absence d'attente infinie). */
+  maxWaitTurns: 2,
+} as const;
 
 /** Poids de l'évaluation tactique (voir `docs/ai-strategies.md`). */
 export const AI_WEIGHTS = {
@@ -52,15 +64,19 @@ export const AI_WEIGHTS = {
   kill: 1000,
   /** Coût de la perte du Sporulé (pondéré par sa probabilité de tomber). */
   death: 300,
-  /** Coût d'un PA de distance restant jusqu'aux Ferrailleurs. */
+  /** Coût d'un PA de distance (mode prudent / Alpha en temporisation). */
   distance: 12,
-  /** Coût d'un tir d'Alerte encaissé pendant le trajet (mode prudent / mode assaut). */
+  /** Coût d'un PA de distance (mode offensif standard : domine toujours les tirs d'Alerte). */
+  distanceOffensive: 24,
+  /** Coût d'un tir d'Alerte encaissé pendant le trajet (prudent / assaut / offensif). */
   exposureCautious: 30,
   exposureAggressive: 6,
-  /** Coût de finir son tour dans la ligne de vue d'un Ferrailleur (prudent / assaut). */
+  exposureOffensive: 2,
+  /** Coût de finir son tour dans la ligne de vue d'un Ferrailleur (prudent / assaut / offensif). */
   endWatchedCautious: 18,
   endWatchedAggressive: 4,
-  /** Bonus d'embuscade : hors de vue et à portée de charge au tour suivant. */
+  endWatchedOffensive: 1,
+  /** Bonus d'embuscade (réservé à la temporisation prudent / Alpha). */
   ambush: 20,
   /** Légère préférence pour conserver la destination choisie au pas précédent. */
   keepTarget: 3,
@@ -89,12 +105,13 @@ export function fieldAt(field: DistanceField, x: number, y: number): number {
 }
 
 /**
- * Dijkstra multi-sources depuis tous les Ferrailleurs vivants (8 directions et échelles).
- * Les unités sont ignorées (elles bougent), flammes et barrières bloquent, un sas
- * fermé coûte 1 PA supplémentaire.
+ * Dijkstra multi-sources depuis un ensemble de cases cibles `targets` (8 directions et
+ * échelles). Les unités sont ignorées, flammes et barrières bloquent, un sas fermé coûte
+ * 1 PA supplémentaire.
  */
-export function computeSalvagerDistanceField(
+export function computeDistanceFieldFromTargets(
   state: BoardState,
+  targets: readonly Point[],
   opts: { includeWeldedDoors?: boolean } = {},
 ): DistanceField {
   const { cols, rows } = state;
@@ -105,9 +122,9 @@ export function computeSalvagerDistanceField(
     (buckets[c] ??= []).push(idx);
   };
 
-  for (const m of state.salvagers) {
-    if (!m.alive || !inBounds(state, m.x, m.y)) continue;
-    const idx = m.y * cols + m.x;
+  for (const t of targets) {
+    if (!inBounds(state, t.x, t.y)) continue;
+    const idx = t.y * cols + t.x;
     cost[idx] = 0;
     push(idx, 0);
   }
@@ -132,6 +149,81 @@ export function computeSalvagerDistanceField(
   }
 
   return { cols, rows, cost };
+}
+
+/**
+ * Dijkstra multi-sources depuis tous les Ferrailleurs vivants (8 directions et échelles).
+ * Les unités sont ignorées (elles bougent), flammes et barrières bloquent, un sas
+ * fermé coûte 1 PA supplémentaire.
+ */
+export function computeSalvagerDistanceField(
+  state: BoardState,
+  opts: { includeWeldedDoors?: boolean } = {},
+): DistanceField {
+  return computeDistanceFieldFromTargets(
+    state,
+    state.salvagers.filter((m) => m.alive),
+    opts,
+  );
+}
+
+/** Nombre d'alliés vivants ralliés autour d'une unité Alpha dans un rayon donné. */
+export function countAlphaRalliedAllies(
+  state: Pick<GameState, 'spored'>,
+  alpha: Pick<Spored, 'id' | 'x' | 'y'>,
+  radius: number = ALPHA_RALLY_PARAMS.rallyRadius,
+): number {
+  let count = 0;
+  for (const s of state.spored) {
+    if (!s.alive || s.id === alpha.id) continue;
+    if (chebyshev(s.x, s.y, alpha.x, alpha.y) <= radius) count++;
+  }
+  return count;
+}
+
+/** Vrai si la carte contient encore d'autres créatures, échos ou réserves susceptibles de rallier l'Alpha. */
+export function canAlphaExpectAllies(
+  state: Pick<GameState, 'spored' | 'blips' | 'blipReserve' | 'entryPoints' | 'creaturePool'>,
+  alphaId: string,
+): boolean {
+  if (state.spored.some((s) => s.alive && s.id !== alphaId)) return true;
+  if (state.blips.some((b) => b.alive)) return true;
+  if (state.blipReserve.length > 0) return true;
+  return state.entryPoints.length > 0 && (state.creaturePool?.remaining ?? 0) > 0;
+}
+
+/**
+ * Vrai lorsque l'unité Alpha doit passer à l'assaut : déjà engagée, seuil d'alliés
+ * ralliés atteint, plafond d'attente atteint (anti-blocage) ou aucun allié possible.
+ */
+export function isAlphaReadyToCharge(
+  state: Pick<GameState, 'spored' | 'blips' | 'blipReserve' | 'entryPoints' | 'creaturePool'>,
+  alpha: Pick<Spored, 'id' | 'x' | 'y' | 'alphaWaitTurns' | 'alphaCommitted' | 'idleTurns'>,
+): boolean {
+  if (alpha.alphaCommitted) return true;
+  if (!canAlphaExpectAllies(state, alpha.id)) return true;
+  if (countAlphaRalliedAllies(state, alpha) >= ALPHA_RALLY_PARAMS.minRalliedAllies) return true;
+  const waited = alpha.alphaWaitTurns ?? alpha.idleTurns ?? 0;
+  return waited >= ALPHA_RALLY_PARAMS.maxWaitTurns;
+}
+
+/** Retourne l'Alpha en cours de temporisation la plus proche de `unit` dans le rayon d'attraction. */
+export function findNearestTemporizingAlpha(
+  state: Pick<GameState, 'spored' | 'blips' | 'blipReserve' | 'entryPoints' | 'creaturePool'>,
+  unit: Pick<Spored, 'id' | 'x' | 'y'>,
+): Spored | null {
+  let best: Spored | null = null;
+  let bestDist = Infinity;
+  for (const s of state.spored) {
+    if (!s.alive || s.id === unit.id) continue;
+    if (!getEnemyProfile(s).alpha || isAlphaReadyToCharge(state, s)) continue;
+    const d = chebyshev(s.x, s.y, unit.x, unit.y);
+    if (d <= ALPHA_RALLY_PARAMS.attractionRadius && (d < bestDist || (d === bestDist && s.id < best!.id))) {
+      best = s;
+      bestDist = d;
+    }
+  }
+  return best;
 }
 
 /**
@@ -408,6 +500,12 @@ export interface PlanContext {
   aggressive?: boolean;
   /** Profil de l'unité planifiée (défaut : Sporulé ordinaire). */
   enemy?: EnemyProfile;
+  /** Alpha en temporisation : ne charge pas seule tant que son seuil n'est pas atteint. */
+  temporize?: boolean;
+  /** Cible de ralliement (position de l'Alpha) pour regrouper les créatures proches. */
+  rallyTarget?: Point | null;
+  /** Champ de distance vers `rallyTarget`. */
+  rallyField?: DistanceField;
 }
 
 /**
@@ -520,11 +618,14 @@ export function planSpored(
   ctx: PlanContext,
 ): SporedPlan {
   const enemy = ctx.enemy ?? getDefaultEnemyProfile();
-  const aggressive = Boolean(ctx.aggressive);
-  // Une unité qui exige plusieurs touches craint moins les tirs (Souche, Mycète-Mère).
+  const temporize = Boolean(ctx.temporize);
+  const rallyTarget = !temporize ? (ctx.rallyTarget ?? null) : null;
+  const rallyField = rallyTarget ? (ctx.rallyField ?? computeDistanceFieldFromTargets(state, [rallyTarget])) : null;
+  // Les monstres standards avancent et engagent directement ; l'Alpha seule temporise.
   const tough = enemy.hitsToKill > 1 ? AI_WEIGHTS.toughExposure : 1;
-  const expW = (aggressive ? AI_WEIGHTS.exposureAggressive : AI_WEIGHTS.exposureCautious) * tough;
-  const endW = (aggressive ? AI_WEIGHTS.endWatchedAggressive : AI_WEIGHTS.endWatchedCautious) * tough;
+  const expW = (temporize ? AI_WEIGHTS.exposureCautious : AI_WEIGHTS.exposureOffensive) * tough;
+  const endW = (temporize ? AI_WEIGHTS.endWatchedCautious : AI_WEIGHTS.endWatchedOffensive) * tough;
+  const distW = temporize ? AI_WEIGHTS.distance : AI_WEIGHTS.distanceOffensive;
   const startDir = from.dir ?? facingTowardSalvagers(state, from, ctx.field) ?? 2;
   const nodes = computeSporedReach(state, { x: from.x, y: from.y, dir: startDir }, ap, true, {
     backCost: enemy.backCost,
@@ -543,6 +644,7 @@ export function planSpored(
   let bestAttack: RankedAttack | null = null;
   let bestMove: { node: ReachNode; score: number } | null = null;
   const prev = ctx.previousTarget;
+  const startDist = fieldAt(ctx.field, from.x, from.y);
   const watchersMemo = new Map<number, number>();
   const watchersAt = (x: number, y: number): number => {
     const idx = y * state.cols + x;
@@ -553,6 +655,7 @@ export function planSpored(
     }
     return v;
   };
+  const startWatched = watchersAt(from.x, from.y) > 0;
 
   const isBetterAttack = (cand: RankedAttack, cur: RankedAttack): boolean => {
     if (cand.fireSteps !== cur.fireSteps) return cand.fireSteps < cur.fireSteps;
@@ -580,22 +683,26 @@ export function planSpored(
 
     const atk = node.breakTarget ? null : attackFromNode(state, node, enemy.canBreakDoors);
     if (atk && remaining >= atk.cost) {
-      const attacks = 1 + Math.floor((remaining - atk.cost) / RULES.sporedCosts.attack);
-      const score =
-        attackValue(state, node, atk.salvager, attacks, enemy) * fireSurvival -
-        firePenalty -
-        node.exposure * expW -
-        node.ap * 0.5 +
-        keep;
-      const candidate: RankedAttack = {
-        plan: { kind: 'ATTACK', salvagerId: atk.salvager.id, node, score },
-        salvager: atk.salvager,
-        strikeAp: node.ap + atk.cost,
-        dist: chebyshev(from.x, from.y, atk.salvager.x, atk.salvager.y),
-        fireSteps,
-      };
-      if (!bestAttack || isBetterAttack(candidate, bestAttack)) {
-        bestAttack = candidate;
+      // En temporisation ou ralliement, on ne charge pas un Ferrailleur éloigné : seule l'autodéfense au contact reste active.
+      const adjacentContact = chebyshev(from.x, from.y, atk.salvager.x, atk.salvager.y) <= 1;
+      if ((!temporize && !rallyTarget) || adjacentContact) {
+        const attacks = 1 + Math.floor((remaining - atk.cost) / RULES.sporedCosts.attack);
+        const score =
+          attackValue(state, node, atk.salvager, attacks, enemy) * fireSurvival -
+          firePenalty -
+          node.exposure * expW -
+          node.ap * 0.5 +
+          keep;
+        const candidate: RankedAttack = {
+          plan: { kind: 'ATTACK', salvagerId: atk.salvager.id, node, score },
+          salvager: atk.salvager,
+          strikeAp: node.ap + atk.cost,
+          dist: chebyshev(from.x, from.y, atk.salvager.x, atk.salvager.y),
+          fireSteps,
+        };
+        if (!bestAttack || isBetterAttack(candidate, bestAttack)) {
+          bestAttack = candidate;
+        }
       }
     }
 
@@ -603,16 +710,64 @@ export function planSpored(
       ? fieldAt(ctx.field, node.breakTarget.x, node.breakTarget.y)
       : fieldAt(ctx.field, node.x, node.y);
     if (dist === UNREACHABLE) continue;
+
+    if (temporize) {
+      // L'Alpha en temporisation ne se rapproche pas des Ferrailleurs ; si elle est déjà à couvert, elle attend.
+      if (!startWatched && node.firstStep !== null) continue;
+      if (startDist !== UNREACHABLE && dist < startDist) continue;
+      const watchers = watchersAt(node.x, node.y);
+      const score =
+        dist * 2 -
+        firePenalty -
+        node.exposure * expW -
+        watchers * endW -
+        node.ap * 0.1 +
+        keep;
+      if (!bestMove || score > bestMove.score) bestMove = { node, score };
+      continue;
+    }
+
+    if (rallyTarget && rallyField) {
+      const rDist = node.breakTarget
+        ? fieldAt(rallyField, node.breakTarget.x, node.breakTarget.y)
+        : fieldAt(rallyField, node.x, node.y);
+      if (rDist !== UNREACHABLE) {
+        const startCheb = chebyshev(from.x, from.y, rallyTarget.x, rallyTarget.y);
+        const nodeCheb = chebyshev(node.x, node.y, rallyTarget.x, rallyTarget.y);
+        // Déjà regroupé tout près de l'Alpha (<= 2 cases) : tient sa position si hors de vue.
+        if (startCheb <= 2 && !startWatched && node.firstStep !== null) continue;
+        if (startCheb <= 2 && nodeCheb > 2) continue;
+        const watchers = watchersAt(node.x, node.y);
+        const score =
+          -distW * rDist -
+          firePenalty -
+          node.exposure * AI_WEIGHTS.exposureAggressive -
+          watchers * AI_WEIGHTS.endWatchedAggressive -
+          node.ap * 0.1 +
+          keep;
+        if (!bestMove || score > bestMove.score) bestMove = { node, score };
+        continue;
+      }
+    }
+
     const watchers = watchersAt(node.x, node.y);
-    const ambush = watchers === 0 && dist <= enemy.ap + 1 ? AI_WEIGHTS.ambush : 0;
     const pin = enemy.grapple && pinsSalvager(state, node) ? AI_WEIGHTS.grapplePin : 0;
+    const faceAdjacentBonus =
+      node.x === from.x &&
+      node.y === from.y &&
+      node.firstStep?.kind === 'TURN' &&
+      state.salvagers.some(
+        (m) => m.alive && isDirectlyInFront(state, node.x, node.y, node.dir, m.x, m.y),
+      )
+        ? 1
+        : 0;
     const score =
-      -AI_WEIGHTS.distance * dist -
+      -distW * dist -
       firePenalty -
       node.exposure * expW -
       watchers * endW +
-      ambush +
-      pin -
+      pin +
+      faceAdjacentBonus -
       node.ap * 0.1 +
       keep;
     if (!bestMove || score > bestMove.score) bestMove = { node, score };

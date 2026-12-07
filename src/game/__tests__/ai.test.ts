@@ -497,7 +497,7 @@ describe('Spored AI tactics', () => {
     expect(result.state.logs.some((l) => l.msg.includes('CàC'))).toBe(true);
   });
 
-  it('waits out of sight of an Overwatch lane, then charges once its patience runs out', () => {
+  it('advances directly into an Overwatch lane instead of lurking passively out of sight', () => {
     const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
       rng: () => 0.5,
     }).state;
@@ -515,19 +515,11 @@ describe('Spored AI tactics', () => {
       salvagers: base.salvagers.map((m) => (m.id === 'm1' ? { ...m, overwatch: true } : m)),
       spored: [{ id: 's_lurk', x: 15, y: 5, dir: 2, ap: 6, actedThisTurn: false, alive: true }],
     };
-    const cautious = runAiTurnToCompletion(state, { rng: () => 0.5 }).state;
-    const lurker = cautious.spored.find((s) => s.id === 's_lurk')!;
-    expect(lurker.alive).toBe(true);
-    expect(isTileWatchedBySalvager(cautious, lurker)).toBe(false);
-
-    // Après 2 tours d'attente, il passe en mode assaut et s'engage dans le couloir.
-    const impatient: GameState = {
-      ...state,
-      spored: [{ ...state.spored[0], x: lurker.x, y: lurker.y, idleTurns: 2 }],
-    };
-    const charge = runAiTurnToCompletion(impatient, { rng: () => 0.99 }).state;
+    const charge = runAiTurnToCompletion(state, { rng: () => 0.99 }).state;
     const charger = charge.spored.find((s) => s.id === 's_lurk')!;
-    expect(charger.alive ? charger.y : 8).toBe(8);
+    expect(charger.y).toBe(8);
+    expect(charger.x).toBeLessThan(15);
+    expect(isTileWatchedBySalvager(charge, charger)).toBe(true);
   });
 
   it('finishes the turn when several Blips have to wait (no endless re-queueing)', () => {

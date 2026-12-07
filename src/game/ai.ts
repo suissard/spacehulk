@@ -23,10 +23,15 @@ import {
 } from './combat';
 import {
   AI_PATIENCE_TURNS,
+  canAlphaExpectAllies,
   canOverwatchShoot,
+  computeDistanceFieldFromTargets,
   computeSalvagerDistanceField,
+  countAlphaRalliedAllies,
   facingTowardSalvagers,
   fieldAt,
+  findNearestTemporizingAlpha,
+  isAlphaReadyToCharge,
   isBlipForbiddenTile,
   planBlipMove,
   planSpored,
@@ -1011,6 +1016,28 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
       if (!ai.activeBlipId) {
         if (ai.blipQueue.length === 0) {
           ai.stage = 'SPORED';
+          for (const s of current.spored) {
+            if (!s.alive || s.alphaCommitted || !getEnemyProfile(s).alpha) continue;
+            if (isAlphaReadyToCharge(current, s)) {
+              const hadPotentialAllies = canAlphaExpectAllies(current, s.id);
+              const rallied = countAlphaRalliedAllies(current, s);
+              current = {
+                ...current,
+                spored: current.spored.map((u) =>
+                  u.id === s.id ? { ...u, alphaCommitted: true } : u,
+                ),
+              };
+              if (hadPotentialAllies) {
+                current = appendLog(
+                  current,
+                  rallied >= 2
+                    ? `🍄 ${capitalize(getEnemyProfile(s).definite)} rallie ${rallied} alliés et lance l’assaut !`
+                    : `🍄 ${capitalize(getEnemyProfile(s).definite)} rompt sa temporisation et passe à l’assaut !`,
+                  'fungal',
+                );
+              }
+            }
+          }
           ai.sporedQueue = sortByDistance(
             current,
             current.spored.filter((s) => s.alive && !s.actedThisTurn),
@@ -1208,9 +1235,21 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
         return;
       }
       const idleTurns = ai.activeHasActed ? 0 : (st.idleTurns ?? 0) + 1;
+      const alphaWaitTurns =
+        getEnemyProfile(st).alpha && !st.alphaCommitted
+          ? (st.alphaWaitTurns ?? 0) + 1
+          : st.alphaWaitTurns;
       current = {
         ...current,
-        spored: current.spored.map((s) => (s.id === id ? { ...s, idleTurns } : s)),
+        spored: current.spored.map((s) =>
+          s.id === id
+            ? {
+                ...s,
+                idleTurns,
+                ...(alphaWaitTurns !== undefined ? { alphaWaitTurns } : {}),
+              }
+            : s,
+        ),
       };
     };
 
@@ -1269,11 +1308,22 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
       const field = computeSalvagerDistanceField(current, {
         includeWeldedDoors: enemyProfile.canBreakDoors,
       });
+      const temporize = enemyProfile.alpha && !isAlphaReadyToCharge(current, st);
+      const rallyAlpha = !enemyProfile.alpha ? findNearestTemporizingAlpha(current, st) : null;
       const plan = planSpored(current, st, st.ap, {
         field,
         previousTarget: ai.activeTarget,
-        aggressive: (st.idleTurns ?? 0) >= AI_PATIENCE_TURNS,
+        aggressive: !temporize,
         enemy: enemyProfile,
+        temporize,
+        ...(rallyAlpha
+          ? {
+              rallyTarget: { x: rallyAlpha.x, y: rallyAlpha.y },
+              rallyField: computeDistanceFieldFromTargets(current, [rallyAlpha], {
+                includeWeldedDoors: enemyProfile.canBreakDoors,
+              }),
+            }
+          : {}),
       });
 
       if (plan.kind === 'WAIT') {
