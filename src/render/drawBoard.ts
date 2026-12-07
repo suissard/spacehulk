@@ -23,6 +23,7 @@ import {
 } from '../game/derived';
 import { getTorchBlastTiles } from '../game/combat';
 import { LOOT_CATALOG } from '../game/lootCatalog';
+import { RARITY_DEFS, getLootRarity } from '../game/resources';
 import { computeEnemyReach, hasLineOfSight } from '../game/pathfinding';
 import { RULES } from '../game/rules';
 import { getEnemyProfile } from '../game/enemyProfile';
@@ -1005,6 +1006,20 @@ export function drawBoardLayers(
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+      // Halo de rareté (au-delà de Basique) : second losange à la couleur du niveau.
+      const rarity = getLootRarity(item);
+      if (rarity !== 'BASIC') {
+        const rr = r * 1.32;
+        ctx.strokeStyle = RARITY_DEFS[rarity].color;
+        ctx.lineWidth = rarity === 'LEGENDARY' ? 2.5 : 1.5;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - rr);
+        ctx.lineTo(cx + rr, cy);
+        ctx.lineTo(cx, cy + rr);
+        ctx.lineTo(cx - rr, cy);
+        ctx.closePath();
+        ctx.stroke();
+      }
       ctx.globalAlpha = 1;
       if (tileSize >= 20) {
         ctx.fillStyle = def.accentColor;

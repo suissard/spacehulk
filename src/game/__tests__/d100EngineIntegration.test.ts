@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ENERGY_SETTINGS } from '../d100/energy';
 import { getEdgeKey } from '../board';
 import {
   D100_AMMUNITIONS,
@@ -20,6 +21,14 @@ import { REFERENCE_MISSIONS } from '../__fixtures__/referenceMissions';
 function stepThroughMatch(mission: GameState['mission'], seed: number) {
   return runMatch({ mission, seed });
 }
+
+// Couvre la mécanique de batterie dormante : l'énergie illimitée est coupée le temps du fichier.
+beforeAll(() => {
+  ENERGY_SETTINGS.unlimited = false;
+});
+afterAll(() => {
+  ENERGY_SETTINGS.unlimited = true;
+});
 
 describe('intégration moteur d100', () => {
   it('valide la conversion complète des 13 armes de tir, 6 armes de mêlée et 4 armes ennemies', () => {

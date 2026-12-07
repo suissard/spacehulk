@@ -235,6 +235,8 @@ describe('purgeSessionStorage', () => {
       'terranullius_onboarding_seen_v1',
       'terranullius_audio_enabled_v1',
       'terranullius_economy_v1',
+      'terranullius_resources_v1',
+      'terranullius_squad_presets_v1',
     ]);
 
     const discovered = new Set<string>();

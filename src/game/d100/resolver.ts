@@ -1,4 +1,5 @@
 import { isAmmoCompatible } from './catalogs';
+import { isEnergyUnlimited } from './energy';
 import type {
   AttackInput,
   CharacterBody,
@@ -131,13 +132,15 @@ export function getHitPreview(input: AttackInput): HitPreview {
     const rangePenalty =
       Math.max(0, input.distance - effectiveOptimalRange) * input.launcher.rangeFalloffPerTile;
     const coverPenalty = input.coverPenalty ?? 0;
+    const accuracyMultiplier = input.accuracyMultiplier ?? 1;
     const rawHitThreshold =
-      input.attacker.body.rangedSkill +
-      input.launcher.accuracyMod +
-      input.ammo.accuracyMod -
-      defenderStats.effectiveDodge -
-      rangePenalty -
-      coverPenalty;
+      (input.attacker.body.rangedSkill +
+        input.launcher.accuracyMod +
+        input.ammo.accuracyMod -
+        defenderStats.effectiveDodge -
+        rangePenalty -
+        coverPenalty) *
+      accuracyMultiplier;
     const hitThreshold = clamp(rawHitThreshold, 5, 95);
     const critThreshold = Math.max(0, input.ammo.critChance + input.launcher.critBonus);
 
@@ -281,8 +284,9 @@ export function resolveAttack(input: AttackInput, rng: () => number): CombatResu
     input.kind === 'RANGED'
       ? input.ammo.armorWearMultiplier
       : input.weapon.armorWearMultiplier;
-  const energyDrainMultiplier =
-    input.kind === 'RANGED'
+  const energyDrainMultiplier = isEnergyUnlimited()
+    ? 0
+    : input.kind === 'RANGED'
       ? input.ammo.energyDrainMultiplier
       : (input.weapon.energyDrainMultiplier ?? 0);
   const statusEffect =
@@ -416,7 +420,7 @@ export function resolveAttack(input: AttackInput, rng: () => number): CombatResu
   }
 
   const attackerEnergyCost =
-    input.kind === 'MELEE' ? (input.weapon.energyCostPerSwing ?? 0) : 0;
+    input.kind === 'MELEE' && !isEnergyUnlimited() ? (input.weapon.energyCostPerSwing ?? 0) : 0;
   const attackerEnergySpent = Math.min(input.attacker.armor.currentEnergy, attackerEnergyCost);
   const finalAttackerEnergy = Math.max(0, input.attacker.armor.currentEnergy - attackerEnergySpent);
 

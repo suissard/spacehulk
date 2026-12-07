@@ -150,14 +150,14 @@ export function MobileControls() {
 
   if (visible.has('shoot-and-move') && m) {
     const comboChance = d100RangedPreview
-      ? ` · ${Math.round(d100RangedPreview.preview.hitThreshold)}%`
+      ? ` · ~${Math.max(5, Math.round(d100RangedPreview.preview.hitThreshold * RULES.moveAndShoot.accuracyMultiplier))}%`
       : '';
     contextualActions.push({
       key: 'shoot-and-move',
-      label: '🔥→ Tir & Avance',
+      label: '→🔥 Avance & Tir',
       sublabel: `${pa('SHOOT_AND_MOVE')}${comboChance}${ammoLabel}`,
       variant: getActionVariant('shoot-and-move'),
-      tooltip: `Tirer sur le Sporulé visible le plus proche puis avancer d'une case tout droit (${pa('SHOOT_AND_MOVE')})`,
+      tooltip: `Avancer d'une case tout droit puis tirer sur le Sporulé visible le plus proche, précision divisée par deux (${pa('SHOOT_AND_MOVE')})`,
       onClick: () => dispatch({ type: 'SHOOT_AND_MOVE' }),
     });
   }

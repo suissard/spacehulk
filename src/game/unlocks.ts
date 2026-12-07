@@ -230,7 +230,7 @@ export function describeLoadoutUnlockRequirement(
   const rule = RULE_BY_LOADOUT[loadoutId];
   if (!rule || rule.minLevelsCompleted <= 0) return 'Disponible dès le début.';
   if (toPurchasedSet(purchasedLoadouts)?.has(loadoutId)) {
-    return 'Acquis au comptoir.';
+    return 'Acquis par achat anticipé.';
   }
   const done = getCompletedLevelsCount(progression);
   if (rule.altTutorialId) {

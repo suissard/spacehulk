@@ -104,7 +104,7 @@ describe('routes et liens des outils admin', () => {
       const matched = matchRoutes(routes, meta.path);
       expect(matched?.at(-1)?.route.path).not.toBe('*');
     }
-    expect(isAdminRoutePath(ROUTES.shop)).toBe(false);
+    expect(isAdminRoutePath(ROUTES.workshop)).toBe(false);
     expect(isAdminRoutePath('/administration')).toBe(false);
   });
 
@@ -120,7 +120,7 @@ describe('routes et liens des outils admin', () => {
   });
 
   it('n’ajoute les liens admin à la navigation que si l’accès est accordé', () => {
-    const base = [{ to: ROUTES.home }, { to: ROUTES.shop }];
+    const base = [{ to: ROUTES.home }, { to: ROUTES.workshop }];
     expect(withAdminNavItems(base, false, (a) => ({ to: a.to }))).toEqual(base);
     const withAdmin = withAdminNavItems(base, true, (a) => ({ to: a.to }));
     expect(withAdmin.map((i) => i.to)).toEqual([

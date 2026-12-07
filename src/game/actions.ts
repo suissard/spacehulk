@@ -23,6 +23,7 @@ import {
   getSalvagerMoveOptions,
   getShootableDoorsForSalvager,
   getGrapplingSpored,
+  getMoveAndShootTarget,
   getVisibleSporedForSalvager,
 } from './pathfinding';
 import { RULES } from './rules';
@@ -92,7 +93,7 @@ export function getActionCost(kind: SalvagerActionKind): number {
     case 'SHOOT_DOOR':
       return c.shoot;
     case 'SHOOT_AND_MOVE':
-      return c.shoot + c.forward;
+      return RULES.moveAndShoot.cost;
     case 'TORCH':
       return c.torch;
     case 'RELOAD':
@@ -327,9 +328,18 @@ export function checkSalvagerAction(
         state,
         salvager,
         cost,
-        kind === 'SHOOT_AND_MOVE' ? 'tirer et avancer' : 'tirer',
+        kind === 'SHOOT_AND_MOVE' ? 'avancer et tirer' : 'tirer',
       );
       if (!ap.ok) return ap;
+      if (kind === 'SHOOT_AND_MOVE') {
+        if (!getSalvagerMoveOptions(state, salvager).some((o) => o.type === 'FWD')) {
+          return refuse(cost, 'Passage bloqué devant le Ferrailleur : impossible d’avancer.');
+        }
+        if (!getMoveAndShootTarget(state, salvager)) {
+          return refuse(cost, 'Aucun Sporulé en ligne de vue après le pas en avant.');
+        }
+        return ap;
+      }
       if (getVisibleSporedForSalvager(state, salvager).length === 0) {
         return refuse(cost, 'Aucun Sporulé en ligne de vue frontale.');
       }

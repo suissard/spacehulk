@@ -141,9 +141,14 @@ export interface UnitD100State {
 
 export type LootKind = 'SAMPLE' | 'RELIC' | 'CAPACITOR';
 
+/** Niveau de rareté d'une ressource récupérée (voir `src/game/resources.ts`). */
+export type ResourceRarity = 'BASIC' | 'RARE' | 'EPIC' | 'LEGENDARY';
+
 export interface LootItem {
   id: string;
   kind: LootKind;
+  /** Rareté de la ressource (absente des anciennes sauvegardes : Basique). */
+  rarity?: ResourceRarity;
   x: number;
   y: number;
   /** Valeur en Crédits de Salvage ¤ à l'extraction. */

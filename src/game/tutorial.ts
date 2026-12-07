@@ -236,7 +236,7 @@ export function getTutorialCoachTip(state: GameState): TutorialCoachTip | null {
         totalSteps: 4,
         title: 'Avancer (4 PA par tour)',
         instruction:
-          'Touchez la case cyan devant Chef Lask pour avancer (1 PA). Astuce : tant que le Chef vit, le bouton « 🎲 Relancer PC » permet de retirer un faible tirage de PC avant votre 1re action.',
+          'Touchez la case cyan devant Chef Lask pour avancer (1 PA). Astuce : chaque tour, l’escouade reçoit autant de PC que de membres en vie, +1 ; dépensez-les pour gagner des PA.',
         actionHint: 'Cliquez sur la case cyan (3, 1)',
       };
     }
@@ -327,7 +327,7 @@ export function getTutorialCoachTip(state: GameState): TutorialCoachTip | null {
       totalSteps: 3,
       title: 'Activation séquentielle & 2e cible',
       instruction:
-        "Attention : agir avec un second Ferrailleur clôt définitivement les PA du premier (sauf achat en PC). Avancez, activez « 🛡 Garde » (2 PA) ou « 👁 Alerte » (2 PA) avant la fin du tour et abattez le 2e Sporulé !",
+        "Attention : agir avec un second Ferrailleur clôt définitivement les PA du premier (sauf achat en PC). Avancez, abattez le 2e Sporulé, puis activez « 🛡 Garde » (2 PA) ou « 👁 Alerte » (2 PA) : une posture clôt l'activation du Ferrailleur !",
       actionHint: `Sporulés abattus : ${state.kills}/2`,
     };
   }

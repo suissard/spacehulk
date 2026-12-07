@@ -45,7 +45,7 @@ export const LOOT_CATALOG: Readonly<Record<LootKind, LootDef>> = {
     kind: 'CAPACITOR',
     name: 'Capsule d’énergie',
     shortLabel: 'CAP',
-    description: 'Cellule de réserve : +15 ÉN immédiat sur batterie dorsale et 8 ¤ à l’extraction.',
+    description: 'Cellule de réserve scellée (8 ¤ à l’extraction).',
     value: 8,
     weight: 25,
     color: '#06b6d4',

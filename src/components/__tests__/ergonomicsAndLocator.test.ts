@@ -31,7 +31,7 @@ describe('dynamic filtering of tactical buttons (getVisibleControlIds)', () => {
     expect(atClosedDoor.has('fire')).toBe(false); // aucun Sporulé visible -> Tirer masqué !
     expect(atClosedDoor.has('overwatch')).toBe(true);
     expect(atClosedDoor.has('guard')).toBe(true);
-    expect(atClosedDoor.has('reroll-cp')).toBe(true);
+    expect(atClosedDoor.has('reroll-cp')).toBe(false); // PC fixes : plus de relance
     expect(atClosedDoor.has('spend-cp')).toBe(true);
     expect(atClosedDoor.has('undo')).toBe(false); // canUndo=false -> bouton Annuler masqué
     expect(atClosedDoor.has('ladder')).toBe(false); // pas d'échelle -> masqué

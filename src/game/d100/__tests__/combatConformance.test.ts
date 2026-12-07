@@ -4,7 +4,8 @@
  * intermédiaire à la main. Suite de conformité indépendante : les valeurs attendues sont calculées à la main
 depuis la spécification, jamais recopiées de l'implémentation.
  */
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ENERGY_SETTINGS } from '../energy';
 import { resolveAttack, getHitPreview } from '../resolver';
 import type {
   Ammunition,
@@ -45,6 +46,14 @@ function combatant(over: Partial<PoweredArmor> = {}, bodyOver: Record<string, nu
     },
   };
 }
+
+// Couvre la mécanique de batterie dormante : l'énergie illimitée est coupée le temps du fichier.
+beforeAll(() => {
+  ENERGY_SETTINGS.unlimited = false;
+});
+afterAll(() => {
+  ENERGY_SETTINGS.unlimited = true;
+});
 
 describe('vérification indépendante — formules de la spec', () => {
   it('Étape 2 : seuil de touche = skill + accMod + ammoAcc − esquive − portée, borné [5,95]', () => {

@@ -4,8 +4,12 @@ import { getTutorialCoachTip } from '../game/tutorial';
 import { useGameDispatch, useGameState, useUiOverlay } from '../hooks/useGame';
 import { ActionButton } from './ActionButton';
 
+/**
+ * Cartes d'aide ancrées en bas du plateau (au-dessus des contrôles de zoom), semi-transparentes
+ * et floutées pour laisser deviner les cases situées dessous.
+ */
 const PANEL =
-  'absolute top-2 left-1/2 -translate-x-1/2 w-[min(95%,34rem)] flex flex-col gap-2 px-3 py-2 rounded-xl border shadow-2xl z-20';
+  'absolute bottom-[4.25rem] left-1/2 -translate-x-1/2 w-[min(95%,34rem)] flex flex-col gap-2 px-3 py-2 rounded-xl border shadow-2xl z-20 backdrop-blur-md backdrop-saturate-150';
 
 /**
  * Bandeaux d'interaction, par ordre de priorité :
@@ -25,7 +29,7 @@ export function TacticalPrompts() {
       <div
         role="region"
         aria-label="Sélection de sas pressurisé"
-        className={`${PANEL} bg-cyan-950/95 border-cyan-400 text-cyan-50`}
+        className={`${PANEL} bg-cyan-950/55 border-cyan-400 text-cyan-50`}
       >
         <span className="text-xs sm:text-sm font-bold leading-tight">
           🚪 Plusieurs sas sont à portée ({RULES.salvagerCosts.door} {costUnit}) : choisissez
@@ -63,7 +67,7 @@ export function TacticalPrompts() {
     const jammedUnit = state.salvagers.find((u) => u.id === reaction.unjamSalvagerId);
     const cost = RULES.salvagerCosts.unjam;
     return (
-      <div role="status" aria-live="polite" className={`${PANEL} bg-amber-950/95 border-amber-400 text-amber-50`}>
+      <div role="status" aria-live="polite" className={`${PANEL} bg-amber-950/55 border-amber-400 text-amber-50`}>
         <span className="text-xs sm:text-sm font-bold leading-tight">
           🔧 Outil enrayé ({jammedUnit?.name ?? 'Ferrailleur'}) : désenrayer immédiatement pour{' '}
           {cost} PC ({state.cp} dispo)
@@ -94,7 +98,7 @@ export function TacticalPrompts() {
   }
   if (reaction?.stage === 'CP') {
     return (
-      <div role="status" aria-live="polite" className={`${PANEL} bg-amber-950/95 border-amber-400 text-amber-50`}>
+      <div role="status" aria-live="polite" className={`${PANEL} bg-amber-950/55 border-amber-400 text-amber-50`}>
         <span className="text-xs sm:text-sm font-bold leading-tight">
           ⚡ Réaction : un Sporulé agit en vue. Dépensez des PC ({state.cp} dispo) pour UNE
           action de n&apos;importe quel Ferrailleur : sélectionnez-le puis agissez (1 PC = 1 PA).
@@ -122,7 +126,7 @@ export function TacticalPrompts() {
           ? `⚡ Arc CEM : touchez un Sporulé ou un Écho à ${RULES.cem.surgeRange} cases au plus (neutralisé sur 2+).`
           : `⚡ Décharge de section : touchez une case à ${RULES.cem.surgeRange} cases au plus (chaque cible détruite sur 4+).`;
     return (
-      <div role="status" aria-live="polite" className={`${PANEL} bg-cyan-950/95 border-cyan-400 text-cyan-50`}>
+      <div role="status" aria-live="polite" className={`${PANEL} bg-cyan-950/55 border-cyan-400 text-cyan-50`}>
         <span className="text-xs sm:text-sm font-bold leading-tight">{label}</span>
         <div className="flex gap-2 justify-end">
           <ActionButton
@@ -162,7 +166,7 @@ export function TacticalPrompts() {
       <div
         role="status"
         aria-live="polite"
-        className={`${PANEL} bg-slate-950/95 border-cyan-400/85 text-slate-100`}
+        className={`${PANEL} bg-slate-950/55 border-cyan-400/85 text-slate-100`}
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">

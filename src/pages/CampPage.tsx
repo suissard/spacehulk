@@ -50,7 +50,7 @@ export function CampPage({ inModal = false }: CampPageProps) {
         nouveaux <strong>équipements</strong> au fil des contrats remplis !
       </p>
 
-      {/* Les 4 modules jouables du Briefing terrain */}
+      {/* Les 4 modules jouables du Formation */}
       <div className="space-y-2">
         <div className="flex items-center justify-between text-xs">
           <span className="font-orbitron font-bold text-cyan-300 uppercase tracking-wide">
@@ -115,7 +115,7 @@ export function CampPage({ inModal = false }: CampPageProps) {
             onClick={() => openPaint('onboarding')}
             className="font-orbitron text-[11px] font-bold text-amber-300 hover:text-amber-200 underline cursor-pointer"
           >
-            ⚒️ Atelier d&apos;équipe
+            ⚒️ Escouade
           </button>
         </div>
         <div className="flex flex-wrap gap-1.5">

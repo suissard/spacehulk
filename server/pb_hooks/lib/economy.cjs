@@ -575,7 +575,7 @@ var LOOT_CATALOG = {
     kind: "CAPACITOR",
     name: "Capsule d\u2019\xE9nergie",
     shortLabel: "CAP",
-    description: "Cellule de r\xE9serve : +15 \xC9N imm\xE9diat sur batterie dorsale et 8 \xA4 \xE0 l\u2019extraction.",
+    description: "Cellule de r\xE9serve scell\xE9e (8 \xA4 \xE0 l\u2019extraction).",
     value: 8,
     weight: 25,
     color: "#06b6d4",

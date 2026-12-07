@@ -1,4 +1,5 @@
 import { BODY_LIST, EQUIPMENT_LIST } from '../game/catalog';
+import { ArchivesTabs } from '../components/ArchivesTabs';
 import { D100_BODIES } from '../game/d100/catalogs';
 import { RULES } from '../game/rules';
 import {
@@ -39,12 +40,14 @@ export function CodexPage({ inModal = false }: CodexPageProps) {
           : 'rounded-2xl border border-[var(--border-default)] bg-[var(--surface-panel)] p-4 sm:p-5 space-y-4 text-sm text-[var(--text-secondary)] leading-relaxed shadow-xl'
       }
     >
+      <ArchivesTabs inModal={inModal} />
       <div className="space-y-3">
         <p>
           <strong className="text-[var(--text-primary)]">PA &amp; Coordination :</strong> Chaque
           Ferrailleur dispose de <strong>{RULES.salvagerAp} PA</strong> par tour (modulés par son
-          châssis). Vous tirez <strong>1 à {RULES.maxCommandPoints} PC</strong> (Points de
-          Coordination) au début du tour pour octroyer des PA bonus.
+          châssis). Chaque tour, l&apos;escouade reçoit{' '}
+          <strong>autant de PC que de membres en vie, +{RULES.cpPerTurnBonus}</strong> (Points de
+          Coordination) pour octroyer des PA bonus.
         </p>
         <p>
           <strong className="text-[var(--text-primary)]">Déplacements &amp; Sas :</strong>{' '}
@@ -57,11 +60,22 @@ export function CodexPage({ inModal = false }: CodexPageProps) {
           <strong className="text-[var(--text-primary)]">Tir d100 &amp; Tir Soutenu :</strong>{' '}
           <strong>{c.shoot} PA</strong> dans l&apos;arc frontal 90° (précision selon la compétence
           de tir, l&apos;arme, la portée, le couvert et l&apos;esquive de la cible). Tirer de
-          nouveau sur la même cible active le <strong>Tir Soutenu</strong> (+10 % de précision).
+          nouveau sur la même cible active le <strong>Tir Soutenu</strong> (+10 % de précision).{' '}
+          <strong>Avancer et tirer</strong> ({RULES.moveAndShoot.cost} PA) enchaîne un pas en avant
+          et un tir, avec une précision divisée par deux.
+        </p>
+        <p>
+          <strong className="text-[var(--text-primary)]">Ligne de vue &amp; passages :</strong>{' '}
+          On voit et tire <strong>au travers d&apos;une unité</strong>, alliée ou ennemie : il en
+          faut deux pour masquer la vue. Les grosses armures (Lourde, Super-lourde) et les grosses
+          souches la masquent à elles seules. Un Ferrailleur peut <strong>traverser la case d&apos;un
+          allié</strong> sans s&apos;y arrêter, sauf si l&apos;un des deux porte une armure
+          supérieure au standard.
         </p>
         <p>
           <strong className="text-[var(--text-primary)]">État d&apos;Alerte :</strong>{' '}
-          Coûte <strong>{c.overwatch} PA</strong>. Le Ferrailleur tire automatiquement à chaque
+          Coûte <strong>{c.overwatch} PA</strong> et <strong>met fin à son tour</strong> (PA
+          restants perdus). Le Ferrailleur tire automatiquement à chaque
           action ennemie dans sa ligne de vue ; certaines armes comme la Riveteuse{' '}
           <strong>s&apos;enrayent sur échec critique</strong> ({c.unjam} PA pour désenrayer).
         </p>
@@ -80,7 +94,8 @@ export function CodexPage({ inModal = false }: CodexPageProps) {
           Résolution au d100 opposant la mêlée de l&apos;attaquant à la parade et l&apos;esquive du
           défenseur ({foremanName} possède un entraînement supérieur au contact). De flanc ou de
           dos, le défenseur ne peut parer et pivote s&apos;il survit. La{' '}
-          <strong>Garde ({c.guard} PA)</strong> protège les flancs et ajoute +15 % en parade.
+          <strong>Garde ({c.guard} PA, met fin à son tour)</strong> protège les flancs et ajoute
+          +15 % en parade.
         </p>
         <p>
           <strong className="text-[var(--text-primary)]">Échos Spores :</strong> Chaque Écho
@@ -150,7 +165,7 @@ export function CodexPage({ inModal = false }: CodexPageProps) {
             Registre des Châssis ({BODY_LIST.length}) &amp; Équipements ({EQUIPMENT_LIST.length})
           </h3>
           <ActionButton variant="neutre" size="sm" onClick={openOnboarding}>
-            🎓 Briefing terrain
+            🎓 Formation terrain
           </ActionButton>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">

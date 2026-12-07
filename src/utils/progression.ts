@@ -138,3 +138,30 @@ export function buildProceduralMissionDropdownOptions(
       isNextUncompleted: missionNumber === nextUncompleted,
     }));
 }
+
+export interface ContractRecordRow {
+  missionNumber: number;
+  record: MissionCompletionRecord;
+}
+
+/**
+ * Records des contrats procéduraux remplis, du plus récent au plus ancien
+ * (onglet Carrière des Archives).
+ */
+export function listContractRecords(
+  progression: ProgressionData,
+  limit = Number.POSITIVE_INFINITY,
+): ContractRecordRow[] {
+  const rows: ContractRecordRow[] = [];
+  for (const [key, record] of Object.entries(progression.completed)) {
+    const match = /^proc:(\d+)$/.exec(key);
+    if (!match) continue;
+    rows.push({ missionNumber: Number(match[1]), record });
+  }
+  rows.sort(
+    (a, b) =>
+      (Date.parse(b.record.lastCompletedAt) || 0) - (Date.parse(a.record.lastCompletedAt) || 0) ||
+      b.missionNumber - a.missionNumber,
+  );
+  return rows.slice(0, limit);
+}

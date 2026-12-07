@@ -1,5 +1,5 @@
 import { Suspense, createElement, lazy, type ReactNode } from 'react';
-import type { RouteObject } from 'react-router-dom';
+import { Navigate, type RouteObject } from 'react-router-dom';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import { AdminGuard } from './AdminGuard';
 import { AppGameLayout, AppModalLayout, AppPageLayout, AppRootLayout } from './AppLayouts';
@@ -16,11 +16,14 @@ const LazyCampPage = lazy(() =>
 const LazyMissionsPage = lazy(() =>
   import('../pages/MissionsPage').then((m) => ({ default: m.MissionsPage })),
 );
-const LazyShopPage = lazy(() =>
-  import('../pages/ShopPage').then((m) => ({ default: m.ShopPage })),
+const LazyWorkshopPage = lazy(() =>
+  import('../pages/WorkshopPage').then((m) => ({ default: m.WorkshopPage })),
 );
 const LazySquadPage = lazy(() =>
   import('../pages/SquadPage').then((m) => ({ default: m.SquadPage })),
+);
+const LazyCareerPage = lazy(() =>
+  import('../pages/CareerPage').then((m) => ({ default: m.CareerPage })),
 );
 const LazyCodexPage = lazy(() =>
   import('../pages/CodexPage').then((m) => ({ default: m.CodexPage })),
@@ -75,8 +78,11 @@ export function createAppRouteObjects(): RouteObject[] {
           children: [
             { path: 'camp', element: withSuspense(createElement(LazyCampPage)) },
             { path: 'missions', element: withSuspense(createElement(LazyMissionsPage)) },
-            { path: 'boutique', element: withSuspense(createElement(LazyShopPage)) },
+            { path: 'atelier', element: withSuspense(createElement(LazyWorkshopPage)) },
+            // Ancienne adresse du Comptoir (favoris, PWA installée) : redirigée vers l'Atelier.
+            { path: 'boutique', element: createElement(Navigate, { to: ROUTES.workshop, replace: true }) },
             { path: 'escouade', element: withSuspense(createElement(LazySquadPage)) },
+            { path: 'archives', element: withSuspense(createElement(LazyCareerPage)) },
             { path: 'codex', element: withSuspense(createElement(LazyCodexPage)) },
             { path: 'encyclopedie', element: withSuspense(createElement(LazyEncyclopediaPage)) },
             { path: 'chronologie', element: withSuspense(createElement(LazyTimelinePage)) },
@@ -115,8 +121,10 @@ export function createAppRouteObjects(): RouteObject[] {
           children: [
             { path: 'camp', element: withSuspense(createElement(LazyCampPage, { inModal: true })) },
             { path: 'missions', element: withSuspense(createElement(LazyMissionsPage, { inModal: true })) },
-            { path: 'boutique', element: withSuspense(createElement(LazyShopPage, { inModal: true })) },
+            { path: 'atelier', element: withSuspense(createElement(LazyWorkshopPage, { inModal: true })) },
+            { path: 'boutique', element: createElement(Navigate, { to: ROUTES.gameWorkshop, replace: true }) },
             { path: 'escouade', element: withSuspense(createElement(LazySquadPage, { inModal: true })) },
+            { path: 'archives', element: withSuspense(createElement(LazyCareerPage, { inModal: true })) },
             { path: 'codex', element: withSuspense(createElement(LazyCodexPage, { inModal: true })) },
             { path: 'encyclopedie', element: withSuspense(createElement(LazyEncyclopediaPage, { inModal: true })) },
             { path: 'chronologie', element: withSuspense(createElement(LazyTimelinePage, { inModal: true })) },

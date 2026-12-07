@@ -38,16 +38,16 @@ export interface LocatorPing {
 }
 
 export type AppScreen = 'home' | 'game';
-/** Onglets du comptoir : `armures` = châssis consommables, `dotations` = armes consommables, `armes` = finitions cosmétiques. */
-export type ShopCategoryTab = 'armures' | 'dotations' | 'armes' | 'apparences';
+/** Onglets de l'Atelier (cosmétiques) : `armes` = finitions d'outils, `apparences` = livrées de consortium. */
+export type WorkshopCategory = 'armes' | 'apparences';
 export type MissionsTab = 'tutorial' | 'procedural';
 
 export interface UiOverlayContextValue {
   cleanPathname: string;
   inGameRoute: boolean;
   activeScreen: AppScreen;
-  shopCategory: ShopCategoryTab;
-  setShopCategory: (cat: ShopCategoryTab) => void;
+  workshopCategory: WorkshopCategory;
+  setWorkshopCategory: (cat: WorkshopCategory) => void;
   missionsTab: MissionsTab;
   setMissionsTab: (tab: MissionsTab) => void;
   missionsProcNumber: number;
@@ -59,7 +59,7 @@ export interface UiOverlayContextValue {
   locatorPing: LocatorPing | null;
   showOnboarding: boolean;
   showMissions: boolean;
-  showShop: boolean;
+  showWorkshop: boolean;
   showPaint: boolean;
   showRules: boolean;
   showSettings: boolean;
@@ -74,7 +74,7 @@ export interface UiOverlayContextValue {
   reopenEndModal: () => void;
   paintTargetMission: MissionDef | null;
   setPaintTargetMission: (m: MissionDef | null) => void;
-  paintReturnToRef: MutableRefObject<'missions' | 'onboarding' | 'shop' | null>;
+  paintReturnToRef: MutableRefObject<'missions' | 'onboarding' | 'workshop' | null>;
   notify: (text: string, tone?: ToastTone) => void;
   flashBanner: (title: string, subtitle: string, tone: 'salvagers' | 'spored') => void;
   pingSalvagerLocator: (salvagerId: string) => void;
@@ -85,10 +85,10 @@ export interface UiOverlayContextValue {
   openMissions: () => void;
   closeMissions: () => void;
   openMissionsFromEnd: () => void;
-  openShop: () => void;
-  closeShop: () => void;
+  openWorkshop: () => void;
+  closeWorkshop: () => void;
   openPaint: (
-    returnTo?: 'missions' | 'onboarding' | 'shop' | null,
+    returnTo?: 'missions' | 'onboarding' | 'workshop' | null,
     targetMission?: MissionDef | null,
   ) => void;
   closePaint: () => void;
@@ -128,7 +128,7 @@ export function UiOverlayProvider({
     inGameRouteRef.current = inGameRoute;
   }, [inGameRoute]);
 
-  const [shopCategory, setShopCategory] = useState<ShopCategoryTab>('dotations');
+  const [workshopCategory, setWorkshopCategory] = useState<WorkshopCategory>('armes');
   const [missionsTab, setMissionsTab] = useState<MissionsTab>(
     () => initialTabs?.missionsTab ?? 'procedural',
   );
@@ -159,11 +159,11 @@ export function UiOverlayProvider({
 
   const [endDismissed, setEndDismissed] = useState(false);
   const [paintTargetMission, setPaintTargetMission] = useState<MissionDef | null>(null);
-  const paintReturnToRef = useRef<'missions' | 'onboarding' | 'shop' | null>(null);
+  const paintReturnToRef = useRef<'missions' | 'onboarding' | 'workshop' | null>(null);
 
   const showOnboarding = cleanPathname === ROUTES.camp || cleanPathname === ROUTES.gameCamp;
   const showMissions = cleanPathname === ROUTES.missions || cleanPathname === ROUTES.gameMissions;
-  const showShop = cleanPathname === ROUTES.shop || cleanPathname === ROUTES.gameShop;
+  const showWorkshop = cleanPathname === ROUTES.workshop || cleanPathname === ROUTES.gameWorkshop;
   const showPaint = cleanPathname === ROUTES.squad || cleanPathname === ROUTES.gameSquad;
   const showRules = cleanPathname === ROUTES.codex || cleanPathname === ROUTES.gameCodex;
   const showSettings = cleanPathname === ROUTES.settings || cleanPathname === ROUTES.gameSettings;
@@ -234,17 +234,17 @@ export function UiOverlayProvider({
 
   const goHome = useCallback(() => navigate(ROUTES.home), [navigate]);
   const resumeGame = useCallback(() => navigate(ROUTES.game), [navigate]);
-  const openShop = useCallback(
-    () => navigate(inGameRouteRef.current ? ROUTES.gameShop : ROUTES.shop),
+  const openWorkshop = useCallback(
+    () => navigate(inGameRouteRef.current ? ROUTES.gameWorkshop : ROUTES.workshop),
     [navigate],
   );
-  const closeShop = useCallback(
+  const closeWorkshop = useCallback(
     () => navigate(inGameRouteRef.current ? ROUTES.game : ROUTES.home),
     [navigate],
   );
   const openPaint = useCallback(
     (
-      returnTo: 'missions' | 'onboarding' | 'shop' | null = null,
+      returnTo: 'missions' | 'onboarding' | 'workshop' | null = null,
       targetMission: MissionDef | null = null,
     ) => {
       paintReturnToRef.current = returnTo;
@@ -266,8 +266,8 @@ export function UiOverlayProvider({
       navigate(inGame ? ROUTES.gameCamp : ROUTES.camp);
       return;
     }
-    if (target === 'shop') {
-      navigate(inGame ? ROUTES.gameShop : ROUTES.shop);
+    if (target === 'workshop') {
+      navigate(inGame ? ROUTES.gameWorkshop : ROUTES.workshop);
       return;
     }
     navigate(inGame ? ROUTES.game : ROUTES.home);
@@ -315,8 +315,8 @@ export function UiOverlayProvider({
       cleanPathname,
       inGameRoute,
       activeScreen,
-      shopCategory,
-      setShopCategory,
+      workshopCategory,
+      setWorkshopCategory,
       missionsTab,
       setMissionsTab,
       missionsProcNumber,
@@ -328,7 +328,7 @@ export function UiOverlayProvider({
       locatorPing,
       showOnboarding,
       showMissions,
-      showShop,
+      showWorkshop,
       showPaint,
       showRules,
       showSettings,
@@ -354,8 +354,8 @@ export function UiOverlayProvider({
       openMissions,
       closeMissions,
       openMissionsFromEnd,
-      openShop,
-      closeShop,
+      openWorkshop,
+      closeWorkshop,
       openPaint,
       closePaint,
       openRules,
@@ -369,7 +369,7 @@ export function UiOverlayProvider({
       cleanPathname,
       inGameRoute,
       activeScreen,
-      shopCategory,
+      workshopCategory,
       missionsTab,
       missionsProcNumber,
       missionsTutorialIdx,
@@ -378,7 +378,7 @@ export function UiOverlayProvider({
       locatorPing,
       showOnboarding,
       showMissions,
-      showShop,
+      showWorkshop,
       showPaint,
       showRules,
       showSettings,
@@ -399,8 +399,8 @@ export function UiOverlayProvider({
       openMissions,
       closeMissions,
       openMissionsFromEnd,
-      openShop,
-      closeShop,
+      openWorkshop,
+      closeWorkshop,
       openPaint,
       closePaint,
       openRules,

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Link, NavLink, Outlet } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 
 export interface RootNavItem {
   to: string;
@@ -11,6 +11,13 @@ export interface RootNavItem {
   mobileNav?: boolean;
   /** Desktop : icône seule (libellé en infobulle et pour les lecteurs d'écran). */
   iconOnly?: boolean;
+  /** Autres chemins qui rendent l'entrée active (section à plusieurs pages, ex. Archives). */
+  activePaths?: readonly string[];
+}
+
+function matchesActivePaths(pathname: string, paths: readonly string[] | undefined): boolean {
+  if (!paths) return false;
+  return paths.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 }
 
 export interface RootLayoutProps {
@@ -41,6 +48,7 @@ export function RootLayout({
   children,
 }: RootLayoutProps) {
   const mobileNavItems = navItems.filter((item) => item.mobileNav !== false);
+  const { pathname } = useLocation();
 
   return (
     <div
@@ -82,7 +90,7 @@ export function RootLayout({
                 title={item.iconOnly ? item.label : undefined}
                 className={({ isActive }) =>
                   `sh-nav-link min-h-[44px] px-2.5 py-1.5 rounded-lg border text-xs font-orbitron font-bold inline-flex items-center gap-1.5 whitespace-nowrap ${
-                    isActive
+                    isActive || matchesActivePaths(pathname, item.activePaths)
                       ? 'sh-nav-link--active bg-amber-950/85 border-amber-400/90 text-amber-200 shadow-sm'
                       : 'bg-slate-900/60 border-transparent text-[var(--text-secondary)] hover:bg-slate-800/80 hover:text-[var(--text-primary)] hover:border-[var(--border-default)]'
                   }`
@@ -135,7 +143,7 @@ export function RootLayout({
               end={item.end}
               className={({ isActive }) =>
                 `sh-mobile-tab relative min-h-[48px] px-1 py-1 rounded-lg border flex flex-col items-center justify-center gap-0.5 text-[10px] font-orbitron font-bold min-w-0 ${
-                  isActive
+                  isActive || matchesActivePaths(pathname, item.activePaths)
                     ? 'sh-mobile-tab--active bg-amber-950/85 border-amber-400/90 text-amber-200'
                     : 'bg-transparent border-transparent text-[var(--text-secondary)] hover:bg-slate-900/80'
                 }`

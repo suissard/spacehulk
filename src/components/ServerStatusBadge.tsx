@@ -24,7 +24,7 @@ const SERVER_STATUS_META: Record<Exclude<ServerStatus, 'disabled'>, StatusMeta> 
   },
   online: {
     label: 'En ligne',
-    description: 'Serveur connecté : compte, comptoir et récompenses de contrat disponibles.',
+    description: 'Serveur connecté : compte, achats et récompenses de contrat disponibles.',
     dotClass: 'bg-emerald-400',
     textClass: 'text-emerald-200',
   },

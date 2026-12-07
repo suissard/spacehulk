@@ -4,11 +4,13 @@
  */
 import {
   applyArmorBudget,
+  getArmorKitDef,
   isConsumableArmor,
   type ArmorStock,
 } from './armors';
 import {
   applyKitBudget,
+  getKitDef,
   isConsumableKit,
   type KitStock,
 } from './kits';
@@ -243,4 +245,71 @@ export function survivingArmorsOf(
   return salvagers
     .filter((m) => m.alive && !lent.has(m.code) && isConsumableArmor(m.armor))
     .map((m) => m.armor as ArmorId);
+}
+
+export interface MissingSupplyLine<Id extends string> {
+  id: Id;
+  name: string;
+  quantity: number;
+  unitPrice: number;
+}
+
+export interface MissingSupplies {
+  kits: MissingSupplyLine<LoadoutId>[];
+  armors: MissingSupplyLine<ArmorId>[];
+  /** Coût total en Crédits pour tout acheter. */
+  total: number;
+  /** Nombre total d'unités manquantes. */
+  count: number;
+}
+
+/**
+ * Ce qu'il faut acheter pour déployer l'escouade **telle que composée** sans aucune
+ * rétrogradation : dotations absentes du stock et armures manquantes, une fois les prêts
+ * de contrat pris en compte. Un stock `null` (mécanique non appliquée) ne manque jamais.
+ */
+export function computeMissingSupplies(
+  mission: DeployableMission,
+  customLoadouts: SquadLoadoutMap | null | undefined,
+  customArmors: SquadArmorMap | null | undefined,
+  unlockedLoadouts: readonly LoadoutId[],
+  kitStock: KitStock | null,
+  armorStock: ArmorStock | null,
+): MissingSupplies {
+  const kitNeeds = new Map<LoadoutId, number>();
+  const armorNeeds = new Map<ArmorId, number>();
+  if (!mission.isTutorial) {
+    const desiredLoadouts = enforceMissionSquadRequirements(customLoadouts, mission, unlockedLoadouts);
+    if (kitStock !== null) {
+      const kitPlan = planSquadDeployment(mission, customLoadouts, unlockedLoadouts, kitStock);
+      for (const code of kitPlan.downgradedCodes) {
+        const lid = desiredLoadouts[code];
+        if (lid && isConsumableKit(lid)) kitNeeds.set(lid, (kitNeeds.get(lid) ?? 0) + 1);
+      }
+    }
+    if (armorStock !== null) {
+      // Armures voulues en supposant les dotations achetées (aucune rétrogradation d'arme).
+      const desiredArmors = planSquadArmorDeployment(mission, desiredLoadouts, customArmors, null).armors;
+      const armorPlan = planSquadArmorDeployment(mission, desiredLoadouts, customArmors, armorStock);
+      for (const code of armorPlan.downgradedArmorCodes) {
+        const aid = desiredArmors[code];
+        if (aid && isConsumableArmor(aid)) armorNeeds.set(aid, (armorNeeds.get(aid) ?? 0) + 1);
+      }
+    }
+  }
+  const kits = [...kitNeeds].flatMap(([id, quantity]) => {
+    const def = getKitDef(id);
+    return def ? [{ id, name: def.name, quantity, unitPrice: def.price }] : [];
+  });
+  const armors = [...armorNeeds].flatMap(([id, quantity]) => {
+    const def = getArmorKitDef(id);
+    return def ? [{ id, name: def.name, quantity, unitPrice: def.price }] : [];
+  });
+  const lines = [...kits, ...armors];
+  return {
+    kits,
+    armors,
+    total: lines.reduce((s, l) => s + l.quantity * l.unitPrice, 0),
+    count: lines.reduce((s, l) => s + l.quantity, 0),
+  };
 }

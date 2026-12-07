@@ -1,5 +1,21 @@
 import type { UnitD100State } from '../types';
 
+/**
+ * Interrupteur de la mécanique de batterie dorsale (ÉN).
+ *
+ * Décision produit du 2026-12-07 : la gestion d'énergie en cours de contrat n'apporte rien
+ * au joueur. Tant que `unlimited` vaut `true`, la batterie ne se vide jamais (ni par tour,
+ * ni sous les coups, ni en mêlée) et l'action « Batterie » n'est plus proposée.
+ * Toute la mécanique reste en place : repasser à `false` la réactive telle quelle.
+ * Les tests peuvent basculer l'interrupteur pour couvrir la mécanique dormante.
+ */
+export const ENERGY_SETTINGS: { unlimited: boolean } = { unlimited: true };
+
+/** Vrai si la batterie dorsale est actuellement illimitée. */
+export function isEnergyUnlimited(): boolean {
+  return ENERGY_SETTINGS.unlimited;
+}
+
 /** Coût en PA de l'action tactique de recharge de batterie. */
 export const ENERGY_RECHARGE_AP_COST = 2;
 
@@ -21,6 +37,9 @@ export function computeRechargeGain(
 
 /** Vérifie si la batterie d'une unité d100 peut être rechargée ce tour-ci. */
 export function canRechargeEnergy(d100: UnitD100State | undefined): RechargeCheck {
+  if (isEnergyUnlimited()) {
+    return { ok: false, reason: 'Énergie illimitée : aucune recharge nécessaire.' };
+  }
   if (!d100 || d100.maxEnergy <= 0) {
     return {
       ok: false,
@@ -63,7 +82,7 @@ export function applyTurnEnergyDrain(
   d100: UnitD100State,
   drainPerTurn: number,
 ): UnitD100State {
-  if (drainPerTurn <= 0 || d100.maxEnergy <= 0) return d100;
+  if (isEnergyUnlimited() || drainPerTurn <= 0 || d100.maxEnergy <= 0) return d100;
   const nextEnergy = Math.max(0, d100.energy - drainPerTurn);
   if (nextEnergy === d100.energy) return d100;
   return { ...d100, energy: nextEnergy };

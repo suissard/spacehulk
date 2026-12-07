@@ -460,19 +460,18 @@ export function getEligibleOverwatchSalvagers(state: GameState, spored: Spored):
     .map((m) => m.id);
 }
 
-function drawCommandPointRoll(rng: () => number): number {
-  return Math.floor(rng() * 6) + 1;
+/** PC du tour : un par membre vivant de l'escouade + bonus fixe + bonus du contrat. */
+export function computeTurnCommandPoints(state: Pick<GameState, 'salvagers' | 'mission'>): number {
+  const alive = state.salvagers.filter((m) => m.alive).length;
+  const cpBonus = state.mission.balance?.cpBonus ?? 0;
+  return Math.max(0, Math.min(RULES.maxCommandPoints, alive + RULES.cpPerTurnBonus + cpBonus));
 }
 
-/** Tirage des Points de Commandement et remise à zéro des Ferrailleurs (Phase de Commandement). */
+/** Dotation des Points de Commandement et remise à zéro des Ferrailleurs (Phase de Commandement). */
 export function beginSalvagerTurnCore(
   state: GameState,
-  deps: EngineDeps = {},
 ): { state: GameState; sounds: SoundId[] } {
-  const rng = deps.rng ?? Math.random;
-  const cpBonus = state.mission.balance?.cpBonus ?? 0;
-  const cp = Math.min(RULES.maxCommandPoints, drawCommandPointRoll(rng) + cpBonus);
-  const foremanAlive = state.salvagers.some((m) => m.alive && m.role === 'FOREMAN');
+  const cp = computeTurnCommandPoints(state);
 
   let next: GameState = {
     ...state,
@@ -483,7 +482,7 @@ export function beginSalvagerTurnCore(
     cpDrawn: cp,
     cpSpent: 0,
     commandPhase: false,
-    cpRerollAvailable: foremanAlive,
+    cpRerollAvailable: false,
     cemUsed: false,
     timeLeft: state.turnTimeLimit,
     ai: null,
@@ -592,18 +591,19 @@ export function beginSalvagerTurnCore(
 
   next = appendLog(
     next,
-    `Tour ${next.turn} — Coordination : ${cp} PC${foremanAlive ? ' (le Chef peut relancer)' : ''}.`,
+    `Tour ${next.turn} — Coordination : ${cp} PC.`,
     'turn',
   );
   const reveal = checkSalvagerRevealBlips(next);
   return { state: reveal.state, sounds: [...sounds, ...reveal.sounds] };
 }
 
-/** Relance les PC (option Chef d'équipe) : le second tirage est obligatoirement conservé. */
-export function rerollCommandPoints(state: GameState, deps: EngineDeps = {}): GameState {
-  const rng = deps.rng ?? Math.random;
-  const cpBonus = state.mission.balance?.cpBonus ?? 0;
-  const cp = Math.min(RULES.maxCommandPoints, drawCommandPointRoll(rng) + cpBonus);
+/**
+ * Ancienne relance des PC (option Chef d'équipe). Les PC étant désormais fixes, la relance
+ * recalcule simplement la dotation du tour ; elle n'est plus proposée (`cpRerollAvailable`).
+ */
+export function rerollCommandPoints(state: GameState): GameState {
+  const cp = computeTurnCommandPoints(state);
   const next: GameState = {
     ...state,
     cp,
@@ -1446,7 +1446,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
     return { state: current, sounds: endSounds, delayMs: 0, done: true };
   }
 
-  const nextSalvagerTurn = beginSalvagerTurnCore(current, { rng });
+  const nextSalvagerTurn = beginSalvagerTurnCore(current);
   return {
     state: nextSalvagerTurn.state,
     sounds: nextSalvagerTurn.sounds,

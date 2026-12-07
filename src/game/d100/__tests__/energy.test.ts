@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ENERGY_SETTINGS } from '../energy';
 import { getVisibleControlIds } from '../../../utils/uxHelpers';
 import { REFERENCE_MISSIONS } from '../../__fixtures__/referenceMissions';
 import { applyAiStep, applyGameAction, createInitialState } from '../../engine';
@@ -23,6 +24,14 @@ function startD100Game(seed = 5): GameState {
     seed,
   }).state;
 }
+
+// Couvre la mécanique de batterie dormante : l'énergie illimitée est coupée le temps du fichier.
+beforeAll(() => {
+  ENERGY_SETTINGS.unlimited = false;
+});
+afterAll(() => {
+  ENERGY_SETTINGS.unlimited = true;
+});
 
 describe('recharge d’énergie des armures d100', () => {
   it('calcule +40 % de maxEnergy plafonné à maxEnergy sans muter l’état', () => {
@@ -171,5 +180,20 @@ describe('recharge d’énergie des armures d100', () => {
       snapAfter.body.baseDodge + snapAfter.armor.servoDodgeBonus,
     );
     expect(statsAfter.effectiveInitiative).toBe(snapAfter.body.initiative);
+  });
+});
+
+describe('énergie illimitée (réglage par défaut)', () => {
+  it('ne vide jamais la batterie et masque la recharge', async () => {
+    ENERGY_SETTINGS.unlimited = true;
+    try {
+      const { applyTurnEnergyDrain, canRechargeEnergy } = await import('../energy');
+      const d100 = { energy: 10, maxEnergy: 100 } as Parameters<typeof applyTurnEnergyDrain>[0];
+      expect(applyTurnEnergyDrain(d100, 15)).toBe(d100);
+      const check = canRechargeEnergy(d100);
+      expect(check.ok).toBe(false);
+    } finally {
+      ENERGY_SETTINGS.unlimited = false;
+    }
   });
 });

@@ -27,27 +27,29 @@ describe('pages interactives : contrôles, textes critiques et accessibilité (M
     const html = await renderPage(ROUTES.home);
     expect(html).toContain('Prochain contrat');
     expect(html).toContain('JOUER');
-    expect(html).toContain('Briefing');
+    expect(html).toContain('Formation');
     expect(html).toContain('Équipements');
     expect(html).toContain('Contrats remplis');
     expect(html).toContain('Crédits de Salvage');
-    expect(html).toContain('Comptoir');
-    expect(html).toContain('Équipe');
+    expect(html).toContain('Escouade');
+    expect(html).toContain('Atelier');
+    expect(html).not.toContain('Comptoir');
     // M11 : le h1 ne doit pas être tronqué
     expect(html).not.toMatch(/id="home-next-mission-title"[^>]*truncate/);
   });
 
-  it('ShopPage expose les 4 onglets catégories (sans Rôles), le statut live et les articles du catalogue', async () => {
-    const html = await renderPage(ROUTES.shop);
-    expect(html).toContain('COMPTOIR DU CONSORTIUM');
-    expect(html).toContain('Armures');
-    expect(html).toContain('Armes');
+  it('WorkshopPage (Atelier) ne propose que l’apparence : finitions et consortiums, sans armures ni dotations', async () => {
+    const html = await renderPage(ROUTES.workshop);
+    expect(html).toContain('ATELIER DES LIVRÉES');
     expect(html).toContain('Finitions');
     expect(html).toContain('Consortiums');
-    expect(html).not.toContain('<span>Rôles</span>');
+    expect(html).not.toContain('<span>Armures</span>');
+    expect(html).not.toContain('<span>Dotations</span>');
+    expect(html).not.toContain('data-kit-card=');
+    expect(html).not.toContain('data-armor-shop-card=');
     expect(html).toContain('role="status"');
-    expect(html).toContain('Chalumeau Purgeur');
-    expect(html).toContain('Pique &amp; Modules CEM');
+    expect(html).toContain('dans l’Escouade');
+    expect(html).toContain('Livrée par Ferrailleur');
   });
 
   it('CampPage et MissionsPage présentent les chapitres de tutoriel et les modes de contrat', async () => {

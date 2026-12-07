@@ -25,8 +25,41 @@ export const RULES = {
   overwatchRange: 12,
   /** Portée maximale du Chalumeau Purgeur. */
   torchRange: 12,
-  /** Plafond de Points de Commandement par tour. */
-  maxCommandPoints: 8,
+  /**
+   * Points de Commandement accordés chaque tour : un par membre vivant de l'escouade,
+   * plus ce bonus fixe (hors bonus d'équilibrage du contrat).
+   */
+  cpPerTurnBonus: 1,
+  /** Plafond de Points de Commandement par tour (garde-fou, au-delà de toute escouade). */
+  maxCommandPoints: 12,
+  /**
+   * Tir en mouvement (« Avancer et tirer ») : coût total en PA et multiplicateur appliqué
+   * au seuil de touche (0.5 = précision divisée par deux).
+   */
+  moveAndShoot: {
+    cost: 1,
+    accuracyMultiplier: 0.5,
+  },
+  /**
+   * Masquage de la ligne de vue. Chaque case traversée par le rayon ajoute son score de
+   * masquage ; la vue est coupée dès que le total atteint `threshold`. Cloisons, sas fermés,
+   * feu et Barrières CEM bloquent toujours. Une unité ordinaire masque 1 : il en faut deux
+   * pour couper la vue. Les grosses armures et grosses souches masquent à elles seules.
+   */
+  lineOfSight: {
+    threshold: 2,
+    /** Score d'une unité ordinaire (Ferrailleur, Sporulé, Écho). */
+    unit: 1,
+    /** Score par châssis de Ferrailleur (absent = `unit`). */
+    salvagerArmor: { HEAVY: 2, SUPER_HEAVY: 2 } as Partial<Record<string, number>>,
+    /** Score par corps ennemi (absent = `unit`). */
+    sporedBody: { spored_brute: 2, mycelium_mother: 2 } as Partial<Record<string, number>>,
+  },
+  /**
+   * Châssis de Ferrailleur qu'un allié peut traverser (sans s'y arrêter), et qui peuvent
+   * eux-mêmes traverser un allié. Les armures supérieures au standard bloquent le passage.
+   */
+  passThroughArmors: ['LIGHT', 'MEDIUM'] as readonly string[],
   /** PA accordés par Point de Commandement dépensé. */
   apPerCommandPoint: 1,
   /** Taille maximale d'un Écho (nombre de Sporulés) hors équilibrage de contrat. */

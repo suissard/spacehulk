@@ -72,7 +72,8 @@ import {
 import { resolveSquadTemplates } from './squad';
 import { sanitizeSalvagerName } from '../domain/naming';
 import {
-  canStepTo,
+  canSalvagerCrossAlly,
+  canSalvagerTransitTo,
   getMeleeTargetForSalvager,
   getSalvagerMoveOptions,
   getShootableDoorsForSalvager,
@@ -374,7 +375,7 @@ export function startMission(
   }
 
   next = appendLog(next, `=== ${mission.code} : ${mission.title} ===`, 'title');
-  const turnRes = beginSalvagerTurnCore(next, { rng });
+  const turnRes = beginSalvagerTurnCore(next);
   return ok(turnRes.state, ['PING', ...turnRes.sounds]);
 }
 
@@ -656,7 +657,10 @@ export function salvagerMoveToTile(
 
   for (const step of plan.steps) {
     const active = cur.salvagers.find((u) => u.id === m.id && u.alive);
-    if (!active || cur.phase === 'GAMEOVER' || cur.placement) break;
+    if (!active || cur.phase === 'GAMEOVER') break;
+    // Sur la case d'un allié traversé, le Ferrailleur doit poursuivre jusqu'à une case libre.
+    const crossingAlly = canSalvagerCrossAlly(cur, active, active.x, active.y);
+    if (cur.placement && !crossingAlly) break;
 
     if (step.kind === 'TURN') {
       cur = payAction(cur, active.id, 'TURN', step.cost);
@@ -682,7 +686,7 @@ export function salvagerMoveToTile(
                 !isOccupied(cur, step.x, step.y),
             );
           })()
-        : canStepTo(cur, active.x, active.y, step.x, step.y);
+        : canSalvagerTransitTo(cur, active, active.x, active.y, step.x, step.y);
 
     if (!stepValid) {
       cur = appendLog(cur, `⚠️ ${active.name} interrompt son déplacement (passage obstrué).`, 'warning');
@@ -703,6 +707,8 @@ export function salvagerMoveToTile(
     waypoints.push({ x: step.x, y: step.y, dir: active.dir });
 
     if (outcome.stopped) break;
+    // Révélations différées tant que le Ferrailleur est sur la case d'un allié.
+    if (canSalvagerCrossAlly(cur, active, step.x, step.y)) continue;
 
     const midReveal = checkSalvagerRevealBlips(cur);
     cur = midReveal.state;
@@ -796,6 +802,11 @@ export function salvagerWeldDoor(state: GameState, targetDoorKey?: string | null
   return finishAction(state, next, ['DOOR']);
 }
 
+/** Adopter une posture (Alerte ou Garde) met fin au tour de l'unité : ses PA restants sont perdus. */
+function endActivation(): Pick<Salvager, 'ap' | 'activation'> {
+  return { ap: 0, activation: 'DONE' };
+}
+
 export function salvagerOverwatch(state: GameState): ActionResult {
   const b = begin(state, 'OVERWATCH');
   if (isResult(b)) return b;
@@ -803,10 +814,10 @@ export function salvagerOverwatch(state: GameState): ActionResult {
   let next: GameState = {
     ...b.state,
     salvagers: b.state.salvagers.map((u) =>
-      u.id === m.id ? { ...u, overwatch: true, guard: false } : u,
+      u.id === m.id ? { ...u, ...endActivation(), overwatch: true, guard: false } : u,
     ),
   };
-  next = appendLog(next, `${m.name} passe en État d'Alerte.`, 'warning');
+  next = appendLog(next, `${m.name} passe en État d'Alerte (fin de son activation).`, 'warning');
   return finishAction(state, next, ['PING']);
 }
 
@@ -817,10 +828,10 @@ export function salvagerGuard(state: GameState): ActionResult {
   let next: GameState = {
     ...b.state,
     salvagers: b.state.salvagers.map((u) =>
-      u.id === m.id ? { ...u, guard: true, overwatch: false } : u,
+      u.id === m.id ? { ...u, ...endActivation(), guard: true, overwatch: false } : u,
     ),
   };
-  next = appendLog(next, `${m.name} adopte la Position de Garde.`, 'tactic');
+  next = appendLog(next, `${m.name} adopte la Position de Garde (fin de son activation).`, 'tactic');
   return finishAction(state, next, ['STEP']);
 }
 
@@ -1079,12 +1090,11 @@ export function salvagerShootButton(state: GameState, deps: EngineDeps = {}): Ac
 }
 
 /**
- * Action combinée « Tirer et avancer » :
- * 1. Tire avec l'arme directe sur le Sporulé visible le plus proche (coût `shoot`).
- * 2. Avance ensuite d'une case tout droit (`FWD`, sans changement de direction ni pas de côté,
- *    coût `forward`, soit `shoot + forward = 2 PA` au total).
- * Si l'avance est impossible (mur, sas fermé, unité, bord), le tir reste effectué et un
- * message non bloquant explique le refus d'avance (seul le tir est débité).
+ * Action combinée « Avancer et tirer » (coût total `RULES.moveAndShoot.cost`) :
+ * 1. Avance d'une case tout droit (`FWD`, sans pivot ni pas de côté).
+ * 2. Tire avec l'arme directe sur le Sporulé visible le plus proche depuis la nouvelle case,
+ *    avec une précision réduite (`RULES.moveAndShoot.accuracyMultiplier`).
+ * Le pas peut être interrompu (feu mortel, Écho révélé à placer) : le tir est alors annulé.
  */
 export function salvagerShootAndMove(state: GameState, deps: EngineDeps = {}): ActionResult {
   const blocked = phaseBlock(state);
@@ -1095,54 +1105,57 @@ export function salvagerShootAndMove(state: GameState, deps: EngineDeps = {}): A
   const check = checkSalvagerAction(state, m, 'SHOOT_AND_MOVE');
   if (!check.ok) return ok(state, [], check.reason);
 
-  const target = getVisibleSporedForSalvager(state, m)[0];
-  if (!target) return ok(state, [], 'Aucun Sporulé en ligne de vue frontale.');
+  const fwdOpt = getSalvagerMoveOptions(state, m).find((o) => o.type === 'FWD');
+  if (!fwdOpt) return ok(state, [], 'Passage bloqué devant le Ferrailleur.');
 
-  const paidShoot = payAction({ ...state, targetMode: null }, m.id, 'SHOOT', getActionCost('SHOOT'));
-  const shotRes = fireRiveterAt(paidShoot, m.id, target.id, false, deps);
-  let after = shotRes.state;
-  const sounds: SoundId[] = [...shotRes.sounds];
-
-  if (after.phase === 'GAMEOVER') {
-    return finishAction(state, after, sounds);
-  }
-
-  const mover = after.salvagers.find((u) => u.id === m.id && u.alive);
-  if (!mover) {
-    return finishAction(state, after, sounds);
-  }
-
-  const fwdCheck = checkSalvagerAction(after, mover, 'FWD');
-  const fwdOpt = fwdCheck.ok
-    ? getSalvagerMoveOptions(after, mover).find((o) => o.type === 'FWD')
-    : null;
-
-  if (!fwdCheck.ok || !fwdOpt) {
-    const reason = !fwdCheck.ok ? fwdCheck.reason : 'Passage bloqué devant le Ferrailleur.';
-    const msg = `Tir effectué, mais avance impossible : ${reason}`;
-    after = appendLog(after, msg, 'muted');
-    return finishAction(state, after, sounds, msg, 'info');
-  }
-
-  const paidMove = payAction(after, mover.id, 'FWD', fwdCheck.cost);
-  const outcome = applyPaidStepOutcome(paidMove, mover, fwdOpt.x, fwdOpt.y, deps);
-  const pickup = collectLootAtSalvagerPosition(outcome.state, mover.id);
-  sounds.push(...outcome.sounds, ...pickup.sounds);
-  const finalToast = outcome.toast ?? pickup.toast;
-  const finalToastTone = outcome.toast ? outcome.toastTone : pickup.toastTone;
-  const withPath = appendEffect(
+  const paid = payAction({ ...state, targetMode: null }, m.id, 'SHOOT_AND_MOVE', check.cost);
+  const outcome = applyPaidStepOutcome(paid, m, fwdOpt.x, fwdOpt.y, deps);
+  const pickup = collectLootAtSalvagerPosition(outcome.state, m.id);
+  const sounds: SoundId[] = [...outcome.sounds, ...pickup.sounds];
+  const toast = outcome.toast ?? pickup.toast;
+  const toastTone = outcome.toast ? outcome.toastTone : pickup.toastTone;
+  let after = appendEffect(
     pickup.state,
     {
       type: 'MOVE_PATH',
-      unitId: mover.id,
+      unitId: m.id,
       waypoints: [
-        { x: mover.x, y: mover.y, dir: mover.dir },
-        { x: fwdOpt.x, y: fwdOpt.y, dir: mover.dir },
+        { x: m.x, y: m.y, dir: m.dir },
+        { x: fwdOpt.x, y: fwdOpt.y, dir: m.dir },
       ],
     },
     0,
   );
-  return finishAction(state, withPath, sounds, finalToast, finalToastTone);
+  if (outcome.stopped || after.phase === 'GAMEOVER') {
+    return finishAction(state, after, sounds, toast, toastTone);
+  }
+
+  const reveal = checkSalvagerRevealBlips(after);
+  after = reveal.state;
+  sounds.push(...reveal.sounds);
+  const shooter = after.salvagers.find((u) => u.id === m.id && u.alive);
+  if (!shooter || after.placement) {
+    return finishAction(
+      state,
+      after,
+      sounds,
+      after.placement ? '📡 Écho révélé en chemin — tir annulé, placez les Sporulés.' : toast,
+      after.placement ? 'info' : toastTone,
+    );
+  }
+
+  const target = getVisibleSporedForSalvager(after, shooter)[0];
+  if (!target) {
+    const msg = 'Pas effectué, mais plus aucun Sporulé en ligne de vue : tir annulé.';
+    after = appendLog(after, msg, 'muted');
+    return finishAction(state, after, sounds, msg, 'info');
+  }
+
+  const shotRes = fireRiveterAt(after, shooter.id, target.id, false, deps, {
+    accuracyMultiplier: RULES.moveAndShoot.accuracyMultiplier,
+  });
+  sounds.push(...shotRes.sounds);
+  return finishAction(state, shotRes.state, sounds, toast, toastTone);
 }
 
 /** Assaut explicite au corps-à-corps (même si une arme de tir est enrayée ou prête). */
@@ -1360,14 +1373,14 @@ export function confirmCommandPoints(state: GameState): ActionResult {
   return ok({ ...state, commandPhase: false, timeLeft: state.turnTimeLimit });
 }
 
-export function rerollCp(state: GameState, deps: EngineDeps): ActionResult {
+export function rerollCp(state: GameState): ActionResult {
   if (!state.salvagers.some((m) => m.alive && m.role === 'FOREMAN')) {
     return ok(state, [], "Seul un Chef d'équipe en vie peut relancer les PC.");
   }
   if (state.phase !== 'SALVAGERS' || !state.cpRerollAvailable) {
     return ok(state, [], 'La relance se décide avant la première action du tour.');
   }
-  return ok(rerollCommandPoints(state, deps), ['PING']);
+  return ok(rerollCommandPoints(state), ['PING']);
 }
 
 export function placeSpored(state: GameState, x: number, y: number): ActionResult {
@@ -1493,7 +1506,7 @@ export function dispatchGameAction(
     case 'CONFIRM_CP':
       return confirmCommandPoints(state);
     case 'REROLL_CP':
-      return rerollCp(state, deps);
+      return rerollCp(state);
     case 'CEM_ANALYZE':
       return cemAnalyze(state);
     case 'CEM_TARGET':
