@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ENERGY_SETTINGS } from '../energy';
 import { createRng } from '../../rng';
 import {
   D100_AMMUNITIONS,
@@ -146,6 +147,14 @@ function makeMelee(overrides: Partial<MeleeWeapon> = {}): MeleeWeapon {
     ...overrides,
   };
 }
+
+// Couvre la mécanique de batterie dormante : l'énergie illimitée est coupée le temps du fichier.
+beforeAll(() => {
+  ENERGY_SETTINGS.unlimited = false;
+});
+afterAll(() => {
+  ENERGY_SETTINGS.unlimited = true;
+});
 
 describe('résolveur d100 — conformité mathématique à la spécification', () => {
   it('borne S_touche entre [5, 95] et respecte la frontière R <= S_touche', () => {

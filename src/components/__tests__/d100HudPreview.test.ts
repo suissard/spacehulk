@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ENERGY_SETTINGS } from '../../game/d100';
 import { getEdgeKey } from '../../game/board';
 import {
   buildD100TargetPreview,
@@ -186,7 +187,7 @@ describe('prévisualisation tactique d100 dans le HUD et les contrôles', () => 
     expect(coveredHud).toContain('Couvert -5%');
   });
 
-  it('affiche le bouton Batterie dans MobileControls quand la batterie est entamée', () => {
+  it('affiche le bouton Batterie dans MobileControls quand la batterie est entamée (mécanique réactivée)', () => {
     const base = buildCombatState('RANGED');
     const drained: GameState = {
       ...base,
@@ -206,8 +207,15 @@ describe('prévisualisation tactique d100 dans le HUD et les contrôles', () => 
           : u,
       ),
     };
-    const d100Controls = renderWithGameState(drained, createElement(MobileControls));
-    expect(d100Controls).toContain('Batterie');
-    expect(d100Controls).toContain('+40 ÉN');
+    // Par défaut l'énergie est illimitée : l'action Batterie n'est jamais proposée.
+    expect(renderWithGameState(drained, createElement(MobileControls))).not.toContain('Batterie');
+    ENERGY_SETTINGS.unlimited = false;
+    try {
+      const d100Controls = renderWithGameState(drained, createElement(MobileControls));
+      expect(d100Controls).toContain('Batterie');
+      expect(d100Controls).toContain('+40 ÉN');
+    } finally {
+      ENERGY_SETTINGS.unlimited = true;
+    }
   });
 });

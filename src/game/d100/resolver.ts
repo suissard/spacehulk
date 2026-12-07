@@ -1,4 +1,5 @@
 import { isAmmoCompatible } from './catalogs';
+import { isEnergyUnlimited } from './energy';
 import type {
   AttackInput,
   CharacterBody,
@@ -281,8 +282,9 @@ export function resolveAttack(input: AttackInput, rng: () => number): CombatResu
     input.kind === 'RANGED'
       ? input.ammo.armorWearMultiplier
       : input.weapon.armorWearMultiplier;
-  const energyDrainMultiplier =
-    input.kind === 'RANGED'
+  const energyDrainMultiplier = isEnergyUnlimited()
+    ? 0
+    : input.kind === 'RANGED'
       ? input.ammo.energyDrainMultiplier
       : (input.weapon.energyDrainMultiplier ?? 0);
   const statusEffect =
@@ -416,7 +418,7 @@ export function resolveAttack(input: AttackInput, rng: () => number): CombatResu
   }
 
   const attackerEnergyCost =
-    input.kind === 'MELEE' ? (input.weapon.energyCostPerSwing ?? 0) : 0;
+    input.kind === 'MELEE' && !isEnergyUnlimited() ? (input.weapon.energyCostPerSwing ?? 0) : 0;
   const attackerEnergySpent = Math.min(input.attacker.armor.currentEnergy, attackerEnergyCost);
   const finalAttackerEnergy = Math.max(0, input.attacker.armor.currentEnergy - attackerEnergySpent);
 
