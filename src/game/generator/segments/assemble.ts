@@ -12,6 +12,7 @@
  *    tentatives sur graine dérivée.
  */
 import { buildBoardFromMission, getEdgeKey, getWideDoorTwinEdge } from '../../board';
+import { computeMissionCreaturePoolSpec } from '../../noise';
 import { hasLineOfSight } from '../../pathfinding';
 import { createRng, mixSeed, type SeededRng } from '../../rng';
 import { RULES } from '../../rules';
@@ -612,7 +613,7 @@ function buildCandidate(
         ? `Survivre ${winTarget} tours`
         : meta.shortObj;
 
-  const mission: MissionDef = {
+  const missionBase: MissionDef = {
     id: `seg-${seed}-${level}`,
     code: `ÉPAVE ${seed.toString(36).toUpperCase()}`,
     title: meta.title,
@@ -633,6 +634,10 @@ function buildCandidate(
     balance,
     purgeRoomCenter: purgeRoomCenter ? tp(purgeRoomCenter) : null,
     myceliumMother: profile.tier >= 3,
+  };
+  const mission: MissionDef = {
+    ...missionBase,
+    creaturePool: computeMissionCreaturePoolSpec(missionBase),
   };
   const layout = placed.map((seg, i) => ({
     cx: cxOf(i),

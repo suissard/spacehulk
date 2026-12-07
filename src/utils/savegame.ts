@@ -4,6 +4,7 @@ import {
   createInitialSporedD100State,
 } from '../game/d100';
 import { normalizeLegacySpored } from '../game/enemyProfile';
+import { clampNoise, normalizeCreaturePoolState } from '../game/noise';
 import type { GameState } from '../game/types';
 import {
   parseCompactKillDecals,
@@ -142,6 +143,8 @@ export function parseSavedSession(raw: string | null): SavedSession | null {
   const hydratedGame: GameState = {
     ...game,
     doors: hydratedDoors,
+    noise: typeof game.noise === 'number' ? clampNoise(game.noise) : 0,
+    creaturePool: normalizeCreaturePoolState(game.creaturePool, game.mission),
     salvagers: game.salvagers.map((m) =>
       m.d100 ? m : { ...m, d100: createInitialSalvagerD100State(m) },
     ),

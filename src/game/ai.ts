@@ -48,6 +48,14 @@ import {
 } from './d100';
 import { RULES } from './rules';
 import {
+  NOISE_EMISSIONS,
+  addNoise,
+  computeSpawnProbability,
+  decayNoise,
+  drawCreaturesFromPool,
+} from './noise';
+import {
+  DEFAULT_ENEMY_PRESET_ID,
   capitalize,
   enemyCompositionOf,
   enemyStatId,
@@ -269,7 +277,10 @@ export function convertBlipToSpored(
   const faceFor = (p: Point): Direction => facingTowardSalvagers(next, p, field) ?? blip.dir ?? 2;
   const origin = { x: blip.x, y: blip.y };
 
-  if (blip.count === 3 && next.mission.myceliumMother && !next.motherDeployed) {
+  const isMotherBlip =
+    Boolean(blip.presets?.includes(MOTHER_ENEMY_PRESET_ID)) ||
+    (blip.count === 3 && Boolean(next.mission.myceliumMother));
+  if (isMotherBlip && !next.motherDeployed) {
     next = makeSpored(next, origin, origin, faceFor(origin), canActThisTurn, {
       composition: enemyCompositionOf(MOTHER_ENEMY_PRESET_ID),
     }).state;
@@ -278,9 +289,24 @@ export function convertBlipToSpored(
     return { state: next, sounds: ['SCREECH'] };
   }
 
-  next = makeSpored(next, origin, origin, faceFor(origin), canActThisTurn, {
-    idleTurns: blip.idleTurns ?? 0,
-  }).state;
+  const presetComposition = (presetId: string | undefined) =>
+    presetId === undefined
+      ? undefined
+      : presetId === DEFAULT_ENEMY_PRESET_ID
+        ? undefined
+        : enemyCompositionOf(presetId === MOTHER_ENEMY_PRESET_ID ? DEFAULT_ENEMY_PRESET_ID : presetId);
+
+  let presetIdx = 0;
+  const nextExtra = (): Partial<Spored> => {
+    const idleTurns = blip.idleTurns ?? 0;
+    const presetId = blip.presets?.[presetIdx++];
+    if (presetId !== undefined) {
+      return { idleTurns, composition: presetComposition(presetId) };
+    }
+    return { idleTurns };
+  };
+
+  next = makeSpored(next, origin, origin, faceFor(origin), canActThisTurn, nextExtra()).state;
   let remaining = blip.count - 1;
 
   if (remaining > 0 && chooser === 'SPORED') {
@@ -289,9 +315,7 @@ export function convertBlipToSpored(
       .sort((a, b) => fieldAt(field, a.x, a.y) - fieldAt(field, b.x, b.y) || a.y - b.y || a.x - b.x);
     for (const p of candidates) {
       if (remaining === 0) break;
-      next = makeSpored(next, p, origin, faceFor(p), canActThisTurn, {
-        idleTurns: blip.idleTurns ?? 0,
-      }).state;
+      next = makeSpored(next, p, origin, faceFor(p), canActThisTurn, nextExtra()).state;
       remaining--;
     }
   } else if (remaining > 0) {
@@ -299,9 +323,7 @@ export function convertBlipToSpored(
       const candidates = getPlacementCandidates(next, origin);
       const chosen = pickAutoPlacementTile(next, candidates);
       if (!chosen) break;
-      next = makeSpored(next, chosen, origin, faceFor(chosen), canActThisTurn, {
-        idleTurns: blip.idleTurns ?? 0,
-      }).state;
+      next = makeSpored(next, chosen, origin, faceFor(chosen), canActThisTurn, nextExtra()).state;
       remaining--;
     }
   }
@@ -869,7 +891,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
     return stepAiTurn({ ...current, ai }, deps);
   }
 
-  // 1. Renforts : nouveaux Échos en réserve devant les brèches d'entrée
+  // 1. Renforts : nouveaux Échos en réserve devant les brèches d'entrée (bruit + vivier)
   if (ai.stage === 'REINFORCE') {
     const balance = current.mission.balance;
     const reserveCount = (i: number) => current.blipReserve.filter((r) => r.entryIndex === i).length;
@@ -896,23 +918,39 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
     const pool = [...openEntries];
     const added: ReserveBlip[] = [];
     let locked = 0;
-    for (let i = 0; i < desiredReinforce && pool.length > 0; i++) {
-      const { p, i: entryIndex } = pool.splice(Math.floor(rng() * pool.length), 1)[0];
-      const draw = drawBlipValue(current, rng);
-      current = draw.state;
-      const near = current.salvagers.some(
-        (m) => m.alive && chebyshev(m.x, m.y, p.x, p.y) <= RULES.entryLockDistance,
-      );
-      if (near) locked++;
-      added.push({
-        id: 'b' + current.nextEntityId,
-        count: draw.value,
-        entryIndex,
-        availableTurn: near ? current.turn + 1 : current.turn,
-      });
-      current = { ...current, nextEntityId: current.nextEntityId + 1 };
-      current = appendEffect(current, { type: 'RADAR_PING', x: p.x, y: p.y, color: '#84cc16' }, 600);
-      sounds.push('PING');
+    const initialPoolRemaining = current.creaturePool?.remaining ?? 0;
+
+    if (initialPoolRemaining > 0 && desiredReinforce > 0 && pool.length > 0) {
+      for (let i = 0; i < desiredReinforce && pool.length > 0 && current.creaturePool.remaining > 0; i++) {
+        const spawnProb = computeSpawnProbability(current.noise ?? 0, current.creaturePool);
+        if (spawnProb <= 0 || rng() >= spawnProb) continue;
+
+        const { p, i: entryIndex } = pool.splice(Math.floor(rng() * pool.length), 1)[0];
+        const draw = drawBlipValue(current, rng);
+        current = draw.state;
+        const allowMother =
+          Boolean(current.mission.myceliumMother) && !current.motherDeployed && draw.value === 3;
+        const drawn = drawCreaturesFromPool(current.creaturePool, draw.value, rng, allowMother);
+        if (drawn.presets.length === 0) break;
+        current = { ...current, creaturePool: drawn.pool };
+
+        const near = current.salvagers.some(
+          (m) => m.alive && chebyshev(m.x, m.y, p.x, p.y) <= RULES.entryLockDistance,
+        );
+        if (near) locked++;
+        const blipCount =
+          drawn.presets[0] === MOTHER_ENEMY_PRESET_ID ? 3 : drawn.presets.length;
+        added.push({
+          id: 'b' + current.nextEntityId,
+          count: blipCount,
+          entryIndex,
+          availableTurn: near ? current.turn + 1 : current.turn,
+          presets: drawn.presets,
+        });
+        current = { ...current, nextEntityId: current.nextEntityId + 1 };
+        current = appendEffect(current, { type: 'RADAR_PING', x: p.x, y: p.y, color: '#84cc16' }, 600);
+        sounds.push('PING');
+      }
     }
     current = { ...current, blipReserve: [...current.blipReserve, ...added] };
 
@@ -922,6 +960,13 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
         `📡 Lidar : ${added.length} signal(aux) de spores aux brèches d'entrée${
           locked ? ` (${locked} retardé(s) par la proximité d'un Ferrailleur)` : ''
         }.`,
+        'radar',
+      );
+    }
+    if (initialPoolRemaining > 0 && current.creaturePool.remaining === 0) {
+      current = appendLog(
+        current,
+        '🔇 Le vivier fongique de ce secteur est épuisé : plus aucun renfort.',
         'radar',
       );
     }
@@ -989,7 +1034,14 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
           ) {
             continue; // La brèche est bloquée ou surveillée : l'Écho reste en réserve.
           }
-          const blip: Blip = { id: reserve.id, x: entry.x, y: entry.y, count: reserve.count, alive: true };
+          const blip: Blip = {
+            id: reserve.id,
+            x: entry.x,
+            y: entry.y,
+            count: reserve.count,
+            alive: true,
+            ...(reserve.presets ? { presets: reserve.presets } : {}),
+          };
           current = {
             ...current,
             blipReserve: current.blipReserve.filter((r) => r.id !== reserve.id),
@@ -1258,15 +1310,18 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
         const doorObj = current.doors[edgeKey];
         const wasWelded = Boolean(doorObj?.welded);
         const center = doorObj ? getDoorEdgeCenter(doorObj) : null;
-        current = {
-          ...current,
-          doors: setDoorState(current.doors, edgeKey, {
-            open: true,
-            destroyed: true,
-            welded: false,
-            hp: 0,
-          }),
-        };
+        current = addNoise(
+          {
+            ...current,
+            doors: setDoorState(current.doors, edgeKey, {
+              open: true,
+              destroyed: true,
+              welded: false,
+              hp: 0,
+            }),
+          },
+          NOISE_EMISSIONS.doorBreakBySpored,
+        );
         updateSpored(st.id, { dir: step.dir, ap: 0 });
         current = withShake(current, 6, 260);
         if (center) {
@@ -1324,6 +1379,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
     ...current,
     fireTiles: {},
     barrierTiles: {},
+    noise: decayNoise(current.noise ?? 0),
     turn: current.turn + 1,
     isAnimating: false,
     ai: null,

@@ -1,4 +1,5 @@
 import { getEdgeKey } from './board';
+import { computeMissionCreaturePoolSpec } from './noise';
 import { getVisibleSporedForSalvager } from './pathfinding';
 import type { GameState, MissionDef } from './types';
 
@@ -19,7 +20,7 @@ export interface TutorialCoachTip {
  * 3. État d'Alerte, Désenrayage & Réactions pendant la phase Sporulée
  * 4. Spécialistes : Scie de Brèche & Chalumeau Purgeur (débloque le rôle Thermique)
  */
-export const TUTORIAL_MISSIONS: readonly MissionDef[] = [
+const RAW_TUTORIAL_MISSIONS: readonly MissionDef[] = [
   {
     id: 'tuto1',
     code: 'TUTO I',
@@ -192,6 +193,11 @@ export const TUTORIAL_MISSIONS: readonly MissionDef[] = [
     initialBlips: [{ x: 7, y: 1 }],
   },
 ];
+
+export const TUTORIAL_MISSIONS: readonly MissionDef[] = RAW_TUTORIAL_MISSIONS.map((mission) => ({
+  ...mission,
+  creaturePool: computeMissionCreaturePoolSpec(mission),
+}));
 
 export function getTutorialMissionByStep(step: number): MissionDef | undefined {
   return TUTORIAL_MISSIONS.find((m) => m.tutorialStep === step);

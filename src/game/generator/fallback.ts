@@ -1,3 +1,4 @@
+import { computeMissionCreaturePoolSpec } from '../noise';
 import { createRng, deriveSeed } from '../rng';
 import type { MissionDef, MissionSalvagerSpawn, Point, TileType } from '../types';
 import type { DifficultyProfile } from './difficulty';
@@ -127,7 +128,7 @@ export function buildGuaranteedFallbackMission(
         })()
       : undefined;
 
-  return {
+  const fallbackMission: MissionDef = {
     id: `proc-${missionNumber}`,
     code: `CONTRAT #${missionNumber}`,
     title: textMeta.title,
@@ -157,5 +158,10 @@ export function buildGuaranteedFallbackMission(
       minSpawnDistance: profile.minSpawnDistance,
     },
     purgeRoomCenter,
+    myceliumMother: profile.tier >= 3,
+  };
+  return {
+    ...fallbackMission,
+    creaturePool: computeMissionCreaturePoolSpec(fallbackMission),
   };
 }

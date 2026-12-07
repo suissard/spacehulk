@@ -18,6 +18,7 @@ import { hasLineOfSight, isDirectlyInFront } from './pathfinding';
 import { createRng, hashString, mixSeed } from './rng';
 import { resolveSalvagerArmor } from './armors';
 import { RULES } from './rules';
+import { NOISE_EMISSIONS, addNoise, getWeaponShotNoise } from './noise';
 import { resolveShotFx, shotDurationMs, toShotFxSpec, type ShotFxProfile } from './shotFx';
 import {
   RANGED_WEAPONS,
@@ -551,7 +552,7 @@ export function attackDoor(
         };
     const dmg = Math.round(res.totalHpDamage);
     const logged = appendLog(
-      next,
+      addNoise(next, destroyed ? NOISE_EMISSIONS.doorBreach : NOISE_EMISSIONS.doorBashHit),
       destroyed
         ? `🪓 ${salvager.name} brise le sas soudé au corps-à-corps (-${dmg} PV) !`
         : dmg > 0
@@ -575,8 +576,13 @@ export function attackDoor(
         }),
       }
     : state;
+  const doorNoise = breachSaw
+    ? NOISE_EMISSIONS.doorBreachSaw
+    : destroyed
+      ? NOISE_EMISSIONS.doorBreach
+      : NOISE_EMISSIONS.doorBashHit;
   const logged = appendLog(
-    next,
+    addNoise(next, doorNoise),
     destroyed
       ? `🪓 ${salvager.name} ${breachSaw ? 'découpe' : 'enfonce'} le sas blindé${breachSaw ? '' : ` [${roll}]`} !`
       : `• ${salvager.name} frappe le sas sans l'ouvrir [${roll}] (seuil 17%).`,
@@ -741,6 +747,10 @@ export function fireDoorAt(
     );
   }
 
+  next = addNoise(
+    next,
+    getWeaponShotNoise(weapon) + (destroyed ? NOISE_EMISSIONS.doorShotDestroyedBonus : 0),
+  );
   return { state: next, sounds };
 }
 
@@ -1012,7 +1022,10 @@ export function explodeAutocannon(
   const salvager = state.salvagers.find((u) => u.id === salvagerId && u.alive);
   if (!salvager) return { state, sounds: [] };
   const sounds: SoundId[] = ['EXPLOSION'];
-  let next = appendEvent(withShake(state, 9, 420), { kind: 'EXPLOSION', salvagerId });
+  let next = addNoise(
+    appendEvent(withShake(state, 9, 420), { kind: 'EXPLOSION', salvagerId }),
+    NOISE_EMISSIONS.explosion,
+  );
   next = appendEffect(
     next,
     { type: 'TORCH_BURST', x1: salvager.x, y1: salvager.y, x2: salvager.x, y2: salvager.y },
@@ -1386,18 +1399,21 @@ export function fireRiveterAt(
   const targetProfile = getEnemyProfile(target);
 
   const sounds: SoundId[] = [def.sound];
-  let next: GameState = {
-    ...state,
-    salvagers: state.salvagers.map((u) => {
-      if (u.id !== salvagerId) return u;
-      return {
-        ...u,
-        sustainedTarget: killed ? null : target.id,
-        jammed: jammed ? true : u.jammed,
-        ammo: limitedAmmo ? Math.max(0, u.ammo - 1) : u.ammo,
-      };
-    }),
-  };
+  let next: GameState = addNoise(
+    {
+      ...state,
+      salvagers: state.salvagers.map((u) => {
+        if (u.id !== salvagerId) return u;
+        return {
+          ...u,
+          sustainedTarget: killed ? null : target.id,
+          jammed: jammed ? true : u.jammed,
+          ammo: limitedAmmo ? Math.max(0, u.ammo - 1) : u.ammo,
+        };
+      }),
+    },
+    getWeaponShotNoise(weapon),
+  );
 
   const profile = resolveShotFx(salvager);
   const burst = buildShotBurst(state, salvager, target, hits > 0, profile);
@@ -1548,12 +1564,15 @@ export function fireTorchAt(
   const attacker = buildSalvagerSnapshot(salvager);
   const { launcher, ammo } = resolveRangedPairForSalvager(salvager);
 
-  let next: GameState = {
-    ...state,
-    salvagers: state.salvagers.map((u) => (u.id === salvagerId ? { ...u, ammo: u.ammo - 1 } : u)),
-    targetMode: null,
-    fireTiles,
-  };
+  let next: GameState = addNoise(
+    {
+      ...state,
+      salvagers: state.salvagers.map((u) => (u.id === salvagerId ? { ...u, ammo: u.ammo - 1 } : u)),
+      targetMode: null,
+      fireTiles,
+    },
+    getWeaponShotNoise(def.id),
+  );
 
   let burned = 0;
   let spared = 0;
@@ -1933,6 +1952,10 @@ export function resolveCemSurge(
       resisted ? ' Un hôte insensible à la CEM résiste.' : ''
     }`,
     'tactic',
+  );
+  next = addNoise(
+    next,
+    wholeSection ? NOISE_EMISSIONS.cemSurgeSection : NOISE_EMISSIONS.cemSurgeSingle,
   );
   next = appendEvent(next, { kind: 'CEM_SURGE', salvagerId: salvager.id, kills: destroyed });
   if (destroyed > 0) next = evaluateEndConditions(next, { type: 'KILL' });

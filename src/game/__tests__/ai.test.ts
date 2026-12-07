@@ -343,6 +343,7 @@ describe('Blip reinforcements: hidden deck, entry reserves and proximity lock', 
     }).state;
     const state: GameState = {
       ...base,
+      noise: 55,
       blips: [],
       spored: [],
       // Lask en (19,7) : à 2 cases des entrées (19,5) et (19,9).
@@ -387,6 +388,7 @@ describe('Blip reinforcements: hidden deck, entry reserves and proximity lock', 
     const reserve = [{ id: 'r1', count: 1, entryIndex: 0, availableTurn: 1 }];
     const state: GameState = {
       ...base,
+      noise: 55,
       blips: [],
       spored: [],
       entryPoints: [{ x: 19, y: 5 }],

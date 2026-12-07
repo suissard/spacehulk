@@ -3,6 +3,7 @@
  * outils, sélection d'arête, historique, conversion en `MissionDef` et validation.
  */
 import { getEdgeKey, getWideDoorTwinEdge } from '../game/board';
+import { computeMissionCreaturePoolSpec } from '../game/noise';
 import {
   computeDifficultyProfile,
   SEGMENT_SIZE,
@@ -242,7 +243,7 @@ export function toMission(m: EditorMap, id = 'editeur'): MissionDef {
   const profile = computeDifficultyProfile(m.level);
   const extractionZone: Point[] = [];
   m.map.forEach((row, y) => row.forEach((t, x) => t === 4 && extractionZone.push({ x, y })));
-  return {
+  const base: MissionDef = {
     id: `edit-${id}`,
     code: 'ÉDITEUR',
     title: m.title || 'Épave sans nom',
@@ -272,6 +273,10 @@ export function toMission(m: EditorMap, id = 'editeur'): MissionDef {
       minSpawnDistance: profile.minSpawnDistance,
     },
     myceliumMother: profile.tier >= 3,
+  };
+  return {
+    ...base,
+    creaturePool: computeMissionCreaturePoolSpec(base),
   };
 }
 

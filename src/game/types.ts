@@ -168,6 +168,10 @@ export interface Spored {
   alive: boolean;
   /** Tours consécutifs passés sans bouger ni attaquer (patience de l'IA). */
   idleTurns?: number;
+  /** Tours consécutifs passés par une unité Alpha à rallier ses alliés avant l'assaut. */
+  alphaWaitTurns?: number;
+  /** L'unité Alpha a déclenché son assaut coordonné (ne temporise plus). */
+  alphaCommitted?: boolean;
   /**
    * Composition de l'unité (corps + appendices du catalogue). Absente : Sporulé par défaut.
    * Les statistiques (PA, mêlée, touches requises, immunités, effets) en sont dérivées
@@ -198,6 +202,8 @@ export interface Blip {
   dir?: Direction;
   /** Tours consécutifs passés sans bouger (patience de l'IA). */
   idleTurns?: number;
+  /** Presets réservés depuis le vivier de la carte lors de l'apparition de l'Écho. */
+  presets?: string[];
 }
 
 /** Signal en attente hors épave devant une brèche d'accès (valeur cachée au joueur). */
@@ -208,6 +214,8 @@ export interface ReserveBlip {
   entryIndex: number;
   /** Tour à partir duquel il peut entrer (verrouillage de proximité). */
   availableTurn: number;
+  /** Presets réservés depuis le vivier de la carte lors de l'apparition de l'Écho. */
+  presets?: string[];
 }
 
 /** Liaison entre deux cases de niveaux différents (échelle haut / bas). */
@@ -255,6 +263,22 @@ export interface MissionBalanceConfig {
   minSpawnDistance: number;
 }
 
+/** Palier qualitatif de la jauge de bruit en mission. */
+export type NoiseTierId = 'CALM' | 'NOISY' | 'DEAFENING';
+
+/** Vivier initial déclaré par une carte (effectif maximal et composition par preset). */
+export interface CreaturePoolSpec {
+  total: number;
+  counts: Record<string, number>;
+}
+
+/** État courant du vivier de créatures sensibles au bruit pendant un contrat. */
+export interface CreaturePoolState {
+  total: number;
+  remaining: number;
+  counts: Record<string, number>;
+}
+
 export interface MissionDef {
   id: string;
   code: string;
@@ -296,6 +320,8 @@ export interface MissionDef {
   /** Contrat d'apprentissage guidé pas-à-pas (1..4). */
   isTutorial?: boolean;
   tutorialStep?: number;
+  /** Vivier limité de créatures sensibles au bruit propres à cette carte. */
+  creaturePool?: CreaturePoolSpec;
 }
 
 export type GamePhase = 'MENU' | 'SALVAGERS' | 'SPORED' | 'GAMEOVER';
@@ -634,6 +660,10 @@ export interface GameState {
   blipDeck: number[];
   /** Échos en attente devant les brèches d'entrée. */
   blipReserve: ReserveBlip[];
+  /** Niveau de bruit global de mission dans [0, 100]. */
+  noise: number;
+  /** Vivier limité de créatures sensibles au bruit restant sur la carte. */
+  creaturePool: CreaturePoolState;
   /** Phase de Commandement : PC tirés mais pas encore validés (le chrono n'a pas démarré). */
   commandPhase: boolean;
   /** Le Chef d'équipe peut encore relancer le tirage des PC de ce tour. */

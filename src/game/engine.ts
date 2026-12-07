@@ -82,6 +82,13 @@ import {
 } from './pathfinding';
 import { planSalvagerMove } from './movePreview';
 import { RULES } from './rules';
+import {
+  NOISE_EMISSIONS,
+  NOISE_MIN,
+  addNoise,
+  buildCreaturePoolForMission,
+  getStepNoise,
+} from './noise';
 import { targetRangeAgainst } from './enemyProfile';
 import { evaluateEndConditions, triggerGameOver } from './victory';
 import type {
@@ -197,6 +204,8 @@ export function createInitialState(
     logs: [],
     nextEntityId: 1,
     nextLogId: 1,
+    noise: NOISE_MIN,
+    creaturePool: buildCreaturePoolForMission(mission),
     rngState: seedRngState(seed),
     gameOver: null,
     ai: null,
@@ -232,6 +241,8 @@ export function previewMission(
     sections: board.sections,
     ladders: board.ladders,
     blackBoxPos: board.blackBoxPos,
+    noise: NOISE_MIN,
+    creaturePool: buildCreaturePoolForMission(mission),
   };
 }
 
@@ -321,6 +332,8 @@ export function startMission(
     blips: [],
     ...freshTurnFields(),
     blipDeck: createBlipDeck(rng, maxBlipSize),
+    noise: NOISE_MIN,
+    creaturePool: buildCreaturePoolForMission(mission),
     fx: [],
     logs: [],
     nextEntityId: 1,
@@ -528,13 +541,16 @@ function applyPaidStepOutcome(
     toastTone = 'success';
   }
 
-  let next: GameState = {
-    ...paidState,
-    blackBoxPos,
-    salvagers: paidState.salvagers.map((u) =>
-      u.id === mover.id ? { ...u, x: tx, y: ty, hasBlackBox: u.hasBlackBox || pickedBox } : u,
-    ),
-  };
+  let next: GameState = addNoise(
+    {
+      ...paidState,
+      blackBoxPos,
+      salvagers: paidState.salvagers.map((u) =>
+        u.id === mover.id ? { ...u, x: tx, y: ty, hasBlackBox: u.hasBlackBox || pickedBox } : u,
+      ),
+    },
+    getStepNoise(mover.armor),
+  );
   if (pickedBox) next = appendLog(next, `${mover.name} récupère la Boîte Noire B-09 !`, 'objective');
 
   if (isFireTile(next, tx, ty)) {
@@ -607,6 +623,7 @@ export function salvagerMoveToTile(
   const allSounds: SoundId[] = [];
   let lastToast: string | null = null;
   let lastToastTone: ToastTone = 'info';
+  let executedMoveSteps = 0;
   const waypoints: { x: number; y: number; dir?: Direction }[] = [
     { x: m.x, y: m.y, dir: m.dir },
   ];
@@ -651,6 +668,7 @@ export function salvagerMoveToTile(
     const paid = payAction(cur, active.id, step.moveType, step.cost);
     const outcome = applyPaidStepOutcome(paid, active, step.x, step.y, deps);
     cur = outcome.state;
+    executedMoveSteps++;
     allSounds.push(...outcome.sounds);
     if (outcome.toast) {
       lastToast = outcome.toast;
@@ -670,6 +688,9 @@ export function salvagerMoveToTile(
     }
   }
 
+  if (executedMoveSteps >= NOISE_EMISSIONS.sprintMinSteps) {
+    cur = addNoise(cur, NOISE_EMISSIONS.sprintBonus);
+  }
   if (waypoints.length > 1) {
     cur = appendEffect(
       cur,
@@ -703,10 +724,13 @@ export function salvagerToggleDoor(state: GameState, targetDoorKey?: string | nu
   const m = b.salvager;
   const doorKey = targetDoorKey ?? getFrontDoorForSalvager(state, m)!.key;
   const toggledOpen = !state.doors[doorKey].open;
-  let next: GameState = {
-    ...b.state,
-    doors: setDoorState(b.state.doors, doorKey, { open: toggledOpen }),
-  };
+  let next: GameState = addNoise(
+    {
+      ...b.state,
+      doors: setDoorState(b.state.doors, doorKey, { open: toggledOpen }),
+    },
+    NOISE_EMISSIONS.doorToggle,
+  );
   next = appendLog(next, `${m.name} ${toggledOpen ? 'ouvre' : 'ferme'} un sas étanche.`, 'door');
   return finishAction(state, next, ['DOOR']);
 }
@@ -721,15 +745,18 @@ export function salvagerWeldDoor(state: GameState, targetDoorKey?: string | null
   const curDoor = b.state.doors[doorKey];
   const baseMaxHp = curDoor.maxHp ?? RULES.door.baseHp;
   const curHp = curDoor.hp ?? baseMaxHp;
-  let next: GameState = {
-    ...b.state,
-    doors: setDoorState(b.state.doors, doorKey, {
-      open: false,
-      welded: true,
-      hp: curHp + bonusHp,
-      maxHp: baseMaxHp + bonusHp,
-    }),
-  };
+  let next: GameState = addNoise(
+    {
+      ...b.state,
+      doors: setDoorState(b.state.doors, doorKey, {
+        open: false,
+        welded: true,
+        hp: curHp + bonusHp,
+        maxHp: baseMaxHp + bonusHp,
+      }),
+    },
+    NOISE_EMISSIONS.doorWeld,
+  );
   next = appendLog(next, `🔩 ${m.name} soude un sas étanche (passage verrouillé).`, 'door');
   return finishAction(state, next, ['DOOR']);
 }

@@ -156,6 +156,7 @@ export function buildDuelMission(config: DuelMissionConfig): MissionDef {
     wideDoors: [],
     salvagers,
     initialBlips: [],
+    creaturePool: { total: 0, counts: {} },
     generator: 'editor',
     ...(config.squad ? { squad: { ...config.squad } } : {}),
     ...(config.squadArmors ? { squadArmors: { ...config.squadArmors } } : {}),
