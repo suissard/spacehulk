@@ -9,6 +9,7 @@ import { formatTabularCounter } from '../utils/layoutStability';
 import { getBoxRetrievalFocus, getObjectiveSummary } from '../utils/uxHelpers';
 import { ActionButton } from './ActionButton';
 import { D100TargetPreview } from './D100TargetPreview';
+import { NoiseGauge } from './NoiseGauge';
 import { TurnTimerBadge } from './TurnTimerBadge';
 
 const MENU_ITEM_CLS =
@@ -228,6 +229,10 @@ export function Hud() {
                 {formatTabularCounter(state.cp)}
               </div>
             </div>
+
+            {state.started && (
+              <NoiseGauge noise={state.noise} creaturePool={state.creaturePool} />
+            )}
 
             <TurnTimerBadge />
           </div>
