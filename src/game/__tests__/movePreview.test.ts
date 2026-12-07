@@ -1,0 +1,133 @@
+import { describe, expect, it } from 'vitest';
+import { getEdgeKey } from '../board';
+import { applyGameAction, createInitialState, startMission } from '../engine';
+import { planSalvagerMove } from '../movePreview';
+import { canStepTo } from '../pathfinding';
+import { RULES } from '../rules';
+import type { GameState } from '../types';
+import { REFERENCE_MISSIONS } from '../__fixtures__/referenceMissions';
+
+const fixedRng = () => 0.5;
+
+function startedCorridor(): GameState {
+  const base = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, false, {
+    rng: fixedRng,
+  }).state;
+  const d1 = getEdgeKey(4, 8, 5, 8);
+  const d2 = getEdgeKey(7, 8, 8, 8);
+  return {
+    ...base,
+    doors: {
+      ...base.doors,
+      [d1]: { ...base.doors[d1], open: true },
+      [d2]: { ...base.doors[d2], open: true },
+    },
+    salvagers: base.salvagers.map((m) =>
+      m.id === 'm1' ? { ...m, x: 4, y: 8, dir: 1, ap: 4 } : { ...m, alive: false },
+    ),
+  };
+}
+
+describe('Axe 1 — planSalvagerMove & MOVE_TO_TILE (source unique de vérité)', () => {
+  it('calcule exactement le coût en PA et exécute un déplacement multi-cases à coût identique', () => {
+    const s = startedCorridor();
+    const sel = s.salvagers[0];
+    // (4,8) -> (7,8) : 3 pas tout droit = 3 PA
+    const preview = planSalvagerMove(s, sel, 7, 8);
+    expect(preview.possible).toBe(true);
+    expect(preview.cost).toBe(3 * RULES.salvagerCosts.forward);
+    expect(preview.isImmediateAdjacentStep).toBe(false);
+    expect(preview.tiles).toEqual([
+      { x: 5, y: 8 },
+      { x: 6, y: 8 },
+      { x: 7, y: 8 },
+    ]);
+
+    const res = applyGameAction(s, { type: 'MOVE_TO_TILE', x: 7, y: 8 });
+    const after = res.state.salvagers.find((u) => u.id === 'm1')!;
+    expect(after.x).toBe(7);
+    expect(after.y).toBe(8);
+    expect(sel.ap - after.ap).toBe(preview.cost);
+
+    // Vérifie l'émission du chemin d'animation case par case sans traverser de mur
+    const moveFx = res.fx.find((f) => f.kind === 'EFFECT' && f.effect.type === 'MOVE_PATH');
+    expect(moveFx).toBeDefined();
+    if (moveFx && moveFx.kind === 'EFFECT' && moveFx.effect.type === 'MOVE_PATH') {
+      expect(moveFx.effect.waypoints.map((w) => ({ x: w.x, y: w.y }))).toEqual([
+        { x: 4, y: 8 },
+        { x: 5, y: 8 },
+        { x: 6, y: 8 },
+        { x: 7, y: 8 },
+      ]);
+    }
+  });
+
+  it('contourne un angle avec pivot préalable et conserve un coût exact entre aperçu et exécution', () => {
+    const s = startedCorridor();
+    // (4,8) -> (6,7) dans la salle (5..7, 7..9) : DIAG_L (5,7) puis FWD (6,7) = 2 PA, ou FWD (5,8) + DIAG_L (6,7) = 2 PA
+    const preview = planSalvagerMove(s, s.salvagers[0], 6, 7);
+    expect(preview.possible).toBe(true);
+    expect(preview.cost).toBe(2);
+    // Chaque transition de case sur le chemin est un pas valide
+    let cx = 4;
+    let cy = 8;
+    for (const tile of preview.tiles) {
+      expect(canStepTo(s, cx, cy, tile.x, tile.y)).toBe(true);
+      cx = tile.x;
+      cy = tile.y;
+    }
+
+    // (4,8) face Est -> (6,6) ? Dans la salle (5..7, 7..9), essayons (5,9) puis (5,7) -> (6,7) -> (7,9)
+    const corner = planSalvagerMove(s, s.salvagers[0], 7, 9);
+    expect(corner.possible).toBe(true);
+    const res = applyGameAction(s, { type: 'MOVE_TO_TILE', x: 7, y: 9 });
+    const after = res.state.salvagers.find((u) => u.id === 'm1')!;
+    expect({ x: after.x, y: after.y }).toEqual({ x: 7, y: 9 });
+    expect(s.salvagers[0].ap - after.ap).toBe(corner.cost);
+  });
+
+  it('signale un déplacement impossible avec une raison explicite (PA insuffisants, case occupée, sas fermé)', () => {
+    const s = startedCorridor();
+    // 1. Pas assez de PA : (4,8) -> (9,8) coûte 5 PA alors que Lask a 4 PA
+    const tooFar = planSalvagerMove(s, s.salvagers[0], 9, 8);
+    expect(tooFar.possible).toBe(false);
+    expect(tooFar.cost).toBe(5);
+    expect(tooFar.reason).toContain('Pas assez de PA');
+    expect(tooFar.tiles).toHaveLength(5);
+
+    // 2. Case occupée par un Sporulé
+    const occupiedState: GameState = {
+      ...s,
+      spored: [{ id: 's1', x: 6, y: 8, dir: 3, ap: 6, actedThisTurn: false, alive: true }],
+    };
+    const occupied = planSalvagerMove(occupiedState, occupiedState.salvagers[0], 6, 8);
+    expect(occupied.possible).toBe(false);
+    expect(occupied.reason).toContain('Case occupée');
+
+    // 3. Sas fermé bloquant le passage
+    const closedDoorKey = getEdgeKey(4, 8, 5, 8);
+    const closedState: GameState = {
+      ...s,
+      doors: {
+        ...s.doors,
+        [closedDoorKey]: { ...s.doors[closedDoorKey], open: false },
+      },
+    };
+    const blockedByDoor = planSalvagerMove(closedState, closedState.salvagers[0], 6, 8);
+    expect(blockedByDoor.possible).toBe(false);
+    expect(blockedByDoor.reason).toContain('sas fermé');
+
+    // 4. Cloison infranchissable
+    const wall = planSalvagerMove(s, s.salvagers[0], 0, 0);
+    expect(wall.possible).toBe(false);
+    expect(wall.reason).toContain('Cloison');
+  });
+
+  it('marque un pas adjacent immédiat comme validable en un clic (rétrocompatibilité)', () => {
+    const s = startedCorridor();
+    const adj = planSalvagerMove(s, s.salvagers[0], 5, 8);
+    expect(adj.possible).toBe(true);
+    expect(adj.isImmediateAdjacentStep).toBe(true);
+    expect(adj.cost).toBe(1);
+  });
+});

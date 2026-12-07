@@ -451,6 +451,12 @@ export type VisualEffectSpec =
       bodyId: string;
       color: string;
       seed: number;
+    }
+  /** Trajet d'animation case par case d'une unité (purement visuel, non bloquant). */
+  | {
+      type: 'MOVE_PATH';
+      unitId: string;
+      waypoints: { x: number; y: number; dir?: Direction }[];
     };
 
 /** Effet visuel horodaté par la couche UI au moment où l'événement est reçu. */
@@ -717,6 +723,7 @@ export type GameAction =
   | { type: 'APPLY_SALVAGER_NAMES'; namesByCode: Record<string, string> }
   | { type: 'SELECT_SALVAGER'; salvagerId: string }
   | { type: 'MOVE_SALVAGER'; moveType: MoveType }
+  | { type: 'MOVE_TO_TILE'; x: number; y: number }
   | { type: 'TURN_SALVAGER'; deltaDir: -1 | 1 }
   | { type: 'TOGGLE_DOOR'; doorKey?: string | null }
   | { type: 'OVERWATCH' }

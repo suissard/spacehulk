@@ -28,6 +28,7 @@ import {
   getDoorBetween,
   getEdgeKey,
   getFrontDoorForSalvager,
+  getLadderPartner,
   getSelectedSalvager,
   getSpendableAp,
   inBounds,
@@ -38,6 +39,7 @@ import {
   setDoorState,
 } from './board';
 import {
+  appendEffect,
   appendFloatingText,
   appendLog,
   attackDoor,
@@ -68,12 +70,14 @@ import {
 import { resolveSquadTemplates } from './squad';
 import { sanitizeSalvagerName } from '../domain/naming';
 import {
+  canStepTo,
   getMeleeTargetForSalvager,
   getSalvagerMoveOptions,
   getVisibleSporedForSalvager,
   hasLineOfSight,
   isDirectlyInFront,
 } from './pathfinding';
+import { planSalvagerMove } from './movePreview';
 import { RULES } from './rules';
 import { targetRangeAgainst } from './enemyProfile';
 import { evaluateEndConditions, triggerGameOver } from './victory';
@@ -490,6 +494,67 @@ function isResult(v: { salvager: Salvager; state: GameState } | ActionResult): v
 // Actions des Ferrailleurs
 // ---------------------------------------------------------------------------
 
+/**
+ * Applique un pas déjà payé vers `(tx, ty)` : déplacement, Boîte Noire, danger thermique
+ * et conditions de fin. Partagé par `salvagerMove`, `salvagerMoveToTile` et `salvagerShootAndMove`.
+ */
+function applyPaidStepOutcome(
+  paidState: GameState,
+  mover: Salvager,
+  tx: number,
+  ty: number,
+  deps: EngineDeps,
+): {
+  state: GameState;
+  sounds: SoundId[];
+  toast: string | null;
+  toastTone: ToastTone;
+  stopped: boolean;
+} {
+  const sounds: SoundId[] = [getStepSound(mover)];
+  let toast: string | null = null;
+  let toastTone: ToastTone = 'info';
+  let pickedBox = false;
+  let blackBoxPos = paidState.blackBoxPos;
+
+  if (blackBoxPos && tx === blackBoxPos.x && ty === blackBoxPos.y) {
+    pickedBox = true;
+    blackBoxPos = null;
+    sounds.push('PING');
+    toast = '📦 Boîte Noire B-09 récupérée ! Ramenez-la au sas d’extraction.';
+    toastTone = 'success';
+  }
+
+  let next: GameState = {
+    ...paidState,
+    blackBoxPos,
+    salvagers: paidState.salvagers.map((u) =>
+      u.id === mover.id ? { ...u, x: tx, y: ty, hasBlackBox: u.hasBlackBox || pickedBox } : u,
+    ),
+  };
+  if (pickedBox) next = appendLog(next, `${mover.name} récupère la Boîte Noire B-09 !`, 'objective');
+
+  if (isFireTile(next, tx, ty)) {
+    const fireRes = resolveSalvagerFireStep(next, mover.id, deps.rng ?? Math.random);
+    next = fireRes.state;
+    sounds.push(...fireRes.sounds);
+    toast = fireRes.toast;
+    toastTone = fireRes.toastTone;
+    if (fireRes.burnedFatal) {
+      return { state: next, sounds, toast, toastTone, stopped: true };
+    }
+  }
+
+  next = evaluateEndConditions(next, { type: 'MOVE' });
+  return {
+    state: next,
+    sounds,
+    toast,
+    toastTone,
+    stopped: next.phase === 'GAMEOVER',
+  };
+}
+
 export function salvagerMove(
   state: GameState,
   moveType: MoveType,
@@ -499,43 +564,122 @@ export function salvagerMove(
   if (isResult(b)) return b;
   const m = b.salvager;
   const opt = getSalvagerMoveOptions(state, m).find((o) => o.type === moveType)!;
+  const outcome = applyPaidStepOutcome(b.state, m, opt.x, opt.y, deps);
+  const withPath = appendEffect(
+    outcome.state,
+    {
+      type: 'MOVE_PATH',
+      unitId: m.id,
+      waypoints: [
+        { x: m.x, y: m.y, dir: m.dir },
+        { x: opt.x, y: opt.y, dir: m.dir },
+      ],
+    },
+    0,
+  );
+  return finishAction(state, withPath, outcome.sounds, outcome.toast, outcome.toastTone);
+}
 
-  const sounds: SoundId[] = [getStepSound(m)];
-  let toast: string | null = null;
-  let toastTone: ToastTone = 'info';
-  let pickedBox = false;
-  let blackBoxPos = b.state.blackBoxPos;
+/**
+ * Exécute un déplacement planifié vers `(tx, ty)` via `planSalvagerMove` (source unique
+ * de vérité avec la prévisualisation). Émet un effet `MOVE_PATH` case par case.
+ */
+export function salvagerMoveToTile(
+  state: GameState,
+  tx: number,
+  ty: number,
+  deps: EngineDeps = {},
+): ActionResult {
+  const blocked = phaseBlock(state);
+  if (blocked) return blocked;
+  const m = getSelectedSalvager(state);
+  if (!m) return ok(state);
 
-  if (blackBoxPos && opt.x === blackBoxPos.x && opt.y === blackBoxPos.y) {
-    pickedBox = true;
-    blackBoxPos = null;
-    sounds.push('PING');
-    toast = '📦 Boîte Noire B-09 récupérée ! Ramenez-la au sas d’extraction.';
-    toastTone = 'success';
+  const plan = planSalvagerMove(state, m, tx, ty);
+  if (!plan.possible || plan.steps.length === 0) {
+    return ok(state, [], plan.reason);
   }
 
-  let next: GameState = {
-    ...b.state,
-    blackBoxPos,
-    salvagers: b.state.salvagers.map((u) =>
-      u.id === m.id ? { ...u, x: opt.x, y: opt.y, hasBlackBox: u.hasBlackBox || pickedBox } : u,
-    ),
-  };
-  if (pickedBox) next = appendLog(next, `${m.name} récupère la Boîte Noire B-09 !`, 'objective');
+  let cur: GameState = { ...state, targetMode: null };
+  const allSounds: SoundId[] = [];
+  let lastToast: string | null = null;
+  let lastToastTone: ToastTone = 'info';
+  const waypoints: { x: number; y: number; dir?: Direction }[] = [
+    { x: m.x, y: m.y, dir: m.dir },
+  ];
 
-  if (isFireTile(next, opt.x, opt.y)) {
-    const fireRes = resolveSalvagerFireStep(next, m.id, deps.rng ?? Math.random);
-    next = fireRes.state;
-    sounds.push(...fireRes.sounds);
-    toast = fireRes.toast;
-    toastTone = fireRes.toastTone;
-    if (fireRes.burnedFatal) {
-      return finishAction(state, next, sounds, toast, toastTone);
+  for (const step of plan.steps) {
+    const active = cur.salvagers.find((u) => u.id === m.id && u.alive);
+    if (!active || cur.phase === 'GAMEOVER' || cur.placement) break;
+
+    if (step.kind === 'TURN') {
+      cur = payAction(cur, active.id, 'TURN', step.cost);
+      const newDir = ((active.dir + step.deltaDir + 4) % 4) as Direction;
+      cur = {
+        ...cur,
+        salvagers: cur.salvagers.map((u) => (u.id === active.id ? { ...u, dir: newDir } : u)),
+      };
+      allSounds.push(getStepSound(active));
+      waypoints.push({ x: active.x, y: active.y, dir: newDir });
+      continue;
+    }
+
+    const stepValid =
+      step.moveType === 'LADDER'
+        ? (() => {
+            const partner = getLadderPartner(cur, active.x, active.y);
+            return Boolean(
+              partner &&
+                partner.x === step.x &&
+                partner.y === step.y &&
+                isWalkableTile(cur, step.x, step.y) &&
+                !isOccupied(cur, step.x, step.y),
+            );
+          })()
+        : canStepTo(cur, active.x, active.y, step.x, step.y);
+
+    if (!stepValid) {
+      cur = appendLog(cur, `⚠️ ${active.name} interrompt son déplacement (passage obstrué).`, 'warning');
+      lastToast = 'Déplacement interrompu : passage obstrué en chemin.';
+      lastToastTone = 'warning';
+      break;
+    }
+
+    const paid = payAction(cur, active.id, step.moveType, step.cost);
+    const outcome = applyPaidStepOutcome(paid, active, step.x, step.y, deps);
+    cur = outcome.state;
+    allSounds.push(...outcome.sounds);
+    if (outcome.toast) {
+      lastToast = outcome.toast;
+      lastToastTone = outcome.toastTone;
+    }
+    waypoints.push({ x: step.x, y: step.y, dir: active.dir });
+
+    if (outcome.stopped) break;
+
+    const midReveal = checkSalvagerRevealBlips(cur);
+    cur = midReveal.state;
+    allSounds.push(...midReveal.sounds);
+    if (cur.placement) {
+      lastToast = '📡 Écho révélé en chemin — placez les Sporulés.';
+      lastToastTone = 'info';
+      break;
     }
   }
 
-  next = evaluateEndConditions(next, { type: 'MOVE' });
-  return finishAction(state, next, sounds, toast, toastTone);
+  if (waypoints.length > 1) {
+    cur = appendEffect(
+      cur,
+      {
+        type: 'MOVE_PATH',
+        unitId: m.id,
+        waypoints,
+      },
+      0,
+    );
+  }
+
+  return finishAction(state, cur, allSounds, lastToast, lastToastTone);
 }
 
 export function salvagerTurn(state: GameState, deltaDir: -1 | 1): ActionResult {
@@ -877,44 +1021,21 @@ export function salvagerShootAndMove(state: GameState, deps: EngineDeps = {}): A
   }
 
   const paidMove = payAction(after, mover.id, 'FWD', fwdCheck.cost);
-  sounds.push(getStepSound(mover));
-  let toast: string | null = null;
-  let toastTone: ToastTone = 'info';
-  let pickedBox = false;
-  let blackBoxPos = paidMove.blackBoxPos;
-
-  if (blackBoxPos && fwdOpt.x === blackBoxPos.x && fwdOpt.y === blackBoxPos.y) {
-    pickedBox = true;
-    blackBoxPos = null;
-    sounds.push('PING');
-    toast = '📦 Boîte Noire B-09 récupérée ! Ramenez-la au sas d’extraction.';
-    toastTone = 'success';
-  }
-
-  let next: GameState = {
-    ...paidMove,
-    blackBoxPos,
-    salvagers: paidMove.salvagers.map((u) =>
-      u.id === mover.id
-        ? { ...u, x: fwdOpt.x, y: fwdOpt.y, hasBlackBox: u.hasBlackBox || pickedBox }
-        : u,
-    ),
-  };
-  if (pickedBox) next = appendLog(next, `${mover.name} récupère la Boîte Noire B-09 !`, 'objective');
-
-  if (isFireTile(next, fwdOpt.x, fwdOpt.y)) {
-    const fireRes = resolveSalvagerFireStep(next, mover.id, deps.rng ?? Math.random);
-    next = fireRes.state;
-    sounds.push(...fireRes.sounds);
-    toast = fireRes.toast;
-    toastTone = fireRes.toastTone;
-    if (fireRes.burnedFatal) {
-      return finishAction(state, next, sounds, toast, toastTone);
-    }
-  }
-
-  next = evaluateEndConditions(next, { type: 'MOVE' });
-  return finishAction(state, next, sounds, toast, toastTone);
+  const outcome = applyPaidStepOutcome(paidMove, mover, fwdOpt.x, fwdOpt.y, deps);
+  sounds.push(...outcome.sounds);
+  const withPath = appendEffect(
+    outcome.state,
+    {
+      type: 'MOVE_PATH',
+      unitId: mover.id,
+      waypoints: [
+        { x: mover.x, y: mover.y, dir: mover.dir },
+        { x: fwdOpt.x, y: fwdOpt.y, dir: mover.dir },
+      ],
+    },
+    0,
+  );
+  return finishAction(state, withPath, sounds, outcome.toast, outcome.toastTone);
 }
 
 /** Assaut explicite au corps-à-corps (même si une arme de tir est enrayée ou prête). */
@@ -1217,6 +1338,8 @@ export function dispatchGameAction(
       return selectSalvager(state, action.salvagerId);
     case 'MOVE_SALVAGER':
       return salvagerMove(state, action.moveType, deps);
+    case 'MOVE_TO_TILE':
+      return salvagerMoveToTile(state, action.x, action.y, deps);
     case 'TURN_SALVAGER':
       return salvagerTurn(state, action.deltaDir);
     case 'TOGGLE_DOOR':

@@ -1,7 +1,14 @@
 import { dirToAngle } from '../game/board';
 import { createRng } from '../game/rng';
+import type { MovePreviewResult } from '../game/movePreview';
 import type { FxEvent, GameState, Point, VisualEffect } from '../game/types';
 import { drawShotEffect, drawTorchEffect } from './drawShots';
+import {
+  chainMoveTrack,
+  sampleMoveTrackAt,
+  type MoveWaypoint,
+  type UnitMoveTrack,
+} from './moveAnim';
 import {
   sampleKillPhysicsAt,
   simulateKillPhysics,
@@ -21,7 +28,15 @@ export interface RenderAnimState {
   positions: Record<string, { x: number; y: number }>;
   angles: Record<string, number>;
   doorProgress: Record<string, number>;
+  moveTracks?: Record<string, UnitMoveTrack>;
+  consumedMoveSeq?: number;
   missionKey: string;
+}
+
+export interface QueuedMovePath {
+  seq: number;
+  unitId: string;
+  waypoints: readonly MoveWaypoint[];
 }
 
 export interface ClickFeedback {
@@ -45,6 +60,9 @@ export interface VisualTimeline {
   /** Décals persistants (éclaboussures, traînées, explosions, corps), bornés à MAX_KILL_DECALS. */
   killDecals: KillDecal[];
   nextDecalId: number;
+  /** Trajets de déplacement case par case en attente de consommation par la boucle rAF. */
+  movePaths?: QueuedMovePath[];
+  nextMoveSeq?: number;
 }
 
 export function createVisualTimeline(initialDecals: readonly KillDecal[] = []): VisualTimeline {
@@ -56,6 +74,8 @@ export function createVisualTimeline(initialDecals: readonly KillDecal[] = []): 
     shakeIntensity: 0,
     killDecals,
     nextDecalId: maxId + 1,
+    movePaths: [],
+    nextMoveSeq: 1,
   };
 }
 
@@ -73,11 +93,19 @@ export function pushFxEvents(
   if (events.length === 0 && alive.length === timeline.effects.length) return timeline;
   const effects: ResolvedVisualEffect[] = [...alive];
   let { shakeUntil, shakeIntensity, nextDecalId } = timeline;
+  let nextMoveSeq = timeline.nextMoveSeq ?? 1;
+  const newMovePaths: QueuedMovePath[] = [];
   const newDecals: KillDecal[] = [];
   if (shakeUntil <= now) shakeIntensity = 0;
   for (const ev of events) {
     if (ev.kind === 'EFFECT') {
-      if (ev.effect.type === 'KILL_PHYSICS') {
+      if (ev.effect.type === 'MOVE_PATH') {
+        newMovePaths.push({
+          seq: nextMoveSeq++,
+          unitId: ev.effect.unitId,
+          waypoints: ev.effect.waypoints,
+        });
+      } else if (ev.effect.type === 'KILL_PHYSICS') {
         const sim = simulateKillPhysics(ev.effect, board ?? null);
         const explosionTail = sim.exploded ? 320 : 120;
         const duration = Math.max(ev.durationMs, sim.durationMs + explosionTail);
@@ -109,11 +137,23 @@ export function pushFxEvents(
     newDecals.length > 0
       ? appendKillDecals(timeline.killDecals, newDecals, MAX_KILL_DECALS)
       : timeline.killDecals;
-  return { effects, shakeUntil, shakeIntensity, killDecals, nextDecalId };
+  const movePaths =
+    newMovePaths.length > 0
+      ? [...(timeline.movePaths ?? []), ...newMovePaths].slice(-16)
+      : timeline.movePaths;
+  return { effects, shakeUntil, shakeIntensity, killDecals, nextDecalId, movePaths, nextMoveSeq };
+}
+
+export interface RenderMovePreview {
+  preview: MovePreviewResult;
+  armed: boolean;
+  inputMode: 'mouse' | 'touch';
 }
 
 export interface RenderUiOverlay {
   hoverTile: Point | null;
+  /** Aperçu du trajet de déplacement (survol ou destination armée). */
+  movePreview?: RenderMovePreview | null;
   /** Effets visuels à dessiner (absents = aucun). */
   visuals?: VisualTimeline;
   clickFeedback: ClickFeedback | null;
@@ -148,6 +188,8 @@ export function createRenderAnimState(): RenderAnimState {
     positions: {},
     angles: {},
     doorProgress: {},
+    moveTracks: {},
+    consumedMoveSeq: 0,
     missionKey: '',
   };
 }
@@ -157,13 +199,35 @@ export function updateRenderAnimations(
   state: GameState,
   reducedMotion = false,
   dtMs: number = FRAME_MS_60HZ,
+  visuals?: VisualTimeline,
 ): void {
   const missionKey = `${state.mission.id}:${state.started}:${state.salvagers.length}`;
   if (anim.missionKey !== missionKey) {
     anim.positions = {};
     anim.angles = {};
     anim.doorProgress = {};
+    anim.moveTracks = {};
+    anim.consumedMoveSeq = visuals?.nextMoveSeq ? visuals.nextMoveSeq - 1 : 0;
     anim.missionKey = missionKey;
+  }
+
+  if (visuals?.movePaths && visuals.movePaths.length > 0) {
+    anim.moveTracks ??= {};
+    let consumed = anim.consumedMoveSeq ?? 0;
+    for (const mp of visuals.movePaths) {
+      if (mp.seq <= consumed) continue;
+      consumed = mp.seq;
+      if (reducedMotion) {
+        delete anim.moveTracks[mp.unitId];
+        continue;
+      }
+      const curPos = anim.positions[mp.unitId] ?? mp.waypoints[0];
+      if (curPos) {
+        const track = chainMoveTrack(anim.moveTracks[mp.unitId], curPos, mp.waypoints);
+        if (track) anim.moveTracks[mp.unitId] = track;
+      }
+    }
+    anim.consumedMoveSeq = consumed;
   }
 
   const lerpPos = reducedMotion ? 1 : computeFrameLerpFactor(0.24, dtMs);
@@ -178,14 +242,28 @@ export function updateRenderAnimations(
       anim.positions[m.id] = pos;
       anim.angles[m.id] = dirToAngle(m.dir);
     }
-    pos.x += (m.x - pos.x) * lerpPos;
-    pos.y += (m.y - pos.y) * lerpPos;
-    if (Math.abs(m.x - pos.x) < 0.005) pos.x = m.x;
-    if (Math.abs(m.y - pos.y) < 0.005) pos.y = m.y;
 
-    const targetAngle = dirToAngle(m.dir);
-    let currentAngle = anim.angles[m.id] ?? targetAngle;
-    let diff = targetAngle - currentAngle;
+    const track = !reducedMotion ? anim.moveTracks?.[m.id] : undefined;
+    let desiredAngle = dirToAngle(m.dir);
+    if (track) {
+      if (dtMs > 0) track.elapsedMs += dtMs;
+      const frame = sampleMoveTrackAt(track, track.elapsedMs);
+      pos.x = frame.x;
+      pos.y = frame.y;
+      if (frame.dir !== undefined) desiredAngle = dirToAngle(frame.dir);
+      if (frame.done && anim.moveTracks) {
+        delete anim.moveTracks[m.id];
+      }
+    } else {
+      if (reducedMotion && anim.moveTracks) delete anim.moveTracks[m.id];
+      pos.x += (m.x - pos.x) * lerpPos;
+      pos.y += (m.y - pos.y) * lerpPos;
+      if (Math.abs(m.x - pos.x) < 0.005) pos.x = m.x;
+      if (Math.abs(m.y - pos.y) < 0.005) pos.y = m.y;
+    }
+
+    let currentAngle = anim.angles[m.id] ?? desiredAngle;
+    let diff = desiredAngle - currentAngle;
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
     currentAngle += diff * lerpAngle;

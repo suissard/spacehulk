@@ -27,6 +27,8 @@ export interface UseKeyboardOptions {
   onRequestToggleDoor?: () => void;
   onSelectDoorFromPicker?: (doorKey: string) => void;
   onCloseDoorPicker?: () => void;
+  onConfirmMovePreview?: () => boolean;
+  onCancelMovePreview?: () => boolean;
 }
 
 export interface KeyEventLike {
@@ -164,6 +166,16 @@ export function handleGameKeyDown(e: KeyEventLike, o: UseKeyboardOptions): boole
   if (e.key === 'Escape' && o.targetMode && o.targetMode !== 'TORCH') {
     e.preventDefault();
     o.dispatch({ type: 'CEM_TARGET', mode: o.targetMode });
+    return true;
+  }
+
+  if (e.key === 'Escape' && o.onCancelMovePreview?.()) {
+    e.preventDefault();
+    return true;
+  }
+
+  if (e.key === 'Enter' && !isInteractiveElement(e.target) && o.onConfirmMovePreview?.()) {
+    e.preventDefault();
     return true;
   }
 

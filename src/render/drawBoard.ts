@@ -38,7 +38,7 @@ import {
   generateEntryInfestation,
   type EntryInfestationData,
 } from './entryInfestation';
-import type { RenderAnimState, RenderUiOverlay } from './effects';
+import type { RenderAnimState, RenderMovePreview, RenderUiOverlay } from './effects';
 
 const decalsCache = new Map<string, BoardDecal[]>();
 
@@ -946,7 +946,12 @@ export function drawBoardLayers(
     ctx.restore();
   }
 
-  // 5b. Surbrillance discrète de la case survolée (desktop)
+  // 5b. Prévisualisation du chemin de déplacement (survol ou destination armée)
+  if (!state.targetMode && selSalvager && overlay?.movePreview) {
+    drawMovePreviewPath(ctx, state, selSalvager, overlay.movePreview, tileSize, now, reducedMotion, cleanMode);
+  }
+
+  // 5c. Surbrillance discrète de la case survolée (desktop)
   if (
     overlay?.hoverTile &&
     inBounds(state, overlay.hoverTile.x, overlay.hoverTile.y) &&
@@ -961,6 +966,101 @@ export function drawBoardLayers(
     ctx.strokeRect(px + 1.5, py + 1.5, tileSize - 3, tileSize - 3);
     ctx.restore();
   }
+}
+
+function drawMovePreviewPath(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  salvager: { x: number; y: number },
+  movePreview: RenderMovePreview,
+  tileSize: number,
+  now: number,
+  reducedMotion: boolean,
+  cleanMode: boolean,
+): void {
+  const { preview, armed } = movePreview;
+  const tiles = preview.tiles.length > 0 ? preview.tiles : [preview.target];
+  const valid = preview.possible;
+  const pulse = reducedMotion ? 0.85 : 0.68 + 0.32 * Math.sin(now / 170);
+
+  ctx.save();
+
+  // Tracé continu du chemin case par case
+  if (preview.tiles.length > 0) {
+    ctx.beginPath();
+    ctx.moveTo((salvager.x + 0.5) * tileSize, (salvager.y + 0.5) * tileSize);
+    for (const pt of preview.tiles) {
+      ctx.lineTo((pt.x + 0.5) * tileSize, (pt.y + 0.5) * tileSize);
+    }
+    ctx.strokeStyle = valid
+      ? armed
+        ? `rgba(74, 222, 128, ${0.85 * pulse})`
+        : 'rgba(74, 222, 128, 0.78)'
+      : 'rgba(248, 113, 113, 0.78)';
+    ctx.lineWidth = armed ? 3 : 2.2;
+    ctx.setLineDash([5, 4]);
+    ctx.lineDashOffset = reducedMotion ? 0 : -(now / 45);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Surbrillance de chaque case traversée
+  for (let i = 0; i < tiles.length; i++) {
+    const pt = tiles[i];
+    if (!inBounds(state, pt.x, pt.y)) continue;
+    const isDest = pt.x === preview.target.x && pt.y === preview.target.y;
+    const onFire = Boolean(state.fireTiles[`${pt.x},${pt.y}`]);
+    const px = pt.x * tileSize;
+    const py = pt.y * tileSize;
+
+    if (valid) {
+      ctx.fillStyle = onFire
+        ? 'rgba(249, 115, 22, 0.34)'
+        : isDest && armed
+          ? `rgba(34, 197, 94, ${0.36 * pulse})`
+          : isDest
+            ? 'rgba(74, 222, 128, 0.30)'
+            : 'rgba(74, 222, 128, 0.16)';
+      ctx.strokeStyle = onFire ? '#fb923c' : isDest && armed ? '#bbf7d0' : '#4ade80';
+    } else {
+      ctx.fillStyle = isDest ? 'rgba(239, 68, 68, 0.32)' : 'rgba(239, 68, 68, 0.16)';
+      ctx.strokeStyle = '#ef4444';
+    }
+
+    ctx.fillRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
+    ctx.lineWidth = isDest ? (armed ? 2.8 : 2.2) : 1.4;
+    ctx.strokeRect(px + 2.5, py + 2.5, tileSize - 5, tileSize - 5);
+  }
+
+  // Pastille coût en PA ou refus sur la case de destination
+  if (!cleanMode && tileSize >= 18 && inBounds(state, preview.target.x, preview.target.y)) {
+    const cx = (preview.target.x + 0.5) * tileSize;
+    const cy = (preview.target.y + 0.5) * tileSize;
+    const label = valid
+      ? preview.crossesFire
+        ? `${preview.cost}!`
+        : `${preview.cost} PA`
+      : preview.cost !== null
+        ? `${preview.cost} PA`
+        : '✕';
+    const fontSize = Math.max(8, Math.floor(tileSize * 0.28));
+    ctx.font = `bold ${fontSize}px Orbitron`;
+    const tw = ctx.measureText(label).width + 8;
+    const th = fontSize + 5;
+    ctx.fillStyle = valid ? 'rgba(5, 46, 22, 0.92)' : 'rgba(69, 10, 10, 0.92)';
+    ctx.strokeStyle = valid ? '#4ade80' : '#f87171';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(cx - tw / 2, cy - th / 2, tw, th, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = valid ? '#dcfce7' : '#fee2e2';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, cx, cy + 0.5);
+  }
+
+  ctx.restore();
 }
 
 /**

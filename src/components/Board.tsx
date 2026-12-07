@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent, type WheelEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type PointerEvent, type WheelEvent } from 'react';
 import { canSalvagerAct } from '../game/actions';
 import {
   actionableDoorTouchesTile,
@@ -6,6 +6,7 @@ import {
   getActionableDoorsForSalvager,
   getSelectedSalvager,
 } from '../game/board';
+import { resolveClickIntent } from '../game/engine';
 import type { Point } from '../game/types';
 import {
   useGameDispatch,
@@ -35,6 +36,16 @@ import {
 } from '../render/effects';
 import { preloadSquadSalvagerVariants, preloadUnitSprites } from '../render/sprites';
 import { resolveCleanMode } from '../utils/preferences';
+import {
+  clearArmedMoveTarget,
+  confirmMovePreviewByKey,
+  createMovePreviewUiState,
+  handleMoveTilePress,
+  resolveActiveMovePreview,
+  updateHoverTile,
+  type ActiveMovePreview,
+  type PointerInputMode,
+} from '../utils/movePreviewController';
 import { explainCanvasClick, hasTacticalPrompt, shouldOpenSelectedUnitDetail } from '../utils/uxHelpers';
 import { ActionButton } from './ActionButton';
 import { TacticalPrompts } from './TacticalPrompts';
@@ -75,6 +86,7 @@ export function Board() {
   }));
   const [detailsPeek, setDetailsPeek] = useState(false);
   const [hoveredEnemyId, setHoveredEnemyId] = useState<string | null>(null);
+  const [movePreviewBanner, setMovePreviewBanner] = useState<ActiveMovePreview | null>(null);
   const hoveredEnemy = hoveredEnemyId
     ? state.spored.find((s) => s.id === hoveredEnemyId && s.alive) ?? null
     : null;
@@ -109,17 +121,32 @@ export function Board() {
   const cssSizeRef = useRef({ width: 0, height: 0 });
   const animRef = useRef(createRenderAnimState());
   const hoverTileRef = useRef<Point | null>(null);
+  const movePreviewUiRef = useRef(createMovePreviewUiState('mouse'));
+  const activeMovePreviewRef = useRef<ActiveMovePreview | null>(null);
   const clickFeedbackRef = useRef<ClickFeedback | null>(null);
   const overlayRef = useRef<RenderUiOverlay>({
     hoverTile: null,
+    movePreview: null,
     clickFeedback: null,
     reducedMotion: false,
     salvagerVariantKeys: undefined,
     visuals: undefined,
   });
 
+  const syncMovePreview = (nextUi = movePreviewUiRef.current, game = stateRef.current) => {
+    movePreviewUiRef.current = nextUi;
+    const active = resolveActiveMovePreview(nextUi, game);
+    activeMovePreviewRef.current = active;
+    setMovePreviewBanner(active);
+  };
+
   useEffect(() => {
     stateRef.current = state;
+    const cleared = clearArmedMoveTarget(movePreviewUiRef.current);
+    movePreviewUiRef.current = cleared;
+    const active = resolveActiveMovePreview(cleared, state);
+    activeMovePreviewRef.current = active;
+    setMovePreviewBanner(active);
   }, [state]);
 
   useEffect(() => {
@@ -334,7 +361,7 @@ export function Board() {
     if (clickFeedbackRef.current && clickFeedbackRef.current.expires <= now) {
       clickFeedbackRef.current = null;
     }
-    updateRenderAnimations(animRef.current, current, rm, dtMs);
+    updateRenderAnimations(animRef.current, current, rm, dtMs, visualsRef.current);
 
     // Effacement plein backing store puis passage en coordonnées CSS logiques × DPR
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -343,6 +370,7 @@ export function Board() {
 
     const overlay = overlayRef.current;
     overlay.hoverTile = hoverTileRef.current;
+    overlay.movePreview = activeMovePreviewRef.current;
     overlay.clickFeedback = clickFeedbackRef.current;
     overlay.reducedMotion = rm;
     overlay.cleanMode = cleanModeRef.current;
@@ -444,6 +472,59 @@ export function Board() {
     );
   };
 
+  const pointerModeFromEvent = (pointerType?: string): PointerInputMode =>
+    pointerType === 'touch' ? 'touch' : 'mouse';
+
+  // Validation clavier (Entrée) ou annulation (Échap) de la destination prévisualisée
+  useEffect(() => {
+    if (halted) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toUpperCase();
+      if (
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      if (e.key === 'Escape' && movePreviewUiRef.current.armedTarget) {
+        e.preventDefault();
+        syncMovePreview(clearArmedMoveTarget(movePreviewUiRef.current));
+        return;
+      }
+      if (e.key === 'Enter') {
+        if (tag === 'BUTTON' || tag === 'A') return;
+        const confirmed = confirmMovePreviewByKey(movePreviewUiRef.current, stateRef.current);
+        if (!confirmed) return;
+        e.preventDefault();
+        syncMovePreview(confirmed.nextUi);
+        dispatch({ type: 'MOVE_TO_TILE', x: confirmed.target.x, y: confirmed.target.y });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [halted, dispatch]);
+
+  const handlePointerDown = (e: PointerEvent<HTMLCanvasElement>) => {
+    const mode = pointerModeFromEvent(e.pointerType);
+    if (mode === 'touch') {
+      hoverTileRef.current = null;
+      syncMovePreview(updateHoverTile(movePreviewUiRef.current, null, 'touch'));
+    } else if (movePreviewUiRef.current.inputMode !== 'mouse') {
+      syncMovePreview({ ...movePreviewUiRef.current, inputMode: 'mouse' });
+    }
+  };
+
+  const handlePointerMove = (e: PointerEvent<HTMLCanvasElement>) => {
+    const mode = pointerModeFromEvent(e.pointerType);
+    if (mode === 'touch') return;
+    const pt = getTileFromPointer(e);
+    hoverTileRef.current = pt;
+    syncMovePreview(updateHoverTile(movePreviewUiRef.current, pt, 'mouse'));
+  };
+
   const handleMouseDown = (e: MouseEvent<HTMLCanvasElement>) => {
     if (activeZoomLevel <= 0 || e.button !== 0 || !scrollRef.current) return;
     dragPanRef.current = {
@@ -468,6 +549,9 @@ export function Board() {
     }
     const pt = getTileFromPointer(e);
     hoverTileRef.current = pt;
+    if (movePreviewUiRef.current.inputMode !== 'touch') {
+      syncMovePreview(updateHoverTile(movePreviewUiRef.current, pt, 'mouse'));
+    }
     const hovered = pt ? state.spored.find((s) => s.alive && s.x === pt.x && s.y === pt.y) : undefined;
     const id = hovered?.id ?? null;
     setHoveredEnemyId((prev) => (prev === id ? prev : id));
@@ -485,6 +569,7 @@ export function Board() {
     dragPanRef.current.active = false;
     dragPanRef.current.moved = false;
     hoverTileRef.current = null;
+    syncMovePreview(updateHoverTile(movePreviewUiRef.current, null, movePreviewUiRef.current.inputMode));
     setHoveredEnemyId(null);
   };
 
@@ -588,8 +673,10 @@ export function Board() {
     }
 
     // 3. Diagnostic et résolution par case (inclut le cas des portes ambiguës bordant la case)
+    const intent = resolveClickIntent(current, pt.x, pt.y);
     const diag = explainCanvasClick(current, pt.x, pt.y);
     if (diag.doorChoices && diag.doorChoices.length > 1) {
+      syncMovePreview(clearArmedMoveTarget(movePreviewUiRef.current));
       clickFeedbackRef.current = {
         x: pt.x,
         y: pt.y,
@@ -601,6 +688,7 @@ export function Board() {
       return;
     }
     if (diag.doorChoices && diag.doorChoices.length === 1) {
+      syncMovePreview(clearArmedMoveTarget(movePreviewUiRef.current));
       clickFeedbackRef.current = {
         x: pt.x,
         y: pt.y,
@@ -612,6 +700,54 @@ export function Board() {
       return;
     }
 
+    // 3b. Prévisualisation et double validation des déplacements (pas de modale bloquante)
+    const isDirectActionIntent =
+      intent.kind === 'PLACE' ||
+      intent.kind === 'CEM' ||
+      intent.kind === 'TORCH' ||
+      intent.kind === 'SELECT' ||
+      intent.kind === 'MELEE' ||
+      intent.kind === 'SHOOT' ||
+      intent.kind === 'DOOR';
+
+    if (
+      !isDirectActionIntent &&
+      canSalvagerAct(current) &&
+      sel &&
+      !current.targetMode &&
+      !current.placement &&
+      !current.spored.some((s) => s.alive && s.x === pt.x && s.y === pt.y) &&
+      !current.blips.some((b) => b.alive && b.x === pt.x && b.y === pt.y)
+    ) {
+      const press = handleMoveTilePress(
+        movePreviewUiRef.current,
+        current,
+        pt,
+        movePreviewUiRef.current.inputMode,
+      );
+      syncMovePreview(press.nextUi);
+      switch (press.outcome.kind) {
+        case 'EXECUTE_ADJACENT':
+          clickFeedbackRef.current = { x: pt.x, y: pt.y, accepted: true, start: now, expires: now + 380 };
+          dispatch({ type: 'MOVE_SALVAGER', moveType: press.outcome.moveType });
+          return;
+        case 'CONFIRM_PATH':
+          clickFeedbackRef.current = { x: pt.x, y: pt.y, accepted: true, start: now, expires: now + 380 };
+          dispatch({ type: 'MOVE_TO_TILE', x: pt.x, y: pt.y });
+          return;
+        case 'PREVIEW_ARMED':
+          clickFeedbackRef.current = { x: pt.x, y: pt.y, accepted: true, start: now, expires: now + 260 };
+          return;
+        case 'REJECTED':
+          clickFeedbackRef.current = { x: pt.x, y: pt.y, accepted: false, start: now, expires: now + 380 };
+          if (press.outcome.preview.reason) notify(press.outcome.preview.reason, 'warning');
+          return;
+        case 'NONE':
+          break;
+      }
+    }
+
+    syncMovePreview(clearArmedMoveTarget(movePreviewUiRef.current));
     clickFeedbackRef.current = {
       x: pt.x,
       y: pt.y,
@@ -647,6 +783,8 @@ export function Board() {
             state.phase === 'SPORED' ? 'la Verdure' : 'Ferrailleurs'
           }`}
           onClick={handleClick}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
           onMouseDown={handleMouseDown}
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUp}
@@ -662,6 +800,37 @@ export function Board() {
       </div>
 
       {hoveredEnemy && <EnemyInfoCard spored={hoveredEnemy} />}
+
+      {/* Indicateur non bloquant du trajet prévisualisé (coût PA / confirmation / raison de refus) */}
+      {movePreviewBanner && !hoveredEnemy && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`pointer-events-none absolute bottom-2.5 left-1/2 -translate-x-1/2 z-20 max-w-[92%] px-3 py-1.5 rounded-xl border text-xs font-semibold shadow-xl backdrop-blur-sm ${
+            movePreviewBanner.preview.possible
+              ? 'bg-emerald-950/92 border-emerald-400/80 text-emerald-100'
+              : 'bg-red-950/92 border-red-400/80 text-red-100'
+          }`}
+        >
+          {movePreviewBanner.preview.possible ? (
+            <span>
+              {movePreviewBanner.preview.isImmediateAdjacentStep
+                ? `Déplacement : ${movePreviewBanner.preview.cost} PA`
+                : movePreviewBanner.armed
+                  ? `Trajet prêt (${movePreviewBanner.preview.cost} PA) — ${
+                      movePreviewBanner.inputMode === 'touch'
+                        ? 'touchez à nouveau pour confirmer'
+                        : 'cliquez à nouveau ou Entrée pour confirmer'
+                    }`
+                  : `Trajet prévu : ${movePreviewBanner.preview.cost} PA — cliquez ou Entrée pour valider`}
+            </span>
+          ) : (
+            <span>
+              ✕ {movePreviewBanner.preview.reason ?? 'Déplacement impossible.'}
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Bouton rapide « Détails » quand le mode épuré est actif (permet d'afficher temporairement toutes les pastilles/portées) */}
       {autoCleanMode && (
