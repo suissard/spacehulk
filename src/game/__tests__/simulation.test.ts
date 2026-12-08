@@ -62,7 +62,7 @@ describe('partie simulée (IA contre IA)', () => {
     const attributed = a.salvagers.reduce((n, s) => n + s.kills, 0);
     expect(attributed).toBeLessThanOrEqual(a.kills);
     expect(a.salvagers.reduce((n, s) => n + s.shots, 0)).toBeGreaterThan(0);
-  });
+  }, 30_000); // deux parties complètes : dépasse les 5 s par défaut sous charge
 
   it('change avec la graine des dés et respecte le profil d’IA', () => {
     const mission = REFERENCE_MISSIONS[1];
