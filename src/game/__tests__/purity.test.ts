@@ -158,6 +158,8 @@ const FORBIDDEN_IP_PATTERNS: readonly { label: string; regex: RegExp }[] = [
   { label: 'imperium', regex: /imperium/i },
   { label: 'terminator', regex: /terminator/i },
   { label: 'genestealer', regex: /genestealer/i },
+  { label: 'xenomorph', regex: /xenomorph|xénomorphe/i },
+  { label: 'alien', regex: /\baliens?\b/i },
   { label: 'stealer', regex: /\bstealers?\b/i },
   { label: 'broodlord', regex: /broodlord/i },
   { label: 'xenos', regex: /xenos/i },
@@ -216,13 +218,24 @@ const SRC_FILES = import.meta.glob('/src/**/*.{ts,tsx,css,svg,json,js}', {
   eager: true,
 }) as Record<string, string>;
 
+const PUBLIC_SPRITE_FILES = import.meta.glob('/public/sprites/*.svg', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+}) as Record<string, string>;
+
 describe('IP purity — Terra Nullius', () => {
-  it('ne contient aucun terme sous licence Warhammer 40k / Space Hulk / Games Workshop dans src/', () => {
+  it('ne contient aucun terme sous licence Warhammer 40k / Space Hulk / Games Workshop ni vocabulaire alien dans src/ et public/sprites/', () => {
     const violations: string[] = [];
 
-    for (const [filePath, content] of Object.entries(SRC_FILES)) {
+    for (const [filePath, content] of Object.entries({ ...SRC_FILES, ...PUBLIC_SPRITE_FILES })) {
       if (filePath.endsWith('/src/game/__tests__/purity.test.ts')) continue;
-      const rel = filePath.replace(/^\/src\//, '');
+      const rel = filePath.replace(/^\//, '');
+      for (const { label, regex } of FORBIDDEN_IP_PATTERNS) {
+        if (regex.test(rel)) {
+          violations.push(`${rel} [filename:${label}]`);
+        }
+      }
       const lines = content.split(/\r?\n/);
       lines.forEach((line, idx) => {
         for (const { label, regex } of FORBIDDEN_IP_PATTERNS) {
