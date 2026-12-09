@@ -49,11 +49,14 @@ ctx.onmessage = (e: MessageEvent<SimWorkerRequest>) => {
         const result = runDuel({
           distance: task.distance,
           attackerCount: task.attackerCount,
+          monsterCount: task.monsterCount,
           monstrosity: task.monstrosity,
           squad: task.squad,
           squadArmors: task.squadArmors,
           seed: task.seed,
           turnLimit: task.turnLimit,
+          salvagerModifiers: task.salvagerModifiers,
+          sporedModifiers: task.sporedModifiers,
         });
         ctx.postMessage({
           type: 'duelResult',
