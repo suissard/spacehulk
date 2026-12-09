@@ -44,6 +44,8 @@ import {
   getUnitSpriteStore,
   normalizeAngleDelta,
   orientationToAngleIndex,
+  resolveEnemySpriteKind,
+  type EnemySpriteKind,
   type UnitSpriteStore,
 } from './sprites';
 import { drawSelectedUnitHealthBar } from './unitStatusBar';
@@ -69,6 +71,11 @@ function enemyAngleKeysFor(composition: EnemyComposition): readonly [string, str
 /** Clé de sprite composé de l'unité pour son orientation. */
 export function getSporedSpriteKey(s: Pick<Spored, 'composition' | 'dir'>): string {
   return enemyAngleKeysFor(s.composition ?? DEFAULT_ENEMY_COMPOSITION)[orientationToAngleIndex(s.dir)];
+}
+
+/** Type de sprite statique de l'unité (repli sur `'spored'` pour les hôtes génériques). */
+export function getSporedSpriteKind(s: Pick<Spored, 'composition'>): EnemySpriteKind {
+  return resolveEnemySpriteKind(s.composition?.bodyId);
 }
 
 export function drawBlips(
@@ -112,10 +119,12 @@ export function drawSpored(
   dir: Direction = 2,
   sprites: UnitSpriteStore = getUnitSpriteStore(),
   composedAngleKey?: string | null,
+  spriteKind: EnemySpriteKind = 'spored',
 ): void {
   const frame =
     (composedAngleKey ? sprites.getComposedFrame?.(composedAngleKey) : null) ??
-    sprites.getFrame('spored', dir);
+    sprites.getFrame(spriteKind, dir) ??
+    (spriteKind !== 'spored' ? sprites.getFrame('spored', dir) : null);
   if (frame) {
     const rect = computeSpriteDrawRect(rx, ry, tileSize);
     ctx.drawImage(frame, rect.x, rect.y, rect.size, rect.size);
@@ -639,7 +648,16 @@ export function renderGameCanvas(
     if (!s.alive) continue;
     const pos = anim.positions[s.id] ?? { x: s.x, y: s.y };
     if (getEnemyProfile(s).alpha) drawMotherAura(ctx, pos.x, pos.y, tileSize, now, reducedMotion);
-    drawSpored(ctx, pos.x, pos.y, tileSize, s.dir, sprites, getSporedSpriteKey(s));
+    drawSpored(
+      ctx,
+      pos.x,
+      pos.y,
+      tileSize,
+      s.dir,
+      sprites,
+      getSporedSpriteKey(s),
+      getSporedSpriteKind(s),
+    );
     drawUnitWounds(ctx, {
       unitId: s.id,
       faction: 'spored',
