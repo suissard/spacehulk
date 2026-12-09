@@ -1,4 +1,5 @@
 import { RULES } from './rules';
+import { applyDuelModifier } from './sim/duelModifiers';
 import type { ArmorId, LoadoutId, Salvager, SoundId } from './types';
 
 /**
@@ -213,10 +214,14 @@ export function resolveDefaultArmorForLoadout(loadoutId: LoadoutId): ArmorId {
     : STANDARD_ISSUE_ARMOR;
 }
 
-/** PA max d'un Ferrailleur en fonction de son armure. */
-export function getSalvagerMaxAp(salvager?: Pick<Salvager, 'armor'> | null): number {
-  if (!salvager?.armor) return RULES.salvagerAp;
-  return getArmorDef(salvager.armor).ap;
+/** PA max d'un Ferrailleur en fonction de son armure (et des modificateurs de duel éventuels). */
+export function getSalvagerMaxAp(
+  salvager?: Pick<Salvager, 'armor' | 'duelModifiers'> | null,
+): number {
+  const base = !salvager?.armor ? RULES.salvagerAp : getArmorDef(salvager.armor).ap;
+  return salvager?.duelModifiers?.length
+    ? applyDuelModifier(base, 'baseAP', salvager.duelModifiers, 'SALVAGER')
+    : base;
 }
 
 /** Armure effective (explicite, sinon déduite de la dotation, sinon standard). */

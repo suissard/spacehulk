@@ -7,6 +7,7 @@ import { composeUnitSpec } from './catalog/compose';
 import { getUnitPreset, UNIT_PRESET_LIST } from './catalog/units';
 import type { EnemyImmunity, MeleeScoring, UnitEquipmentSlots } from './catalog/types';
 import { RULES } from './rules';
+import { applyDuelModifier } from './sim/duelModifiers';
 import type { EnemyComposition, Spored } from './types';
 
 /** Composition par défaut d'un Sporulé (preset `spored` du catalogue). */
@@ -127,6 +128,16 @@ export function getEnemyProfileOf(c: EnemyComposition): EnemyProfile {
 /** Profil d'une unité (composition absente = Sporulé par défaut). */
 export function getEnemyProfile(st: Pick<Spored, 'composition'>): EnemyProfile {
   return getEnemyProfileOf(st.composition ?? DEFAULT_ENEMY_COMPOSITION);
+}
+
+/** PA max d'une unité de la Verdure (avec modificateurs de duel éventuels). */
+export function getSporedMaxAp(
+  spored: Pick<Spored, 'composition' | 'duelModifiers'>,
+): number {
+  const base = getEnemyProfile(spored).ap;
+  return spored.duelModifiers?.length
+    ? applyDuelModifier(base, 'baseAP', spored.duelModifiers, 'SPORED')
+    : base;
 }
 
 /** Profil du Sporulé par défaut (révélation d'un Écho, aides UX génériques). */

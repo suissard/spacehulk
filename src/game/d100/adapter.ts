@@ -1,6 +1,7 @@
 import { resolveSalvagerArmor } from '../armors';
 import { getDoorStructure } from '../board';
 import { getEnemyProfile } from '../enemyProfile';
+import { applyDuelModifier, type DuelCamp, type DuelUnitModifier } from '../sim/duelModifiers';
 import { clampSkillBonus } from '../veterans';
 import type {
   Door,
@@ -120,16 +121,17 @@ const ENEMY_MELEE_BY_BODY: Record<string, MeleeWeapon> = {
   mycelium_mother: D100_ENEMY_MELEE_WEAPONS.fungal_scythes,
 };
 
-/** Crée l'état d100 initial d'un Ferrailleur selon son rôle et son armure. */
+/** Crée l'état d100 initial d'un Ferrailleur selon son rôle, son armure et d'éventuels modificateurs. */
 export function createInitialSalvagerD100State(
-  salvager: Pick<Salvager, 'role' | 'armor' | 'loadout'>,
+  salvager: Pick<Salvager, 'role' | 'armor' | 'loadout' | 'duelModifiers'>,
 ): UnitD100State {
   const baseBody =
     salvager.role === 'FOREMAN' ? D100_BODIES.salvager_foreman : D100_BODIES.salvager_standard;
   const armor = D100_ARMORS[resolveSalvagerArmor(salvager)];
+  const maxHp = applyDuelModifier(baseBody.maxHP, 'maxHP', salvager.duelModifiers, 'SALVAGER');
   return {
-    hp: baseBody.maxHP,
-    maxHp: baseBody.maxHP,
+    hp: maxHp,
+    maxHp,
     integrity: armor.maxIntegrity,
     maxIntegrity: armor.maxIntegrity,
     energy: armor.maxEnergy,
@@ -137,21 +139,88 @@ export function createInitialSalvagerD100State(
   };
 }
 
-/** Crée l'état d100 initial d'un Sporulé selon sa composition biologique. */
+/** Crée l'état d100 initial d'un Sporulé selon sa composition biologique et d'éventuels modificateurs. */
 export function createInitialSporedD100State(
-  spored: Pick<Spored, 'composition'>,
+  spored: Pick<Spored, 'composition' | 'duelModifiers'>,
 ): UnitD100State {
   const profile = getEnemyProfile(spored);
   const body = D100_BODIES[profile.bodyId] ?? D100_BODIES.spored_host;
   const armor = D100_ENEMY_ARMORS[profile.bodyId] ?? D100_ENEMY_ARMORS.spored_host;
+  const maxHp = applyDuelModifier(body.maxHP, 'maxHP', spored.duelModifiers, 'SPORED');
   return {
-    hp: body.maxHP,
-    maxHp: body.maxHP,
+    hp: maxHp,
+    maxHp,
     integrity: armor.maxIntegrity,
     maxIntegrity: armor.maxIntegrity,
     energy: armor.maxEnergy,
     maxEnergy: armor.maxEnergy,
   };
+}
+
+function applyCombatantModifiers(
+  baseBody: CombatantSnapshot['body'],
+  baseArmor: CombatantSnapshot['armor'],
+  d100: UnitD100State | undefined,
+  mods: readonly DuelUnitModifier[] | undefined,
+  camp: DuelCamp,
+  extraRanged = 0,
+  extraMelee = 0,
+): CombatantSnapshot {
+  const hasMods = Boolean(mods && mods.length > 0);
+  const maxHP = d100
+    ? d100.maxHp
+    : applyDuelModifier(baseBody.maxHP, 'maxHP', mods, camp);
+  const currentHP = d100 ? Math.max(0, Math.min(maxHP, d100.hp)) : maxHP;
+  const rawRanged = baseBody.rangedSkill + extraRanged;
+  const rawMelee = baseBody.meleeSkill + extraMelee;
+  const minSkill = camp === 'SALVAGER' ? 5 : 0;
+  const rangedSkill = hasMods
+    ? applyDuelModifier(rawRanged, 'rangedSkill', mods, camp)
+    : Math.max(minSkill, Math.min(95, rawRanged));
+  const meleeSkill = hasMods
+    ? applyDuelModifier(rawMelee, 'meleeSkill', mods, camp)
+    : Math.max(5, Math.min(95, rawMelee));
+
+  const body: CombatantSnapshot['body'] = {
+    ...baseBody,
+    maxHP,
+    currentHP,
+    rangedSkill,
+    meleeSkill,
+    ...(hasMods
+      ? {
+          baseDodge: applyDuelModifier(baseBody.baseDodge, 'baseDodge', mods, camp),
+          initiative: applyDuelModifier(baseBody.initiative, 'initiative', mods, camp),
+          baseAP: applyDuelModifier(baseBody.baseAP, 'baseAP', mods, camp),
+        }
+      : {}),
+  };
+
+  const armor: CombatantSnapshot['armor'] = {
+    ...baseArmor,
+    ...(d100
+      ? {
+          maxIntegrity: d100.maxIntegrity,
+          currentIntegrity: Math.max(0, Math.min(d100.maxIntegrity, d100.integrity)),
+          maxEnergy: d100.maxEnergy,
+          currentEnergy: Math.max(0, Math.min(d100.maxEnergy, d100.energy)),
+          empDisabled: d100.empDisabled ?? false,
+        }
+      : {}),
+    ...(hasMods
+      ? {
+          fixedReduction: applyDuelModifier(baseArmor.fixedReduction, 'fixedReduction', mods, camp),
+          absorptionPercent: applyDuelModifier(
+            baseArmor.absorptionPercent,
+            'absorptionPercent',
+            mods,
+            camp,
+          ),
+        }
+      : {}),
+  };
+
+  return { body, armor };
 }
 
 /** Construit le snapshot d100 courant d'un Ferrailleur (lecture seule). */
@@ -166,58 +235,31 @@ export function buildSalvagerSnapshot(salvager: Salvager): CombatantSnapshot {
   const veteranMelee = clampSkillBonus(salvager.meleeSkillBonus);
   const roleMeleeExtra =
     salvager.role !== 'FOREMAN' ? (salvager.meleeBonus ?? 0) * 5 : 0;
-  const d100 = salvager.d100;
-
-  return {
-    body: {
-      ...baseBody,
-      maxHP: d100 ? d100.maxHp : baseBody.maxHP,
-      currentHP: d100 ? Math.max(0, Math.min(d100.maxHp, d100.hp)) : baseBody.currentHP,
-      rangedSkill: Math.max(5, Math.min(95, baseBody.rangedSkill + affinityRanged + veteranRanged)),
-      meleeSkill: Math.max(
-        5,
-        Math.min(95, baseBody.meleeSkill + affinityMelee + roleMeleeExtra + veteranMelee),
-      ),
-    },
-    armor: d100
-      ? {
-          ...baseArmor,
-          maxIntegrity: d100.maxIntegrity,
-          currentIntegrity: Math.max(0, Math.min(d100.maxIntegrity, d100.integrity)),
-          maxEnergy: d100.maxEnergy,
-          currentEnergy: Math.max(0, Math.min(d100.maxEnergy, d100.energy)),
-          empDisabled: d100.empDisabled ?? false,
-        }
-      : baseArmor,
-  };
+  return applyCombatantModifiers(
+    baseBody,
+    baseArmor,
+    salvager.d100,
+    salvager.duelModifiers,
+    'SALVAGER',
+    affinityRanged + veteranRanged,
+    affinityMelee + roleMeleeExtra + veteranMelee,
+  );
 }
 
 /** Construit le snapshot d100 courant d'un Sporulé (ou d'un Écho par défaut). */
-export function buildSporedSnapshot(spored: Pick<Spored, 'composition' | 'd100'>): CombatantSnapshot {
+export function buildSporedSnapshot(
+  spored: Pick<Spored, 'composition' | 'd100' | 'duelModifiers'>,
+): CombatantSnapshot {
   const profile = getEnemyProfile(spored);
   const baseBody = D100_BODIES[profile.bodyId] ?? D100_BODIES.spored_host;
   const baseArmor = D100_ENEMY_ARMORS[profile.bodyId] ?? D100_ENEMY_ARMORS.spored_host;
-  const d100 = spored.d100;
-
-  return {
-    body: d100
-      ? {
-          ...baseBody,
-          maxHP: d100.maxHp,
-          currentHP: Math.max(0, Math.min(d100.maxHp, d100.hp)),
-        }
-      : baseBody,
-    armor: d100
-      ? {
-          ...baseArmor,
-          maxIntegrity: d100.maxIntegrity,
-          currentIntegrity: Math.max(0, Math.min(d100.maxIntegrity, d100.integrity)),
-          maxEnergy: d100.maxEnergy,
-          currentEnergy: Math.max(0, Math.min(d100.maxEnergy, d100.energy)),
-          empDisabled: d100.empDisabled ?? false,
-        }
-      : baseArmor,
-  };
+  return applyCombatantModifiers(
+    baseBody,
+    baseArmor,
+    spored.d100,
+    spored.duelModifiers,
+    'SPORED',
+  );
 }
 
 /**
@@ -271,42 +313,85 @@ export function buildDoorSnapshot(
   };
 }
 
+function applyMeleeModifiers(
+  base: MeleeWeapon,
+  mods: readonly DuelUnitModifier[] | undefined,
+  camp: DuelCamp,
+): MeleeWeapon {
+  if (!mods || mods.length === 0) return base;
+  const minDamage = applyDuelModifier(base.minDamage, 'damage', mods, camp);
+  const maxDamage = Math.max(minDamage, applyDuelModifier(base.maxDamage, 'damage', mods, camp));
+  return {
+    ...base,
+    handlingMod: applyDuelModifier(base.handlingMod, 'accuracyMod', mods, camp),
+    minDamage,
+    maxDamage,
+    armorPenetration: applyDuelModifier(base.armorPenetration, 'armorPenetration', mods, camp),
+  };
+}
+
 /** Résout la paire Lanceur + Munition d100 d'un Ferrailleur (avec bonus éventuel de Tir Soutenu). */
 export function resolveRangedPairForSalvager(
-  salvager: Pick<Salvager, 'ranged' | 'isTorch'>,
+  salvager: Pick<Salvager, 'ranged' | 'isTorch' | 'duelModifiers'>,
   options?: { readonly sustained?: boolean },
 ): RangedPair {
   const rangedId: RangedWeaponId = getRangedWeapon(salvager) ?? 'HEAVY_RIVETER';
   const base = RANGED_MAPPING[rangedId];
-  if (!options?.sustained) return base;
-  return {
-    launcher: {
-      ...base.launcher,
-      accuracyMod: base.launcher.accuracyMod + 10,
-    },
-    ammo: base.ammo,
-  };
+  const mods = salvager.duelModifiers;
+  const hasMods = Boolean(mods && mods.length > 0);
+  if (!options?.sustained && !hasMods) return base;
+
+  let launcher: RangedLauncher = options?.sustained
+    ? { ...base.launcher, accuracyMod: base.launcher.accuracyMod + 10 }
+    : base.launcher;
+  let ammo: Ammunition = base.ammo;
+
+  if (hasMods) {
+    const optimalRange = applyDuelModifier(launcher.optimalRange, 'optimalRange', mods, 'SALVAGER');
+    launcher = {
+      ...launcher,
+      accuracyMod: applyDuelModifier(launcher.accuracyMod, 'accuracyMod', mods, 'SALVAGER'),
+      optimalRange,
+      maxRange: Math.max(launcher.maxRange, optimalRange),
+      burstCount: applyDuelModifier(launcher.burstCount, 'burstCount', mods, 'SALVAGER'),
+    };
+    const minDamage = applyDuelModifier(ammo.minDamage, 'damage', mods, 'SALVAGER');
+    const maxDamage = Math.max(
+      minDamage,
+      applyDuelModifier(ammo.maxDamage, 'damage', mods, 'SALVAGER'),
+    );
+    ammo = {
+      ...ammo,
+      minDamage,
+      maxDamage,
+      armorPenetration: applyDuelModifier(ammo.armorPenetration, 'armorPenetration', mods, 'SALVAGER'),
+    };
+  }
+
+  return { launcher, ammo };
 }
 
 /** Résout l'arme de mêlée d100 d'un Ferrailleur (avec bonus éventuel de Position de Garde). */
 export function resolveMeleeWeaponForSalvager(
-  salvager: Pick<Salvager, 'melee' | 'guard'>,
+  salvager: Pick<Salvager, 'melee' | 'guard' | 'duelModifiers'>,
   options?: { readonly guarding?: boolean },
 ): MeleeWeapon {
   const meleeId = salvager.melee ?? 'HYDRAULIC_CLAW';
   const base = MELEE_MAPPING[meleeId];
   const guardActive = options?.guarding ?? salvager.guard;
-  if (!guardActive) return base;
-  return {
-    ...base,
-    parryBonus: Math.min(100, base.parryBonus + 15),
-  };
+  const withGuard = guardActive
+    ? { ...base, parryBonus: Math.min(100, base.parryBonus + 15) }
+    : base;
+  return applyMeleeModifiers(withGuard, salvager.duelModifiers, 'SALVAGER');
 }
 
 /** Résout l'arme de mêlée naturelle d'une unité de la Verdure. */
-export function resolveMeleeWeaponForSpored(spored: Pick<Spored, 'composition'>): MeleeWeapon {
+export function resolveMeleeWeaponForSpored(
+  spored: Pick<Spored, 'composition' | 'duelModifiers'>,
+): MeleeWeapon {
   const profile = getEnemyProfile(spored);
-  return ENEMY_MELEE_BY_BODY[profile.bodyId] ?? D100_ENEMY_MELEE_WEAPONS.fungal_claws;
+  const base = ENEMY_MELEE_BY_BODY[profile.bodyId] ?? D100_ENEMY_MELEE_WEAPONS.fungal_claws;
+  return applyMeleeModifiers(base, spored.duelModifiers, 'SPORED');
 }
 
 /** Paire Lanceur + Munition utilisée par la Décharge CEM (cible unique ou section). */
