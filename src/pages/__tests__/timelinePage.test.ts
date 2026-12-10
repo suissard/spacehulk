@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToReadableStream, renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { groupTimelineMilestones } from '../../components/unlockTimelineRailLayout';
 import { buildUnlockTimeline } from '../../economy/unlockTimeline';
 import { GameProvider } from '../../hooks/useGame';
@@ -9,7 +9,19 @@ import { PwaProvider } from '../../pwa/usePwa';
 import { AppRouter } from '../../router/AppRouter';
 import { ROUTES } from '../../router/routes';
 
-async function renderRoute(route: string): Promise<string> {
+async function renderRoute(
+  route: string,
+  options: { unlockAllUi?: boolean } = {},
+): Promise<string> {
+  if (options.unlockAllUi) {
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (k: string) => (k === 'terranullius_unlock_all_ui_v1' ? '1' : null),
+        setItem: () => {},
+        removeItem: () => {},
+      },
+    });
+  }
   const tree = createElement(
     MemoryRouter,
     { initialEntries: [route] },
@@ -24,13 +36,24 @@ async function renderRoute(route: string): Promise<string> {
   return renderToStaticMarkup(tree);
 }
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 describe('Intégration Chronologie compacte (Accueil, /chronologie, Équipe, Contrats)', () => {
   it('HomePage affiche la barre compacte sans panneau ni titre et le lien discret vers /chronologie', async () => {
-    const expectedMilestones = groupTimelineMilestones(
-      buildUnlockTimeline({ completedContracts: 0 }),
-    ).length;
+    const grouped = groupTimelineMilestones(buildUnlockTimeline({ completedContracts: 0 }));
+    let upcomingShown = 0;
+    const expectedMilestones = grouped.filter((m) => {
+      if (m.requiredContracts <= 0) return true;
+      upcomingShown += 1;
+      return upcomingShown <= 4;
+    }).length;
 
-    const html = await renderRoute(ROUTES.home);
+    const earlyHtml = await renderRoute(ROUTES.home);
+    expect(earlyHtml).not.toContain('aria-label="Chronologie des déblocages"');
+
+    const html = await renderRoute(ROUTES.home, { unlockAllUi: true });
     expect(html).toContain('aria-label="Chronologie des déblocages"');
     expect(html).toContain(`href="${ROUTES.timeline}"`);
     expect(html).toContain('>Chronologie</a>');
@@ -47,7 +70,7 @@ describe('Intégration Chronologie compacte (Accueil, /chronologie, Équipe, Con
     const allItems = buildUnlockTimeline({ completedContracts: 0 });
     const expectedMilestones = groupTimelineMilestones(allItems).length;
     expect(allItems).toHaveLength(65);
-    expect(expectedMilestones).toBe(13);
+    expect(expectedMilestones).toBe(19);
 
     const html = await renderRoute(ROUTES.timeline);
     expect(html).toContain('CHRONOLOGIE DE DÉBLOCAGE');
