@@ -21,11 +21,60 @@ describe('duel en couloir (module pur)', () => {
       buildDuelMission({ distance: 5, attackerCount: 6, monstrosity: 'spored' }),
     ).toThrow();
     expect(() =>
+      buildDuelMission({ distance: 5, monsterCount: 0, monstrosity: 'spored' }),
+    ).toThrow();
+    expect(() =>
+      buildDuelMission({ distance: 5, monsterCount: 7, monstrosity: 'spored' }),
+    ).toThrow();
+    expect(() =>
       buildDuelMission({
         distance: 5,
         monstrosity: 'inconnu' as (typeof DUEL_MONSTROSITY_IDS)[number],
       }),
     ).toThrow();
+  });
+
+  it('gère plusieurs monstres simultanés (1..6) et réduit les victoires face au nombre', () => {
+    const mission3 = buildDuelMission({ distance: 4, monsterCount: 3, monstrosity: 'spored' });
+    expect(mission3.winTarget).toBe(3);
+
+    const { state } = createDuelInitialState({
+      distance: 4,
+      monsterCount: 3,
+      monstrosity: 'spored',
+      seed: 1,
+    });
+    expect(state.spored).toHaveLength(3);
+    expect(state.spored.map((s) => s.x)).toEqual([5, 6, 7]);
+    expect(chebyshev(state.salvagers[0].x, state.salvagers[0].y, state.spored[0].x, state.spored[0].y)).toBe(4);
+
+    // 1 monstre identique à l'appel sans monsterCount
+    const oneDefault = runDuel({ distance: 2, monstrosity: 'spored_brute', seed: 5 });
+    const oneExplicit = runDuel({ distance: 2, monsterCount: 1, monstrosity: 'spored_brute', seed: 5 });
+    expect(oneExplicit).toEqual(oneDefault);
+
+    // 3 monstres simultanés : plus difficile pour le Ferrailleur que 1 seul
+    const m1 = runDuelUnitMatrix({
+      unit: { id: 'std1', label: 'Standard', loadout: 'HEAVY_RIVETER' },
+      distances: [2],
+      monsterCounts: [1],
+      monstrosities: ['spored'],
+      iterations: 20,
+    }).rows[0][0];
+    const m3 = runDuelUnitMatrix({
+      unit: { id: 'std3', label: 'Standard', loadout: 'HEAVY_RIVETER' },
+      distances: [2],
+      monsterCounts: [3],
+      monstrosities: ['spored'],
+      iterations: 20,
+    }).rows[0][0];
+    expect(m3.win.rate).toBeLessThan(m1.win.rate);
+    expect(m3.avgMonstrosityHpMax).toBe(28 * 3);
+
+    // Déterminisme en multi-monstres
+    const d3a = runDuel({ distance: 4, monsterCount: 3, monstrosity: 'spored', seed: 11 });
+    const d3b = runDuel({ distance: 4, monsterCount: 3, monstrosity: 'spored', seed: 11 });
+    expect(d3a).toEqual(d3b);
   });
 
   it.each([1, 2, 5, 12])(

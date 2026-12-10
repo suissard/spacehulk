@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <style><![CDATA[
+    .mother-stroke { stroke: #11160d; stroke-linejoin: round; stroke-linecap: round; }
+  ]]></style>
+  <defs>
+    <filter id="mother-shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="9" stdDeviation="7.5" flood-color="#040802" flood-opacity="0.78" />
+    </filter>
+  </defs>
+
+  <g id="mycelium-mother-unit" filter="url(#mother-shadow)">
+    <!-- Réseau radial de filaments porteurs -->
+    <path d="M 160 112 Q 134 88 110 92" fill="none" stroke="#4d7c0f" stroke-width="4" stroke-linecap="round" />
+    <path d="M 240 112 Q 266 88 290 92" fill="none" stroke="#4d7c0f" stroke-width="4" stroke-linecap="round" />
+    <path d="M 136 164 Q 94 152 68 176" fill="none" stroke="#65a30d" stroke-width="3.6" stroke-linecap="round" />
+    <path d="M 264 164 Q 306 152 332 176" fill="none" stroke="#65a30d" stroke-width="3.6" stroke-linecap="round" />
+    <path d="M 148 214 Q 108 242 84 286" fill="none" stroke="#84cc16" stroke-width="3.2" stroke-linecap="round" />
+    <path d="M 252 214 Q 292 242 316 286" fill="none" stroke="#84cc16" stroke-width="3.2" stroke-linecap="round" />
+    <path d="M 182 276 Q 170 318 164 344" fill="none" stroke="#65a30d" stroke-width="2.6" stroke-linecap="round" />
+    <path d="M 218 276 Q 230 318 236 344" fill="none" stroke="#65a30d" stroke-width="2.6" stroke-linecap="round" />
+
+    <!-- Deux jambes humaines distendues et pendantes sous l'arrière du dais -->
+    <path class="mother-stroke" d="M 164 106 L 154 84 L 176 84 L 182 108 Z" fill="#475569" stroke-width="2.2" />
+    <path class="mother-stroke" d="M 236 106 L 246 84 L 224 84 L 218 108 Z" fill="#475569" stroke-width="2.2" />
+
+    <!-- Deux bras humains étirés et suspendus par les filaments -->
+    <g id="bras-droit-mere">
+      <path class="mother-stroke" d="M 150 186 C 110 192, 82 220, 74 266 L 96 270 C 102 236, 124 214, 158 208 Z" fill="#cdd5c2" stroke-width="2.4" />
+      <path class="mother-stroke" d="M 74 264 L 66 298 L 76 300 L 82 280 L 84 306 L 93 304 L 92 280 L 98 294 L 103 286 L 96 268 Z" fill="#d5ddc9" stroke-width="2" />
+      <path d="M 110 202 Q 86 226 78 260" fill="none" stroke="#84cc16" stroke-width="2.6" stroke-linecap="round" />
+    </g>
+    <g id="bras-gauche-mere">
+      <path class="mother-stroke" d="M 250 186 C 290 192, 318 220, 326 266 L 304 270 C 298 236, 276 214, 242 208 Z" fill="#cdd5c2" stroke-width="2.4" />
+      <path class="mother-stroke" d="M 326 264 L 334 298 L 324 300 L 318 280 L 316 306 L 307 304 L 308 280 L 302 294 L 297 286 L 304 268 Z" fill="#d5ddc9" stroke-width="2" />
+      <path d="M 290 202 Q 314 226 322 260" fill="none" stroke="#84cc16" stroke-width="2.6" stroke-linecap="round" />
+    </g>
+
+    <!-- Corps humain distendu émergeant du réseau -->
+    <path class="mother-stroke" d="M 168 186 L 232 186 L 222 248 C 212 260, 188 260, 178 248 Z" fill="#b8c0ad" stroke-width="2.6" />
+    <!-- Lambeaux de combinaison d'officier/récupérateur -->
+    <path d="M 172 192 L 194 236 L 184 242 L 168 202 Z" fill="#7c2d12" stroke="#11160d" stroke-width="1.6" />
+    <path d="M 228 192 L 206 236 L 216 242 L 232 202 Z" fill="#475569" stroke="#11160d" stroke-width="1.6" />
+
+    <!-- Large chapeau fongique dominant (couronne de la Mycète-Mère) -->
+    <path class="mother-stroke" d="M 104 166 C 102 98, 298 98, 296 166 C 292 204, 250 218, 200 218 C 150 218, 108 204, 104 166 Z" fill="#3f6212" stroke-width="3.2" />
+    <path class="mother-stroke" d="M 122 162 C 122 112, 278 112, 278 162 C 272 190, 240 200, 200 200 C 160 200, 128 190, 122 162 Z" fill="#65a30d" stroke-width="2.2" />
+    <!-- Lamelles rayonnantes et taches pâles du chapeau large -->
+    <path d="M 126 192 Q 200 212 274 192" fill="none" stroke="#d9f99d" stroke-width="2.2" stroke-linecap="round" />
+    <path d="M 200 120 L 200 184 M 164 128 L 176 184 M 236 128 L 224 184" stroke="#365314" stroke-width="2" stroke-linecap="round" />
+    <circle cx="172" cy="144" r="10" fill="#bef264" />
+    <circle cx="228" cy="140" r="13" fill="#bef264" />
+    <circle cx="200" cy="166" r="8" fill="#ecfccb" />
+
+    <!-- Crâne humain pâle incliné vers le Sud, sous le large chapeau -->
+    <g id="tete-humaine-mere">
+      <ellipse class="mother-stroke" cx="200" cy="256" rx="22" ry="22" fill="#d5ddc9" stroke-width="2.6" />
+      <path d="M 186 265 Q 200 270 214 265" fill="none" stroke="#475569" stroke-width="1.8" stroke-linecap="round" />
+      <circle cx="192" cy="268" r="2.6" fill="#293024" />
+      <circle cx="208" cy="268" r="2.6" fill="#293024" />
+      <!-- Pousse fongique partant de la tempe -->
+      <path class="mother-stroke" d="M 176 248 C 170 232, 190 228, 194 242 C 188 250, 180 252, 176 248 Z" fill="#a3e635" stroke-width="1.8" />
+    </g>
+  </g>
+</svg>

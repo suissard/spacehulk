@@ -7,10 +7,11 @@
  * (Alerte si > 2 cases, sinon tir et combat rapproché sans Alerte).
  */
 import { checkSalvagerAction } from '../actions';
+import { getSalvagerMaxAp } from '../armors';
 import { chebyshev } from '../board';
 import { appendEvent } from '../combat';
-import { createInitialSporedD100State } from '../d100';
-import { enemyCompositionOf, enemyStatId, getEnemyProfile } from '../enemyProfile';
+import { createInitialSalvagerD100State, createInitialSporedD100State } from '../d100';
+import { enemyCompositionOf, enemyStatId, getSporedMaxAp } from '../enemyProfile';
 import { applyGameAction, createInitialState } from '../engine';
 import {
   SALVAGER_AI_PROFILES,
@@ -19,6 +20,7 @@ import {
   playSporedPhase,
   type SalvagerAiPolicy,
 } from '../salvagerAi';
+import { sanitizeDuelModifiers, type DuelUnitModifier } from './duelModifiers';
 import type {
   ArmorId,
   Direction,
@@ -49,12 +51,17 @@ export const DUEL_MAX_DISTANCE = 12;
 export const DUEL_MIN_ATTACKERS = 1;
 export const DUEL_MAX_ATTACKERS = 5;
 export const DUEL_DEFAULT_ATTACKERS = 1;
+export const DUEL_MIN_MONSTERS = 1;
+export const DUEL_MAX_MONSTERS = 6;
+export const DUEL_DEFAULT_MONSTERS = 1;
 
 export interface DuelMissionConfig {
-  /** Distance de Tchebychev (1..12) entre l'assaillant de tête et la monstruosité. */
+  /** Distance de Tchebychev (1..12) entre l'assaillant de tête et la monstruosité de tête. */
   distance: number;
   /** Nombre de Ferrailleurs alignés en file indienne (1..5, défaut 1). */
   attackerCount?: number;
+  /** Nombre de monstruosités présentes simultanément (1..6, défaut 1). */
+  monsterCount?: number;
   /** Preset fongique affronté. */
   monstrosity: DuelMonstrosityId;
   /** Dotations par emplacement (L/Z/G/D/N). */
@@ -70,11 +77,16 @@ export interface DuelConfig extends DuelMissionConfig {
   turnLimit?: number;
   /** Politique de base utilisée à ≤ 2 cases et en réaction (défaut : prudent). */
   policy?: SalvagerAiPolicy;
+  /** Modificateurs de statistiques appliqués au camp Ferrailleur. */
+  salvagerModifiers?: readonly DuelUnitModifier[];
+  /** Modificateurs de statistiques appliqués au camp Sporulé. */
+  sporedModifiers?: readonly DuelUnitModifier[];
 }
 
 export interface DuelResult {
   monstrosity: DuelMonstrosityId;
   distance: number;
+  monsterCount: number;
   seed: number;
   outcome: MatchOutcome;
   winner: 'SALVAGERS' | 'MONSTROSITY' | 'NONE';
@@ -82,6 +94,11 @@ export interface DuelResult {
   salvagersLost: number;
   salvagersTotal: number;
   monstrosityLost: number;
+  monstrosityTotal: number;
+  salvagerHpRemaining: number;
+  salvagerHpMax: number;
+  monstrosityHpRemaining: number;
+  monstrosityHpMax: number;
   shots: number;
   overwatchShots: number;
   overwatchEntered: number;
@@ -95,10 +112,12 @@ const DEFAULT_POLICY = SALVAGER_AI_PROFILES.prudent;
 function validateDuelMissionConfig(config: DuelMissionConfig): {
   distance: number;
   attackerCount: number;
+  monsterCount: number;
   monstrosity: DuelMonstrosityId;
 } {
   const { distance, monstrosity } = config;
   const attackerCount = config.attackerCount ?? DUEL_DEFAULT_ATTACKERS;
+  const monsterCount = config.monsterCount ?? DUEL_DEFAULT_MONSTERS;
   if (!Number.isInteger(distance) || distance < DUEL_MIN_DISTANCE || distance > DUEL_MAX_DISTANCE) {
     throw new Error(
       `Distance de duel invalide (${distance}) : attendue entre ${DUEL_MIN_DISTANCE} et ${DUEL_MAX_DISTANCE}.`,
@@ -113,20 +132,30 @@ function validateDuelMissionConfig(config: DuelMissionConfig): {
       `Nombre d'assaillants invalide (${attackerCount}) : attendu entre ${DUEL_MIN_ATTACKERS} et ${DUEL_MAX_ATTACKERS}.`,
     );
   }
+  if (
+    !Number.isInteger(monsterCount) ||
+    monsterCount < DUEL_MIN_MONSTERS ||
+    monsterCount > DUEL_MAX_MONSTERS
+  ) {
+    throw new Error(
+      `Nombre de monstres invalide (${monsterCount}) : attendu entre ${DUEL_MIN_MONSTERS} et ${DUEL_MAX_MONSTERS}.`,
+    );
+  }
   if (!DUEL_MONSTROSITY_IDS.includes(monstrosity)) {
     throw new Error(`Monstruosité inconnue pour le duel : ${String(monstrosity)}.`);
   }
-  return { distance, attackerCount, monstrosity };
+  return { distance, attackerCount, monsterCount, monstrosity };
 }
 
 /**
  * Construit une mission-couloir rectiligne et étanche de largeur 1 case.
  * Les Ferrailleurs sont placés en file indienne de `x = attackerCount` (tête) à `x = 1`,
- * face à l'Est ; la monstruosité sera placée à `x = attackerCount + distance`, face à l'Ouest.
+ * face à l'Est ; les `monsterCount` monstruosités sont placées de `x = attackerCount + distance`
+ * à `x = attackerCount + distance + monsterCount - 1`, face à l'Ouest.
  */
 export function buildDuelMission(config: DuelMissionConfig): MissionDef {
-  const { distance, attackerCount, monstrosity } = validateDuelMissionConfig(config);
-  const corridorLength = attackerCount + distance;
+  const { distance, attackerCount, monsterCount, monstrosity } = validateDuelMissionConfig(config);
+  const corridorLength = attackerCount + distance + (monsterCount - 1);
   const cols = corridorLength + 2;
   const wallRow = (): TileType[] => Array.from({ length: cols }, () => 0 as TileType);
   const corridorRow: TileType[] = [
@@ -143,13 +172,16 @@ export function buildDuelMission(config: DuelMissionConfig): MissionDef {
   }));
 
   return {
-    id: `duel_${monstrosity}_d${distance}_k${attackerCount}`,
+    id: `duel_${monstrosity}_d${distance}_k${attackerCount}_m${monsterCount}`,
     code: 'DUEL',
     title: `Duel en couloir · ${monstrosity}`,
-    shortObj: 'Éliminer la monstruosité en face-à-face',
-    desc: `Arène droite de ${corridorLength} cases, distance initiale ${distance}.`,
+    shortObj:
+      monsterCount > 1
+        ? `Éliminer ${monsterCount} monstruosités en face-à-face`
+        : 'Éliminer la monstruosité en face-à-face',
+    desc: `Arène droite de ${corridorLength} cases, distance initiale ${distance}, ${monsterCount} ennemi(s).`,
     winType: 'KILL_COUNT',
-    winTarget: 1,
+    winTarget: monsterCount,
     blackBoxPos: null,
     map,
     doors: [],
@@ -169,7 +201,9 @@ export function createDuelInitialState(config: DuelConfig): {
   state: GameState;
   events: GameEvent[];
 } {
-  const { distance, attackerCount, monstrosity } = validateDuelMissionConfig(config);
+  const { distance, attackerCount, monsterCount, monstrosity } = validateDuelMissionConfig(config);
+  const salvagerMods = sanitizeDuelModifiers(config.salvagerModifiers);
+  const sporedMods = sanitizeDuelModifiers(config.sporedModifiers);
   const mission = buildDuelMission(config);
   const startRes = applyGameAction(createInitialState(0, mission, config.seed), {
     type: 'START_MISSION',
@@ -188,32 +222,54 @@ export function createDuelInitialState(config: DuelConfig): {
       selectedSalvagerId: trimmed[0]?.id ?? state.selectedSalvagerId,
     };
   }
-
-  const enemyX = attackerCount + distance;
-  const enemyY = 1;
-  const composition = enemyCompositionOf(monstrosity);
-  const profile = getEnemyProfile({ composition });
-  const enemy: Spored = {
-    id: `s${state.nextEntityId}`,
-    x: enemyX,
-    y: enemyY,
-    spawnOrigin: { x: enemyX, y: enemyY },
-    dir: 3,
-    ap: profile.ap,
-    actedThisTurn: false,
-    alive: true,
-    composition,
-    d100: createInitialSporedD100State({ composition }),
-  };
-
-  state = appendEvent(
-    {
+  if (salvagerMods.length > 0) {
+    state = {
       ...state,
-      spored: [...state.spored, enemy],
-      nextEntityId: state.nextEntityId + 1,
-    },
-    { kind: 'ENEMY_SPAWN', enemy: enemyStatId(enemy) },
-  );
+      salvagers: state.salvagers.map((s) => {
+        const withMods: Salvager = { ...s, duelModifiers: salvagerMods };
+        return {
+          ...withMods,
+          ap: getSalvagerMaxAp(withMods),
+          d100: createInitialSalvagerD100State(withMods),
+        };
+      }),
+    };
+  }
+
+  const composition = enemyCompositionOf(monstrosity);
+  let nextEntityId = state.nextEntityId;
+  const spawnedEnemies: Spored[] = [];
+  for (let i = 0; i < monsterCount; i++) {
+    const enemyX = attackerCount + distance + i;
+    const enemyY = 1;
+    const baseSpec = {
+      composition,
+      ...(sporedMods.length > 0 ? { duelModifiers: sporedMods } : {}),
+    };
+    const enemy: Spored = {
+      id: `s${nextEntityId++}`,
+      x: enemyX,
+      y: enemyY,
+      spawnOrigin: { x: enemyX, y: enemyY },
+      dir: 3,
+      ap: getSporedMaxAp(baseSpec),
+      actedThisTurn: false,
+      alive: true,
+      composition,
+      ...(sporedMods.length > 0 ? { duelModifiers: sporedMods } : {}),
+      d100: createInitialSporedD100State(baseSpec),
+    };
+    spawnedEnemies.push(enemy);
+  }
+
+  state = {
+    ...state,
+    spored: [...state.spored, ...spawnedEnemies],
+    nextEntityId,
+  };
+  for (const enemy of spawnedEnemies) {
+    state = appendEvent(state, { kind: 'ENEMY_SPAWN', enemy: enemyStatId(enemy) });
+  }
 
   return { state, events: [...startRes.events] };
 }
@@ -384,7 +440,7 @@ function playDuelSalvagerTurn(
 
 /** Joue un duel complet en couloir et renvoie ses statistiques détaillées. */
 export function runDuel(config: DuelConfig): DuelResult {
-  const { distance, monstrosity } = validateDuelMissionConfig(config);
+  const { distance, monsterCount, monstrosity } = validateDuelMissionConfig(config);
   const policy = config.policy ?? DEFAULT_POLICY;
   const turnLimit = config.turnLimit ?? 40;
 
@@ -437,11 +493,24 @@ export function runDuel(config: DuelConfig): DuelResult {
     outcome === 'VICTORY' ? 'SALVAGERS' : outcome === 'DEFEAT' ? 'MONSTROSITY' : 'NONE';
   const salvagersTotal = state.salvagers.length;
   const salvagersLost = state.salvagers.filter((s) => !s.alive).length;
+  const monstrosityTotal = state.spored.length;
   const monstrosityLost = state.spored.filter((s) => !s.alive).length;
+
+  const salvagerHpMax = state.salvagers.reduce((sum, s) => sum + (s.d100?.maxHp ?? 26), 0);
+  const salvagerHpRemaining = state.salvagers.reduce(
+    (sum, s) => sum + (s.alive ? Math.max(0, Math.min(s.d100?.maxHp ?? 26, s.d100?.hp ?? 0)) : 0),
+    0,
+  );
+  const monstrosityHpMax = state.spored.reduce((sum, e) => sum + (e.d100?.maxHp ?? 28), 0);
+  const monstrosityHpRemaining = state.spored.reduce(
+    (sum, e) => sum + (e.alive ? Math.max(0, Math.min(e.d100?.maxHp ?? 28, e.d100?.hp ?? 0)) : 0),
+    0,
+  );
 
   return {
     monstrosity,
     distance,
+    monsterCount,
     seed: config.seed,
     outcome,
     winner,
@@ -449,6 +518,11 @@ export function runDuel(config: DuelConfig): DuelResult {
     salvagersLost,
     salvagersTotal,
     monstrosityLost,
+    monstrosityTotal,
+    salvagerHpRemaining,
+    salvagerHpMax,
+    monstrosityHpRemaining,
+    monstrosityHpMax,
     shots,
     overwatchShots,
     overwatchEntered,

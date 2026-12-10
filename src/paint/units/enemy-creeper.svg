@@ -1,50 +1,49 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <style><![CDATA[
+    .creeper-stroke { stroke: #11160d; stroke-linejoin: round; stroke-linecap: round; }
+  ]]></style>
   <defs>
     <filter id="creeper-shadow" x="-20%" y="-20%" width="140%" height="140%">
-      <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#040a02" flood-opacity="0.7" />
+      <feDropShadow dx="0" dy="6" stdDeviation="5.5" flood-color="#050903" flood-opacity="0.68" />
     </filter>
-    <filter id="creeper-glow" x="-40%" y="-40%" width="180%" height="180%">
-      <feGaussianBlur stdDeviation="3" result="blur" />
-      <feMerge>
-        <feMergeNode in="blur" />
-        <feMergeNode in="SourceGraphic" />
-      </feMerge>
-    </filter>
-    <linearGradient id="creeper-hide" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#1a2e05" />
-      <stop offset="50%" stop-color="#4d7c0f" />
-      <stop offset="100%" stop-color="#365314" />
-    </linearGradient>
   </defs>
 
   <g id="creeper-unit" filter="url(#creeper-shadow)">
-    <!-- Pattes filiformes (trois paires) -->
-    <path d="M 176 150 Q 120 120 92 150" fill="none" stroke="#1a2e05" stroke-width="7" stroke-linecap="round" />
-    <path d="M 224 150 Q 280 120 308 150" fill="none" stroke="#1a2e05" stroke-width="7" stroke-linecap="round" />
-    <path d="M 172 190 Q 112 196 80 232" fill="none" stroke="#1a2e05" stroke-width="7" stroke-linecap="round" />
-    <path d="M 228 190 Q 288 196 320 232" fill="none" stroke="#1a2e05" stroke-width="7" stroke-linecap="round" />
-    <path d="M 180 112 Q 150 96 132 104" fill="none" stroke="#1a2e05" stroke-width="6" stroke-linecap="round" />
-    <path d="M 220 112 Q 250 96 268 104" fill="none" stroke="#1a2e05" stroke-width="6" stroke-linecap="round" />
+    <!-- Longs filaments mycéliens traînants à l'arrière -->
+    <path d="M 182 126 Q 168 100 176 82" fill="none" stroke="#65a30d" stroke-width="3" stroke-linecap="round" />
+    <path d="M 200 122 Q 202 98 194 82" fill="none" stroke="#a3e635" stroke-width="2.4" stroke-linecap="round" />
+    <path d="M 218 126 Q 232 102 224 84" fill="none" stroke="#4d7c0f" stroke-width="2.8" stroke-linecap="round" />
+    <path d="M 148 156 Q 124 134 114 112" fill="none" stroke="#84cc16" stroke-width="2.2" stroke-linecap="round" />
+    <path d="M 252 156 Q 276 134 286 112" fill="none" stroke="#84cc16" stroke-width="2.2" stroke-linecap="round" />
 
+    <!-- Deux jambes humaines repliées à quatre pattes -->
+    <path class="creeper-stroke" d="M 176 144 C 154 148, 138 134, 140 112 L 158 106 C 158 124, 168 130, 184 128 Z" fill="#333a44" stroke-width="2.4" />
+    <path class="creeper-stroke" d="M 138 114 L 158 108 L 154 94 C 144 92, 136 100, 138 114 Z" fill="#1e242b" stroke-width="2" />
+    <path class="creeper-stroke" d="M 224 144 C 246 148, 262 134, 260 112 L 242 106 C 242 124, 232 130, 216 128 Z" fill="#333a44" stroke-width="2.4" />
+    <path class="creeper-stroke" d="M 242 108 L 262 114 C 264 100, 256 92, 246 94 Z" fill="#1e242b" stroke-width="2" />
+
+    <!-- Bras humains avant rapportés -->
     <!-- SLOT:ARME_DROITE -->
     <!-- SLOT:ARME_GAUCHE -->
 
-    <!-- Corps effilé et segmenté -->
-    <path d="M 200 96 C 232 100, 240 150, 236 200 C 232 244, 222 270, 200 280 C 178 270, 168 244, 164 200 C 160 150, 168 100, 200 96 Z" fill="url(#creeper-hide)" stroke="#090f03" stroke-width="2.6" />
-    <path d="M 172 140 Q 200 150 228 140" fill="none" stroke="#090f03" stroke-width="2" />
-    <path d="M 168 178 Q 200 190 232 178" fill="none" stroke="#090f03" stroke-width="2" />
-    <path d="M 170 216 Q 200 228 230 216" fill="none" stroke="#090f03" stroke-width="2" />
-    <!-- Filaments dorsaux -->
-    <path d="M 200 104 L 200 250" fill="none" stroke="#84cc16" stroke-width="1.6" stroke-dasharray="6 6" opacity="0.8" />
+    <!-- Échine humaine arquée, étroite et voûtée -->
+    <path class="creeper-stroke" d="M 200 122 C 228 126, 236 168, 234 206 C 232 232, 220 248, 200 250 C 180 248, 168 232, 166 206 C 164 168, 172 126, 200 122 Z" fill="#525866" stroke-width="2.6" />
+    <path d="M 192 132 L 208 132 L 210 226 L 190 226 Z" fill="#cdd5c2" stroke="#11160d" stroke-width="1.6" />
+    <circle class="creeper-stroke" cx="200" cy="146" r="8" fill="#65a30d" stroke-width="1.8" />
+    <circle class="creeper-stroke" cx="200" cy="170" r="10" fill="#84cc16" stroke-width="1.8" />
+    <circle class="creeper-stroke" cx="200" cy="196" r="9" fill="#65a30d" stroke-width="1.8" />
+    <circle cx="200" cy="170" r="3.5" fill="#d9f99d" />
 
     <!-- SLOT:BACKPACK -->
 
-    <!-- Tête plate à mâchoires latérales -->
-    <path d="M 178 256 C 178 240, 222 240, 222 256 L 216 292 C 208 306, 192 306, 184 292 Z" fill="#2d4511" stroke="#090f03" stroke-width="2.4" />
-    <path d="M 182 284 L 168 314 L 192 296 Z" fill="#d9f99d" stroke="#090f03" stroke-width="1.5" />
-    <path d="M 218 284 L 232 314 L 208 296 Z" fill="#d9f99d" stroke="#090f03" stroke-width="1.5" />
-    <circle cx="190" cy="268" r="3.6" fill="#bef264" filter="url(#creeper-glow)" />
-    <circle cx="210" cy="268" r="3.6" fill="#bef264" filter="url(#creeper-glow)" />
-    <circle cx="200" cy="278" r="2.6" fill="#ecfccb" filter="url(#creeper-glow)" />
+    <!-- Crâne humain relevé vers l'avant -->
+    <g id="tete-rampant">
+      <ellipse class="creeper-stroke" cx="200" cy="256" rx="20" ry="20" fill="#d5ddc9" stroke-width="2.4" />
+      <circle cx="193" cy="267" r="2.3" fill="#293024" />
+      <circle cx="207" cy="267" r="2.3" fill="#293024" />
+      <path class="creeper-stroke" d="M 208 242 C 222 236, 232 248, 224 260 C 214 262, 206 254, 208 242 Z" fill="#a3e635" stroke-width="1.8" />
+      <path d="M 200 276 Q 198 308 190 332" fill="none" stroke="#65a30d" stroke-width="2" stroke-linecap="round" />
+      <path d="M 204 276 Q 210 306 214 328" fill="none" stroke="#84cc16" stroke-width="1.8" stroke-linecap="round" />
+    </g>
   </g>
 </svg>

@@ -1,62 +1,61 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <style><![CDATA[
+    .spored-stroke { stroke: #11160d; stroke-linejoin: round; stroke-linecap: round; }
+  ]]></style>
   <defs>
     <filter id="spored-shadow" x="-20%" y="-20%" width="140%" height="140%">
-      <feDropShadow dx="0" dy="8" stdDeviation="7" flood-color="#040a02" flood-opacity="0.72" />
+      <feDropShadow dx="0" dy="7" stdDeviation="6" flood-color="#050903" flood-opacity="0.68" />
     </filter>
-    <filter id="spore-glow" x="-40%" y="-40%" width="180%" height="180%">
-      <feGaussianBlur stdDeviation="4" result="blur" />
-      <feMerge>
-        <feMergeNode in="blur" />
-        <feMergeNode in="SourceGraphic" />
-      </feMerge>
-    </filter>
-    <radialGradient id="chitin-grad" cx="44%" cy="34%" r="65%">
-      <stop offset="0%" stop-color="#4d7c0f" />
-      <stop offset="55%" stop-color="#365314" />
-      <stop offset="100%" stop-color="#1a2e05" />
-    </radialGradient>
-    <radialGradient id="pod-glow" cx="40%" cy="35%" r="65%">
-      <stop offset="0%" stop-color="#ecfccb" />
-      <stop offset="45%" stop-color="#a3e635" />
-      <stop offset="100%" stop-color="#4d7c0f" />
-    </radialGradient>
-    <linearGradient id="claw-bone" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#3f6212" />
-      <stop offset="50%" stop-color="#d9f99d" />
-      <stop offset="100%" stop-color="#fefce8" />
-    </linearGradient>
   </defs>
 
   <g id="spored-unit" filter="url(#spored-shadow)">
-    <!-- Membres postérieurs griffus -->
-    <path d="M 152 216 Q 124 252 138 290 L 154 274 Q 148 248 168 226 Z" fill="#1a2e05" stroke="#090f03" stroke-width="2.2" />
-    <path d="M 248 216 Q 276 252 262 290 L 246 274 Q 252 248 232 226 Z" fill="#1a2e05" stroke="#090f03" stroke-width="2.2" />
+    <!-- Filaments mycéliens discrets à la nuque -->
+    <path d="M 186 146 Q 178 122 184 108" fill="none" stroke="#65a30d" stroke-width="3.2" stroke-linecap="round" />
+    <path d="M 206 144 Q 214 122 208 110" fill="none" stroke="#84cc16" stroke-width="2.6" stroke-linecap="round" />
+    <path d="M 218 148 Q 230 128 226 114" fill="none" stroke="#4d7c0f" stroke-width="2.4" stroke-linecap="round" />
 
-    <!-- Bras & appendices rapportés (griffes, vrilles…) : voir le catalogue d'équipement -->
+    <!-- Jambe arrière en retrait (démarche titubante humaine) -->
+    <path class="spored-stroke" d="M 154 176 L 146 140 C 146 130, 174 130, 176 142 L 180 176 Z" fill="#333a44" stroke-width="2.4" />
+    <path class="spored-stroke" d="M 148 144 L 174 144 L 172 132 C 164 126, 152 128, 148 136 Z" fill="#1e242b" stroke-width="2" />
+
+    <!-- Jambe avant en appui -->
+    <path class="spored-stroke" d="M 214 218 L 246 218 L 248 278 C 248 286, 214 286, 214 278 Z" fill="#333a44" stroke-width="2.4" />
+    <path class="spored-stroke" d="M 214 276 L 248 276 L 250 298 C 250 307, 212 307, 212 298 Z" fill="#1e242b" stroke-width="2.2" />
+
+    <!-- Bras & mains rapportés via le catalogue d'équipement -->
     <!-- SLOT:ARME_DROITE -->
     <!-- SLOT:ARME_GAUCHE -->
 
-    <!-- Vrilles dorsales et épines fongiques -->
-    <path d="M 156 142 Q 112 120 78 134 Q 118 148 148 164 Z" fill="#365314" stroke="#090f03" stroke-width="2" />
-    <path d="M 244 142 Q 288 120 322 134 Q 282 148 252 164 Z" fill="#365314" stroke="#090f03" stroke-width="2" />
+    <!-- Torse humain en combinaison de récupérateur déchirée -->
+    <path class="spored-stroke" d="M 136 164 C 140 144, 260 144, 264 166 L 254 226 C 236 238, 164 238, 146 224 Z" fill="#784932" stroke-width="2.8" />
+    <path d="M 152 154 L 172 222 L 182 222 L 164 152 Z" fill="#292524" />
+    <path d="M 248 156 L 228 224 L 218 224 L 236 154 Z" fill="#292524" />
+    <rect x="184" y="156" width="32" height="7" rx="2" fill="#a16207" stroke="#11160d" stroke-width="1.4" />
+    <path d="M 148 166 Q 168 158 182 174 Q 176 198 152 192 Z" fill="#cdd5c2" stroke="#11160d" stroke-width="1.6" />
+    <path d="M 156 172 Q 168 176 172 186" fill="none" stroke="#4d7c0f" stroke-width="1.8" stroke-linecap="round" />
 
-    <!-- Carapace dorsale voûtée (vestige de combinaison éclaté par le mycélium) -->
-    <path d="M 144 152 C 144 108, 256 108, 256 152 L 246 226 C 232 248, 168 248, 154 226 Z" fill="url(#chitin-grad)" stroke="#090f03" stroke-width="3" />
-    <!-- Crête vertébrale fongique -->
-    <path d="M 192 114 L 200 100 L 208 114 L 206 204 L 194 204 Z" fill="#1a2e05" stroke="#090f03" stroke-width="2" />
-    <!-- Sacs à spores bioluminescents asymétriques -->
-    <circle cx="170" cy="148" r="14" fill="url(#pod-glow)" stroke="#1a2e05" stroke-width="2" filter="url(#spore-glow)" />
-    <circle cx="228" cy="144" r="17" fill="url(#pod-glow)" stroke="#1a2e05" stroke-width="2" filter="url(#spore-glow)" />
-    <circle cx="182" cy="182" r="10" fill="url(#pod-glow)" stroke="#1a2e05" stroke-width="1.8" />
-    <circle cx="218" cy="186" r="12" fill="url(#pod-glow)" stroke="#1a2e05" stroke-width="1.8" />
+    <!-- Chapeaux fongiques sur l'épaule droite -->
+    <path class="spored-stroke" d="M 74 176 C 74 146, 134 136, 150 162 C 148 184, 114 194, 74 176 Z" fill="#65a30d" stroke-width="2.4" />
+    <path class="spored-stroke" d="M 92 168 C 96 146, 138 142, 148 164 C 138 178, 108 182, 92 168 Z" fill="#84cc16" stroke-width="2" />
+    <path d="M 82 174 Q 112 186 142 168" fill="none" stroke="#d9f99d" stroke-width="2" stroke-linecap="round" />
+    <circle cx="114" cy="156" r="4.5" fill="#d9f99d" />
+    <circle cx="130" cy="162" r="3" fill="#ecfccb" />
 
-    <!-- Tête fongique prédatrice -->
-    <path d="M 176 204 C 176 186, 224 186, 224 204 L 218 246 C 210 264, 190 264, 182 246 Z" fill="#2d4511" stroke="#090f03" stroke-width="2.6" />
-    <!-- Mandibules & yeux bioluminescents -->
-    <path d="M 184 244 L 176 270 L 192 254 Z" fill="url(#claw-bone)" stroke="#090f03" stroke-width="1.5" />
-    <path d="M 216 244 L 224 270 L 208 254 Z" fill="url(#claw-bone)" stroke="#090f03" stroke-width="1.5" />
-    <circle cx="188" cy="230" r="4.5" fill="#bef264" filter="url(#spore-glow)" />
-    <circle cx="212" cy="230" r="4.5" fill="#bef264" filter="url(#spore-glow)" />
-    <circle cx="200" cy="218" r="3" fill="#ecfccb" filter="url(#spore-glow)" />
+    <!-- Chapeaux fongiques sur l'épaule gauche -->
+    <path class="spored-stroke" d="M 250 168 C 266 144, 324 150, 326 178 C 306 196, 266 192, 250 168 Z" fill="#4d7c0f" stroke-width="2.4" />
+    <path class="spored-stroke" d="M 258 166 C 272 150, 310 154, 314 174 C 296 184, 270 182, 258 166 Z" fill="#84cc16" stroke-width="2" />
+    <circle cx="288" cy="162" r="4" fill="#bef264" />
+    <circle cx="268" cy="144" r="5" fill="#bef264" stroke="#11160d" stroke-width="1.6" />
+
+    <!-- Crâne humain rond -->
+    <g id="tete-humaine">
+      <path class="spored-stroke" d="M 180 194 C 194 180, 224 184, 228 206 L 218 214 C 212 198, 194 196, 180 202 Z" fill="#475569" stroke-width="2.2" />
+      <ellipse class="spored-stroke" cx="202" cy="212" rx="23" ry="22" fill="#d5ddc9" stroke-width="2.6" />
+      <path d="M 188 221 Q 202 225 216 221" fill="none" stroke="#475569" stroke-width="1.8" stroke-linecap="round" />
+      <circle cx="194" cy="224" r="2.6" fill="#293024" />
+      <circle cx="210" cy="224" r="2.6" fill="#293024" />
+      <path d="M 196 196 Q 204 206 200 214" fill="none" stroke="#65a30d" stroke-width="1.6" stroke-linecap="round" />
+      <path class="spored-stroke" d="M 174 206 C 172 192, 192 188, 196 200 C 192 210, 178 212, 174 206 Z" fill="#a3e635" stroke-width="1.8" />
+    </g>
   </g>
 </svg>

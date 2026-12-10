@@ -10,7 +10,13 @@ import { recolorSalvagerSvg } from '../paint/svgRecolor';
 import { composeSalvagerSvg } from '../paint/salvagerSvg';
 import { composeUnitSvg, makeUnitCompositionAngleKeys } from './unitComposer';
 
-export type SpriteKind = 'salvager' | 'spored';
+export type EnemySpriteKind =
+  | 'spored'
+  | 'spored_creeper'
+  | 'spored_brute'
+  | 'mycelium_mother';
+
+export type SpriteKind = 'salvager' | EnemySpriteKind;
 
 /** Index d'orientation discret (aligné sur `Direction` : 0=Nord, 1=Est, 2=Sud, 3=Ouest). */
 export type SpriteAngleIndex = Direction;
@@ -35,7 +41,27 @@ export const MAX_COMPOSED_FRAME_CACHE_ENTRIES = 48;
 export const SPRITE_FILES: Readonly<Record<SpriteKind, string>> = {
   salvager: 'sprites/salvager.svg',
   spored: 'sprites/spored.svg',
+  spored_creeper: 'sprites/spored-creeper.svg',
+  spored_brute: 'sprites/spored-brute.svg',
+  mycelium_mother: 'sprites/mycelium-mother.svg',
 };
+
+/**
+ * Associe un identifiant de corps ennemi (`bodyId`) à son `SpriteKind` statique,
+ * avec repli systématique vers le sprite de base `'spored'` pour les créatures génériques.
+ */
+export function resolveEnemySpriteKind(bodyId?: string | null): EnemySpriteKind {
+  switch (bodyId) {
+    case 'spored_creeper':
+      return 'spored_creeper';
+    case 'spored_brute':
+      return 'spored_brute';
+    case 'mycelium_mother':
+      return 'mycelium_mother';
+    default:
+      return 'spored';
+  }
+}
 
 export const DEFAULT_SPRITE_RASTER_SIZE = 128;
 export const MIN_SPRITE_RASTER_SIZE = 64;
@@ -79,12 +105,18 @@ export interface SpriteFraming {
 /**
  * Emprises mesurées sur les géométries réelles des SVG sources (viewBox 400×400).
  * - salvager.svg : exosquelette blindé x=77 → pince x=319.6 (w=242.6), propulseur dorsal y=106.7 → canons y=337.8 (h=231.1).
- * - spored.svg : éperons dorsaux x=67.1 → x=332.9 (w=265.8), chapeau/carapace y=101 → griffes fongiques y=343 (h=242).
+ * - spored.svg : chapeaux fongiques sur épaules x=74 → x=326 (w=252), filaments nuque y=108 → main/filament y=342 (h=234).
+ * - spored-creeper.svg : mains posées au sol x=78 → x=322 (w=244), filaments arrière y=82 → filaments avant y=332 (h=250).
+ * - spored-brute.svg : bras massifs noueux x=64 → x=336 (w=272), filaments y=86 → filament poing y=344 (h=258).
+ * - mycelium-mother.svg : bras étirés x=66 → x=334 (w=268), jambes pendantes y=84 → filaments y=346 (h=262).
  * Normaliser chaque sprite sur sa propre bbox garantit une taille perçue cohérente entre les deux factions.
  */
 export const SPRITE_CONTENT_BOUNDS: Readonly<Record<SpriteKind, SpriteContentBounds>> = {
   salvager: { viewBoxSize: 400, minX: 77, minY: 106.7, maxX: 319.6, maxY: 337.8 },
-  spored: { viewBoxSize: 400, minX: 67.1, minY: 101, maxX: 332.9, maxY: 343 },
+  spored: { viewBoxSize: 400, minX: 74, minY: 108, maxX: 326, maxY: 342 },
+  spored_creeper: { viewBoxSize: 400, minX: 78, minY: 82, maxX: 322, maxY: 332 },
+  spored_brute: { viewBoxSize: 400, minX: 64, minY: 86, maxX: 336, maxY: 344 },
+  mycelium_mother: { viewBoxSize: 400, minX: 66, minY: 84, maxX: 334, maxY: 346 },
 };
 
 /**
@@ -463,7 +495,12 @@ interface InternalComposedEntry {
 const entries: Record<SpriteKind, InternalSpriteEntry> = {
   salvager: createEmptyEntry(),
   spored: createEmptyEntry(),
+  spored_creeper: createEmptyEntry(),
+  spored_brute: createEmptyEntry(),
+  mycelium_mother: createEmptyEntry(),
 };
+
+const SPRITE_KINDS: readonly SpriteKind[] = Object.keys(SPRITE_FILES) as SpriteKind[];
 
 const variantCache = new SpriteVariantLruCache<InternalVariantEntry>(
   MAX_SPRITE_VARIANT_CACHE_ENTRIES,
@@ -945,8 +982,7 @@ export function preloadUnitSprites(tileSize?: number, devicePixelRatio = 1): voi
     desiredRasterSize = computeRasterSize(tileSize, devicePixelRatio);
   }
 
-  const kinds: SpriteKind[] = ['salvager', 'spored'];
-  for (const kind of kinds) {
+  for (const kind of SPRITE_KINDS) {
     const entry = entries[kind];
 
     if (entry.status === 'ready') {
@@ -1018,8 +1054,28 @@ export function getUnitSpriteFrame(
     }
   }
   const entry = entries[kind];
-  if (entry.status !== 'ready') return null;
-  return entry.frames[angleIndex] ?? null;
+  if (entry.status === 'ready') {
+    const frame = entry.frames[angleIndex];
+    if (frame) return frame;
+  }
+  // Repli sur le sprite de base 'spored' si un archétype hostile manque ou a échoué au chargement
+  if (kind !== 'salvager' && kind !== 'spored') {
+    const baseEntry = entries.spored;
+    if (baseEntry.status === 'ready') {
+      return baseEntry.frames[angleIndex] ?? null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Réinitialise les entrées statiques en mémoire (utile uniquement pour les tests unitaires
+ * simulant des échecs de chargement par archétype).
+ */
+export function resetStaticUnitSpritesForTests(): void {
+  for (const kind of SPRITE_KINDS) {
+    entries[kind] = createEmptyEntry();
+  }
 }
 
 export function getUnitSpriteStatus(kind: SpriteKind): SpriteStatus {

@@ -1,26 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
-  <defs>
-    <radialGradient id="fsacs-pod" cx="38%" cy="34%" r="65%">
-      <stop offset="0%" stop-color="#f7fee7" />
-      <stop offset="45%" stop-color="#d9f99d" />
-      <stop offset="100%" stop-color="#65a30d" />
-    </radialGradient>
-    <radialGradient id="fsacs-haze" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#ecfccb" stop-opacity="0.5" />
-      <stop offset="70%" stop-color="#bef264" stop-opacity="0.18" />
-      <stop offset="100%" stop-color="#bef264" stop-opacity="0" />
-    </radialGradient>
-  </defs>
   <g id="sacs-a-spores">
-    <circle cx="200" cy="150" r="96" fill="url(#fsacs-haze)" />
-    <path d="M 168 168 C 160 132, 240 132, 232 168 Z" fill="#365314" stroke="#090f03" stroke-width="2" />
-    <circle cx="182" cy="140" r="17" fill="url(#fsacs-pod)" stroke="#1a2e05" stroke-width="2" />
-    <circle cx="220" cy="136" r="20" fill="url(#fsacs-pod)" stroke="#1a2e05" stroke-width="2" />
-    <circle cx="202" cy="166" r="14" fill="url(#fsacs-pod)" stroke="#1a2e05" stroke-width="2" />
-    <circle cx="200" cy="114" r="11" fill="url(#fsacs-pod)" stroke="#1a2e05" stroke-width="1.8" />
-    <circle cx="150" cy="118" r="4" fill="#ecfccb" opacity="0.8" />
-    <circle cx="254" cy="108" r="5" fill="#ecfccb" opacity="0.7" />
-    <circle cx="246" cy="184" r="3.5" fill="#ecfccb" opacity="0.75" />
-    <circle cx="148" cy="178" r="3" fill="#ecfccb" opacity="0.7" />
+    <!-- Nuage sobre de sporanges et chapeaux sporifères dorsaux -->
+    <circle cx="200" cy="150" r="78" fill="#bef264" opacity="0.16" />
+    <circle cx="182" cy="142" r="15" fill="#84cc16" stroke="#11160d" stroke-width="2" />
+    <circle cx="218" cy="138" r="17" fill="#a3e635" stroke="#11160d" stroke-width="2" />
+    <circle cx="202" cy="166" r="12" fill="#65a30d" stroke="#11160d" stroke-width="2" />
+    <circle cx="200" cy="118" r="10" fill="#d9f99d" stroke="#11160d" stroke-width="1.8" />
+    <circle cx="154" cy="122" r="3.5" fill="#ecfccb" opacity="0.8" />
+    <circle cx="248" cy="116" r="4" fill="#ecfccb" opacity="0.75" />
+    <circle cx="240" cy="180" r="3" fill="#ecfccb" opacity="0.75" />
+    <circle cx="156" cy="174" r="3" fill="#ecfccb" opacity="0.75" />
   </g>
 </svg>

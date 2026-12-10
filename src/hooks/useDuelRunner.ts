@@ -112,11 +112,14 @@ export function useDuelRunner() {
               const result = runDuel({
                 distance: t.distance,
                 attackerCount: t.attackerCount,
+                monsterCount: t.monsterCount,
                 monstrosity: t.monstrosity,
                 squad: t.squad,
                 squadArmors: t.squadArmors,
                 seed: t.seed,
                 turnLimit: t.turnLimit,
+                salvagerModifiers: t.salvagerModifiers,
+                sporedModifiers: t.sporedModifiers,
               });
               batchEntries.push({ unitId: t.unitId, result });
             } catch (err) {

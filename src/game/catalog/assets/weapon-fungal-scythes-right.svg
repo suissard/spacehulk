@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
   <g id="arme-droite">
-    <!-- Faux Mycéliennes droites centrées sur (96, 264) -->
-    <path d="M 86 254 L 110 258 L 92 332 L 72 308 Z" fill="#65a30d" stroke="#071102" stroke-width="2" />
-    <path d="M 100 260 L 118 264 L 112 338 L 96 322 Z" fill="#a3e635" stroke="#071102" stroke-width="1.8" />
+    <!-- Main humaine distendue + filaments porteurs centrés sur (96, 264) -->
+    <path d="M 74 264 L 66 298 L 76 300 L 82 280 L 84 306 L 93 304 L 92 280 L 98 294 L 103 286 L 96 268 Z" fill="#d5ddc9" stroke="#11160d" stroke-width="2" stroke-linejoin="round" />
+    <path d="M 88 262 Q 74 294 76 324" fill="none" stroke="#84cc16" stroke-width="2.4" stroke-linecap="round" />
   </g>
 </svg>

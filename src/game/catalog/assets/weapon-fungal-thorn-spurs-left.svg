@@ -1,24 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
-  <defs>
-    <linearGradient id="fspur-bark-l" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#57534e" />
-      <stop offset="60%" stop-color="#3f3a36" />
-      <stop offset="100%" stop-color="#1c1917" />
-    </linearGradient>
-    <linearGradient id="fspur-thorn-l" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#44403c" />
-      <stop offset="55%" stop-color="#d6d3d1" />
-      <stop offset="100%" stop-color="#fafaf9" />
-    </linearGradient>
-  </defs>
-  <g transform="translate(400 0) scale(-1 1)"><g id="eperons-gauche">
-    <path d="M 136 160 C 80 172, 60 222, 76 276 L 116 270 C 108 236, 120 206, 150 196 Z" fill="url(#fspur-bark-l)" stroke="#0c0a09" stroke-width="3" />
-    <path d="M 90 190 C 98 214, 94 236, 100 258" fill="none" stroke="#65a30d" stroke-width="2.4" stroke-linecap="round" opacity="0.8" />
-    <path d="M 74 270 L 62 336 L 92 286 Z" fill="url(#fspur-thorn-l)" stroke="#0c0a09" stroke-width="2" />
-    <path d="M 94 274 L 98 350 L 112 284 Z" fill="url(#fspur-thorn-l)" stroke="#0c0a09" stroke-width="2" />
-    <path d="M 112 268 L 134 326 L 120 272 Z" fill="url(#fspur-thorn-l)" stroke="#0c0a09" stroke-width="2" />
-    <path d="M 78 214 L 56 206 L 76 228 Z" fill="url(#fspur-thorn-l)" stroke="#0c0a09" stroke-width="1.6" />
-    <path d="M 84 244 L 60 246 L 82 258 Z" fill="url(#fspur-thorn-l)" stroke="#0c0a09" stroke-width="1.6" />
+  <g id="eperons-gauche">
+    <!-- Bras humain gauche épais et noueux de Souche Noueuse -->
+    <path d="M 276 166 C 318 178, 334 218, 328 272 L 292 274 C 294 236, 282 206, 258 198 Z" fill="#57534e" stroke="#11160d" stroke-width="3" stroke-linejoin="round" />
+    <path d="M 336 232 C 336 214, 310 212, 304 228 C 308 244, 332 246, 336 232 Z" fill="#65a30d" stroke="#11160d" stroke-width="2.2" stroke-linejoin="round" />
+    <path d="M 330 270 L 334 322 C 334 338, 292 342, 290 322 L 292 274 Z" fill="#b8c0ad" stroke="#11160d" stroke-width="2.6" stroke-linejoin="round" />
+    <path d="M 322 320 L 322 334 M 310 322 L 310 338 M 299 320 L 299 334" stroke="#11160d" stroke-width="2" stroke-linecap="round" />
   </g>
-</g>
 </svg>

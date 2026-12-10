@@ -271,7 +271,7 @@ export const BODY_CATALOG: Readonly<Record<string, BodyDef>> = {
     contentBounds: {
       viewBoxSize: 400,
       minX: 74,
-      minY: 98,
+      minY: 108,
       maxX: 326,
       maxY: 342,
     },
@@ -307,10 +307,10 @@ export const BODY_CATALOG: Readonly<Record<string, BodyDef>> = {
     },
     contentBounds: {
       viewBoxSize: 400,
-      minX: 70,
-      minY: 92,
-      maxX: 330,
-      maxY: 346,
+      minX: 78,
+      minY: 82,
+      maxX: 322,
+      maxY: 332,
     },
     svgAsset: enemyCreeperSvg,
     fallbackVisual: {
@@ -344,10 +344,10 @@ export const BODY_CATALOG: Readonly<Record<string, BodyDef>> = {
     },
     contentBounds: {
       viewBoxSize: 400,
-      minX: 58,
-      minY: 74,
-      maxX: 342,
-      maxY: 352,
+      minX: 64,
+      minY: 86,
+      maxX: 336,
+      maxY: 344,
     },
     svgAsset: enemyBruteSvg,
     fallbackVisual: {
@@ -381,10 +381,10 @@ export const BODY_CATALOG: Readonly<Record<string, BodyDef>> = {
     },
     contentBounds: {
       viewBoxSize: 400,
-      minX: 64,
-      minY: 78,
-      maxX: 336,
-      maxY: 354,
+      minX: 66,
+      minY: 84,
+      maxX: 334,
+      maxY: 346,
     },
     svgAsset: enemyMyceliumMotherSvg,
     fallbackVisual: {

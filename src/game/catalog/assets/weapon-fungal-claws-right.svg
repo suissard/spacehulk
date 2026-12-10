@@ -1,20 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
-  <defs>
-    <radialGradient id="fclaw-chitin-r" cx="44%" cy="34%" r="65%">
-      <stop offset="0%" stop-color="#4d7c0f" />
-      <stop offset="55%" stop-color="#365314" />
-      <stop offset="100%" stop-color="#1a2e05" />
-    </radialGradient>
-    <linearGradient id="fclaw-bone-r" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#3f6212" />
-      <stop offset="50%" stop-color="#d9f99d" />
-      <stop offset="100%" stop-color="#fefce8" />
-    </linearGradient>
-  </defs>
   <g id="griffes-droite">
-    <path d="M 142 174 C 102 184, 86 226, 98 274 L 122 268 C 114 234, 126 206, 152 198 Z" fill="url(#fclaw-chitin-r)" stroke="#090f03" stroke-width="2.5" />
-    <path d="M 98 270 L 84 328 L 106 292 Z" fill="url(#fclaw-bone-r)" stroke="#090f03" stroke-width="1.8" />
-    <path d="M 110 274 L 108 340 L 122 288 Z" fill="url(#fclaw-bone-r)" stroke="#090f03" stroke-width="1.8" />
-    <path d="M 122 268 L 136 322 L 132 276 Z" fill="url(#fclaw-bone-r)" stroke="#090f03" stroke-width="1.8" />
+    <!-- Bras humain ballant (manche déchirée + avant-bras pâle + main) -->
+    <path d="M 154 174 C 122 180, 102 204, 102 238 L 128 242 C 130 214, 142 198, 160 192 Z" fill="#6f4934" stroke="#11160d" stroke-width="2.4" stroke-linejoin="round" />
+    <path d="M 102 238 L 96 276 L 118 280 L 126 242 Z" fill="#cdd5c2" stroke="#11160d" stroke-width="2.2" stroke-linejoin="round" />
+    <path d="M 95 274 L 88 304 L 98 306 L 103 288 L 105 312 L 114 310 L 116 286 L 122 300 L 126 292 L 118 276 Z" fill="#d5ddc9" stroke="#11160d" stroke-width="2" stroke-linejoin="round" />
+    <path d="M 106 250 Q 94 268 96 286" fill="none" stroke="#65a30d" stroke-width="2" stroke-linecap="round" />
   </g>
 </svg>

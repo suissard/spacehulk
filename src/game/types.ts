@@ -1,4 +1,5 @@
 import type { ActiveStatusEffect } from './d100/types';
+import type { DuelUnitModifier } from './sim/duelModifiers';
 
 export type Direction = 0 | 1 | 2 | 3; // 0=Nord, 1=Est, 2=Sud, 3=Ouest
 
@@ -185,6 +186,8 @@ export interface Salvager extends SalvagerTemplate {
   carriedLoot?: LootItem[];
   /** Statistiques de participation au combat pour le calcul des données de combat. */
   combatStats?: SalvagerCombatStats;
+  /** Modificateurs du banc de duel (absents en partie normale). */
+  duelModifiers?: readonly DuelUnitModifier[];
 }
 
 export interface Spored {
@@ -210,6 +213,8 @@ export interface Spored {
   composition?: EnemyComposition;
   /** État persistant d100 de l'unité. */
   d100?: UnitD100State;
+  /** Modificateurs du banc de duel (absents en partie normale). */
+  duelModifiers?: readonly DuelUnitModifier[];
 }
 
 /** Composition déclarative d'une unité de la Verdure (identifiants du catalogue). */

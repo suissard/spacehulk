@@ -67,6 +67,7 @@ import {
   getDefaultEnemyProfile,
   getEnemyProfile,
   getEnemyProfileOf,
+  getSporedMaxAp,
   MOTHER_ENEMY_PRESET_ID,
   targetRangeAgainst,
 } from './enemyProfile';
@@ -1278,7 +1279,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
         );
         if (!st) continue;
         const apPenalty = st.d100?.pendingApPenalty ?? 0;
-        const baseAp = getEnemyProfile(st).ap;
+        const baseAp = getSporedMaxAp(st);
         const startingAp = apPenalty > 0 ? Math.max(1, baseAp - apPenalty) : baseAp;
         updateSpored(st.id, {
           ap: startingAp,

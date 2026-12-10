@@ -1,7 +1,11 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { DIR_DX, DIR_DY, dirToAngle } from '../../game/board';
 import type { Direction, Salvager } from '../../game/types';
-import { drawSalvager, drawSpored } from '../drawUnits';
+import { SpriteReviewPage } from '../../pages/SpriteReviewPage';
+import { drawSalvager, drawSpored, getSporedSpriteKind } from '../drawUnits';
+import { buildExitSpriteReviewHref, isSpriteReviewEnabled } from '../spriteReviewMode';
 import {
   angleIndexToSvgRotationRad,
   buildSpriteUrl,
@@ -11,6 +15,7 @@ import {
   DEFAULT_SPRITE_RASTER_SIZE,
   getComposedUnitFrame,
   getUnitSpriteFrame,
+  getUnitSpriteStatus,
   hasVisibleRasterPixels,
   makeSpriteVariantKey,
   MAX_SPRITE_RASTER_SIZE,
@@ -22,13 +27,18 @@ import {
   preloadSquadSalvagerVariants,
   preloadSalvagerLoadoutVariant,
   preloadUnitComposition,
+  preloadUnitSprites,
   rasterizeSpriteAngles,
+  resetStaticUnitSpritesForTests,
+  resolveEnemySpriteKind,
   SPRITE_ANGLE_COUNT,
   SPRITE_CONTENT_BOUNDS,
+  SPRITE_FILES,
   SPRITE_SILHOUETTE_FRAME_FILL,
   SPRITE_TILE_SCALE,
   SpriteVariantLruCache,
   type RasterizedSpriteFrame,
+  type SpriteKind,
   type UnitSpriteStore,
 } from '../sprites';
 
@@ -192,22 +202,23 @@ describe('sprite tile scaling, centering and raster resolution', () => {
     expect(computeRasterSize(0, 1)).toBe(DEFAULT_SPRITE_RASTER_SIZE);
   });
 
-  it('frames salvager and spored from real SVG bboxes to fill 75-90% of tile consistently', () => {
-    const salvagerBounds = SPRITE_CONTENT_BOUNDS.salvager;
-    const sporedBounds = SPRITE_CONTENT_BOUNDS.spored;
-    const salvagerFraming = computeSpriteFraming(salvagerBounds);
-    const sporedFraming = computeSpriteFraming(sporedBounds);
+  it('frames all registered sprite kinds from real SVG bboxes to fill 75-90% of tile consistently', () => {
+    const allKinds = Object.keys(SPRITE_CONTENT_BOUNDS) as SpriteKind[];
+    const framings = allKinds.map((kind) => ({
+      kind,
+      bounds: SPRITE_CONTENT_BOUNDS[kind],
+      framing: computeSpriteFraming(SPRITE_CONTENT_BOUNDS[kind]),
+    }));
+    const salvagerFraming = framings.find((f) => f.kind === 'salvager')!.framing;
+    const sporedFraming = framings.find((f) => f.kind === 'spored')!.framing;
 
-    // Les deux factions atteignent la même emprise normalisée dans le cadre raster
-    expect(
-      Math.max(salvagerFraming.silhouetteWidthRatio, salvagerFraming.silhouetteHeightRatio),
-    ).toBeCloseTo(SPRITE_SILHOUETTE_FRAME_FILL);
-    expect(
-      Math.max(sporedFraming.silhouetteWidthRatio, sporedFraming.silhouetteHeightRatio),
-    ).toBeCloseTo(SPRITE_SILHOUETTE_FRAME_FILL);
+    for (const { framing } of framings) {
+      // Toutes les unités atteignent la même emprise normalisée dans le cadre raster
+      expect(
+        Math.max(framing.silhouetteWidthRatio, framing.silhouetteHeightRatio),
+      ).toBeCloseTo(SPRITE_SILHOUETTE_FRAME_FILL);
 
-    // Occupation réelle de la case : entre 75 % et 90 % (desktop & mobile) sans débordement
-    for (const framing of [salvagerFraming, sporedFraming]) {
+      // Occupation réelle de la case : entre 75 % et 90 % (desktop & mobile) sans débordement
       const desktopW = framing.silhouetteWidthRatio * SPRITE_TILE_SCALE;
       const desktopH = framing.silhouetteHeightRatio * SPRITE_TILE_SCALE;
       const mobileMax =
@@ -222,12 +233,12 @@ describe('sprite tile scaling, centering and raster resolution', () => {
       expect(mobileMax).toBeLessThanOrEqual(0.9);
     }
 
+    expect(salvagerFraming).toBeDefined();
+    expect(sporedFraming).toBeDefined();
+
     // Le centre géométrique de chaque bbox atterrit exactement sur le pivot (0, 0) de rotation
     const rasterSize = 128;
-    for (const [bounds, framing] of [
-      [salvagerBounds, salvagerFraming],
-      [sporedBounds, sporedFraming],
-    ] as const) {
+    for (const { bounds, framing } of framings) {
       const drawDim = rasterSize * framing.fitScale;
       const drawX = -drawDim / 2 + drawDim * framing.offsetXRatio;
       const drawY = -drawDim / 2 + drawDim * framing.offsetYRatio;
@@ -686,5 +697,249 @@ describe('rasterization non-empty guard and null fallback on image failure', () 
       URL.createObjectURL = prevCreateObjectUrl;
       URL.revokeObjectURL = prevRevokeObjectUrl;
     }
+  });
+});
+
+const ALL_SPRITE_SVGS = import.meta.glob(
+  [
+    '/public/sprites/*.svg',
+    '/src/paint/units/enemy-*.svg',
+    '/src/game/catalog/assets/weapon-fungal-*.svg',
+    '/src/game/catalog/assets/backpack-fungal-*.svg',
+    '/src/game/catalog/assets/body-mycelium-mother.svg',
+  ],
+  { query: '?raw', import: 'default', eager: true },
+) as Record<string, string>;
+
+function assertWellFormedVectorSvg(path: string, svg: string): void {
+  expect(svg, `${path} doit contenir <svg>`).toContain('<svg');
+  expect(svg, `${path} doit contenir </svg>`).toContain('</svg>');
+  expect(svg, `${path} doit utiliser viewBox="0 0 400 400"`).toContain('viewBox="0 0 400 400"');
+  expect(svg, `${path} ne doit contenir aucune image bitmap`).not.toMatch(/<image\b/i);
+
+  const cdataOpens = (svg.match(/<!\[CDATA\[/g) ?? []).length;
+  const cdataCloses = (svg.match(/\]\]>/g) ?? []).length;
+  expect(cdataOpens, `${path} CDATA déséquilibré`).toBe(cdataCloses);
+
+  // Tout bloc <style> contenant & ou < doit être protégé par CDATA
+  const styleBlocks = svg.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi);
+  for (const match of styleBlocks) {
+    const body = match[1];
+    if (body.includes('&') || body.includes('<')) {
+      expect(body, `${path} <style> sans CDATA`).toContain('<![CDATA[');
+    }
+  }
+
+  const stripped = svg
+    .replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .trim();
+
+  // Aucun & brut non échappé hors CDATA / commentaires
+  expect(
+    stripped,
+    `${path} contient un & brut non échappé`,
+  ).not.toMatch(/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/);
+
+  const tagRe = /<(\/?)([A-Za-z_][\w:.-]*)([^>]*?)(\/?)>/g;
+  const stack: string[] = [];
+  let rootCount = 0;
+  let match: RegExpExecArray | null = tagRe.exec(stripped);
+  while (match !== null) {
+    const [, isClose, tagName, , selfClosing] = match;
+    if (isClose) {
+      expect(stack.pop(), `${path} balise fermante inattendue </${tagName}>`).toBe(tagName);
+    } else {
+      if (stack.length === 0) {
+        expect(tagName, `${path} racine doit être <svg>`).toBe('svg');
+        rootCount += 1;
+      }
+      if (!selfClosing) {
+        stack.push(tagName);
+      }
+    }
+    match = tagRe.exec(stripped);
+  }
+  expect(rootCount, `${path} doit avoir exactement 1 racine`).toBe(1);
+  expect(stack, `${path} balises non fermées`).toEqual([]);
+
+  const ids = Array.from(stripped.matchAll(/\bid="([^"]+)"/g), (m) => m[1]);
+  expect(new Set(ids).size, `${path} identifiants en double`).toBe(ids.length);
+}
+
+describe('archetype sprites loading, fallback, XML validity and ?sprites=1 review board', () => {
+  it('registers distinct SVG files per enemy archetype and maps generic/unnamed spored to base spored', () => {
+    const kinds = Object.keys(SPRITE_FILES) as SpriteKind[];
+    expect(kinds).toEqual([
+      'salvager',
+      'spored',
+      'spored_creeper',
+      'spored_brute',
+      'mycelium_mother',
+    ]);
+    expect(new Set(Object.values(SPRITE_FILES)).size).toBe(kinds.length);
+
+    expect(resolveEnemySpriteKind(undefined)).toBe('spored');
+    expect(resolveEnemySpriteKind(null)).toBe('spored');
+    expect(resolveEnemySpriteKind('spored_host')).toBe('spored');
+    expect(resolveEnemySpriteKind('unknown_body')).toBe('spored');
+    expect(resolveEnemySpriteKind('spored_creeper')).toBe('spored_creeper');
+    expect(resolveEnemySpriteKind('spored_brute')).toBe('spored_brute');
+    expect(resolveEnemySpriteKind('mycelium_mother')).toBe('mycelium_mother');
+
+    expect(getSporedSpriteKind({})).toBe('spored');
+    expect(
+      getSporedSpriteKind({
+        composition: { bodyId: 'spored_brute', equipment: {} },
+      }),
+    ).toBe('spored_brute');
+  });
+
+  it('preloads and rasterizes all 5 sprite kinds across 4 angles and falls back to base spored on missing archetype file', () => {
+    const prevImage = globalThis.Image;
+    const prevOffscreen = globalThis.OffscreenCanvas;
+    const opaquePixels = new Uint8ClampedArray(16 * 16 * 4);
+    opaquePixels[3] = 255;
+
+    class MockOffscreenCanvas {
+      width: number;
+      height: number;
+      constructor(w: number, h: number) {
+        this.width = w;
+        this.height = h;
+      }
+      getContext() {
+        return {
+          clearRect: vi.fn(),
+          save: vi.fn(),
+          restore: vi.fn(),
+          translate: vi.fn(),
+          rotate: vi.fn(),
+          drawImage: vi.fn(),
+          imageSmoothingEnabled: true,
+          imageSmoothingQuality: 'high',
+          getImageData: () => ({ data: opaquePixels }),
+        };
+      }
+    }
+
+    const makeMockImage = (failBrute: boolean) =>
+      class MockImage {
+        decoding = 'async';
+        naturalWidth = 400;
+        naturalHeight = 400;
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        set src(value: string) {
+          if (failBrute && value.includes('spored-brute.svg')) {
+            this.naturalWidth = 0;
+            this.naturalHeight = 0;
+            if (this.onerror) this.onerror();
+            return;
+          }
+          if (this.onload) this.onload();
+        }
+      };
+
+    try {
+      (globalThis as unknown as { OffscreenCanvas: unknown }).OffscreenCanvas = MockOffscreenCanvas;
+
+      // 1. Chargement nominal de tous les fichiers SPRITE_FILES
+      resetStaticUnitSpritesForTests();
+      (globalThis as unknown as { Image: unknown }).Image = makeMockImage(false);
+      preloadUnitSprites(36, 2);
+
+      for (const kind of Object.keys(SPRITE_FILES) as SpriteKind[]) {
+        expect(getUnitSpriteStatus(kind)).toBe('ready');
+        for (const dir of [0, 1, 2, 3] as Direction[]) {
+          expect(getUnitSpriteFrame(kind, dir)).not.toBeNull();
+        }
+      }
+
+      // 2. Repli vers 'spored' si un fichier d'archétype échoue au chargement
+      resetStaticUnitSpritesForTests();
+      (globalThis as unknown as { Image: unknown }).Image = makeMockImage(true);
+      preloadUnitSprites(36, 2);
+
+      expect(getUnitSpriteStatus('spored')).toBe('ready');
+      expect(getUnitSpriteStatus('spored_brute')).toBe('error');
+      for (const dir of [0, 1, 2, 3] as Direction[]) {
+        const baseFrame = getUnitSpriteFrame('spored', dir);
+        expect(baseFrame).not.toBeNull();
+        expect(getUnitSpriteFrame('spored_brute', dir)).toBe(baseFrame);
+      }
+
+      // Repli également vérifié au niveau drawSpored sur UnitSpriteStore
+      const baseOnlyFrame = { width: 64, height: 64 } as unknown as RasterizedSpriteFrame;
+      const getFrame = vi.fn((kind: SpriteKind) => (kind === 'spored' ? baseOnlyFrame : null));
+      const store: UnitSpriteStore = { getFrame, getStatus: () => 'ready' };
+      const ctx = makeMockCtx();
+      drawSpored(
+        ctx as unknown as CanvasRenderingContext2D,
+        1,
+        2,
+        40,
+        2,
+        store,
+        null,
+        'spored_creeper',
+      );
+      expect(getFrame).toHaveBeenCalledWith('spored_creeper', 2);
+      expect(getFrame).toHaveBeenCalledWith('spored', 2);
+      expect(ctx.drawImage).toHaveBeenCalledTimes(1);
+    } finally {
+      resetStaticUnitSpritesForTests();
+      (globalThis as unknown as { Image: unknown }).Image = prevImage;
+      (globalThis as unknown as { OffscreenCanvas: unknown }).OffscreenCanvas = prevOffscreen;
+    }
+  });
+
+  it('validates XML structure, CDATA style safety, and vector-only contents across all sprite SVGs', () => {
+    const entries = Object.entries(ALL_SPRITE_SVGS);
+    expect(entries.length).toBeGreaterThanOrEqual(20);
+
+    for (const [path, content] of entries) {
+      assertWellFormedVectorSvg(path, content);
+    }
+
+    // Chaque nouveau sprite fongique exclut la morphologie chitineuse/prédatrice bannie
+    const newFungalFiles = entries.filter(
+      ([path]) => !path.endsWith('/salvager.svg') && !path.endsWith('/spored-legacy.svg'),
+    );
+    for (const [path, content] of newFungalFiles) {
+      expect(content, `${path} ne doit pas évoquer de mandibules/carapace`).not.toMatch(
+        /mandibule|carapace|chitine/i,
+      );
+    }
+
+    expect(ALL_SPRITE_SVGS['/public/sprites/spored.svg']).toContain('id="spored-unit"');
+    expect(ALL_SPRITE_SVGS['/public/sprites/spored-creeper.svg']).toContain('id="creeper-unit"');
+    expect(ALL_SPRITE_SVGS['/public/sprites/spored-brute.svg']).toContain('id="brute-unit"');
+    expect(ALL_SPRITE_SVGS['/public/sprites/mycelium-mother.svg']).toContain(
+      'id="mycelium-mother-unit"',
+    );
+  });
+
+  it('enables the ?sprites=1 review board only when requested and renders all sizes on real board backdrop', () => {
+    expect(isSpriteReviewEnabled('')).toBe(false);
+    expect(isSpriteReviewEnabled('?sprites=0')).toBe(false);
+    expect(isSpriteReviewEnabled('?foo=bar')).toBe(false);
+    expect(isSpriteReviewEnabled('?sprites=1')).toBe(true);
+    expect(isSpriteReviewEnabled('?foo=1&sprites=1')).toBe(true);
+    expect(buildExitSpriteReviewHref('http://localhost/terra-nullius/?sprites=1&foo=2#top')).toBe(
+      '/terra-nullius/?foo=2#top',
+    );
+
+    const html = renderToStaticMarkup(createElement(SpriteReviewPage));
+    expect(html).toContain('Planche de contrôle visuelle');
+    expect(html).toContain('64 px');
+    expect(html).toContain('128 px');
+    expect(html).toContain('256 px');
+    expect(html).toContain('Ancien sprite');
+    expect(html).toContain('spored-legacy.svg');
+    expect(html).toContain('Sporulé (base)');
+    expect(html).toContain('Rampant Filandreux');
+    expect(html).toContain('Souche Noueuse');
+    expect(html).toContain('Mycète-Mère');
   });
 });
