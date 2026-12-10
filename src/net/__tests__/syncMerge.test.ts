@@ -14,6 +14,7 @@ import {
 import { assignPoolIndividualToSlot, createDefaultIndividualsState } from '../../game/individuals';
 import { createDefaultSquadPaintConfig } from '../../paint/storage';
 import { createEmptyProgression, recordMissionVictory } from '../../utils/progression';
+import { UNLOCK_ALL_UI_KEY } from '../../utils/preferences';
 
 const win = (key: string, turns: number, kills: number, at: string) =>
   recordMissionVictory(createEmptyProgression(), {
@@ -199,11 +200,12 @@ describe('purgeSessionStorage', () => {
     expect(store.get('terranullius_onboarding_seen_v1')).toBe('1');
   });
 
-  it('purge aussi le vivier d’individus, les armures d’équipe et le stock d’armures (A23)', () => {
+  it('purge aussi le vivier d’individus, les armures d’équipe, le stock d’armures et unlockAllUi (A23)', () => {
     const store = new Map<string, string>([
       ['terranullius_individuals_v1', '{"version":2,"assignedByCode":{}}'],
       ['terranullius_squad_armor_v1', '{"L":"HEAVY"}'],
       ['terranullius_armor_stock_v1', '{"HEAVY":3}'],
+      [UNLOCK_ALL_UI_KEY, '1'],
       ['terranullius_audio_enabled_v1', 'true'],
     ]);
 
@@ -213,9 +215,11 @@ describe('purgeSessionStorage', () => {
       },
     });
 
+    expect(SESSION_STORAGE_KEYS).toContain(UNLOCK_ALL_UI_KEY);
     expect(store.has('terranullius_individuals_v1')).toBe(false);
     expect(store.has('terranullius_squad_armor_v1')).toBe(false);
     expect(store.has('terranullius_armor_stock_v1')).toBe(false);
+    expect(store.has(UNLOCK_ALL_UI_KEY)).toBe(false);
     expect(store.get('terranullius_audio_enabled_v1')).toBe('true');
   });
 

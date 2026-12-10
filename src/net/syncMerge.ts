@@ -32,6 +32,7 @@ import {
   type ProgressionData,
 } from '../utils/progression';
 import { SAVE_KEY } from '../utils/savegame';
+import { UNLOCK_ALL_UI_KEY } from '../utils/preferences';
 
 /** Collections PocketBase des données de confort. */
 export type SyncKind = 'progression' | 'squad_loadout' | 'paint' | 'individuals' | 'veterans';
@@ -85,6 +86,7 @@ export const LOCAL_ARMOR_STOCK_KEY = 'terranullius_armor_stock_v1';
  * Clés `localStorage` liées à la session d'un compte, purgées à la déconnexion (`logout`)
  * pour empêcher toute fuite inter-comptes sur un appareil partagé :
  * - progression, dotations d'équipe, armures d'équipe, vivier d'individus, peinture ;
+ * - préférence de dévoilement complet de l'interface (`terranullius_unlock_all_ui_v1`) ;
  * - cache économie serveur, stock local d'armures et jeton de contrat actif ;
  * - partie en cours et métadonnées de synchronisation.
  *
@@ -112,6 +114,7 @@ export const SESSION_STORAGE_KEYS: readonly string[] = [
   ECONOMY_IDEMPOTENCY_STORAGE_KEY,
   SAVE_KEY,
   SYNC_META_STORAGE_KEY,
+  UNLOCK_ALL_UI_KEY,
 ];
 
 /** Purge les clés locales liées au compte lors de la déconnexion, sans toucher aux préférences UI. */

@@ -22,7 +22,7 @@ const AI_SPEED_KEY = 'terranullius_ai_speed_v1';
 const TIMER_SECONDS_KEY = 'terranullius_timer_seconds_v1';
 const TIMER_ENABLED_KEY = 'terranullius_timer_enabled_v1';
 const CLEAN_MODE_KEY = 'terranullius_clean_mode_v1';
-const UNLOCK_ALL_UI_KEY = 'terranullius_unlock_all_ui_v1';
+export const UNLOCK_ALL_UI_KEY = 'terranullius_unlock_all_ui_v1';
 
 function read(key: string): string | null {
   try {
