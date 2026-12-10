@@ -7,6 +7,12 @@ import {
   getActionableDoorsForSalvager,
   getSelectedSalvager,
 } from '../game/board';
+import {
+  findHitActionableLoot,
+  getActionableLootForSalvager,
+} from '../game/loot';
+import { LOOT_CATALOG } from '../game/lootCatalog';
+import { RARITY_DEFS, getLootRarity } from '../game/resources';
 import { RULES } from '../game/rules';
 import { resolveClickIntent } from '../game/engine';
 import type { Point } from '../game/types';
@@ -70,14 +76,24 @@ export function Board() {
     doorPickerChoices,
   } = useGameState();
   const { openDoorPicker, closeDoorPicker, selectDoorFromPicker, dispatch } = useGameDispatch();
-  const { paused, turnBanner, locatorPing, reopenEndModal, notify } = useUiOverlay();
+  const {
+    paused,
+    togglePause,
+    turnBanner,
+    locatorPing,
+    reopenEndModal,
+    notify,
+    detailSalvagerId,
+    openUnitDetail,
+    closeUnitDetail,
+  } = useUiOverlay();
   const { paintConfig } = usePlayerProfile();
   const { cleanModePref } = useUiPreferences();
   const reducedMotion = useReducedMotion();
   // Zoom libre (échelle continue). `null` = suit automatiquement le zoom par défaut
   // (~10 cases de large) de la carte active.
   const [zoomScale, setZoomScale] = useState<number | null>(null);
-  const [detailSalvagerId, setDetailSalvagerId] = useState<string | null>(null);
+  const [tappedEnemyId, setTappedEnemyId] = useState<string | null>(null);
   const [zoomPresets, setZoomPresets] = useState<ZoomPresetConfig>({
     scales: [...ZOOM_SCALES],
     defaultLevel: 0,
@@ -103,11 +119,16 @@ export function Board() {
   const [detailsPeek, setDetailsPeek] = useState(false);
   const [hoveredEnemyId, setHoveredEnemyId] = useState<string | null>(null);
   const [hoveredDoorKey, setHoveredDoorKey] = useState<string | null>(null);
+  const [hoveredLootId, setHoveredLootId] = useState<string | null>(null);
   const [movePreviewBanner, setMovePreviewBanner] = useState<ActiveMovePreview | null>(null);
-  const hoveredEnemy = hoveredEnemyId
-    ? state.spored.find((s) => s.id === hoveredEnemyId && s.alive) ?? null
+  const inspectedEnemyId = hoveredEnemyId ?? tappedEnemyId;
+  const hoveredEnemy = inspectedEnemyId
+    ? state.spored.find((s) => s.id === inspectedEnemyId && s.alive) ?? null
     : null;
   const hoveredDoor = hoveredDoorKey ? state.doors[hoveredDoorKey] ?? null : null;
+  const hoveredLoot = hoveredLootId
+    ? state.loot?.find((item) => item.id === hoveredLootId) ?? null
+    : null;
 
   const autoCleanMode = resolveCleanMode(
     cleanModePref,
@@ -139,6 +160,8 @@ export function Board() {
   const cssSizeRef = useRef({ width: 0, height: 0 });
   const animRef = useRef(createRenderAnimState());
   const hoverTileRef = useRef<Point | null>(null);
+  const hoveredDoorKeyRef = useRef<string | null>(null);
+  const hoveredLootIdRef = useRef<string | null>(null);
   const movePreviewUiRef = useRef(createMovePreviewUiState('mouse'));
   const activeMovePreviewRef = useRef<ActiveMovePreview | null>(null);
   const clickFeedbackRef = useRef<ClickFeedback | null>(null);
@@ -486,6 +509,8 @@ export function Board() {
 
     const overlay = overlayRef.current;
     overlay.hoverTile = hoverTileRef.current;
+    overlay.hoveredDoorKey = hoveredDoorKeyRef.current;
+    overlay.hoveredLootId = hoveredLootIdRef.current;
     overlay.movePreview = activeMovePreviewRef.current;
     overlay.clickFeedback = clickFeedbackRef.current;
     overlay.reducedMotion = rm;
@@ -668,15 +693,36 @@ export function Board() {
     if (movePreviewUiRef.current.inputMode !== 'touch') {
       syncMovePreview(updateHoverTile(movePreviewUiRef.current, pt, 'mouse'));
     }
-    const hovered = pt ? state.spored.find((s) => s.alive && s.x === pt.x && s.y === pt.y) : undefined;
+    const current = stateRef.current;
+    const hovered = pt ? current.spored.find((s) => s.alive && s.x === pt.x && s.y === pt.y) : undefined;
     const id = hovered?.id ?? null;
     setHoveredEnemyId((prev) => (prev === id ? prev : id));
     if (!id) {
       const floatPt = getTileFloatFromPointer(e);
-      const doorHit = floatPt ? findHitDoors(floatPt.x, floatPt.y, state.doors, 0.3)[0]?.key ?? null : null;
+      const sel = getSelectedSalvager(current);
+      const canAct = canSalvagerAct(current) && sel !== null && !current.targetMode && !current.placement;
+      const actionableLoot = canAct ? getActionableLootForSalvager(current, sel) : [];
+      const lootPillHit =
+        floatPt && actionableLoot.length > 0
+          ? findHitActionableLoot(floatPt.x, floatPt.y, current, actionableLoot, 0.3)[0]?.id ?? null
+          : null;
+      const tileLootHit =
+        !lootPillHit && pt ? current.loot?.find((item) => item.x === pt.x && item.y === pt.y)?.id ?? null : null;
+      const nextLootId = lootPillHit ?? tileLootHit;
+      hoveredLootIdRef.current = nextLootId;
+      setHoveredLootId((prev) => (prev === nextLootId ? prev : nextLootId));
+
+      const doorHit =
+        !lootPillHit && floatPt
+          ? findHitDoors(floatPt.x, floatPt.y, current.doors, 0.32)[0]?.key ?? null
+          : null;
+      hoveredDoorKeyRef.current = doorHit;
       setHoveredDoorKey((prev) => (prev === doorHit ? prev : doorHit));
     } else {
+      hoveredDoorKeyRef.current = null;
+      hoveredLootIdRef.current = null;
       setHoveredDoorKey(null);
+      setHoveredLootId(null);
     }
   };
 
@@ -692,9 +738,12 @@ export function Board() {
     dragPanRef.current.active = false;
     dragPanRef.current.moved = false;
     hoverTileRef.current = null;
+    hoveredDoorKeyRef.current = null;
+    hoveredLootIdRef.current = null;
     syncMovePreview(updateHoverTile(movePreviewUiRef.current, null, movePreviewUiRef.current.inputMode));
     setHoveredEnemyId(null);
     setHoveredDoorKey(null);
+    setHoveredLootId(null);
   };
 
   const handleClick = (e: MouseEvent<HTMLCanvasElement>) => {
@@ -738,12 +787,30 @@ export function Board() {
       closeDoorPicker();
     }
 
-    // 2. Hit-testing direct sur l'arête dessinée d'un sas actionnable (alignement rendu ↔ interaction)
+    // 2. Hit-testing direct sur les pastilles (caisses de butin à portée, puis portes à portée)
     if (canSalvagerAct(current) && sel && !current.targetMode && !current.placement) {
+      const actionableLoot = getActionableLootForSalvager(current, sel);
+      if (actionableLoot.length > 0) {
+        const lootHits = findHitActionableLoot(floatPt.x, floatPt.y, current, actionableLoot, 0.3);
+        if (lootHits.length >= 1) {
+          syncMovePreview(clearArmedMoveTarget(movePreviewUiRef.current));
+          clickFeedbackRef.current = {
+            x: lootHits[0].x,
+            y: lootHits[0].y,
+            accepted: true,
+            start: now,
+            expires: now + 380,
+          };
+          dispatch({ type: 'PICKUP_LOOT', lootId: lootHits[0].id });
+          return;
+        }
+      }
+
       const actionableDoors = getActionableDoorsForSalvager(current, sel);
       if (actionableDoors.length > 0) {
-        const edgeHits = findHitActionableDoors(floatPt.x, floatPt.y, actionableDoors, 0.32);
+        const edgeHits = findHitActionableDoors(floatPt.x, floatPt.y, actionableDoors, 0.35);
         if (edgeHits.length === 1) {
+          syncMovePreview(clearArmedMoveTarget(movePreviewUiRef.current));
           clickFeedbackRef.current = {
             x: pt.x,
             y: pt.y,
@@ -755,6 +822,9 @@ export function Board() {
           return;
         }
         if (edgeHits.length > 1) {
+          const d0 = Math.hypot(floatPt.x - edgeHits[0].edgeCenter.x, floatPt.y - edgeHits[0].edgeCenter.y);
+          const d1 = Math.hypot(floatPt.x - edgeHits[1].edgeCenter.x, floatPt.y - edgeHits[1].edgeCenter.y);
+          syncMovePreview(clearArmedMoveTarget(movePreviewUiRef.current));
           clickFeedbackRef.current = {
             x: pt.x,
             y: pt.y,
@@ -762,7 +832,11 @@ export function Board() {
             start: now,
             expires: now + 380,
           };
-          openDoorPicker(edgeHits);
+          if (d0 + 0.08 < d1) {
+            dispatch({ type: 'TOGGLE_DOOR', doorKey: edgeHits[0].key });
+          } else {
+            openDoorPicker(edgeHits);
+          }
           return;
         }
       }
@@ -813,7 +887,7 @@ export function Board() {
         start: now,
         expires: now + 380,
       };
-      setDetailSalvagerId(sel.id);
+      openUnitDetail(sel.id);
       return;
     }
 
@@ -901,8 +975,19 @@ export function Board() {
       expires: now + 380,
     };
 
-    if (!diag.accepted && diag.reason) {
-      notify(diag.reason, 'warning');
+    if (!diag.accepted) {
+      const clickedEnemy = current.spored.find((s) => s.alive && s.x === pt.x && s.y === pt.y);
+      if (clickedEnemy) {
+        setTappedEnemyId((prev) => (prev === clickedEnemy.id ? null : clickedEnemy.id));
+        if (diag.reason) notify(diag.reason, 'warning');
+        return;
+      }
+      setTappedEnemyId(null);
+      if (diag.reason) {
+        notify(diag.reason, 'warning');
+      }
+    } else {
+      setTappedEnemyId(null);
     }
 
     dispatch({ type: 'CANVAS_CLICK', x: pt.x, y: pt.y });
@@ -944,13 +1029,18 @@ export function Board() {
         />
       </div>
 
-      {hoveredEnemy && <EnemyInfoCard spored={hoveredEnemy} />}
+      {hoveredEnemy && (
+        <EnemyInfoCard
+          spored={hoveredEnemy}
+          onClose={tappedEnemyId === hoveredEnemy.id && !hoveredEnemyId ? () => setTappedEnemyId(null) : undefined}
+        />
+      )}
 
       {hoveredDoor && !hoveredEnemy && (
         <div
           role="status"
           aria-live="polite"
-          className="pointer-events-none absolute top-2 right-2 z-20 max-w-[260px] px-3 py-2 rounded-xl bg-slate-950/95 border border-slate-500/70 text-slate-100 shadow-2xl text-xs"
+          className="pointer-events-none absolute top-12 right-2 z-20 max-w-[260px] px-3 py-2 rounded-xl bg-slate-950/95 border border-slate-500/70 text-slate-100 shadow-2xl text-xs"
         >
           <div className="font-orbitron font-bold text-amber-300">
             {hoveredDoor.destroyed
@@ -979,12 +1069,32 @@ export function Board() {
         </div>
       )}
 
+      {hoveredLoot && !hoveredEnemy && !hoveredDoor && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none absolute top-12 right-2 z-20 max-w-[260px] px-3 py-2 rounded-xl bg-slate-950/95 border border-emerald-500/60 text-slate-100 shadow-2xl text-xs"
+        >
+          <div className="font-orbitron font-bold text-emerald-300">
+            📦 {LOOT_CATALOG[hoveredLoot.kind].name}
+          </div>
+          <div className="mt-1 text-[11px] text-slate-300 sh-tabular">
+            {RARITY_DEFS[getLootRarity(hoveredLoot)].label} · +{hoveredLoot.value} ¤
+            {LOOT_CATALOG[hoveredLoot.kind].energyBoost > 0 &&
+              ` · +${LOOT_CATALOG[hoveredLoot.kind].energyBoost} ÉN`}
+          </div>
+          <div className="mt-0.5 text-[11px] text-slate-400">
+            Ramassage à portée ({RULES.salvagerCosts.pickupLoot} PA) via la pastille ou [L].
+          </div>
+        </div>
+      )}
+
       {/* Indicateur non bloquant du trajet prévisualisé (coût PA / confirmation / raison de refus) */}
       {movePreviewBanner && !hoveredEnemy && (
         <div
           role="status"
           aria-live="polite"
-          className={`pointer-events-none absolute bottom-2.5 left-1/2 -translate-x-1/2 z-20 max-w-[92%] px-3 py-1.5 rounded-xl border text-xs font-semibold shadow-xl backdrop-blur-sm ${
+          className={`pointer-events-none absolute bottom-16 left-1/2 -translate-x-1/2 z-20 max-w-[92%] px-3 py-1.5 rounded-xl border text-xs font-semibold shadow-xl backdrop-blur-sm ${
             movePreviewBanner.preview.possible
               ? 'bg-emerald-950/92 border-emerald-400/80 text-emerald-100'
               : 'bg-red-950/92 border-red-400/80 text-red-100'
@@ -1156,13 +1266,23 @@ export function Board() {
         <div
           role="status"
           aria-live="polite"
-          className="absolute inset-0 flex items-center justify-center bg-slate-950/55 z-30 pointer-events-none"
+          className="absolute inset-0 flex items-center justify-center bg-slate-950/65 backdrop-blur-[2px] z-30 pointer-events-auto"
         >
-          <div className="px-5 py-3 rounded-xl bg-slate-900/95 border border-[var(--amber-400)] text-center shadow-2xl">
+          <div className="px-6 py-4 rounded-xl bg-slate-900/95 border border-[var(--amber-400)] text-center shadow-2xl space-y-2.5">
             <div className="font-orbitron text-sm font-black tracking-widest text-[var(--amber-200)]">
               ⏸ PAUSE
             </div>
-            <div className="text-xs text-slate-300 font-semibold">Appuyez sur P pour reprendre</div>
+            <div className="text-xs text-slate-300 font-semibold">
+              Chrono et phase Sporulée suspendus
+            </div>
+            <ActionButton
+              variant="valider"
+              size="md"
+              onClick={togglePause}
+              className="font-orbitron tracking-wider"
+            >
+              ▶ Reprendre [P]
+            </ActionButton>
           </div>
         </div>
       )}
@@ -1189,7 +1309,7 @@ export function Board() {
             ? (state.salvagers.find((m) => m.id === detailSalvagerId && m.alive) ?? null)
             : null
         }
-        onClose={() => setDetailSalvagerId(null)}
+        onClose={closeUnitDetail}
       />
     </section>
   );

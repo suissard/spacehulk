@@ -15,7 +15,7 @@ export function ArchivesTabs({ inModal = false }: { inModal?: boolean }) {
   return (
     <nav
       aria-label="Sections des Archives"
-      className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-slate-950/90 border border-[var(--border-default)]"
+      className="flex sm:grid sm:grid-cols-4 gap-1 p-1 rounded-xl bg-slate-950/90 border border-[var(--border-default)] overflow-x-auto"
     >
       {TABS.map((tab) => (
         <NavLink
@@ -23,7 +23,7 @@ export function ArchivesTabs({ inModal = false }: { inModal?: boolean }) {
           to={inModal ? tab.modal : tab.page}
           end
           className={({ isActive }) =>
-            `min-h-[44px] px-1 rounded-lg font-orbitron text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 transition ${
+            `min-h-[44px] px-2.5 sm:px-2 shrink-0 rounded-lg font-orbitron text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap transition ${
               isActive
                 ? 'bg-amber-950/85 border border-amber-400/80 text-amber-100 shadow'
                 : 'border border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -31,7 +31,7 @@ export function ArchivesTabs({ inModal = false }: { inModal?: boolean }) {
           }
         >
           <span aria-hidden="true">{tab.icon}</span>
-          <span className="truncate">{tab.label}</span>
+          <span>{tab.label}</span>
         </NavLink>
       ))}
     </nav>

@@ -109,7 +109,7 @@ export function UnlockTimelineRailTrack({
                   className="group relative min-w-[44px] w-[44px] min-h-[44px] h-[56px] pt-0.5 flex flex-col items-center justify-start bg-transparent border-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--border-focus)] focus-visible:outline-offset-0 rounded-md"
                 >
                   <span
-                    className={`text-[10px] leading-[14px] font-semibold sh-tabular select-none ${
+                    className={`text-[11px] leading-[14px] font-semibold sh-tabular select-none ${
                       state === 'current'
                         ? 'text-amber-300'
                         : isAcquired
@@ -127,7 +127,7 @@ export function UnlockTimelineRailTrack({
                     {isAcquired && (
                       <span
                         aria-hidden="true"
-                        className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-emerald-500 text-slate-950 text-[9px] font-black leading-none flex items-center justify-center"
+                        className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 text-slate-950 text-[11px] font-black leading-none flex items-center justify-center"
                       >
                         ✓
                       </span>

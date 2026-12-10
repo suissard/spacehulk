@@ -22,6 +22,7 @@ const AI_SPEED_KEY = 'terranullius_ai_speed_v1';
 const TIMER_SECONDS_KEY = 'terranullius_timer_seconds_v1';
 const TIMER_ENABLED_KEY = 'terranullius_timer_enabled_v1';
 const CLEAN_MODE_KEY = 'terranullius_clean_mode_v1';
+const UNLOCK_ALL_UI_KEY = 'terranullius_unlock_all_ui_v1';
 
 function read(key: string): string | null {
   try {
@@ -83,6 +84,14 @@ export function loadCleanMode(): CleanModePref {
 
 export function saveCleanMode(mode: CleanModePref): void {
   write(CLEAN_MODE_KEY, mode);
+}
+
+export function loadUnlockAllUi(): boolean {
+  return read(UNLOCK_ALL_UI_KEY) === '1';
+}
+
+export function saveUnlockAllUi(enabled: boolean): void {
+  write(UNLOCK_ALL_UI_KEY, enabled ? '1' : '0');
 }
 
 /**

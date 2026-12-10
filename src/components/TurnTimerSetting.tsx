@@ -5,7 +5,7 @@ import { TIMER_PRESETS, formatTimerPreset } from '../utils/preferences';
 export function TurnTimerSetting() {
   const { timerEnabled, setTimerEnabled, timerSeconds, setTimerSeconds } = useUiPreferences();
   return (
-    <div className="flex items-center justify-between gap-3 min-h-[52px] p-3 rounded-lg bg-slate-900/80 border border-[var(--border-subtle)]">
+    <div className="flex flex-wrap items-center justify-between gap-3 min-h-[52px] p-3 rounded-lg bg-slate-900/80 border border-[var(--border-subtle)]">
       <label htmlFor="turn-timer-select" className="flex-1">
         <div className="text-sm font-bold text-[var(--text-primary)]">
           ⏱ Durée du tour Ferrailleur

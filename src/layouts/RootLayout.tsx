@@ -101,7 +101,10 @@ export function RootLayout({
                   {item.shortLabel ?? item.label}
                 </span>
                 {typeof item.badgeCount === 'number' && item.badgeCount > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-full bg-emerald-900 border border-emerald-400 text-[10px] font-bold text-emerald-100 sh-tabular">
+                  <span
+                    aria-label={`${item.badgeCount} disponible${item.badgeCount > 1 ? 's' : ''}`}
+                    className="px-1.5 py-0.5 rounded-full bg-cyan-900 border border-cyan-400 text-[11px] font-bold text-cyan-100 sh-tabular leading-none"
+                  >
                     {item.badgeCount}
                   </span>
                 )}
@@ -142,7 +145,7 @@ export function RootLayout({
               to={item.to}
               end={item.end}
               className={({ isActive }) =>
-                `sh-mobile-tab relative min-h-[48px] px-1 py-1 rounded-lg border flex flex-col items-center justify-center gap-0.5 text-[10px] font-orbitron font-bold min-w-0 ${
+                `sh-mobile-tab relative min-h-[48px] px-1 py-1 rounded-lg border flex flex-col items-center justify-center gap-0.5 text-[11px] font-orbitron font-bold min-w-0 ${
                   isActive || matchesActivePaths(pathname, item.activePaths)
                     ? 'sh-mobile-tab--active bg-amber-950/85 border-amber-400/90 text-amber-200'
                     : 'bg-transparent border-transparent text-[var(--text-secondary)] hover:bg-slate-900/80'
@@ -158,7 +161,7 @@ export function RootLayout({
               {typeof item.badgeCount === 'number' && item.badgeCount > 0 && (
                 <span
                   aria-label={`${item.badgeCount} disponible${item.badgeCount > 1 ? 's' : ''}`}
-                  className="absolute top-0.5 right-1 px-1 min-w-[16px] h-[16px] rounded-full bg-emerald-800 border border-emerald-400 text-[9px] font-bold text-emerald-100 flex items-center justify-center sh-tabular"
+                  className="absolute top-0.5 right-1 px-1 min-w-[18px] h-[18px] rounded-full bg-cyan-900 border border-cyan-400 text-[11px] font-bold text-cyan-100 flex items-center justify-center sh-tabular leading-none"
                 >
                   {item.badgeCount}
                 </span>

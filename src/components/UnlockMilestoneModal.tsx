@@ -160,7 +160,7 @@ export function UnlockMilestoneModal({
                     </div>
                   </div>
                   <span
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border shrink-0 ${CATEGORY_BADGE_CLASS[item.category]}`}
+                    className={`px-1.5 py-0.5 rounded text-[11px] font-semibold border shrink-0 ${CATEGORY_BADGE_CLASS[item.category]}`}
                   >
                     {item.categoryLabel}
                   </span>

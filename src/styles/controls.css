@@ -39,9 +39,9 @@
 }
 
 .hud-icon-btn[aria-pressed='true'] {
-  background-color: var(--spore-950);
-  border-color: var(--spore-400);
-  color: var(--spore-200);
+  background-color: var(--lidar-950);
+  border-color: var(--lidar-400);
+  color: var(--lidar-300);
 }
 
 /* Pastilles d'escouade (hauteur tactile >= 44px) */

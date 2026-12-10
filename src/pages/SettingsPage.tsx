@@ -3,6 +3,7 @@ import { AccountSection } from '../components/AccountSection';
 import { AdminToolsLinks } from '../components/AdminToolsLinks';
 import { ActionButton } from '../components/ActionButton';
 import { TurnTimerSetting } from '../components/TurnTimerSetting';
+import { handleRovingKeyDown } from '../components/ux/ariaRoving';
 import { useUiOverlay, useUiPreferences } from '../hooks/useGame';
 import {
   formatAppBuildInfo,
@@ -51,7 +52,8 @@ export interface SettingsPageProps {
 
 export function SettingsPage({ inModal = false }: SettingsPageProps) {
   const { notify } = useUiOverlay();
-  const { cleanModePref, setCleanModePref, audioEnabled, toggleAudio } = useUiPreferences();
+  const { cleanModePref, setCleanModePref, audioEnabled, toggleAudio, unlockAllUi, setUnlockAllUi } =
+    useUiPreferences();
   const {
     version,
     buildDate,
@@ -97,12 +99,12 @@ export function SettingsPage({ inModal = false }: SettingsPageProps) {
       <AdminToolsLinks />
 
       <section aria-labelledby="settings-display-heading" className="space-y-2.5">
-        <h3
+        <h2
           id="settings-display-heading"
           className="font-orbitron text-xs font-bold uppercase tracking-wider text-[var(--amber-200)]"
         >
           Affichage du plateau — Mode épuré
-        </h3>
+        </h2>
         <div className="p-3 rounded-lg bg-slate-900/80 border border-[var(--border-subtle)] space-y-2.5">
           <p className="text-xs text-[var(--text-secondary)]">
             Allège le plateau en masquant les pastilles secondaires (initiales, coûts PA, portées
@@ -114,7 +116,7 @@ export function SettingsPage({ inModal = false }: SettingsPageProps) {
             aria-label="Mode épuré du plateau"
             className="grid grid-cols-3 gap-1.5"
           >
-            {CLEAN_MODE_OPTIONS.map((opt) => {
+            {CLEAN_MODE_OPTIONS.map((opt, idx) => {
               const selected = cleanModePref === opt.value;
               return (
                 <button
@@ -122,6 +124,12 @@ export function SettingsPage({ inModal = false }: SettingsPageProps) {
                   type="button"
                   role="radio"
                   aria-checked={selected}
+                  tabIndex={selected ? 0 : -1}
+                  onKeyDown={(e) =>
+                    handleRovingKeyDown(e, CLEAN_MODE_OPTIONS, idx, (next) =>
+                      setCleanModePref(next.value),
+                    )
+                  }
                   onClick={() => setCleanModePref(opt.value)}
                   className={`min-h-[44px] px-2 py-1.5 rounded-lg border text-xs font-bold cursor-pointer transition-colors ${
                     selected
@@ -138,25 +146,46 @@ export function SettingsPage({ inModal = false }: SettingsPageProps) {
             {CLEAN_MODE_OPTIONS.find((o) => o.value === cleanModePref)?.desc}
           </p>
         </div>
+        <div className="p-3 rounded-lg bg-slate-900/80 border border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-3">
+          <div className="flex-1 min-w-[200px] space-y-0.5">
+            <div className="text-xs font-bold text-[var(--text-primary)]">
+              Dévoilement progressif de l&apos;interface
+            </div>
+            <p className="text-xs text-[var(--text-muted)]">
+              {unlockAllUi
+                ? 'Toutes les sections avancées (Armures, Vivier, Modèles, Ressources) sont affichées immédiatement.'
+                : 'Les systèmes avancés apparaissent au fil de vos contrats pour une prise en main progressive.'}
+            </p>
+          </div>
+          <ActionButton
+            variant={unlockAllUi ? 'valider' : 'neutre'}
+            size="sm"
+            aria-pressed={unlockAllUi}
+            onClick={() => setUnlockAllUi(!unlockAllUi)}
+            className="shrink-0 font-orbitron"
+          >
+            {unlockAllUi ? '🔓 Tout afficher' : '📈 Progressif'}
+          </ActionButton>
+        </div>
       </section>
 
       <section aria-labelledby="settings-tempo-heading" className="space-y-2.5">
-        <h3
+        <h2
           id="settings-tempo-heading"
           className="font-orbitron text-xs font-bold uppercase tracking-wider text-[var(--amber-200)]"
         >
           Rythme des contrats
-        </h3>
+        </h2>
         <TurnTimerSetting />
       </section>
 
       <section aria-labelledby="settings-audio-heading" className="space-y-2.5">
-        <h3
+        <h2
           id="settings-audio-heading"
           className="font-orbitron text-xs font-bold uppercase tracking-wider text-[var(--amber-200)]"
         >
-          Audio synthétique (Tone.js)
-        </h3>
+          Audio &amp; bruitages
+        </h2>
         <div className="p-3 rounded-lg bg-slate-900/80 border border-[var(--border-subtle)] flex items-center justify-between gap-3">
           <div className="text-xs text-[var(--text-secondary)]">
             Bruitages tactiques (rivetier, chalumeau, sas) et ambiance dynamique.
@@ -175,12 +204,12 @@ export function SettingsPage({ inModal = false }: SettingsPageProps) {
 
       <section aria-labelledby="settings-app-heading" className="space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <h3
+          <h2
             id="settings-app-heading"
             className="font-orbitron text-xs font-bold uppercase tracking-wider text-[var(--amber-200)]"
           >
-            Application &amp; PWA
-          </h3>
+            Application &amp; mode hors-ligne
+          </h2>
           {!isOnline && (
             <span className="px-2 py-0.5 rounded-full border border-amber-400/70 bg-amber-950/85 text-[11px] font-semibold text-amber-200">
               Hors ligne
@@ -209,7 +238,7 @@ export function SettingsPage({ inModal = false }: SettingsPageProps) {
           </div>
           <div>
             <dt className="text-[var(--text-muted)] uppercase tracking-wide text-[11px]">
-              Date de build
+              Date de publication
             </dt>
             <dd className="font-semibold text-[var(--text-primary)] mt-0.5">
               {buildInfo.buildDateLabel}
@@ -217,7 +246,7 @@ export function SettingsPage({ inModal = false }: SettingsPageProps) {
           </div>
           <div className="sm:col-span-2 pt-1.5 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
             <dt className="text-[var(--text-muted)] uppercase tracking-wide text-[11px]">
-              Service worker
+              Cache hors-ligne
             </dt>
             <dd>
               <span
@@ -289,9 +318,9 @@ export function SettingsPage({ inModal = false }: SettingsPageProps) {
 
         <div className="p-3 rounded-lg border border-orange-900/80 bg-orange-950/25 space-y-2.5">
           <div>
-            <h4 className="text-xs font-bold text-orange-200 uppercase tracking-wide">
+            <h3 className="text-xs font-bold text-orange-200 uppercase tracking-wide">
               Cache &amp; rechargement forcé
-            </h4>
+            </h3>
             <p className="text-xs text-[var(--text-secondary)] mt-1">
               Désinscrit tous les service workers, vide le cache local de Terra Nullius puis
               recharge l&apos;application depuis le serveur. Votre sauvegarde de partie est conservée.

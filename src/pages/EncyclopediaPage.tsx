@@ -10,6 +10,7 @@ import {
 } from '../components/encyclopedia/encyclopediaModel';
 import { EncyclopediaCard } from '../components/encyclopedia/EncyclopediaCard';
 import { EncyclopediaDetailModal } from '../components/encyclopedia/EncyclopediaDetailModal';
+import { handleRovingKeyDown } from '../components/ux/ariaRoving';
 
 export interface EncyclopediaPageProps {
   inModal?: boolean;
@@ -95,14 +96,19 @@ export function EncyclopediaPage({ inModal = false }: EncyclopediaPageProps) {
           aria-label="Filtrer par catégorie"
           className="flex flex-wrap gap-2"
         >
-          {filterTabs.map((tab) => {
+          {filterTabs.map((tab, idx) => {
             const active = category === tab.id;
             return (
               <button
                 key={tab.id}
+                id={`encyclopedia-tab-${tab.id}`}
                 type="button"
                 role="tab"
                 aria-selected={active}
+                tabIndex={active ? 0 : -1}
+                onKeyDown={(e) =>
+                  handleRovingKeyDown(e, filterTabs, idx, (next) => setCategory(next.id))
+                }
                 onClick={() => setCategory(tab.id)}
                 className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-orbitron font-bold transition-colors ${
                   active
@@ -142,6 +148,12 @@ export function EncyclopediaPage({ inModal = false }: EncyclopediaPageProps) {
           </div>
         </div>
       </div>
+
+      {/* Annonce accessible du nombre de résultats filtrés */}
+      <p role="status" aria-live="polite" className="text-xs text-[var(--text-muted)] sh-tabular">
+        {filteredEntries.length} fiche{filteredEntries.length > 1 ? 's' : ''} affichée
+        {filteredEntries.length > 1 ? 's' : ''}
+      </p>
 
       {/* Sections de contenu */}
       {filteredEntries.length === 0 ? (

@@ -52,6 +52,7 @@ export interface SquadRosterSectionProps {
   progression: ProgressionData;
   purchasedLoadouts: readonly LoadoutId[];
   catalogComposition: CatalogCompositionPreview;
+  showIndividuals?: boolean;
   onSelectSalvager: (code: string) => void;
   onRotatePreview: () => void;
   onNameChange: (value: string) => void;
@@ -76,6 +77,7 @@ export function SquadRosterSection({
   progression,
   purchasedLoadouts,
   catalogComposition,
+  showIndividuals = true,
   onSelectSalvager,
   onRotatePreview,
   onNameChange,
@@ -172,7 +174,7 @@ export function SquadRosterSection({
                       {labelName}
                     </span>
                     {(isReq || isLoan) && (
-                      <span className="px-1.5 py-0.5 rounded bg-orange-950 border border-orange-500/80 text-[10px] font-bold text-orange-200 uppercase">
+                      <span className="px-1.5 py-0.5 rounded bg-orange-950 border border-orange-500/80 text-[11px] font-bold text-orange-200 uppercase">
                         {isLoan ? 'Prêt' : 'Requis'}
                       </span>
                     )}
@@ -319,7 +321,8 @@ export function SquadRosterSection({
         </div>
       </section>
 
-      {/* 3. Vivier de recrues & comparaison */}
+      {/* 3. Vivier de recrues & comparaison (débloqué au contrat #5) */}
+      {showIndividuals && (
       <section
         aria-label="Vivier de recrues et comparaison d'affinités"
         className="p-3 sm:p-4 rounded-xl bg-slate-950/90 border border-[var(--border-default)] space-y-3"
@@ -536,6 +539,7 @@ export function SquadRosterSection({
           </div>
         )}
       </section>
+      )}
     </div>
   );
 }

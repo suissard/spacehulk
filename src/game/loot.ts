@@ -1,3 +1,4 @@
+import { chebyshev, getSpendableAp, getUnitAt } from './board';
 import { appendFloatingText, appendLog } from './combat';
 import { computeBfsDistances } from './generator/gridAnalysis';
 import {
@@ -7,8 +8,10 @@ import {
   computeLootCredits,
   isLootKind,
 } from './lootCatalog';
+import { canPassBetween } from './pathfinding';
 import { createRng, hashString, mixSeed } from './rng';
 import { RARITY_DEFS, getLootRarity, isResourceRarity, pickRarity } from './resources';
+import { RULES } from './rules';
 import type { GameState, LootItem, LootKind, MissionDef, Point, Salvager, SoundId, ToastTone } from './types';
 
 export {
@@ -58,11 +61,14 @@ function sanitizeExplicitLoot(items: readonly LootItem[]): LootItem[] {
  * sur les cases praticables accessibles, sans consommer le PRNG principal de combat (`rngState`).
  */
 export function generateMissionLoot(mission: MissionDef, matchSeed = 0): LootItem[] {
-  if (mission.noLoot || mission.isTutorial || mission.id.startsWith('duel_')) {
+  if (mission.noLoot || mission.id.startsWith('duel_')) {
     return [];
   }
   if (Array.isArray(mission.loot)) {
     return sanitizeExplicitLoot(mission.loot);
+  }
+  if (mission.isTutorial) {
+    return [];
   }
 
   const rows = mission.map.length;
@@ -161,12 +167,83 @@ export interface LootPickupOutcome {
 }
 
 /**
- * Ramasse gratuitement (coût en PA déjà payé par le déplacement) tout objet de butin
- * présent sur la case où se trouve `salvagerId` s'il est vivant.
+ * Vrai si `item` est à portée de ramassage de `salvager` (sur sa case ou sur une case adjacente
+ * sans cloison ni sas fermé entre les deux).
  */
-export function collectLootAtSalvagerPosition(
+export function isLootInRangeForSalvager(
+  state: Pick<GameState, 'cols' | 'rows' | 'grid' | 'fireTiles' | 'doors'> &
+    Partial<Pick<GameState, 'barrierTiles'>>,
+  salvager: Pick<Salvager, 'x' | 'y' | 'alive'>,
+  item: Pick<LootItem, 'x' | 'y'>,
+): boolean {
+  if (!salvager.alive) return false;
+  if (item.x === salvager.x && item.y === salvager.y) return true;
+  if (chebyshev(salvager.x, salvager.y, item.x, item.y) > 1) return false;
+  return canPassBetween(state, salvager.x, salvager.y, item.x, item.y);
+}
+
+/**
+ * Retourne les objets de butin au sol ramassables par `salvager` avec son budget actuel
+ * (à portée et avec assez de PA/PC). Triés par proximité (case courante en premier).
+ */
+export function getActionableLootForSalvager(
+  state: Pick<GameState, 'cols' | 'rows' | 'grid' | 'fireTiles' | 'doors' | 'cp' | 'loot'> &
+    Partial<Pick<GameState, 'barrierTiles' | 'reaction'>>,
+  salvager: Salvager | null,
+): LootItem[] {
+  if (!salvager || !salvager.alive) return [];
+  if (getSpendableAp(state, salvager) < RULES.salvagerCosts.pickupLoot) return [];
+  const boardLoot = state.loot ?? [];
+  if (boardLoot.length === 0) return [];
+  return boardLoot
+    .filter((item) => isLootInRangeForSalvager(state, salvager, item))
+    .sort((a, b) => {
+      const da = Math.abs(a.x - salvager.x) + Math.abs(a.y - salvager.y);
+      const db = Math.abs(b.x - salvager.x) + Math.abs(b.y - salvager.y);
+      return da - db;
+    });
+}
+
+/** Position (en unités de case) de la pastille cliquable d'un butin sur le plateau. */
+export function getLootPillPosition(
+  state: Pick<GameState, 'salvagers' | 'spored' | 'blips'>,
+  item: Pick<LootItem, 'x' | 'y'>,
+): Point {
+  const occupied = getUnitAt(state, item.x, item.y) !== null;
+  return {
+    x: item.x + 0.5,
+    y: occupied ? item.y + 0.84 : item.y + 0.16,
+  };
+}
+
+/** Hit-test sur les pastilles des objets de butin à portée (coordonnées flottantes en cases). */
+export function findHitActionableLoot(
+  tileFloatX: number,
+  tileFloatY: number,
+  state: Pick<GameState, 'salvagers' | 'spored' | 'blips'>,
+  items: readonly LootItem[],
+  hitRadiusTiles = 0.28,
+): LootItem[] {
+  const hits: { item: LootItem; dist: number }[] = [];
+  for (const item of items) {
+    const pos = getLootPillPosition(state, item);
+    const dist = Math.hypot(tileFloatX - pos.x, tileFloatY - pos.y);
+    if (dist <= hitRadiusTiles) {
+      hits.push({ item, dist });
+    }
+  }
+  hits.sort((a, b) => a.dist - b.dist);
+  return hits.map((h) => h.item);
+}
+
+/**
+ * Ramasse (via l'action `PICKUP_LOOT`, coût payé par l'appelant) l'objet de butin ciblé
+ * (ou le plus proche à portée si `lootId` est omis), ainsi que tout autre objet sur sa case.
+ */
+export function collectLootAction(
   state: GameState,
   salvagerId: string,
+  lootId?: string | null,
 ): LootPickupOutcome {
   const boardLoot = state.loot ?? [];
   if (boardLoot.length === 0) {
@@ -177,12 +254,26 @@ export function collectLootAtSalvagerPosition(
     return { state, picked: [], sounds: [], toast: null, toastTone: 'info' };
   }
 
-  const picked = boardLoot.filter((item) => item.x === mover.x && item.y === mover.y);
+  const targetItem = lootId
+    ? boardLoot.find((item) => item.id === lootId && isLootInRangeForSalvager(state, mover, item))
+    : boardLoot
+        .filter((item) => isLootInRangeForSalvager(state, mover, item))
+        .sort((a, b) => {
+          const da = Math.abs(a.x - mover.x) + Math.abs(a.y - mover.y);
+          const db = Math.abs(b.x - mover.x) + Math.abs(b.y - mover.y);
+          return da - db;
+        })[0];
+
+  if (!targetItem) {
+    return { state, picked: [], sounds: [], toast: null, toastTone: 'info' };
+  }
+
+  const picked = boardLoot.filter((item) => item.x === targetItem.x && item.y === targetItem.y);
   if (picked.length === 0) {
     return { state, picked: [], sounds: [], toast: null, toastTone: 'info' };
   }
 
-  const remaining = boardLoot.filter((item) => item.x !== mover.x || item.y !== mover.y);
+  const remaining = boardLoot.filter((item) => item.x !== targetItem.x || item.y !== targetItem.y);
   let energyGain = 0;
   for (const item of picked) {
     energyGain += LOOT_CATALOG[item.kind].energyBoost;
@@ -219,8 +310,8 @@ export function collectLootAtSalvagerPosition(
   );
   next = appendFloatingText(
     next,
-    mover.x,
-    mover.y,
+    targetItem.x,
+    targetItem.y,
     actualEnergyGain > 0 ? `+${valueGain} ¤ · +${Math.round(actualEnergyGain)} ÉN` : `+${valueGain} ¤`,
     LOOT_CATALOG[picked[0].kind].accentColor,
   );

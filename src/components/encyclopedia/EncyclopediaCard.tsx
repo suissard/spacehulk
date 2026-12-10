@@ -22,18 +22,18 @@ export function EncyclopediaCard({ entry, onSelect }: EncyclopediaCardProps) {
       className="w-full min-w-0 min-h-[76px] p-3 rounded-xl border border-[var(--border-subtle)] bg-slate-900/85 hover:border-amber-400/60 hover:bg-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 transition-colors text-left flex items-start gap-3"
     >
       <div className="w-14 h-14 rounded-lg bg-slate-950/90 border border-slate-800 flex items-center justify-center shrink-0 p-1">
-        <EncyclopediaSprite sprite={entry.sprite} alt={entry.name} className="w-12 h-12" />
+        <EncyclopediaSprite sprite={entry.sprite} alt="" className="w-12 h-12" />
       </div>
 
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-center gap-1.5">
           <span
-            className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide border ${CATEGORY_BADGE_CLASS[entry.category]}`}
+            className={`px-1.5 py-0.5 rounded text-[11px] font-bold uppercase tracking-wide border ${CATEGORY_BADGE_CLASS[entry.category]}`}
           >
             {entry.categoryLabel}
           </span>
           {entry.priceLabel !== '—' && (
-            <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-800/90 text-[var(--text-secondary)]">
+            <span className="px-1.5 py-0.5 rounded text-[11px] font-semibold bg-slate-800/90 text-[var(--text-secondary)]">
               {entry.priceLabel}
             </span>
           )}

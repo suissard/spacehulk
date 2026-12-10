@@ -75,7 +75,7 @@ describe('pages interactives : contrôles, textes critiques et accessibilité (M
     const settingsHtml = await renderPage(ROUTES.settings);
     expect(settingsHtml).toContain('PARAMÈTRES');
     expect(settingsHtml).toContain('Audio');
-    expect(settingsHtml).toContain('Service worker');
+    expect(settingsHtml).toContain('Cache hors-ligne');
     expect(settingsHtml).toContain('Forcer le rechargement depuis le serveur');
   });
 

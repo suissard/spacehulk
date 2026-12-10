@@ -30,7 +30,7 @@ import type {
   UnitD100State,
 } from '../game/types';
 import { getSalvagerStatusInfo } from '../utils/uxHelpers';
-import { drawBoardLayers } from './drawBoard';
+import { drawActionPills, drawBoardLayers } from './drawBoard';
 import {
   applyShakeTransform,
   createVisualTimeline,
@@ -693,6 +693,9 @@ export function renderGameCanvas(
 
   // 8b. Réticules et badges de pourcentage au-dessus des cibles valides
   drawTargetBadges(ctx, state, anim, tileSize, cleanMode);
+
+  // 8c. Pastilles interactives au-dessus des portes et caisses de butin à portée
+  drawActionPills(ctx, state, tileSize, now, reducedMotion, overlay);
 
   // 9. Effets visuels animés & retour de clic plateau
   drawEffects(ctx, visuals.effects, tileSize, now, cleanMode, reducedMotion);

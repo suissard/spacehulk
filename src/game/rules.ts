@@ -107,6 +107,7 @@ export const RULES = {
     reload: 4,
     give: 1,
     ladder: 1,
+    pickupLoot: 1,
   },
 
   /** Coûts en PA des actions d'un Sporulé ou d'un Écho. */

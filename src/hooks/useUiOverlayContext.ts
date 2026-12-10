@@ -98,6 +98,9 @@ export interface UiOverlayContextValue {
   closeSettings: () => void;
   openLog: () => void;
   closeLog: () => void;
+  detailSalvagerId: string | null;
+  openUnitDetail: (salvagerId: string) => void;
+  closeUnitDetail: () => void;
 }
 
 const UiOverlayContext = createContext<UiOverlayContextValue | null>(null);
@@ -158,6 +161,9 @@ export function UiOverlayProvider({
   }, [paused]);
 
   const [endDismissed, setEndDismissed] = useState(false);
+  const [detailSalvagerId, setDetailSalvagerId] = useState<string | null>(null);
+  const openUnitDetail = useCallback((salvagerId: string) => setDetailSalvagerId(salvagerId), []);
+  const closeUnitDetail = useCallback(() => setDetailSalvagerId(null), []);
   const [paintTargetMission, setPaintTargetMission] = useState<MissionDef | null>(null);
   const paintReturnToRef = useRef<'missions' | 'onboarding' | 'workshop' | null>(null);
 
@@ -364,6 +370,9 @@ export function UiOverlayProvider({
       closeSettings,
       openLog,
       closeLog,
+      detailSalvagerId,
+      openUnitDetail,
+      closeUnitDetail,
     }),
     [
       cleanPathname,
@@ -409,6 +418,9 @@ export function UiOverlayProvider({
       closeSettings,
       openLog,
       closeLog,
+      detailSalvagerId,
+      openUnitDetail,
+      closeUnitDetail,
     ],
   );
 

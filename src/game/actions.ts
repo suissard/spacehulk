@@ -29,6 +29,7 @@ import {
 import { RULES } from './rules';
 import { getEnemyProfile } from './enemyProfile';
 import { ENERGY_RECHARGE_AP_COST, canRechargeEnergy } from './d100';
+import { isLootInRangeForSalvager } from './loot';
 import type { Door, GameState, MoveType, Salvager } from './types';
 
 /**
@@ -54,6 +55,7 @@ export type SalvagerActionKind =
   | 'RELOAD'
   | 'RECHARGE_ENERGY'
   | 'GIVE'
+  | 'PICKUP_LOOT'
   | 'ATTACK_DOOR'
   | 'SPEND_CP';
 
@@ -102,6 +104,8 @@ export function getActionCost(kind: SalvagerActionKind): number {
       return ENERGY_RECHARGE_AP_COST;
     case 'GIVE':
       return c.give;
+    case 'PICKUP_LOOT':
+      return c.pickupLoot;
     case 'SPEND_CP':
       return 0;
   }
@@ -156,6 +160,8 @@ function needAp(state: GameState, salvager: Salvager, cost: number, what: string
 export interface ActionContext {
   /** Sas visé explicitement (clic sur le plateau) ; sinon le sas devant le Ferrailleur. */
   doorKey?: string | null;
+  /** Objet de butin visé explicitement (clic sur pastille) ; sinon le plus proche à portée. */
+  lootId?: string | null;
 }
 
 /**
@@ -363,6 +369,23 @@ export function checkSalvagerAction(
         return refuse(cost, 'Aucun équipier sur la case directement devant.');
       }
       return needAp(state, salvager, cost, 'transmettre la Boîte Noire');
+
+    case 'PICKUP_LOOT': {
+      const boardLoot = state.loot ?? [];
+      if (boardLoot.length === 0) {
+        return refuse(cost, 'Aucun butin à ramasser sur le plateau.');
+      }
+      if (ctx.lootId) {
+        const target = boardLoot.find((item) => item.id === ctx.lootId);
+        if (!target) return refuse(cost, 'Butin introuvable.');
+        if (!isLootInRangeForSalvager(state, salvager, target)) {
+          return refuse(cost, 'Butin hors de portée (placez-vous dessus ou sur une case adjacente).');
+        }
+      } else if (!boardLoot.some((item) => isLootInRangeForSalvager(state, salvager, item))) {
+        return refuse(cost, 'Aucun butin à portée de ce Ferrailleur.');
+      }
+      return needAp(state, salvager, cost, 'ramasser le butin');
+    }
 
     case 'SPEND_CP':
       if (state.reaction) return refuse(cost, 'En réaction, les PC paient directement l’action.');

@@ -109,9 +109,9 @@ export function CodexPage({ inModal = false }: CodexPageProps) {
         aria-label="Bestiaire de la Verdure"
         className="p-3 rounded-xl bg-slate-950/85 border border-lime-700/50 space-y-2"
       >
-        <h3 className="font-orbitron text-xs font-bold text-lime-300 uppercase tracking-wider">
+        <h2 className="font-orbitron text-xs font-bold text-lime-300 uppercase tracking-wider">
           Bestiaire de la Verdure ({ENEMY_PRESETS.length})
-        </h3>
+        </h2>
         <p className="text-xs text-[var(--text-muted)]">
           Chaque hôte est un corps et des appendices. À la révélation d&apos;un Écho, chaque
           Sporulé tire sa forme selon le palier du contrat ; au palier 1, seul le Sporulé
@@ -130,7 +130,7 @@ export function CodexPage({ inModal = false }: CodexPageProps) {
                   <span className="font-orbitron font-bold text-[var(--text-primary)] truncate">
                     {preset.name}
                   </span>
-                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-lime-950 border border-lime-500/60 text-lime-200 shrink-0">
+                  <span className="px-1.5 py-0.5 rounded text-[11px] font-bold uppercase bg-lime-950 border border-lime-500/60 text-lime-200 shrink-0">
                     {preset.isMyceliumMother
                       ? 'Contrats Mère'
                       : tiers.length > 0
@@ -161,9 +161,9 @@ export function CodexPage({ inModal = false }: CodexPageProps) {
         className="p-3 rounded-xl bg-slate-950/85 border border-[var(--border-default)] space-y-2"
       >
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <h3 className="font-orbitron text-xs font-bold text-[var(--amber-300)] uppercase tracking-wider">
+          <h2 className="font-orbitron text-xs font-bold text-[var(--amber-300)] uppercase tracking-wider">
             Registre des Châssis ({BODY_LIST.length}) &amp; Équipements ({EQUIPMENT_LIST.length})
-          </h3>
+          </h2>
           <ActionButton variant="neutre" size="sm" onClick={openOnboarding}>
             🎓 Formation terrain
           </ActionButton>
@@ -179,7 +179,7 @@ export function CodexPage({ inModal = false }: CodexPageProps) {
                   {body.name}
                 </span>
                 <span
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                  className={`px-1.5 py-0.5 rounded text-[11px] font-bold uppercase ${
                     body.playable
                       ? 'bg-cyan-950 border border-cyan-500/60 text-cyan-200'
                       : 'bg-lime-950 border border-lime-500/60 text-lime-200'
@@ -190,8 +190,7 @@ export function CodexPage({ inModal = false }: CodexPageProps) {
               </div>
               <div className="text-[11px] text-[var(--text-muted)] sh-tabular">
                 {body.baseStats.ap} PA · {D100_BODIES[body.id]?.maxHP ?? 26} PV · Mêlée{' '}
-                {D100_BODIES[body.id]?.meleeSkill ?? 70}% · Ancrages G/D (
-                {body.anchors.left.x.toFixed(2)}, {body.anchors.right.x.toFixed(2)})
+                {D100_BODIES[body.id]?.meleeSkill ?? 70}%
               </div>
             </div>
           ))}
@@ -199,7 +198,7 @@ export function CodexPage({ inModal = false }: CodexPageProps) {
       </section>
 
       <div className="pt-2 border-t border-[var(--border-subtle)] text-xs text-[var(--text-muted)]">
-        <strong className="text-[var(--text-secondary)]">Raccourcis clavier :</strong>{' '}
+        <strong className="text-[var(--text-secondary)]">Raccourcis clavier (ordinateur) :</strong>{' '}
         <code>Z/S/Q/D</code> ou Flèches (mouvement/pivot), <code>A</code>/<code>R</code>{' '}
         (diagonale gauche/droite), <code>1–5</code> ou <code>N</code> / <code>Maj+N</code>{' '}
         (Ferrailleur suivant/précédent), <code>F</code>{' '}

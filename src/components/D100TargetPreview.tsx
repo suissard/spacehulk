@@ -2,6 +2,8 @@ import { formatD100DamageRange, type D100TargetPreviewInfo } from '../game/d100'
 
 export interface D100TargetPreviewProps {
   info: D100TargetPreviewInfo;
+  /** Mode flottant sous le HUD pour éviter tout décalage vertical du plateau. */
+  floating?: boolean;
 }
 
 /**
@@ -9,7 +11,7 @@ export interface D100TargetPreviewProps {
  * chance de toucher, critique et plage de dégâts PV estimée sur la cible active.
  * Conçu pour rester lisible à 390 px sans troncature des valeurs numériques ni animation.
  */
-export function D100TargetPreview({ info }: D100TargetPreviewProps) {
+export function D100TargetPreview({ info, floating = false }: D100TargetPreviewProps) {
   const hitPct = Math.round(info.preview.hitThreshold);
   const critPct = Math.round(info.preview.critThreshold);
   const dmgRange = formatD100DamageRange(info.preview);
@@ -20,7 +22,11 @@ export function D100TargetPreview({ info }: D100TargetPreviewProps) {
       data-d100-preview="true"
       role="status"
       aria-live="polite"
-      className="mt-1.5 px-2.5 py-1.5 rounded-lg border border-cyan-500/45 bg-slate-900/90 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs leading-snug"
+      className={
+        floating
+          ? 'pointer-events-none absolute top-full left-1/2 -translate-x-1/2 mt-1.5 z-20 w-[min(96%,38rem)] px-2.5 py-1.5 rounded-lg border border-cyan-500/55 bg-slate-950/92 backdrop-blur-md shadow-xl flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs leading-snug'
+          : 'mt-1.5 px-2.5 py-1.5 rounded-lg border border-cyan-500/45 bg-slate-900/90 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs leading-snug'
+      }
     >
       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
         <span className="px-1.5 py-0.5 rounded bg-cyan-950 border border-cyan-500/60 font-orbitron text-[11px] font-bold text-cyan-200 shrink-0">

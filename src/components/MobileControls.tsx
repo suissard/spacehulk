@@ -5,6 +5,8 @@ import {
 } from '../game/actions';
 import { getActionableDoorsForSalvager, getSelectedSalvager } from '../game/board';
 import { getRangedWeapon } from '../game/combat';
+import { getActionableLootForSalvager } from '../game/loot';
+import { LOOT_CATALOG } from '../game/lootCatalog';
 import {
   buildD100TargetPreview,
   computeRechargeGain,
@@ -332,6 +334,24 @@ export function MobileControls() {
     });
   }
 
+  if (visible.has('pickup-loot') && m) {
+    const nearestLoot = getActionableLootForSalvager(state, m)[0];
+    const lootDef = nearestLoot ? LOOT_CATALOG[nearestLoot.kind] : null;
+    contextualActions.push({
+      key: 'pickup-loot',
+      label: '📦 Ramasser',
+      sublabel: lootDef
+        ? `${pa('PICKUP_LOOT')} · ${lootDef.shortLabel} +${lootDef.value}¤`
+        : pa('PICKUP_LOOT'),
+      ariaLabel: `Ramasser le butin, ${pa('PICKUP_LOOT')}, raccourci L`,
+      variant: getActionVariant('pickup-loot'),
+      tooltip: lootDef
+        ? `Ramasser ${lootDef.name} (+${lootDef.value} ¤ à l'extraction) (${pa('PICKUP_LOOT')}) [L]`
+        : `Ramasser le butin à portée (${pa('PICKUP_LOOT')}) [L]`,
+      onClick: () => dispatch({ type: 'PICKUP_LOOT', lootId: nearestLoot?.id ?? null }),
+    });
+  }
+
   if (visible.has('cem-analyze')) {
     contextualActions.push({
       key: 'cem-analyze',
@@ -523,7 +543,6 @@ export function MobileControls() {
                       aria-label={act.ariaLabel}
                       aria-pressed={act.ariaPressed}
                       data-tooltip={act.tooltip}
-                      title={`${act.label} — ${act.sublabel}`}
                       onClick={act.onClick}
                       label={act.label}
                       sublabel={act.sublabel}

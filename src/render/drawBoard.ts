@@ -18,10 +18,11 @@ import {
   memoByRefs,
   selectTorchTargetTiles,
   selectOverwatchTiles,
-  selectSelectedMoveOptions,
+  selectSelectedReachableTiles,
   selectSquadVisibleTiles,
 } from '../game/derived';
 import { getTorchBlastTiles } from '../game/combat';
+import { getActionableLootForSalvager, getLootPillPosition } from '../game/loot';
 import { LOOT_CATALOG } from '../game/lootCatalog';
 import { RARITY_DEFS, getLootRarity } from '../game/resources';
 import { computeEnemyReach, hasLineOfSight } from '../game/pathfinding';
@@ -584,7 +585,7 @@ export function drawBoardLayers(
 
   const selSalvager = getSelectedSalvager(state);
   const isSalvagerActive = selSalvager !== null && canSalvagerAct(state);
-  const moveOpts = isSalvagerActive ? selectSelectedMoveOptions(state) : [];
+  const reachableTiles = isSalvagerActive ? selectSelectedReachableTiles(state) : [];
   const actionableDoors = isSalvagerActive ? getActionableDoorsForSalvager(state, selSalvager) : [];
   const actionableDoorKeys = new Set(actionableDoors.map((d) => d.key));
 
@@ -985,61 +986,20 @@ export function drawBoardLayers(
     ctx.restore();
   }
 
-  // 4b. Objets de butin récupérables au sol (marqueur losange distinct de la Boîte Noire)
+  // 4b. Objets de butin récupérables au sol (caisses métalliques entassées)
   if (state.loot && state.loot.length > 0) {
-    const pulse = reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(now / 360);
     for (const item of state.loot) {
-      const def = LOOT_CATALOG[item.kind];
-      const cx = (item.x + 0.5) * tileSize;
-      const cy = (item.y + 0.5) * tileSize;
-      const r = tileSize * 0.28;
-      ctx.save();
-      ctx.globalAlpha = 0.72 + pulse * 0.24;
-      ctx.fillStyle = '#0f172a';
-      ctx.strokeStyle = def.color;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy - r);
-      ctx.lineTo(cx + r, cy);
-      ctx.lineTo(cx, cy + r);
-      ctx.lineTo(cx - r, cy);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      // Halo de rareté (au-delà de Basique) : second losange à la couleur du niveau.
-      const rarity = getLootRarity(item);
-      if (rarity !== 'BASIC') {
-        const rr = r * 1.32;
-        ctx.strokeStyle = RARITY_DEFS[rarity].color;
-        ctx.lineWidth = rarity === 'LEGENDARY' ? 2.5 : 1.5;
-        ctx.beginPath();
-        ctx.moveTo(cx, cy - rr);
-        ctx.lineTo(cx + rr, cy);
-        ctx.lineTo(cx, cy + rr);
-        ctx.lineTo(cx - rr, cy);
-        ctx.closePath();
-        ctx.stroke();
-      }
-      ctx.globalAlpha = 1;
-      if (tileSize >= 20) {
-        ctx.fillStyle = def.accentColor;
-        ctx.font = `bold ${Math.max(7, Math.floor(tileSize * 0.22))}px Orbitron`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(def.shortLabel, cx, cy + 0.5);
-      }
-      ctx.restore();
+      drawLootCrates(ctx, item, tileSize, now, reducedMotion);
     }
   }
 
-  // 5. Surbrillance explicite des cases atteignables + coût en PA
+  // 5. Surbrillance verte de toutes les cases atteignables avec les PA disponibles (portes incluses)
   if (!state.targetMode) {
     ctx.save();
-    for (const opt of moveOpts) {
+    for (const opt of reachableTiles) {
       const px = opt.x * tileSize;
       const py = opt.y * tileSize;
-      const isBack = opt.cost > 1;
-      const onFire = Boolean(state.fireTiles[`${opt.x},${opt.y}`]);
+      const onFire = opt.crossesFire || Boolean(state.fireTiles[`${opt.x},${opt.y}`]);
       const isHovered =
         overlay?.hoverTile !== null &&
         overlay?.hoverTile !== undefined &&
@@ -1048,31 +1008,33 @@ export function drawBoardLayers(
 
       ctx.fillStyle = onFire
         ? isHovered
-          ? 'rgba(234, 88, 12, 0.50)'
-          : 'rgba(234, 88, 12, 0.32)'
-        : isBack
-          ? isHovered
-            ? 'rgba(245, 158, 11, 0.42)'
-            : 'rgba(245, 158, 11, 0.26)'
-          : isHovered
-            ? 'rgba(34, 211, 238, 0.42)'
-            : 'rgba(34, 211, 238, 0.26)';
+          ? 'rgba(234, 88, 12, 0.44)'
+          : 'rgba(234, 88, 12, 0.25)'
+        : isHovered
+          ? 'rgba(34, 197, 94, 0.34)'
+          : 'rgba(34, 197, 94, 0.17)';
       ctx.fillRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
 
-      ctx.strokeStyle = onFire ? '#fb923c' : isBack ? '#fbbf24' : '#22d3ee';
-      ctx.lineWidth = isHovered ? 2.5 : 1.8;
+      ctx.strokeStyle = onFire
+        ? isHovered
+          ? '#fdba74'
+          : '#fb923c'
+        : isHovered
+          ? '#86efac'
+          : 'rgba(74, 222, 128, 0.65)';
+      ctx.lineWidth = isHovered ? 2.2 : 1.3;
       ctx.strokeRect(px + 2.5, py + 2.5, tileSize - 5, tileSize - 5);
 
       if (!cleanMode && tileSize >= 20) {
-        const fontSize = Math.max(9, Math.floor(tileSize * 0.3));
+        const fontSize = Math.max(8, Math.floor(tileSize * 0.24));
         ctx.font = `bold ${fontSize}px Orbitron`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = onFire ? '#fed7aa' : isBack ? '#fef3c7' : '#cffafe';
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'bottom';
+        ctx.fillStyle = onFire ? '#fed7aa' : 'rgba(187, 247, 208, 0.9)';
         ctx.fillText(
           onFire ? `${opt.cost}!` : `${opt.cost}`,
-          px + tileSize / 2,
-          py + tileSize / 2 + 0.5,
+          px + tileSize - 4,
+          py + tileSize - 3.5,
         );
       }
     }
@@ -1097,6 +1059,259 @@ export function drawBoardLayers(
     ctx.strokeStyle = 'rgba(248, 250, 252, 0.45)';
     ctx.lineWidth = 1.5;
     ctx.strokeRect(px + 1.5, py + 1.5, tileSize - 3, tileSize - 3);
+    ctx.restore();
+  }
+}
+
+function roundRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+): void {
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(x, y, w, h, r);
+  } else {
+    ctx.rect(x, y, w, h);
+  }
+}
+
+function drawSingleMetalCrate(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  topH: number,
+  stripeColor: string,
+  bright = false,
+): void {
+  // Face supérieure (couvercle métallique incliné)
+  ctx.fillStyle = bright ? '#94a3b8' : '#64748b';
+  ctx.beginPath();
+  ctx.moveTo(x + 1, y);
+  ctx.lineTo(x + w - 1, y);
+  ctx.lineTo(x + w, y + topH);
+  ctx.lineTo(x, y + topH);
+  ctx.closePath();
+  ctx.fill();
+
+  // Face avant (acier brossé sombre)
+  ctx.fillStyle = bright ? '#475569' : '#334155';
+  ctx.fillRect(x, y + topH, w, h - topH);
+
+  // Reflet haut et contour sombre
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.moveTo(x + 1, y + 0.5);
+  ctx.lineTo(x + w - 1, y + 0.5);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x, y + topH, w, h - topH);
+
+  // Nervures métalliques / croisillon industriel
+  const frontY = y + topH;
+  const frontH = h - topH;
+  if (frontH >= 5) {
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x + 2, frontY + 2);
+    ctx.lineTo(x + w - 2, frontY + frontH - 2);
+    ctx.moveTo(x + w - 2, frontY + 2);
+    ctx.lineTo(x + 2, frontY + frontH - 2);
+    ctx.stroke();
+  }
+
+  // Bande de marquage couleur du contenu (ÉCH / REL / CAP)
+  const stripeH = Math.max(1.5, Math.min(3, frontH * 0.25));
+  ctx.fillStyle = stripeColor;
+  ctx.fillRect(x + 2, frontY + frontH * 0.5 - stripeH / 2, Math.max(2, w - 4), stripeH);
+
+  // Rivets d'angle
+  if (w >= 8 && frontH >= 5) {
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(x + 1.5, frontY + 1.5, 1.2, 1.2);
+    ctx.fillRect(x + w - 2.7, frontY + 1.5, 1.2, 1.2);
+  }
+}
+
+/**
+ * Dessine un tas de caisses métalliques industrielles pour représenter un butin au sol,
+ * avec bande couleur de catégorie et halo discret de rareté.
+ */
+function drawLootCrates(
+  ctx: CanvasRenderingContext2D,
+  item: NonNullable<GameState['loot']>[number],
+  tileSize: number,
+  now: number,
+  reducedMotion: boolean,
+): void {
+  const def = LOOT_CATALOG[item.kind];
+  const rarity = getLootRarity(item);
+  const cx = (item.x + 0.5) * tileSize;
+  const cy = (item.y + 0.55) * tileSize;
+  const cw = Math.max(7, tileSize * 0.34);
+  const ch = Math.max(6, tileSize * 0.28);
+  const topH = Math.max(2, ch * 0.26);
+
+  ctx.save();
+
+  // Halo discret de rareté sous l'empilement
+  if (rarity !== 'BASIC') {
+    const pulse = reducedMotion ? 0.55 : 0.4 + 0.25 * Math.sin(now / 360);
+    ctx.strokeStyle = RARITY_DEFS[rarity].color;
+    ctx.globalAlpha = pulse;
+    ctx.lineWidth = rarity === 'LEGENDARY' ? 2.2 : 1.5;
+    ctx.beginPath();
+    roundRectPath(ctx, cx - tileSize * 0.38, cy - tileSize * 0.34, tileSize * 0.76, tileSize * 0.66, 4);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  // Ombre portée au sol
+  ctx.fillStyle = 'rgba(2, 6, 23, 0.58)';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + ch * 0.85, tileSize * 0.34, tileSize * 0.14, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Caisse arrière gauche (base)
+  drawSingleMetalCrate(ctx, cx - cw * 0.92, cy - ch * 0.18, cw, ch, topH, def.color, false);
+  // Caisse avant droite (base)
+  drawSingleMetalCrate(ctx, cx + cw * 0.02, cy - ch * 0.04, cw, ch, topH, def.color, false);
+  // Caisse supérieure empilée par-dessus
+  drawSingleMetalCrate(ctx, cx - cw * 0.46, cy - ch * 0.96, cw * 0.96, ch * 0.95, topH, def.accentColor, true);
+
+  ctx.restore();
+}
+
+/**
+ * Dessine les petites pastilles cliquables au-dessus des portes à portée et des caisses de butin
+ * ramassables, en surcouche finale pour rester lisibles et cliquables à tout moment.
+ */
+export function drawActionPills(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  tileSize: number,
+  now: number,
+  reducedMotion: boolean,
+  overlay?: RenderUiOverlay,
+): void {
+  const selSalvager = getSelectedSalvager(state);
+  if (!selSalvager || !canSalvagerAct(state) || state.targetMode || state.placement) return;
+
+  const pulse = reducedMotion ? 0.85 : 0.7 + 0.3 * Math.sin(now / 260);
+  const actionableDoors = getActionableDoorsForSalvager(state, selSalvager);
+  const hideDoorPills = Boolean(overlay?.doorPickerOpen && actionableDoors.length > 1);
+
+  if (!hideDoorPills) {
+    for (const d of actionableDoors) {
+      const cx = d.edgeCenter.x * tileSize;
+      const cy = d.edgeCenter.y * tileSize;
+      const isClosed = !d.door.open;
+      const isHovered = overlay?.hoveredDoorKey === d.key;
+      const r = isClosed
+        ? Math.max(7.5, Math.min(13, tileSize * 0.24))
+        : Math.max(6, Math.min(10.5, tileSize * 0.19));
+
+      ctx.save();
+      if (isClosed) {
+        ctx.shadowColor = isHovered ? '#fde047' : '#22d3ee';
+        ctx.shadowBlur = isHovered ? 10 : 6 * pulse;
+      }
+      ctx.fillStyle = isClosed
+        ? isHovered
+          ? '#0e7490'
+          : '#083344'
+        : isHovered
+          ? '#1e293b'
+          : 'rgba(15, 23, 42, 0.9)';
+      ctx.strokeStyle = isHovered ? '#fde047' : isClosed ? '#22d3ee' : '#64748b';
+      ctx.lineWidth = isHovered ? 2.2 : isClosed ? 1.8 : 1.3;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // Glyphe porte : deux vantaux qui s'ouvrent (<|>) si fermée, qui se referment (>|<) si ouverte
+      ctx.strokeStyle = isHovered ? '#fef08a' : isClosed ? '#ecfeff' : '#cbd5e1';
+      ctx.lineWidth = Math.max(1.3, r * 0.17);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      const aw = r * 0.42;
+      const ah = r * 0.32;
+      if (isClosed) {
+        ctx.beginPath();
+        // Flèche gauche <-
+        ctx.moveTo(cx - aw * 0.25, cy);
+        ctx.lineTo(cx - aw, cy);
+        ctx.moveTo(cx - aw * 0.55, cy - ah);
+        ctx.lineTo(cx - aw, cy);
+        ctx.lineTo(cx - aw * 0.55, cy + ah);
+        // Flèche droite ->
+        ctx.moveTo(cx + aw * 0.25, cy);
+        ctx.lineTo(cx + aw, cy);
+        ctx.moveTo(cx + aw * 0.55, cy - ah);
+        ctx.lineTo(cx + aw, cy);
+        ctx.lineTo(cx + aw * 0.55, cy + ah);
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        // Flèche gauche ->|
+        ctx.moveTo(cx - aw, cy);
+        ctx.lineTo(cx - aw * 0.25, cy);
+        ctx.moveTo(cx - aw * 0.6, cy - ah);
+        ctx.lineTo(cx - aw * 0.25, cy);
+        ctx.lineTo(cx - aw * 0.6, cy + ah);
+        // Flèche droite |<-
+        ctx.moveTo(cx + aw, cy);
+        ctx.lineTo(cx + aw * 0.25, cy);
+        ctx.moveTo(cx + aw * 0.6, cy - ah);
+        ctx.lineTo(cx + aw * 0.25, cy);
+        ctx.lineTo(cx + aw * 0.6, cy + ah);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  // Pastilles cliquables sur les caisses de butin à portée
+  const actionableLoot = getActionableLootForSalvager(state, selSalvager);
+  for (const item of actionableLoot) {
+    const def = LOOT_CATALOG[item.kind];
+    const pos = getLootPillPosition(state, item);
+    const cx = pos.x * tileSize;
+    const cy = pos.y * tileSize;
+    const isHovered = overlay?.hoveredLootId === item.id;
+    const fontSize = Math.max(7, Math.floor(tileSize * 0.22));
+    const showCost = tileSize >= 26;
+    const label = showCost ? '↑ 1 PA' : '↑';
+
+    ctx.save();
+    ctx.font = `bold ${fontSize}px Orbitron`;
+    const pillW = showCost ? Math.max(24, ctx.measureText(label).width + 9) : Math.max(14, tileSize * 0.34);
+    const pillH = Math.max(12, fontSize + 5);
+    ctx.shadowColor = isHovered ? '#fde047' : def.color;
+    ctx.shadowBlur = isHovered ? 10 : 5 * pulse;
+    ctx.fillStyle = isHovered ? '#065f46' : 'rgba(5, 46, 22, 0.94)';
+    ctx.strokeStyle = isHovered ? '#fde047' : def.color;
+    ctx.lineWidth = isHovered ? 2 : 1.5;
+    ctx.beginPath();
+    roundRectPath(ctx, cx - pillW / 2, cy - pillH / 2, pillW, pillH, pillH / 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    ctx.fillStyle = isHovered ? '#fef08a' : '#ecfdf5';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, cx, cy + 0.5);
     ctx.restore();
   }
 }

@@ -58,4 +58,14 @@ export const TUTORIAL_MISSION_META: readonly TutorialMissionMeta[] = [
     maxActiveSpored: 4,
     maxBlipSize: 2,
   },
+  {
+    id: 'tuto5',
+    winType: 'REACH_EXIT',
+    winTarget: 1,
+    salvagerCount: 2,
+    initialBlipCount: 1,
+    reinforcePerTurn: 1,
+    maxActiveSpored: 3,
+    maxBlipSize: 1,
+  },
 ];

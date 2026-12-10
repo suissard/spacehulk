@@ -71,26 +71,27 @@ describe('progressive Salvager role unlocking', () => {
     expect(isLoadoutUnlocked('TORCH_PURGER', afterTuto4)).toBe(true);
     prog = afterTuto4;
 
-    // Gagner les niveaux procéduraux 1..14 débloque progressivement tous les rôles restants,
-    // arsenal expérimental compris
+    // Gagner les niveaux procéduraux 1..30 débloque 1 arme tous les 2 contrats (niveaux pairs 2..30)
     const expectedAtLevel: Record<number, string[]> = {
       1: [], // TORCH_PURGER déjà débloqué via tuto4
-      2: ['BREACH_SAW', 'PULSE_CARBINE'],
-      3: ['ROTARY_AUTOCANNON'],
-      4: ['ARC_PROJECTOR', 'CRYO_FLECHETTE'],
-      5: ['DUAL_SHEARS'],
-      6: ['COHERENT_BEAM', 'SONIC_CANNON'],
-      7: ['RAM_SHIELD'],
-      8: ['HELIO_PLASMA', 'THERMAL_LANCE'],
-      9: ['CEM_OPERATOR'],
-      10: ['SWARM_MISSILES'],
-      11: [],
-      12: ['MAG_RAIL'],
-      13: [],
-      14: ['GRAVITY_LANCE'],
+      2: ['BREACH_SAW'],
+      4: ['PULSE_CARBINE'],
+      6: ['ROTARY_AUTOCANNON'],
+      8: ['ARC_PROJECTOR'],
+      10: ['DUAL_SHEARS'],
+      12: ['CRYO_FLECHETTE'],
+      14: ['RAM_SHIELD'],
+      16: ['COHERENT_BEAM'],
+      18: ['CEM_OPERATOR'],
+      20: ['SONIC_CANNON'],
+      22: ['HELIO_PLASMA'],
+      24: ['THERMAL_LANCE'],
+      26: ['SWARM_MISSILES'],
+      28: ['MAG_RAIL'],
+      30: ['GRAVITY_LANCE'],
     };
 
-    for (let n = 1; n <= 14; n++) {
+    for (let n = 1; n <= 30; n++) {
       const next = recordMissionVictory(prog, {
         missionKey: `proc:${n}`,
         missionNumber: n,
@@ -98,7 +99,7 @@ describe('progressive Salvager role unlocking', () => {
         kills: 8,
         salvagersAlive: 5,
       });
-      expect(getNewlyUnlockedLoadouts(prog, next)).toEqual(expectedAtLevel[n]);
+      expect(getNewlyUnlockedLoadouts(prog, next)).toEqual(expectedAtLevel[n] ?? []);
       prog = next;
     }
 
@@ -197,14 +198,15 @@ describe('progressive Salvager role unlocking', () => {
 
 describe('4-part guided playable tutorial', () => {
   it('chains all 4 tutorial chapters and deploys their exact fixed instructional squads', () => {
-    expect(TUTORIAL_MISSIONS).toHaveLength(4);
+    expect(TUTORIAL_MISSIONS).toHaveLength(5);
     expect(getNextTutorialMission('tuto1')?.id).toBe('tuto2');
     expect(getNextTutorialMission('tuto2')?.id).toBe('tuto3');
     expect(getNextTutorialMission('tuto3')?.id).toBe('tuto4');
-    expect(getNextTutorialMission('tuto4')).toBeNull();
+    expect(getNextTutorialMission('tuto4')?.id).toBe('tuto5');
+    expect(getNextTutorialMission('tuto5')).toBeNull();
 
     const starterUnlocked = getUnlockedLoadoutList(createEmptyProgression());
-    const expectedSizes = [1, 2, 2, 3];
+    const expectedSizes = [1, 2, 2, 3, 2];
 
     TUTORIAL_MISSIONS.forEach((tuto, idx) => {
       expect(getMissionProgressKey(tuto)).toBe(`tuto:${tuto.id}`);
@@ -221,6 +223,10 @@ describe('4-part guided playable tutorial', () => {
       ).state;
       expect(started.salvagers).toHaveLength(expectedSizes[idx]);
       expect(getTutorialCoachTip(started)).not.toBeNull();
+      if (tuto.id === 'tuto5') {
+        expect(started.loot?.length).toBe(1);
+        expect(getTutorialCoachTip(started)?.title).toContain('butin');
+      }
     });
 
     // Tuto 4 déploie bien la Scie de Brèche et le Chalumeau Purgeur même avant leur déblocage

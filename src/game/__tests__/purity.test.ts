@@ -47,6 +47,7 @@ const SALVAGER_ACTIONS: GameAction[] = [
   { type: 'TURN_SALVAGER', deltaDir: 1 },
   { type: 'TURN_SALVAGER', deltaDir: -1 },
   { type: 'TOGGLE_DOOR', doorKey: null },
+  { type: 'PICKUP_LOOT', lootId: null },
   { type: 'OVERWATCH' },
   { type: 'GUARD' },
   { type: 'UNJAM' },

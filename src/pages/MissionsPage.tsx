@@ -161,7 +161,7 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
           </span>
           <Link
             to={inModal ? ROUTES.gameTimeline : ROUTES.timeline}
-            className="inline-flex items-center gap-1 font-semibold text-cyan-300 hover:text-cyan-200 underline-offset-2 hover:underline"
+            className="min-h-[44px] px-1 inline-flex items-center gap-1 font-semibold text-cyan-300 hover:text-cyan-200 underline-offset-2 hover:underline"
           >
             📅 Chronologie des déblocages →
           </Link>
@@ -205,19 +205,19 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
                   : 'bg-slate-800 hover:bg-slate-700 border-amber-500/60 text-amber-300'
               }`}
             >
-              ★ Prochaine mission : #{nextUncompleted}
+              ★ Prochain contrat : #{nextUncompleted}
             </button>
 
             <form
               onSubmit={handleSeedSubmit}
               className="flex items-center gap-2"
-              aria-label="Accès direct par numéro de mission"
+              aria-label="Accès direct par numéro de contrat"
             >
               <label
                 htmlFor="mission-seed-input"
                 className="text-xs font-semibold text-[var(--text-secondary)] shrink-0"
               >
-                Mission n°
+                Contrat n°
               </label>
               <input
                 id="mission-seed-input"
@@ -257,7 +257,7 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
               ← Préc.
             </button>
             <span className="font-orbitron text-xs font-bold text-[var(--text-secondary)] sh-tabular">
-              Secteurs #{pageStart} – #{pageStart + PAGE_SIZE - 1}
+              Contrats #{pageStart} – #{pageStart + PAGE_SIZE - 1}
             </span>
             <button
               type="button"
@@ -272,11 +272,12 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
 
           <div
             role="radiogroup"
-            aria-label="Grille des missions procédurales"
-            className="grid grid-cols-4 sm:grid-cols-5 gap-1.5 max-h-[210px] overflow-y-auto pr-1"
+            aria-label="Grille des contrats procéduraux"
+            className="grid grid-cols-4 sm:grid-cols-5 gap-1.5"
           >
             {gridNumbers.map((num) => {
               const active = num === missionsProcNumber;
+              const isNext = num === nextUncompleted;
               const done = Boolean(progression.completed[getProceduralProgressKey(num)]);
               const mis = getProceduralMission(num);
               return (
@@ -285,23 +286,25 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
                   type="button"
                   role="radio"
                   aria-checked={active}
-                  aria-label={`Mission ${num}, ${mis.shortObj}${done ? ', réussie' : ''}`}
+                  aria-label={`Contrat ${num}, ${mis.shortObj}${isNext ? ', suivant recommandé' : ''}${done ? ', rempli' : ''}`}
                   onClick={() => handleSelectProcedural(num)}
-                  className={`relative h-[54px] px-2 py-1.5 rounded-lg border text-left transition cursor-pointer flex flex-col justify-between ${
+                  className={`relative min-h-[54px] px-2 py-1.5 rounded-lg border text-left transition cursor-pointer flex flex-col justify-between ${
                     active
                       ? 'bg-amber-950/85 border-[var(--amber-400)] shadow-[var(--shadow-glow-amber)]'
                       : done
                         ? 'bg-cyan-950/45 border-cyan-600/70 hover:border-cyan-400'
-                        : 'bg-slate-800/85 border-[var(--border-default)] hover:border-[var(--border-strong)]'
+                        : isNext
+                          ? 'bg-amber-950/35 border-amber-500/70 hover:border-amber-400'
+                          : 'bg-slate-800/85 border-[var(--border-default)] hover:border-[var(--border-strong)]'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1 w-full">
                     <span
                       className={`font-orbitron text-xs font-bold sh-tabular ${
-                        active ? 'text-[var(--amber-300)]' : 'text-[var(--text-primary)]'
+                        active || isNext ? 'text-[var(--amber-300)]' : 'text-[var(--text-primary)]'
                       }`}
                     >
-                      #{num}
+                      {isNext ? '★ ' : ''}#{num}
                     </span>
                     <span className="text-xs" aria-hidden="true">
                       {getObjectiveIcon(mis.winType)}
@@ -419,7 +422,7 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
               <button
                 type="button"
                 onClick={() => openPaint('missions', cur)}
-                className="text-xs font-orbitron font-bold text-[var(--amber-300)] hover:text-[var(--amber-200)] underline cursor-pointer"
+                className="min-h-[44px] px-2.5 inline-flex items-center rounded-lg text-xs font-orbitron font-bold text-[var(--amber-300)] hover:text-[var(--amber-200)] underline cursor-pointer"
               >
                 Modifier
               </button>

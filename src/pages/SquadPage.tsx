@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ActionButton } from '../components/ActionButton';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { SquadArmorySection } from '../components/ux/SquadArmorySection';
 import { SquadRosterSection } from '../components/ux/SquadRosterSection';
 import { SquadStatusBanners } from '../components/ux/SquadStatusBanners';
@@ -30,7 +31,9 @@ import {
 } from '../game/squadPresets';
 import { loadSquadPresets, saveSquadPresets } from '../storage/squadPresetStorage';
 import { useEconomy, useGameState, usePlayerProfile, useUiOverlay } from '../hooks/useGame';
+import { useNavUnlocks } from '../hooks/useNavUnlocks';
 import { useReducedMotion } from '../hooks/useReducedMotion';
+import { NAV_UNLOCK_HINTS } from '../domain/navUnlocks';
 import {
   CONSORTIUM_PRESETS,
   createDefaultPalette,
@@ -73,7 +76,10 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
     armorStock,
     armorsEnforced,
   } = useEconomy();
-  const { closePaint, openWorkshop } = useUiOverlay();
+  const { closePaint, openWorkshop, notify } = useUiOverlay();
+  const navUnlocks = useNavUnlocks();
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [hasUnsavedEdits, setHasUnsavedEdits] = useState(false);
   const reducedMotion = useReducedMotion();
   const [supplyTab, setSupplyTab] = useState<SupplyTab>('dotations');
   /** Les achats restent dans l'Escouade : on bascule l'onglet et on fait défiler jusqu'au ravitaillement. */
@@ -236,6 +242,7 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
 
   const handleNameChange = (value: string) => {
     setNameInput(value);
+    setHasUnsavedEdits(true);
     setPaintDraft((prev) => ({
       ...prev,
       salvagers: {
@@ -249,6 +256,7 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
   };
 
   const handleSelectArmor = (armorId: ArmorId) => {
+    setHasUnsavedEdits(true);
     setArmorDraft((prev) => ({ ...prev, [activeCode]: armorId }));
     if (!isLoadoutCompatibleWithArmor(activeLoadoutId, armorId)) {
       setLoadoutDraft((prev) => ({ ...prev, [activeCode]: 'HEAVY_RIVETER' }));
@@ -257,6 +265,7 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
   };
 
   const handleEquipLoadout = (id: LoadoutId, overrideArmorId?: ArmorId) => {
+    setHasUnsavedEdits(true);
     if (overrideArmorId) {
       setArmorDraft((prev) => ({ ...prev, [activeCode]: overrideArmorId }));
     }
@@ -336,6 +345,9 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
     setPaintDraft(reset);
     setNameInput(reset.salvagers[activeCode]?.name ?? activeSlot.name);
     handleResetDefaultLoadouts();
+    setHasUnsavedEdits(true);
+    setConfirmResetOpen(false);
+    notify('Brouillon réinitialisé — cliquez sur « Appliquer l’équipe » pour enregistrer.', 'info');
   };
 
   const handleApply = () => {
@@ -355,8 +367,11 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
       isCustomLoadout ? { ...loadoutDraft } : null,
       { ...armorDraft },
     );
+    setHasUnsavedEdits(false);
     if (inModal) {
       closePaint();
+    } else {
+      notify('Équipe enregistrée pour les prochains contrats.', 'success');
     }
   };
 
@@ -386,7 +401,7 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
           targetMission={targetMission}
           isCustomLoadout={isCustomLoadout}
           constraintNotes={constraints.notes}
-          kitsEnforced={kitsEnforced}
+          kitsEnforced={kitsEnforced && missingSupplies.count === 0}
           deploymentPlan={deploymentPlan}
           downgradedNames={downgradedNames}
           validation={validation}
@@ -399,13 +414,15 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
 
         <MissingSuppliesBanner missing={missingSupplies} />
 
-        <SquadPresetsPanel
-          presets={presets}
-          feedback={presetFeedback}
-          onSave={handleSavePreset}
-          onApply={handleApplyPreset}
-          onDelete={handleDeletePreset}
-        />
+        {navUnlocks.squadPresets && (
+          <SquadPresetsPanel
+            presets={presets}
+            feedback={presetFeedback}
+            onSave={handleSavePreset}
+            onApply={handleApplyPreset}
+            onDelete={handleDeletePreset}
+          />
+        )}
 
         {/* Zones 1 & 2 : Équipe (5 emplacements), Ferrailleur actif et Vivier de recrues */}
         <SquadRosterSection
@@ -424,6 +441,7 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
           progression={progression}
           purchasedLoadouts={purchasedLoadouts}
           catalogComposition={catalogComposition}
+          showIndividuals={navUnlocks.squadIndividuals}
           onSelectSalvager={handleSelectSalvager}
           onRotatePreview={() => setPreviewDir((d) => (((d + 1) % 4) as 0 | 1 | 2 | 3))}
           onNameChange={handleNameChange}
@@ -437,7 +455,7 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
           }}
         />
 
-        {/* Zone 3 : Armurerie (armures + armes avec modales de détail) & Livrée Consortium */}
+        {/* Zone 3 : Armurerie (armures + armes avec modales de détail) */}
         <SquadArmorySection
           salvagerCode={activeSlot.code}
           salvagerName={displayedSalvagerName}
@@ -454,37 +472,72 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
           armorStock={armorStock}
           armorsEnforced={armorsEnforced}
           activeConsortium={activeConsortium}
+          showArmors={navUnlocks.squadArmors}
           onOpenWorkshop={openWorkshop}
           onEquipArmor={handleSelectArmor}
           onEquipLoadout={handleEquipLoadout}
           onOpenArmorShop={openArmorShop}
         />
 
-        {/* Zone 4 : Ravitaillement (achat d'armures et de dotations sans quitter l'escouade) */}
-        <SquadSupplySection tab={supplyTab} onTabChange={setSupplyTab} />
+        {/* Zone 4 : Ravitaillement (achat d'armures et de dotations — débloqué au contrat #4) */}
+        {navUnlocks.squadArmors ? (
+          <SquadSupplySection tab={supplyTab} onTabChange={setSupplyTab} />
+        ) : (
+          <div className="p-3 rounded-xl bg-slate-950/60 border border-dashed border-[var(--border-subtle)] text-xs text-[var(--text-muted)] space-y-1">
+            <div className="font-orbitron font-bold text-[var(--text-secondary)]">
+              🔒 Systèmes d&apos;escouade à débloquer
+            </div>
+            <p className="leading-snug">
+              Armures &amp; Ravitaillement ({NAV_UNLOCK_HINTS.squadArmors}) · Vivier de recrues (
+              {NAV_UNLOCK_HINTS.squadIndividuals}) · Modèles d&apos;escouade (
+              {NAV_UNLOCK_HINTS.squadPresets}).
+            </p>
+          </div>
+        )}
 
         <div className="flex justify-end">
-          <ActionButton variant="combat" size="sm" onClick={handleResetAll}>
-            Tout réinitialiser (armes, noms &amp; livrée)
+          <ActionButton variant="combat" size="sm" onClick={() => setConfirmResetOpen(true)}>
+            Tout réinitialiser (armes et noms)
           </ActionButton>
         </div>
       </div>
 
-      {/* Pied fixe : Annuler / Appliquer */}
-      <div className="p-3 sm:p-4 bg-slate-950/95 border-t border-[var(--border-default)] grid grid-cols-2 gap-2 shrink-0">
-        <ActionButton variant="neutre" size="lg" onClick={closePaint} className="font-orbitron">
-          {inModal ? 'ANNULER' : '← RETOUR'}
-        </ActionButton>
-        <ActionButton
-          variant="valider"
-          size="lg"
-          disabled={!validation.valid}
-          onClick={handleApply}
-          className="font-orbitron tracking-wider"
-        >
-          ✓ APPLIQUER L&apos;ÉQUIPE
-        </ActionButton>
+      {/* Pied fixe / collant : Annuler / Appliquer */}
+      <div
+        className={`${inModal ? '' : 'sticky bottom-0 z-10'} p-3 sm:p-4 bg-slate-950/95 backdrop-blur-sm border-t border-[var(--border-default)] space-y-2 shrink-0`}
+      >
+        {hasUnsavedEdits && (
+          <p role="status" className="text-xs font-semibold text-amber-300 text-center">
+            Modifications en attente — validez pour enregistrer l&apos;équipe.
+          </p>
+        )}
+        <div className="grid grid-cols-2 gap-2">
+          <ActionButton variant="neutre" size="lg" onClick={closePaint} className="font-orbitron">
+            {inModal ? 'ANNULER' : '← RETOUR'}
+          </ActionButton>
+          <ActionButton
+            variant="valider"
+            size="lg"
+            disabled={!validation.valid}
+            onClick={handleApply}
+            className="font-orbitron tracking-wider"
+          >
+            ✓ APPLIQUER L&apos;ÉQUIPE
+          </ActionButton>
+        </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmResetOpen}
+        titleId="squad-reset-confirm-title"
+        title="Réinitialiser toute l'équipe ?"
+        message="Les noms personnalisés et l'armement de vos 5 Ferrailleurs seront remis par défaut."
+        confirmLabel="Réinitialiser"
+        cancelLabel="Annuler"
+        confirmVariant="combat"
+        onConfirm={handleResetAll}
+        onCancel={() => setConfirmResetOpen(false)}
+      />
     </div>
   );
 }

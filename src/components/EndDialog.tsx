@@ -1,8 +1,10 @@
 import { useEffect, useRef, type CSSProperties } from 'react';
 import { ResourceGainList } from './ResourceStockStrip';
+import { getSystemUnlocksAtContract } from '../domain/navUnlocks';
 import { LOADOUT_CATALOG } from '../game/squad';
 import { getNextTutorialMission } from '../game/tutorial';
 import { getNextRoleUnlock } from '../game/unlocks';
+import { getCompletedLevelsCount } from '../utils/progression';
 import {
   useEconomy,
   useGameDispatch,
@@ -29,9 +31,14 @@ export function EndDialog() {
     victoryRewardNote,
     newlyUnlockedLoadouts,
   } = useEconomy();
-  const { dismissEndModal, openMissionsFromEnd, goHome } = useUiOverlay();
+  const { dismissEndModal, openMissionsFromEnd, openPaint, goHome } = useUiOverlay();
   const gameOver = state.gameOver;
   const victory = gameOver?.victory ?? false;
+  const completedLevelsCount = getCompletedLevelsCount(progression);
+  const unlockedSystems =
+    victory && !state.mission.isTutorial && lastVictoryReward
+      ? getSystemUnlocksAtContract(completedLevelsCount)
+      : [];
   const aliveCount = state.salvagers.filter((u) => u.alive).length;
   const squadTotal = state.salvagers.length || 5;
   const isTutorial = Boolean(state.mission.isTutorial);
@@ -235,6 +242,37 @@ export function EndDialog() {
                   </div>
                 );
               })}
+            </div>
+          )}
+
+          {/* Célébration de déblocage d'un nouveau système d'escouade (C#4, C#5, C#6) */}
+          {unlockedSystems.length > 0 && (
+            <div className="sh-juice-unlock p-3 rounded-xl bg-cyan-950/80 border border-cyan-400 text-left space-y-2">
+              <div className="font-orbitron text-xs font-black text-cyan-200 uppercase tracking-wider">
+                🔓 Nouveau système débloqué !
+              </div>
+              {unlockedSystems.map((sys) => (
+                <div key={sys.id} className="space-y-0.5">
+                  <div className="text-xs font-bold text-white">
+                    {sys.icon} {sys.title}
+                  </div>
+                  <div className="text-[11px] text-cyan-100/90 leading-snug">
+                    {sys.description}
+                  </div>
+                </div>
+              ))}
+              <ActionButton
+                variant="deplacement"
+                size="sm"
+                fullWidth
+                onClick={() => {
+                  dismissEndModal();
+                  openPaint(null);
+                }}
+                className="font-orbitron"
+              >
+                ⚒️ Découvrir dans l&apos;Escouade →
+              </ActionButton>
             </div>
           )}
 

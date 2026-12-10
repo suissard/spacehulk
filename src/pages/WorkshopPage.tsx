@@ -3,6 +3,7 @@ import { ActionButton } from '../components/ActionButton';
 import { BoosterPanel } from '../components/BoosterPanel';
 import { CurrencyCounter } from '../components/CurrencyCounter';
 import { CosmeticDetailModal } from '../components/ux/CosmeticDetailModal';
+import { handleRovingKeyDown } from '../components/ux/ariaRoving';
 import { WorkshopLiveryPanel } from '../components/ux/WorkshopLiveryPanel';
 import {
   CURRENCY_SYMBOL,
@@ -258,7 +259,7 @@ export function WorkshopPage({ inModal = false }: WorkshopPageProps) {
           aria-label="Catégories de l'Atelier"
           className="grid grid-cols-2 gap-1.5 pb-0.5"
         >
-          {CATEGORIES.map((cat) => {
+          {CATEGORIES.map((cat, idx) => {
             const active = cat.id === workshopCategory;
             const counter = formatTabularCounter(
               countsByCategory[cat.id].owned,
@@ -267,9 +268,18 @@ export function WorkshopPage({ inModal = false }: WorkshopPageProps) {
             return (
               <button
                 key={cat.id}
+                id={`workshop-tab-${cat.id}`}
                 type="button"
                 role="tab"
                 aria-selected={active}
+                aria-controls="workshop-catalog-panel"
+                tabIndex={active ? 0 : -1}
+                onKeyDown={(e) =>
+                  handleRovingKeyDown(e, CATEGORIES, idx, (next) => {
+                    setWorkshopCategory(next.id);
+                    setSelectedItem(null);
+                  })
+                }
                 onClick={() => {
                   setWorkshopCategory(cat.id);
                   setSelectedItem(null);
@@ -316,7 +326,12 @@ export function WorkshopPage({ inModal = false }: WorkshopPageProps) {
         {economyMode !== 'local' && (
           <BoosterPanel canTransact={canTransact} blockedReason={transactBlockedReason} />
         )}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div
+          id="workshop-catalog-panel"
+          role="tabpanel"
+          aria-labelledby={`workshop-tab-${workshopCategory}`}
+          className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+        >
           {items.map((item, idx) => {
             const evalState = getShopItemState(item, economy, progression);
             const isOwned = evalState.status === 'owned';

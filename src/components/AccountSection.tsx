@@ -103,12 +103,12 @@ export function AccountSection() {
   return (
     <section aria-labelledby="settings-account-heading" className="space-y-2.5">
       <div className="flex items-center justify-between gap-2">
-        <h3
+        <h2
           id="settings-account-heading"
           className="font-orbitron text-xs font-bold uppercase tracking-wider text-[var(--amber-200)]"
         >
           Compte &amp; sauvegarde en ligne
-        </h3>
+        </h2>
         <div className="flex flex-wrap items-center justify-end gap-1.5">
           <ServerStatusBadge variant="inline" />
           {cloud.email && (

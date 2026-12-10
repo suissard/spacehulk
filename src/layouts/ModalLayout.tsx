@@ -1,14 +1,12 @@
 import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Outlet } from 'react-router-dom';
+import { activateModalSession, handleModalKeyDown } from '../components/ux/modalA11y';
 
-const FOCUSABLE_SELECTOR = [
-  'button:not([disabled])',
-  '[href]',
-  'input:not([disabled])',
-  'select:not([disabled])',
-  'textarea:not([disabled])',
-  '[tabindex]:not([tabindex="-1"])',
-].join(',');
+function getPortalTarget(): HTMLElement | null {
+  if (typeof document === 'undefined') return null;
+  return document.body ?? null;
+}
 
 export interface ModalLayoutProps {
   title: string;
@@ -25,7 +23,8 @@ export interface ModalLayoutProps {
 
 /**
  * Layout de route modale : affiche un contenu en surcouche sur un layout parent (`GameLayout`)
- * avec piège à focus, touche Échap, restauration du focus et fermeture sur l'arrière-plan.
+ * avec portail `document.body`, feuille glissante mobile, verrouillage scroll, piège à focus,
+ * touche Échap, restauration du focus et fermeture sur l'arrière-plan.
  */
 export function ModalLayout({
   title,
@@ -47,58 +46,21 @@ export function ModalLayout({
   }, [onClose]);
 
   useEffect(() => {
-    const previouslyFocused =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const cleanupSession = activateModalSession(dialogRef.current, document);
 
-    const container = dialogRef.current;
-    if (container) {
-      const focusables = container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
-      const target = focusables[0] ?? container;
-      target.focus({ preventScroll: true });
-    }
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (!disableClose && onCloseRef.current) {
-          e.preventDefault();
-          e.stopPropagation();
-          onCloseRef.current();
-        }
-        return;
-      }
-
-      if (e.key !== 'Tab' || !dialogRef.current) return;
-      const focusables = Array.from(
-        dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
-      ).filter((el) => el.offsetParent !== null || el === document.activeElement);
-
-      if (focusables.length === 0) {
-        e.preventDefault();
-        dialogRef.current.focus();
-        return;
-      }
-
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      const active = document.activeElement as HTMLElement | null;
-
-      if (e.shiftKey) {
-        if (!active || active === first || !dialogRef.current.contains(active)) {
-          e.preventDefault();
-          last.focus();
-        }
-      } else if (!active || active === last || !dialogRef.current.contains(active)) {
-        e.preventDefault();
-        first.focus();
-      }
+    const onKeyDown = (e: KeyboardEvent) => {
+      handleModalKeyDown(
+        e,
+        dialogRef.current,
+        disableClose ? undefined : onCloseRef.current,
+        document.activeElement,
+      );
     };
 
-    window.addEventListener('keydown', handleKeyDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
     return () => {
-      window.removeEventListener('keydown', handleKeyDown, true);
-      if (previouslyFocused && document.contains(previouslyFocused)) {
-        previouslyFocused.focus({ preventScroll: true });
-      }
+      window.removeEventListener('keydown', onKeyDown, true);
+      cleanupSession();
     };
   }, [disableClose]);
 
@@ -108,10 +70,12 @@ export function ModalLayout({
     }
   };
 
-  return (
+  const overlay = (
     <div
       data-layout="modal"
-      className="sh-modal-scrim sh-scrim-enter fixed inset-0 backdrop-blur-sm flex items-center justify-center z-50"
+      data-modal-scrim="true"
+      data-presentation="sheet"
+      className="sh-modal-scrim sh-modal-scrim--sheet sh-scrim-enter fixed inset-0 backdrop-blur-sm flex z-50"
       onMouseDown={handleBackdropMouseDown}
     >
       <div
@@ -121,7 +85,7 @@ export function ModalLayout({
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
         tabIndex={-1}
-        className={`sh-modal-surface sh-modal-enter w-full ${maxWidthClass} max-h-[90dvh] flex flex-col border ${borderClass} overflow-hidden`}
+        className={`sh-modal-surface sh-modal-surface--sheet sh-sheet-enter w-full ${maxWidthClass} flex flex-col border ${borderClass} overflow-hidden`}
       >
         <div className="p-3 sm:p-4 bg-gradient-to-r from-amber-950/85 via-stone-900 to-slate-900 border-b border-amber-700/40 flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0">
@@ -163,4 +127,7 @@ export function ModalLayout({
       </div>
     </div>
   );
+
+  const target = getPortalTarget();
+  return target ? createPortal(overlay, target) : overlay;
 }

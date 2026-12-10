@@ -243,74 +243,74 @@ var ROLE_UNLOCK_SCHEDULE = [
     shortRequirement: "2 niv."
   },
   {
-    loadoutId: "ROTARY_AUTOCANNON",
-    minLevelsCompleted: 3,
-    shortRequirement: "3 niv."
-  },
-  {
-    loadoutId: "DUAL_SHEARS",
-    minLevelsCompleted: 5,
-    shortRequirement: "5 niv."
-  },
-  {
-    loadoutId: "RAM_SHIELD",
-    minLevelsCompleted: 7,
-    shortRequirement: "7 niv."
-  },
-  {
-    loadoutId: "CEM_OPERATOR",
-    minLevelsCompleted: 9,
-    shortRequirement: "9 niv."
-  },
-  {
     loadoutId: "PULSE_CARBINE",
-    minLevelsCompleted: 2,
-    shortRequirement: "2 niv."
+    minLevelsCompleted: 4,
+    shortRequirement: "4 niv."
+  },
+  {
+    loadoutId: "ROTARY_AUTOCANNON",
+    minLevelsCompleted: 6,
+    shortRequirement: "6 niv."
   },
   {
     loadoutId: "ARC_PROJECTOR",
-    minLevelsCompleted: 4,
-    shortRequirement: "4 niv."
-  },
-  {
-    loadoutId: "CRYO_FLECHETTE",
-    minLevelsCompleted: 4,
-    shortRequirement: "4 niv."
-  },
-  {
-    loadoutId: "COHERENT_BEAM",
-    minLevelsCompleted: 6,
-    shortRequirement: "6 niv."
-  },
-  {
-    loadoutId: "SONIC_CANNON",
-    minLevelsCompleted: 6,
-    shortRequirement: "6 niv."
-  },
-  {
-    loadoutId: "HELIO_PLASMA",
     minLevelsCompleted: 8,
     shortRequirement: "8 niv."
   },
   {
-    loadoutId: "THERMAL_LANCE",
-    minLevelsCompleted: 8,
-    shortRequirement: "8 niv."
-  },
-  {
-    loadoutId: "SWARM_MISSILES",
+    loadoutId: "DUAL_SHEARS",
     minLevelsCompleted: 10,
     shortRequirement: "10 niv."
   },
   {
-    loadoutId: "MAG_RAIL",
+    loadoutId: "CRYO_FLECHETTE",
     minLevelsCompleted: 12,
     shortRequirement: "12 niv."
   },
   {
-    loadoutId: "GRAVITY_LANCE",
+    loadoutId: "RAM_SHIELD",
     minLevelsCompleted: 14,
     shortRequirement: "14 niv."
+  },
+  {
+    loadoutId: "COHERENT_BEAM",
+    minLevelsCompleted: 16,
+    shortRequirement: "16 niv."
+  },
+  {
+    loadoutId: "CEM_OPERATOR",
+    minLevelsCompleted: 18,
+    shortRequirement: "18 niv."
+  },
+  {
+    loadoutId: "SONIC_CANNON",
+    minLevelsCompleted: 20,
+    shortRequirement: "20 niv."
+  },
+  {
+    loadoutId: "HELIO_PLASMA",
+    minLevelsCompleted: 22,
+    shortRequirement: "22 niv."
+  },
+  {
+    loadoutId: "THERMAL_LANCE",
+    minLevelsCompleted: 24,
+    shortRequirement: "24 niv."
+  },
+  {
+    loadoutId: "SWARM_MISSILES",
+    minLevelsCompleted: 26,
+    shortRequirement: "26 niv."
+  },
+  {
+    loadoutId: "MAG_RAIL",
+    minLevelsCompleted: 28,
+    shortRequirement: "28 niv."
+  },
+  {
+    loadoutId: "GRAVITY_LANCE",
+    minLevelsCompleted: 30,
+    shortRequirement: "30 niv."
   }
 ];
 var RULE_BY_LOADOUT = Object.fromEntries(
@@ -541,6 +541,16 @@ var TUTORIAL_MISSION_META = [
     reinforcePerTurn: 0,
     maxActiveSpored: 4,
     maxBlipSize: 2
+  },
+  {
+    id: "tuto5",
+    winType: "REACH_EXIT",
+    winTarget: 1,
+    salvagerCount: 2,
+    initialBlipCount: 1,
+    reinforcePerTurn: 1,
+    maxActiveSpored: 3,
+    maxBlipSize: 1
   }
 ];
 

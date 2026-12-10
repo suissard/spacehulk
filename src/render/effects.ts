@@ -152,6 +152,10 @@ export interface RenderMovePreview {
 
 export interface RenderUiOverlay {
   hoverTile: Point | null;
+  /** Clé du sas survolé (surbrillance de la pastille porte). */
+  hoveredDoorKey?: string | null;
+  /** Identifiant du butin survolé (surbrillance de la pastille butin). */
+  hoveredLootId?: string | null;
   /** Aperçu du trajet de déplacement (survol ou destination armée). */
   movePreview?: RenderMovePreview | null;
   /** Effets visuels à dessiner (absents = aucun). */

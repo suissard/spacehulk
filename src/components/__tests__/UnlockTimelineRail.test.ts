@@ -53,7 +53,7 @@ describe('UnlockTimelineRail & buildRailLayout', () => {
     const distinctThresholds = new Set(items.map((i) => i.requiredContracts));
 
     expect(milestones).toHaveLength(distinctThresholds.size);
-    expect(milestones).toHaveLength(13);
+    expect(milestones).toHaveLength(19);
 
     const html = renderToStaticMarkup(
       createElement(UnlockTimelineRail, {
@@ -62,7 +62,7 @@ describe('UnlockTimelineRail & buildRailLayout', () => {
       }),
     );
     const buttons = html.match(/<button\b/g) ?? [];
-    expect(buttons).toHaveLength(13);
+    expect(buttons).toHaveLength(19);
 
     // Cas d'un palier à 15 objets : reste 1 seul point sur le rail
     const fifteenAtSameThreshold: UnlockTimelineItem[] = Array.from({ length: 15 }, (_, idx) => ({

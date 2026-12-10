@@ -43,6 +43,7 @@ export interface SquadArmorySectionProps {
   armorStock: ArmorStock;
   armorsEnforced: boolean;
   activeConsortium: ConsortiumPreset | null;
+  showArmors?: boolean;
   /** Ouvre l'Atelier, où se choisissent les livrées et finitions par Ferrailleur. */
   onOpenWorkshop: () => void;
   onEquipArmor: (armorId: ArmorId) => void;
@@ -66,6 +67,7 @@ export function SquadArmorySection({
   armorStock,
   armorsEnforced,
   activeConsortium,
+  showArmors = true,
   onOpenWorkshop,
   onEquipArmor,
   onEquipLoadout,
@@ -107,7 +109,8 @@ export function SquadArmorySection({
 
   return (
     <div className="space-y-4">
-      {/* 4A. Armures & Servomoteurs */}
+      {/* 4A. Armures & Servomoteurs (débloqué au contrat #4) */}
+      {showArmors && (
       <section aria-label="Armurerie des châssis et armures" className="space-y-2.5">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div>
@@ -214,14 +217,15 @@ export function SquadArmorySection({
           </div>
         )}
       </section>
+      )}
 
       {/* 4B. Armement / Rôles */}
       <section aria-label="Armurerie des armes et rôles" className="space-y-2.5">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div>
-            <h3 className="text-xs sm:text-sm font-orbitron font-bold text-[var(--amber-300)] uppercase tracking-wider">
+            <h2 className="text-xs sm:text-sm font-orbitron font-bold text-[var(--amber-300)] uppercase tracking-wider">
               Armement de {salvagerName}
-            </h3>
+            </h2>
             <p className="text-xs text-[var(--text-muted)]">
               Touchez une carte pour voir les statistiques complètes, l’affinité et équiper.
             </p>
@@ -285,25 +289,25 @@ export function SquadArmorySection({
                         Équipé
                       </span>
                     ) : !armorCompatible && unlocked ? (
-                      <span className="px-2 py-0.5 rounded bg-amber-950/90 border border-amber-500/70 text-[10px] font-bold text-amber-200">
+                      <span className="px-2 py-0.5 rounded bg-amber-950/90 border border-amber-500/70 text-[11px] font-bold text-amber-200">
                         {reqArmor.shortName} req.
                       </span>
                     ) : !unlocked && isMandatory ? (
-                      <span className="px-2 py-0.5 rounded bg-orange-950 border border-orange-500/80 text-[10px] font-bold text-orange-200 uppercase">
+                      <span className="px-2 py-0.5 rounded bg-orange-950 border border-orange-500/80 text-[11px] font-bold text-orange-200 uppercase">
                         Prêt
                       </span>
                     ) : !unlocked ? (
-                      <span className="px-2 py-0.5 rounded bg-slate-950 border border-[var(--border-default)] text-[10px] font-bold text-amber-300 sh-tabular">
+                      <span className="px-2 py-0.5 rounded bg-slate-950 border border-[var(--border-default)] text-[11px] font-bold text-amber-300 sh-tabular">
                         {rule.shortRequirement}
                       </span>
                     ) : isMandatory ? (
-                      <span className="px-2 py-0.5 rounded bg-orange-950 border border-orange-500/80 text-[10px] font-bold text-orange-200 uppercase">
+                      <span className="px-2 py-0.5 rounded bg-orange-950 border border-orange-500/80 text-[11px] font-bold text-orange-200 uppercase">
                         Requis
                       </span>
                     ) : kitsEnforced && isConsumableKit(id) ? (
                       <span
                         aria-label={`${kitCount(kitStock, id)} dotation(s) en stock`}
-                        className={`px-2 py-0.5 rounded border text-[10px] font-bold sh-tabular ${
+                        className={`px-2 py-0.5 rounded border text-[11px] font-bold sh-tabular ${
                           kitCount(kitStock, id) > 0
                             ? 'bg-cyan-950 border-cyan-500/70 text-cyan-200'
                             : 'bg-orange-950 border-orange-500/70 text-orange-200'
@@ -315,7 +319,7 @@ export function SquadArmorySection({
 
                     {aff && (
                       <span
-                        className={`px-1.5 py-0.5 rounded border text-[10px] font-bold sh-tabular ${
+                        className={`px-1.5 py-0.5 rounded border text-[11px] font-bold sh-tabular ${
                           affPositive
                             ? 'bg-emerald-950/80 border-emerald-500/60 text-emerald-200'
                             : 'bg-orange-950/80 border-orange-500/60 text-orange-200'

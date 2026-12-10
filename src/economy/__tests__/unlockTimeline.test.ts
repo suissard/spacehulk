@@ -74,10 +74,10 @@ describe('buildUnlockTimeline', () => {
     const byId = new Map(timeline.map((item) => [item.id, item]));
 
     expect(byId.get('cosmetic:weapon:chalumeau-forge')?.requiredContracts).toBe(1);
-    expect(byId.get('cosmetic:weapon:bobine-cem')?.requiredContracts).toBe(9);
-    expect(byId.get('ranged:GRAVITY_LANCE')?.requiredContracts).toBe(14);
-    expect(byId.get('melee:CEM_PIKE')?.requiredContracts).toBe(9);
-    expect(byId.get('kit:ROTARY_AUTOCANNON')?.requiredContracts).toBe(3);
+    expect(byId.get('cosmetic:weapon:bobine-cem')?.requiredContracts).toBe(18);
+    expect(byId.get('ranged:GRAVITY_LANCE')?.requiredContracts).toBe(30);
+    expect(byId.get('melee:CEM_PIKE')?.requiredContracts).toBe(18);
+    expect(byId.get('kit:ROTARY_AUTOCANNON')?.requiredContracts).toBe(6);
     expect(byId.get('armor:SUPER_HEAVY')?.requiredContracts).toBe(2);
   });
 
@@ -115,7 +115,7 @@ describe('buildUnlockTimeline', () => {
     );
     const gravity5 = t5.find((i) => i.id === 'ranged:GRAVITY_LANCE');
     expect(gravity5?.status).toBe('locked');
-    expect(gravity5?.remainingContracts).toBe(9);
+    expect(gravity5?.remainingContracts).toBe(25);
 
     // 99 contrats
     const t99 = buildUnlockTimeline({ completedContracts: 99 });
@@ -170,7 +170,7 @@ describe('buildUnlockTimeline', () => {
     expect(timeline[idx - 1].requiredContracts).toBeLessThanOrEqual(12);
     expect(timeline[idx + 1].requiredContracts).toBeGreaterThanOrEqual(12);
     // À 12 contrats, 'cosmetic' vient après 'kit'
-    const last12KitIdx = timeline.findIndex((i) => i.id === 'kit:MAG_RAIL');
+    const last12KitIdx = timeline.findIndex((i) => i.id === 'kit:CRYO_FLECHETTE');
     const first14Idx = timeline.findIndex((i) => i.requiredContracts === 14);
     expect(idx).toBeGreaterThan(last12KitIdx);
     expect(idx).toBeLessThan(first14Idx);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { getEdgeKey } from '../board';
 import { applyGameAction, createInitialState, startMission } from '../engine';
-import { planSalvagerMove } from '../movePreview';
+import { planSalvagerMove, computeSalvagerReachableTiles } from '../movePreview';
 import { canStepTo } from '../pathfinding';
 import { RULES } from '../rules';
 import type { GameState } from '../types';
@@ -104,7 +104,7 @@ describe('Axe 1 — planSalvagerMove & MOVE_TO_TILE (source unique de vérité)'
     expect(occupied.possible).toBe(false);
     expect(occupied.reason).toContain('Case occupée');
 
-    // 3. Sas fermé bloquant le passage
+    // 3. Sas fermé ouvrable : planifie et exécute l'ouverture (+1 PA) + le passage
     const closedDoorKey = getEdgeKey(4, 8, 5, 8);
     const closedState: GameState = {
       ...s,
@@ -113,14 +113,51 @@ describe('Axe 1 — planSalvagerMove & MOVE_TO_TILE (source unique de vérité)'
         [closedDoorKey]: { ...s.doors[closedDoorKey], open: false },
       },
     };
-    const blockedByDoor = planSalvagerMove(closedState, closedState.salvagers[0], 6, 8);
-    expect(blockedByDoor.possible).toBe(false);
-    expect(blockedByDoor.reason).toContain('sas fermé');
+    const throughDoor = planSalvagerMove(closedState, closedState.salvagers[0], 6, 8);
+    expect(throughDoor.possible).toBe(true);
+    expect(throughDoor.cost).toBe(3); // 1 PA ouverture + 2 PA avance
+    expect(throughDoor.steps.some((st) => st.kind === 'OPEN_DOOR' && st.doorKey === closedDoorKey)).toBe(true);
+
+    const movedThroughDoor = applyGameAction(closedState, { type: 'MOVE_TO_TILE', x: 6, y: 8 });
+    expect(movedThroughDoor.state.doors[closedDoorKey].open).toBe(true);
+    const movedSalvager = movedThroughDoor.state.salvagers.find((u) => u.id === 'm1')!;
+    expect([movedSalvager.x, movedSalvager.y]).toEqual([6, 8]);
+    expect(movedSalvager.ap).toBe(1);
+
+    // 3b. Sas fermé avec feu adjacent : impossible à ouvrir
+    const fireDoorState: GameState = {
+      ...closedState,
+      fireTiles: { '5,8': true },
+    };
+    const blockedByFireDoor = planSalvagerMove(fireDoorState, fireDoorState.salvagers[0], 6, 8);
+    expect(blockedByFireDoor.possible).toBe(false);
+    expect(blockedByFireDoor.reason).toContain('sas fermé');
 
     // 4. Cloison infranchissable
     const wall = planSalvagerMove(s, s.salvagers[0], 0, 0);
     expect(wall.possible).toBe(false);
     expect(wall.reason).toContain('Cloison');
+  });
+
+  it('calcule toutes les cases atteignables en vert avec les PA restants (portes incluses)', () => {
+    const s = startedCorridor();
+    const closedDoorKey = getEdgeKey(4, 8, 5, 8);
+    const closedState: GameState = {
+      ...s,
+      doors: {
+        ...s.doors,
+        [closedDoorKey]: { ...s.doors[closedDoorKey], open: false },
+      },
+    };
+    const sel = closedState.salvagers[0];
+    const reachable = computeSalvagerReachableTiles(closedState, sel);
+    // (5,8) coûte 2 PA (ouvrir + avancer) ; (6,8) coûte 3 PA ; (7,8) coûte 4 PA ; (8,8) coûte 5 PA (> 4 PA)
+    expect(reachable.find((r) => r.x === 5 && r.y === 8)).toMatchObject({ cost: 2, usesDoor: true });
+    expect(reachable.find((r) => r.x === 6 && r.y === 8)).toMatchObject({ cost: 3, usesDoor: true });
+    expect(reachable.find((r) => r.x === 7 && r.y === 8)).toMatchObject({ cost: 4, usesDoor: true });
+    expect(reachable.find((r) => r.x === 8 && r.y === 8)).toBeUndefined();
+    // Inclut aussi les cases arrière atteignables (BACK 2 PA vers (3,8), etc.)
+    expect(reachable.find((r) => r.x === 3 && r.y === 8)).toMatchObject({ cost: 2, usesDoor: false });
   });
 
   it('marque un pas adjacent immédiat comme validable en un clic (rétrocompatibilité)', () => {

@@ -75,14 +75,16 @@ export function CosmeticDetailModal({
           />
         </div>
         <div className="space-y-2 text-xs sm:text-sm min-w-0 flex-1">
-          <p className="text-[var(--text-secondary)] leading-relaxed">{item.description}</p>
+          <p id="cosmetic-detail-modal-desc" className="text-[var(--text-secondary)] leading-relaxed">
+            {item.description}
+          </p>
           <p className="text-xs font-semibold text-cyan-200 leading-snug">{statusReason}</p>
         </div>
       </div>
 
       <p className="text-xs text-[var(--text-muted)] leading-snug">
         Objet purement esthétique : aucun bonus statistique en combat. Une fois acquis, applicable
-        à toute l’équipe en un geste ou personnalisable par Ferrailleur dans l’Escouade.
+        à toute l’équipe en un geste ou personnalisable par Ferrailleur dans l’Atelier.
       </p>
     </ModalDialog>
   );

@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ActionButton } from '../../components/ActionButton';
 import { ArmorArmory } from '../../components/ArmorArmory';
 import { KitArmory } from '../../components/KitArmory';
@@ -18,7 +18,20 @@ import { PwaProvider } from '../../pwa/usePwa';
 import { WorkshopPage } from '../WorkshopPage';
 import { SquadPage } from '../SquadPage';
 
-function renderWithProviders(element: ReturnType<typeof createElement>, path = '/') {
+function renderWithProviders(
+  element: ReturnType<typeof createElement>,
+  path = '/',
+  options: { unlockAllUi?: boolean } = {},
+) {
+  if (options.unlockAllUi) {
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (k: string) => (k === 'terranullius_unlock_all_ui_v1' ? '1' : null),
+        setItem: () => {},
+        removeItem: () => {},
+      },
+    });
+  }
   return renderToStaticMarkup(
     createElement(
       MemoryRouter,
@@ -28,9 +41,20 @@ function renderWithProviders(element: ReturnType<typeof createElement>, path = '
   );
 }
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 describe('Refonte UX mobile-first Escouade & Comptoir (étape 4)', () => {
   it('Escouade : parcours 1 colonne à 390 px, cartes armures/armes cliquables et zéro troncature critique', () => {
-    const html = renderWithProviders(createElement(SquadPage, { inModal: false }), '/escouade');
+    const earlyHtml = renderWithProviders(createElement(SquadPage, { inModal: false }), '/escouade');
+    expect(earlyHtml).toContain('1. L’équipe (5 emplacements)');
+    expect(earlyHtml).toContain('data-weapon-card="FOREMAN_CUTTER"');
+    expect(earlyHtml).not.toContain('data-armor-card="LIGHT"');
+
+    const html = renderWithProviders(createElement(SquadPage, { inModal: false }), '/escouade', {
+      unlockAllUi: true,
+    });
 
     // Ordre de parcours : équipe (5 emplacements) -> vivier -> armurerie
     const idxTeam = html.indexOf('1. L’équipe (5 emplacements)');
@@ -118,8 +142,10 @@ describe('Refonte UX mobile-first Escouade & Comptoir (étape 4)', () => {
       expect(html).not.toContain('line-clamp-');
     }
 
-    // Les dotations et armures s'achètent dans l'Escouade (section Ravitaillement)
-    const squadHtml = renderWithProviders(createElement(SquadPage, { inModal: false }), '/escouade');
+    // Les dotations et armures s'achètent dans l'Escouade (section Ravitaillement débloquée dès C#4)
+    const squadHtml = renderWithProviders(createElement(SquadPage, { inModal: false }), '/escouade', {
+      unlockAllUi: true,
+    });
     expect(squadHtml).toContain('id="escouade-ravitaillement"');
     expect(squadHtml).toContain('Ravitaillement');
     expect(squadHtml).toContain('data-kit-card="TORCH_PURGER"');

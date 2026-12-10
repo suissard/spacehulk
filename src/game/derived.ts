@@ -7,6 +7,7 @@ import {
   getSquadVisibleTileKeys,
   hasLineOfSight,
 } from './pathfinding';
+import { computeSalvagerReachableTiles, type ReachableMoveTile } from './movePreview';
 import { RULES } from './rules';
 import type { AllEnemyThreats, GameState, MoveOption, Point } from './types';
 
@@ -67,6 +68,12 @@ export const selectOverwatchTiles = memoByRefs<ReadonlyMap<string, Point[]>>(boa
 export const selectSelectedMoveOptions = memoByRefs<MoveOption[]>(
   (s) => [...boardDeps(s), s.selectedSalvagerId, s.cp, s.reaction],
   (s) => getSalvagerMoveOptions(s, getSelectedSalvager(s)),
+);
+
+/** Toutes les cases atteignables par le Ferrailleur sélectionné avec ses PA/PC (ouverture de sas incluse). */
+export const selectSelectedReachableTiles = memoByRefs<ReachableMoveTile[]>(
+  (s) => [...boardDeps(s), s.ladders, s.selectedSalvagerId, s.cp, s.reaction],
+  (s) => computeSalvagerReachableTiles(s, getSelectedSalvager(s)),
 );
 
 /** Cases ciblables au Chalumeau Purgeur par le Ferrailleur sélectionné (clés `"x,y"`). */

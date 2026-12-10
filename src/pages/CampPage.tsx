@@ -10,6 +10,7 @@ import {
   usePlayerProfile,
   useUiOverlay,
 } from '../hooks/useGame';
+import { useNavUnlocks } from '../hooks/useNavUnlocks';
 import { formatTabularCounter } from '../utils/layoutStability';
 import { getTutorialProgressKey } from '../utils/progression';
 
@@ -23,6 +24,7 @@ export function CampPage({ inModal = false }: CampPageProps) {
   const { purchasedLoadouts } = useEconomy();
   const { completeOnboarding, openPaint } = useUiOverlay();
   const { startTutorialMission } = useGameDispatch();
+  const navUnlocks = useNavUnlocks();
 
   const nextUnfinishedTutorial =
     TUTORIAL_MISSIONS.find((m) => !progression.completed[getTutorialProgressKey(m.id)]) ??
@@ -30,6 +32,7 @@ export function CampPage({ inModal = false }: CampPageProps) {
   const completedTutos = TUTORIAL_MISSIONS.filter((m) =>
     Boolean(progression.completed[getTutorialProgressKey(m.id)]),
   ).length;
+  const allTutorialsCompleted = completedTutos >= TUTORIAL_MISSIONS.length;
   const unlockedCount = ROLE_UNLOCK_SCHEDULE.filter((r) =>
     isLoadoutUnlocked(r.loadoutId, progression, purchasedLoadouts),
   ).length;
@@ -45,7 +48,7 @@ export function CampPage({ inModal = false }: CampPageProps) {
       <p id="camp-page-desc" className="text-sm text-[var(--text-secondary)] leading-relaxed">
         Commandez votre <strong>équipe de Ferrailleurs</strong> au tour par tour face aux{' '}
         <strong className="text-[var(--spore-300)]">Sporulés</strong> infectés par la Verdure.
-        Apprenez les manœuvres pas à pas via les <strong>4 modules de formation</strong>, puis
+        Apprenez les manœuvres pas à pas via les <strong>5 modules de formation</strong>, puis
         recrutez des <strong>individus</strong> aux affinités d&apos;armes uniques et débloquez de
         nouveaux <strong>équipements</strong> au fil des contrats remplis !
       </p>
@@ -54,7 +57,7 @@ export function CampPage({ inModal = false }: CampPageProps) {
       <div className="space-y-2">
         <div className="flex items-center justify-between text-xs">
           <span className="font-orbitron font-bold text-cyan-300 uppercase tracking-wide">
-            🎓 Formation tactique en 4 modules
+            🎓 Formation tactique en 5 modules
           </span>
           <span className="text-[11px] font-semibold text-[var(--text-muted)] sh-tabular">
             {formatTabularCounter(completedTutos, TUTORIAL_MISSIONS.length)} complété
@@ -72,7 +75,7 @@ export function CampPage({ inModal = false }: CampPageProps) {
                 onClick={() => startTutorialMission(tuto.tutorialStep ?? 1)}
                 data-tooltip={`Lancer ${tuto.code} — ${tuto.desc}`}
                 style={{ '--stagger-index': idx } as CSSProperties}
-                className={`sh-stagger-item sh-menu-card h-[76px] p-2.5 rounded-lg border text-left cursor-pointer flex items-start gap-2 ${
+                className={`sh-stagger-item sh-menu-card min-h-[76px] p-2.5 rounded-lg border text-left cursor-pointer flex items-start gap-2 ${
                   done
                     ? 'bg-cyan-950/50 border-cyan-500/70 hover:border-cyan-400'
                     : 'bg-slate-950/90 border-[var(--border-default)] hover:border-amber-400/80'
@@ -96,6 +99,7 @@ export function CampPage({ inModal = false }: CampPageProps) {
                     {tuto.tutorialStep === 2 && 'Échos spores, Tir Soutenu & CàC'}
                     {tuto.tutorialStep === 3 && "État d'Alerte, enrayage & Réactions"}
                     {tuto.tutorialStep === 4 && 'Brèche & Chalumeau Purgeur (débloque 🔥)'}
+                    {tuto.tutorialStep === 5 && 'Bruit, Vivier, Soudure de sas & Butin'}
                   </p>
                 </div>
               </button>
@@ -110,13 +114,15 @@ export function CampPage({ inModal = false }: CampPageProps) {
           <span className="font-orbitron font-bold text-[var(--amber-300)] uppercase tracking-wide sh-tabular">
             🔓 Équipements &amp; Individus ({formatTabularCounter(unlockedCount, ROLE_UNLOCK_SCHEDULE.length)})
           </span>
-          <button
-            type="button"
-            onClick={() => openPaint('onboarding')}
-            className="font-orbitron text-[11px] font-bold text-amber-300 hover:text-amber-200 underline cursor-pointer"
-          >
-            ⚒️ Escouade
-          </button>
+          {navUnlocks.squad && (
+            <button
+              type="button"
+              onClick={() => openPaint('onboarding')}
+              className="min-h-[44px] px-2.5 inline-flex items-center rounded-lg font-orbitron text-xs font-bold text-amber-300 hover:text-amber-200 underline cursor-pointer"
+            >
+              ⚒️ Escouade
+            </button>
+          )}
         </div>
         <div className="flex flex-wrap gap-1.5">
           {ROLE_UNLOCK_SCHEDULE.map((rule) => {
@@ -152,34 +158,59 @@ export function CampPage({ inModal = false }: CampPageProps) {
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-        <ActionButton
-          variant="valider"
-          size="lg"
-          data-tooltip={`Lancer ${nextUnfinishedTutorial.code} : ${nextUnfinishedTutorial.title}`}
-          onClick={() => startTutorialMission(nextUnfinishedTutorial.tutorialStep ?? 1)}
-          className="font-orbitron tracking-wider"
-        >
-          🎓 LANCER {nextUnfinishedTutorial.code}
-        </ActionButton>
-        {state.started && inModal ? (
-          <ActionButton
-            variant="neutre"
-            size="lg"
-            onClick={() => completeOnboarding(false)}
-            className="font-orbitron tracking-wider"
-          >
-            REPRENDRE LA PARTIE
-          </ActionButton>
+        {allTutorialsCompleted && !(state.started && inModal) ? (
+          <>
+            <ActionButton
+              variant="valider"
+              size="lg"
+              data-tooltip="Formation terminée ! Passer aux contrats"
+              onClick={() => completeOnboarding(true)}
+              className="font-orbitron tracking-wider"
+            >
+              🗺️ CHOISIR UN CONTRAT
+            </ActionButton>
+            <ActionButton
+              variant="neutre"
+              size="lg"
+              data-tooltip={`Rejouer ${nextUnfinishedTutorial.code} : ${nextUnfinishedTutorial.title}`}
+              onClick={() => startTutorialMission(nextUnfinishedTutorial.tutorialStep ?? 1)}
+              className="font-orbitron tracking-wider"
+            >
+              🎓 REJOUER {nextUnfinishedTutorial.code}
+            </ActionButton>
+          </>
         ) : (
-          <ActionButton
-            variant="neutre"
-            size="lg"
-            data-tooltip="Passer librement aux contrats aléatoires ou archives sectorielles"
-            onClick={() => completeOnboarding(true)}
-            className="font-orbitron tracking-wider"
-          >
-            🗺️ CHOISIR UN CONTRAT
-          </ActionButton>
+          <>
+            <ActionButton
+              variant="valider"
+              size="lg"
+              data-tooltip={`Lancer ${nextUnfinishedTutorial.code} : ${nextUnfinishedTutorial.title}`}
+              onClick={() => startTutorialMission(nextUnfinishedTutorial.tutorialStep ?? 1)}
+              className="font-orbitron tracking-wider"
+            >
+              🎓 LANCER {nextUnfinishedTutorial.code}
+            </ActionButton>
+            {state.started && inModal ? (
+              <ActionButton
+                variant="neutre"
+                size="lg"
+                onClick={() => completeOnboarding(false)}
+                className="font-orbitron tracking-wider"
+              >
+                REPRENDRE LA PARTIE
+              </ActionButton>
+            ) : (
+              <ActionButton
+                variant="neutre"
+                size="lg"
+                data-tooltip="Passer librement aux contrats aléatoires ou archives sectorielles"
+                onClick={() => completeOnboarding(true)}
+                className="font-orbitron tracking-wider"
+              >
+                🗺️ CHOISIR UN CONTRAT
+              </ActionButton>
+            )}
+          </>
         )}
       </div>
     </div>

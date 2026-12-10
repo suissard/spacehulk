@@ -96,6 +96,7 @@ const KEY_ACTIONS: Record<string, GameAction> = {
   e: { type: 'TOGGLE_DOOR', doorKey: null },
   b: { type: 'WELD_DOOR', doorKey: null },
   g: { type: 'GUARD' },
+  l: { type: 'PICKUP_LOOT', lootId: null },
   c: { type: 'SPEND_CP' },
   v: { type: 'TOGGLE_ENEMY_RANGE' },
 };

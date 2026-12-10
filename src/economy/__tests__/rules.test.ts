@@ -194,8 +194,8 @@ describe('conteneurs scellés', () => {
       expect(lvl0Ids).toContain(rolled.itemId);
     }
 
-    // Une fois 9 contrats validés (débloque CEM_OPERATOR), tous les cosmétiques réapparaissent dans le pool
-    const veteranKeys = ['proc:1', 'proc:2', 'proc:3', 'proc:4', 'proc:5', 'proc:6', 'proc:7', 'proc:8', 'proc:9'];
+    // Une fois 18 contrats validés (débloque CEM_OPERATOR), tous les cosmétiques réapparaissent dans le pool
+    const veteranKeys = Array.from({ length: 18 }, (_, i) => `proc:${i + 1}`);
     const veteranIds = boosterWeights(booster, veteranKeys, []).map(
       (w) => w.itemId,
     );

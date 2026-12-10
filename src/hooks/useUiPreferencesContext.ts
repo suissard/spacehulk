@@ -13,11 +13,13 @@ import {
   loadCleanMode,
   loadTimerEnabled,
   loadTimerSeconds,
+  loadUnlockAllUi,
   nextAiSpeed,
   saveAiSpeed,
   saveCleanMode,
   saveTimerEnabled,
   saveTimerSeconds,
+  saveUnlockAllUi,
   type AiSpeed,
   type CleanModePref,
 } from '../utils/preferences';
@@ -41,6 +43,8 @@ export interface UiPreferencesContextValue {
   setTimerSeconds: (seconds: number) => void;
   cleanModePref: CleanModePref;
   setCleanModePref: (pref: CleanModePref) => void;
+  unlockAllUi: boolean;
+  setUnlockAllUi: (enabled: boolean) => void;
 }
 
 const UiPreferencesContext = createContext<UiPreferencesContextValue | null>(null);
@@ -58,6 +62,7 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
   const [timerEnabled, setTimerEnabledState] = useState(() => loadTimerEnabled());
   const [timerSeconds, setTimerSecondsState] = useState(() => loadTimerSeconds());
   const [cleanModePref, setCleanModePrefState] = useState<CleanModePref>(() => loadCleanMode());
+  const [unlockAllUi, setUnlockAllUiState] = useState<boolean>(() => loadUnlockAllUi());
 
   const cycleAiSpeed = useCallback(() => {
     setAiSpeed((s) => {
@@ -82,6 +87,11 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
     saveCleanMode(pref);
   }, []);
 
+  const setUnlockAllUi = useCallback((enabled: boolean) => {
+    setUnlockAllUiState(enabled);
+    saveUnlockAllUi(enabled);
+  }, []);
+
   const value = useMemo<UiPreferencesContextValue>(
     () => ({
       audioEnabled,
@@ -99,6 +109,8 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
       setTimerSeconds,
       cleanModePref,
       setCleanModePref,
+      unlockAllUi,
+      setUnlockAllUi,
     }),
     [
       audioEnabled,
@@ -116,6 +128,8 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
       setTimerSeconds,
       cleanModePref,
       setCleanModePref,
+      unlockAllUi,
+      setUnlockAllUi,
     ],
   );
 

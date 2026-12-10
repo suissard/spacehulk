@@ -838,6 +838,7 @@ export type GameAction =
   | { type: 'RECHARGE_ENERGY' }
   | { type: 'ATTACK_DOOR' }
   | { type: 'GIVE_ITEM' }
+  | { type: 'PICKUP_LOOT'; lootId?: string | null }
   | { type: 'CEM_ANALYZE' }
   | { type: 'CEM_TARGET'; mode: 'CEM_BARRIER' | 'CEM_SURGE' | 'CEM_SURGE_SECTION' }
   | { type: 'REACTION_PASS' }

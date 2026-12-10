@@ -140,7 +140,7 @@ export function Hud() {
           role="status"
           aria-label="Hors ligne — votre partie continue de fonctionner normalement"
           title="Hors ligne — votre partie continue de fonctionner normalement"
-          className="pointer-events-none absolute top-0.5 right-1 px-1.5 py-0.5 rounded-full border border-amber-400/70 bg-amber-950/90 text-[10px] font-semibold text-amber-200 z-30 leading-none"
+          className="pointer-events-none absolute top-0.5 right-1 px-1.5 py-0.5 rounded-full border border-amber-400/70 bg-amber-950/90 text-[11px] font-semibold text-amber-200 z-30 leading-none"
         >
           Hors ligne
         </span>
@@ -242,7 +242,7 @@ export function Hud() {
                 title={`Butin récupéré par les survivants : ${lootCounters.carriedAlive}/${lootCounters.total} (${lootCounters.carriedValue} ¤ potentiels)`}
                 aria-label={`Butin récupéré : ${lootCounters.carriedAlive} sur ${lootCounters.total}`}
               >
-                <div className="text-[10px] font-semibold text-emerald-200 uppercase leading-none">
+                <div className="text-[11px] font-semibold text-emerald-200 uppercase leading-none">
                   Butin
                 </div>
                 <div className="font-orbitron text-xs font-bold text-emerald-300 leading-tight sh-tabular">
@@ -339,6 +339,8 @@ export function Hud() {
                   </>
                 )}
 
+                <span aria-hidden="true" className="w-px h-6 bg-[var(--border-subtle)] mx-0.5" />
+
                 <ActionButton
                   variant="neutre"
                   size="icon"
@@ -369,6 +371,8 @@ export function Hud() {
                   <span aria-hidden="true">🗺️</span>
                 </ActionButton>
 
+                <span aria-hidden="true" className="w-px h-6 bg-[var(--border-subtle)] mx-0.5" />
+
                 <button
                   type="button"
                   onClick={toggleAudio}
@@ -385,18 +389,6 @@ export function Hud() {
                 >
                   <span aria-hidden="true">{audioEnabled ? '🔊' : '🔇'}</span>
                 </button>
-
-                {inPlay && (
-                  <ActionButton
-                    variant="combat"
-                    size="icon"
-                    onClick={abandonMission}
-                    aria-label="Abandonner le contrat"
-                    data-tooltip="Abandonner le contrat en cours (compte comme un échec)"
-                  >
-                    <span aria-hidden="true">🏳️</span>
-                  </ActionButton>
-                )}
 
                 <ActionButton
                   variant="neutre"
@@ -432,6 +424,21 @@ export function Hud() {
                     />
                   )}
                 </ActionButton>
+
+                {inPlay && (
+                  <>
+                    <span aria-hidden="true" className="w-px h-6 bg-[var(--border-subtle)] mx-0.5" />
+                    <ActionButton
+                      variant="combat"
+                      size="icon"
+                      onClick={abandonMission}
+                      aria-label="Abandonner le contrat"
+                      data-tooltip="Abandonner le contrat en cours (compte comme un échec)"
+                    >
+                      <span aria-hidden="true">🏳️</span>
+                    </ActionButton>
+                  </>
+                )}
               </>
             ) : (
               <div ref={moreMenuRef} className="relative">
@@ -625,7 +632,7 @@ export function Hud() {
                         <span>Paramètres</span>
                       </span>
                       {needRefresh && (
-                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-950 border border-amber-400 text-amber-200">
+                        <span className="text-[11px] font-bold px-1.5 py-0.5 rounded bg-amber-950 border border-amber-400 text-amber-200">
                           MAJ
                         </span>
                       )}
@@ -638,7 +645,7 @@ export function Hud() {
         </div>
       </div>
 
-      {d100Preview && <D100TargetPreview info={d100Preview} />}
+      {d100Preview && <D100TargetPreview info={d100Preview} floating />}
     </header>
   );
 }

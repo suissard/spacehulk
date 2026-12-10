@@ -12,7 +12,7 @@ interface ActiveTooltip {
 
 /** Sélecteur CSS des éléments interactifs éligibles aux tooltips globaux. */
 export const TOOLTIP_TARGET_SELECTOR =
-  'button[data-tooltip], a[data-tooltip], [role="button"][data-tooltip]';
+  'button[data-tooltip], a[data-tooltip], [role="button"][data-tooltip], [tabindex="0"][data-tooltip]';
 
 /**
  * Couche globale affichant un tooltip rapide et lisible au survol ou au focus clavier

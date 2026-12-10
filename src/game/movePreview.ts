@@ -3,17 +3,20 @@ import {
   DIR_DX,
   DIR_DY,
   getDoorBetween,
+  getDoorGroupPrimaryKey,
+  getEdgeKey,
+  getFrontDoorEdgeKeysForSalvager,
   getLadderPartner,
   getSpendableAp,
   getUnitAt,
   inBounds,
+  isDoorOpenableByAction,
   isFireTile,
   isWalkableTile,
 } from './board';
 import { getEnemyProfile } from './enemyProfile';
 import {
   canSalvagerCrossAlly,
-  canSalvagerTransitTo,
   getGrapplingSpored,
   getSalvagerMoveOptions,
 } from './pathfinding';
@@ -24,6 +27,7 @@ const MAX_SEARCH_AP = 24;
 
 export type PlannedMoveStep =
   | { kind: 'TURN'; deltaDir: -1 | 1; dir: Direction; x: number; y: number; cost: number }
+  | { kind: 'OPEN_DOOR'; doorKey: string; x: number; y: number; dir: Direction; cost: number }
   | {
       kind: 'MOVE';
       moveType: MoveType;
@@ -34,6 +38,14 @@ export type PlannedMoveStep =
       y: number;
       cost: number;
     };
+
+export interface ReachableMoveTile {
+  x: number;
+  y: number;
+  cost: number;
+  crossesFire: boolean;
+  usesDoor: boolean;
+}
 
 export interface MovePreviewResult {
   /** Case visée. */
@@ -91,6 +103,7 @@ interface SearchNode {
   actions: number;
   backCount: number;
   prevIdx: number;
+  openDoors: readonly string[];
   step: PlannedMoveStep | null;
 }
 
@@ -106,6 +119,263 @@ function isBetterNode(
   if (fire !== cur.fire) return fire < cur.fire;
   if (actions !== cur.actions) return actions < cur.actions;
   return backCount < cur.backCount;
+}
+
+function isTraversableTileForSalvager(
+  state: GameState,
+  salvager: Salvager,
+  x: number,
+  y: number,
+): boolean {
+  if (!isWalkableTile(state, x, y)) return false;
+  if (!getUnitAt(state, x, y)) return true;
+  return canSalvagerCrossAlly(state, salvager, x, y);
+}
+
+/**
+ * Calcule les sas fermés devant être ouverts pour transiter de `(cx, cy)` (orienté `d`)
+ * vers `(nx, ny)`. Retourne `null` si le passage est impossible (mur, sas soudé, feu,
+ * ou sas hors arc frontal).
+ */
+function resolveTransitDoors(
+  state: GameState,
+  cx: number,
+  cy: number,
+  nx: number,
+  ny: number,
+  allowOpenDoors: boolean,
+  frontKeys: ReadonlySet<string>,
+): string[] | null {
+  const dx = nx - cx;
+  const dy = ny - cy;
+  const doorForEdge = (x1: number, y1: number, x2: number, y2: number): string | null | 'BLOCKED' => {
+    const door = getDoorBetween(state, x1, y1, x2, y2);
+    if (!door || door.open || door.destroyed) return null;
+    if (!allowOpenDoors) return 'BLOCKED';
+    const edgeKey = getEdgeKey(x1, y1, x2, y2);
+    const primaryKey = getDoorGroupPrimaryKey(state.doors, edgeKey);
+    if (!frontKeys.has(edgeKey) || !isDoorOpenableByAction(state, primaryKey)) {
+      return 'BLOCKED';
+    }
+    return primaryKey;
+  };
+
+  if (Math.abs(dx) + Math.abs(dy) === 1) {
+    const res = doorForEdge(cx, cy, nx, ny);
+    if (res === 'BLOCKED') return null;
+    return res ? [res] : [];
+  }
+
+  if (Math.abs(dx) === 1 && Math.abs(dy) === 1) {
+    let best: string[] | null = null;
+    const corners: [number, number][] = [
+      [cx + dx, cy],
+      [cx, cy + dy],
+    ];
+    for (const [mx, my] of corners) {
+      if (!isWalkableTile(state, mx, my)) continue;
+      const d1 = doorForEdge(cx, cy, mx, my);
+      if (d1 === 'BLOCKED') continue;
+      const d2 = doorForEdge(mx, my, nx, ny);
+      if (d2 === 'BLOCKED') continue;
+      const needed: string[] = [];
+      if (d1) needed.push(d1);
+      if (d2 && d2 !== d1) needed.push(d2);
+      if (!best || needed.length < best.length) {
+        best = needed;
+      }
+    }
+    return best;
+  }
+
+  return null;
+}
+
+interface ExploreResult {
+  nodes: (SearchNode | undefined)[];
+  startIdx: number;
+  bestTargetIdx: number;
+  cols: number;
+  rows: number;
+}
+
+function exploreSalvagerGraph(
+  state: GameState,
+  salvager: Salvager,
+  maxCost: number,
+  target?: Point,
+): ExploreResult {
+  const cols = state.cols;
+  const rows = state.rows;
+  const totalStates = cols * rows * 4;
+  const idxOf = (x: number, y: number, d: Direction) => (y * cols + x) * 4 + d;
+  const nodes: (SearchNode | undefined)[] = new Array(totalStates);
+  const buckets: number[][] = Array.from({ length: maxCost + 1 }, () => []);
+
+  const startIdx = idxOf(salvager.x, salvager.y, salvager.dir);
+  nodes[startIdx] = {
+    ap: 0,
+    fire: 0,
+    actions: 0,
+    backCount: 0,
+    prevIdx: -1,
+    openDoors: [],
+    step: null,
+  };
+  buckets[0].push(startIdx);
+
+  const grappledAtStart = getGrapplingSpored(state, salvager) !== null;
+  const turnCost = getActionCost('TURN');
+  const doorCost = getActionCost('DOOR');
+  const ladderCost = getActionCost('LADDER');
+  let bestTargetIdx = -1;
+
+  for (let cost = 0; cost <= maxCost; cost++) {
+    const bucket = buckets[cost];
+    for (let i = 0; i < bucket.length; i++) {
+      const curIdx = bucket[i];
+      const curNode = nodes[curIdx]!;
+      if (curNode.ap < cost) continue;
+
+      const d = (curIdx % 4) as Direction;
+      const cell = (curIdx - d) / 4;
+      const cx = cell % cols;
+      const cy = (cell - cx) / cols;
+
+      if (target && cx === target.x && cy === target.y) {
+        if (
+          bestTargetIdx === -1 ||
+          isBetterNode(
+            curNode.ap,
+            curNode.fire,
+            curNode.actions,
+            curNode.backCount,
+            nodes[bestTargetIdx],
+          )
+        ) {
+          bestTargetIdx = curIdx;
+        }
+        continue;
+      }
+
+      if (bestTargetIdx !== -1 && cost > nodes[bestTargetIdx]!.ap) {
+        break;
+      }
+
+      // Sur la case d'un allié traversé : on ne peut que poursuivre en ligne (ni pivot, ni porte, ni échelle).
+      const onAlly =
+        !(cx === salvager.x && cy === salvager.y) && canSalvagerCrossAlly(state, salvager, cx, cy);
+
+      // 1. Pivots sur place (-1 / +1)
+      if (!onAlly && cost + turnCost <= maxCost) {
+        for (const deltaDir of [-1, 1] as const) {
+          const nd = ((d + deltaDir + 4) % 4) as Direction;
+          const nIdx = idxOf(cx, cy, nd);
+          const nextAp = cost + turnCost;
+          const nextActions = curNode.actions + 1;
+          if (isBetterNode(nextAp, curNode.fire, nextActions, curNode.backCount, nodes[nIdx])) {
+            nodes[nIdx] = {
+              ap: nextAp,
+              fire: curNode.fire,
+              actions: nextActions,
+              backCount: curNode.backCount,
+              prevIdx: curIdx,
+              openDoors: [],
+              step: { kind: 'TURN', deltaDir, dir: nd, x: cx, y: cy, cost: turnCost },
+            };
+            buckets[nextAp].push(nIdx);
+          }
+        }
+      }
+
+      // 2. Déplacements directionnels (y compris ouverture de sas en chemin)
+      const onStart = cx === salvager.x && cy === salvager.y;
+      const frontKeys = onAlly ? new Set<string>() : getFrontDoorEdgeKeysForSalvager({ x: cx, y: cy, dir: d });
+
+      for (const moveType of DIRECTIONAL_MOVES) {
+        if (onStart && grappledAtStart && moveType.startsWith('BACK')) continue;
+        const stepCost = getActionCost(moveType);
+        if (cost + stepCost > maxCost) continue;
+        const [dx, dy] = stepDeltaForMove(d, moveType);
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (!isTraversableTileForSalvager(state, salvager, nx, ny)) continue;
+
+        const doorsToOpen = resolveTransitDoors(
+          state,
+          cx,
+          cy,
+          nx,
+          ny,
+          !onAlly,
+          frontKeys,
+        );
+        if (!doorsToOpen) continue;
+
+        const nextAp = cost + stepCost + doorsToOpen.length * doorCost;
+        if (nextAp > maxCost) continue;
+
+        const nIdx = idxOf(nx, ny, d);
+        const nextFire = curNode.fire + (isFireTile(state, nx, ny) ? 1 : 0);
+        const nextActions = curNode.actions + 1 + doorsToOpen.length;
+        const nextBack = curNode.backCount + (moveType.startsWith('BACK') ? 1 : 0);
+        if (isBetterNode(nextAp, nextFire, nextActions, nextBack, nodes[nIdx])) {
+          nodes[nIdx] = {
+            ap: nextAp,
+            fire: nextFire,
+            actions: nextActions,
+            backCount: nextBack,
+            prevIdx: curIdx,
+            openDoors: doorsToOpen,
+            step: { kind: 'MOVE', moveType, dir: d, fromX: cx, fromY: cy, x: nx, y: ny, cost: stepCost },
+          };
+          buckets[nextAp].push(nIdx);
+        }
+      }
+
+      // 3. Échelle
+      const ladder = getLadderPartner(state, cx, cy);
+      if (
+        !onAlly &&
+        ladder &&
+        isWalkableTile(state, ladder.x, ladder.y) &&
+        !getUnitAt(state, ladder.x, ladder.y)
+      ) {
+        const nextAp = cost + ladderCost;
+        if (nextAp <= maxCost) {
+          const nIdx = idxOf(ladder.x, ladder.y, d);
+          const nextFire = curNode.fire + (isFireTile(state, ladder.x, ladder.y) ? 1 : 0);
+          const nextActions = curNode.actions + 1;
+          if (isBetterNode(nextAp, nextFire, nextActions, curNode.backCount, nodes[nIdx])) {
+            nodes[nIdx] = {
+              ap: nextAp,
+              fire: nextFire,
+              actions: nextActions,
+              backCount: curNode.backCount,
+              prevIdx: curIdx,
+              openDoors: [],
+              step: {
+                kind: 'MOVE',
+                moveType: 'LADDER',
+                dir: d,
+                fromX: cx,
+                fromY: cy,
+                x: ladder.x,
+                y: ladder.y,
+                cost: ladderCost,
+              },
+            };
+            buckets[nextAp].push(nIdx);
+          }
+        }
+      }
+    }
+    if (bestTargetIdx !== -1 && cost >= nodes[bestTargetIdx]!.ap) {
+      break;
+    }
+  }
+
+  return { nodes, startIdx, bestTargetIdx, cols, rows };
 }
 
 function formatUnitOccupantReason(state: GameState, x: number, y: number): string {
@@ -216,12 +486,79 @@ function diagnoseUnreachableReason(
     return 'Passage bloqué par un sas soudé.';
   }
   if (sawClosedDoor) {
-    return `Passage bloqué par un sas fermé — ouvrez-le d’abord (${getActionCost('DOOR')} PA).`;
+    return 'Passage bloqué par un sas fermé (impossible à ouvrir depuis cet angle ou bloqué par le feu).';
   }
   if (sawOccupied) {
     return 'Passage bloqué par une unité.';
   }
   return 'Chemin bloqué (cloison ou passage inaccessible).';
+}
+
+/**
+ * Retourne toutes les cases atteignables par `salvager` avec son budget actuel de PA/PC,
+ * en incluant l'ouverture des sas fermés (non soudés, non bloqués par le feu) le long du trajet.
+ */
+export function computeSalvagerReachableTiles(
+  state: GameState,
+  salvager: Salvager | null,
+): ReachableMoveTile[] {
+  if (!salvager || !salvager.alive) return [];
+  const budget = Math.min(MAX_SEARCH_AP, Math.max(0, getSpendableAp(state, salvager)));
+  if (budget <= 0) return [];
+
+  const { nodes, cols, rows } = exploreSalvagerGraph(state, salvager, budget);
+  const doorFlags = new Uint8Array(nodes.length);
+  const out: ReachableMoveTile[] = [];
+
+  // Calcul rapide de l'indicateur `usesDoor` par case/état visité
+  for (let i = 0; i < nodes.length; i++) {
+    if (!nodes[i]) continue;
+    let cur = i;
+    let used = false;
+    while (cur !== -1) {
+      const n = nodes[cur];
+      if (!n) break;
+      if (n.openDoors.length > 0) {
+        used = true;
+        break;
+      }
+      cur = n.prevIdx;
+    }
+    if (used) doorFlags[i] = 1;
+  }
+
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      if (x === salvager.x && y === salvager.y) continue;
+      if (!isWalkableTile(state, x, y)) continue;
+      if (getUnitAt(state, x, y)) continue;
+
+      let bestIdx = -1;
+      const base = (y * cols + x) * 4;
+      for (let d = 0; d < 4; d++) {
+        const idx = base + d;
+        const n = nodes[idx];
+        if (!n) continue;
+        if (bestIdx === -1 || isBetterNode(n.ap, n.fire, n.actions, n.backCount, nodes[bestIdx])) {
+          bestIdx = idx;
+        }
+      }
+      if (bestIdx !== -1) {
+        const best = nodes[bestIdx]!;
+        if (best.ap > 0 && best.ap <= budget) {
+          out.push({
+            x,
+            y,
+            cost: best.ap,
+            crossesFire: best.fire > 0,
+            usesDoor: doorFlags[bestIdx] === 1,
+          });
+        }
+      }
+    }
+  }
+
+  return out;
 }
 
 /**
@@ -298,142 +635,7 @@ export function planSalvagerMove(
     };
   }
 
-  const cols = state.cols;
-  const rows = state.rows;
-  const totalStates = cols * rows * 4;
-  const idxOf = (x: number, y: number, d: Direction) => (y * cols + x) * 4 + d;
-  const nodes: (SearchNode | undefined)[] = new Array(totalStates);
-  const buckets: number[][] = Array.from({ length: MAX_SEARCH_AP + 1 }, () => []);
-
-  const startIdx = idxOf(salvager.x, salvager.y, salvager.dir);
-  nodes[startIdx] = { ap: 0, fire: 0, actions: 0, backCount: 0, prevIdx: -1, step: null };
-  buckets[0].push(startIdx);
-
-  const grappledAtStart = getGrapplingSpored(state, salvager) !== null;
-  let bestTargetIdx = -1;
-
-  for (let cost = 0; cost <= MAX_SEARCH_AP; cost++) {
-    const bucket = buckets[cost];
-    for (let i = 0; i < bucket.length; i++) {
-      const curIdx = bucket[i];
-      const curNode = nodes[curIdx]!;
-      if (curNode.ap < cost) continue;
-
-      const d = (curIdx % 4) as Direction;
-      const cell = (curIdx - d) / 4;
-      const cx = cell % cols;
-      const cy = (cell - cx) / cols;
-
-      if (cx === tx && cy === ty) {
-        if (
-          bestTargetIdx === -1 ||
-          isBetterNode(
-            curNode.ap,
-            curNode.fire,
-            curNode.actions,
-            curNode.backCount,
-            nodes[bestTargetIdx],
-          )
-        ) {
-          bestTargetIdx = curIdx;
-        }
-        continue;
-      }
-
-      // Si on a déjà trouvé un chemin vers la cible à coût strictement inférieur, on peut couper
-      if (bestTargetIdx !== -1 && cost > nodes[bestTargetIdx]!.ap) {
-        break;
-      }
-
-      // Sur la case d'un allié traversé : on ne peut que poursuivre en ligne (ni pivot, ni échelle).
-      const onAlly = !(cx === salvager.x && cy === salvager.y) && canSalvagerCrossAlly(state, salvager, cx, cy);
-
-      // 1. Pivots sur place (-1 / +1)
-      const turnCost = getActionCost('TURN');
-      if (!onAlly && cost + turnCost <= MAX_SEARCH_AP) {
-        for (const deltaDir of [-1, 1] as const) {
-          const nd = ((d + deltaDir + 4) % 4) as Direction;
-          const nIdx = idxOf(cx, cy, nd);
-          const nextAp = cost + turnCost;
-          const nextActions = curNode.actions + 1;
-          if (isBetterNode(nextAp, curNode.fire, nextActions, curNode.backCount, nodes[nIdx])) {
-            nodes[nIdx] = {
-              ap: nextAp,
-              fire: curNode.fire,
-              actions: nextActions,
-              backCount: curNode.backCount,
-              prevIdx: curIdx,
-              step: { kind: 'TURN', deltaDir, dir: nd, x: cx, y: cy, cost: turnCost },
-            };
-            buckets[nextAp].push(nIdx);
-          }
-        }
-      }
-
-      // 2. Déplacements directionnels
-      const onStart = cx === salvager.x && cy === salvager.y;
-      for (const moveType of DIRECTIONAL_MOVES) {
-        if (onStart && grappledAtStart && moveType.startsWith('BACK')) continue;
-        const stepCost = getActionCost(moveType);
-        const nextAp = cost + stepCost;
-        if (nextAp > MAX_SEARCH_AP) continue;
-        const [dx, dy] = stepDeltaForMove(d, moveType);
-        const nx = cx + dx;
-        const ny = cy + dy;
-        if (!canSalvagerTransitTo(state, salvager, cx, cy, nx, ny)) continue;
-        const nIdx = idxOf(nx, ny, d);
-        const nextFire = curNode.fire + (isFireTile(state, nx, ny) ? 1 : 0);
-        const nextActions = curNode.actions + 1;
-        const nextBack = curNode.backCount + (moveType.startsWith('BACK') ? 1 : 0);
-        if (isBetterNode(nextAp, nextFire, nextActions, nextBack, nodes[nIdx])) {
-          nodes[nIdx] = {
-            ap: nextAp,
-            fire: nextFire,
-            actions: nextActions,
-            backCount: nextBack,
-            prevIdx: curIdx,
-            step: { kind: 'MOVE', moveType, dir: d, fromX: cx, fromY: cy, x: nx, y: ny, cost: stepCost },
-          };
-          buckets[nextAp].push(nIdx);
-        }
-      }
-
-      // 3. Échelle
-      const ladder = getLadderPartner(state, cx, cy);
-      if (!onAlly && ladder && isWalkableTile(state, ladder.x, ladder.y) && !getUnitAt(state, ladder.x, ladder.y)) {
-        const ladderCost = getActionCost('LADDER');
-        const nextAp = cost + ladderCost;
-        if (nextAp <= MAX_SEARCH_AP) {
-          const nIdx = idxOf(ladder.x, ladder.y, d);
-          const nextFire = curNode.fire + (isFireTile(state, ladder.x, ladder.y) ? 1 : 0);
-          const nextActions = curNode.actions + 1;
-          if (isBetterNode(nextAp, nextFire, nextActions, curNode.backCount, nodes[nIdx])) {
-            nodes[nIdx] = {
-              ap: nextAp,
-              fire: nextFire,
-              actions: nextActions,
-              backCount: curNode.backCount,
-              prevIdx: curIdx,
-              step: {
-                kind: 'MOVE',
-                moveType: 'LADDER',
-                dir: d,
-                fromX: cx,
-                fromY: cy,
-                x: ladder.x,
-                y: ladder.y,
-                cost: ladderCost,
-              },
-            };
-            buckets[nextAp].push(nIdx);
-          }
-        }
-      }
-    }
-    if (bestTargetIdx !== -1 && cost >= nodes[bestTargetIdx]!.ap) {
-      break;
-    }
-  }
+  const { nodes, startIdx, bestTargetIdx } = exploreSalvagerGraph(state, salvager, MAX_SEARCH_AP, target);
 
   if (bestTargetIdx === -1) {
     return emptyFail(diagnoseUnreachableReason(state, salvager, tx, ty), { tiles: [target] });
@@ -441,6 +643,7 @@ export function planSalvagerMove(
 
   const steps: PlannedMoveStep[] = [];
   const tiles: Point[] = [];
+  const doorCost = getActionCost('DOOR');
   let cursor = bestTargetIdx;
   while (cursor !== -1 && cursor !== startIdx) {
     const node = nodes[cursor]!;
@@ -448,6 +651,18 @@ export function planSalvagerMove(
       steps.push(node.step);
       if (node.step.kind === 'MOVE') {
         tiles.push({ x: node.step.x, y: node.step.y });
+      }
+    }
+    if (node.openDoors.length > 0 && node.step && node.step.kind === 'MOVE') {
+      for (let i = node.openDoors.length - 1; i >= 0; i--) {
+        steps.push({
+          kind: 'OPEN_DOOR',
+          doorKey: node.openDoors[i],
+          x: node.step.fromX,
+          y: node.step.fromY,
+          dir: node.step.dir,
+          cost: doorCost,
+        });
       }
     }
     cursor = node.prevIdx;

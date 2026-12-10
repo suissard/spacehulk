@@ -90,7 +90,7 @@ import {
   buildCreaturePoolForMission,
   getStepNoise,
 } from './noise';
-import { collectLootAtSalvagerPosition, generateMissionLoot } from './loot';
+import { collectLootAction, generateMissionLoot } from './loot';
 import { targetRangeAgainst } from './enemyProfile';
 import { evaluateEndConditions, triggerGameOver } from './victory';
 import type {
@@ -602,11 +602,8 @@ export function salvagerMove(
   const m = b.salvager;
   const opt = getSalvagerMoveOptions(state, m).find((o) => o.type === moveType)!;
   const outcome = applyPaidStepOutcome(b.state, m, opt.x, opt.y, deps);
-  const pickup = collectLootAtSalvagerPosition(outcome.state, m.id);
-  const finalToast = outcome.toast ?? pickup.toast;
-  const finalToastTone = outcome.toast ? outcome.toastTone : pickup.toastTone;
   const withPath = appendEffect(
-    pickup.state,
+    outcome.state,
     {
       type: 'MOVE_PATH',
       unitId: m.id,
@@ -620,9 +617,9 @@ export function salvagerMove(
   return finishAction(
     state,
     withPath,
-    [...outcome.sounds, ...pickup.sounds],
-    finalToast,
-    finalToastTone,
+    outcome.sounds,
+    outcome.toast,
+    outcome.toastTone,
   );
 }
 
@@ -674,6 +671,36 @@ export function salvagerMoveToTile(
       continue;
     }
 
+    if (step.kind === 'OPEN_DOOR') {
+      const doorCheck = checkSalvagerAction(cur, active, 'DOOR', { doorKey: step.doorKey });
+      if (!doorCheck.ok) {
+        cur = appendLog(cur, `⚠️ ${active.name} interrompt son déplacement (${doorCheck.reason}).`, 'warning');
+        lastToast = doorCheck.reason;
+        lastToastTone = 'warning';
+        break;
+      }
+      cur = payAction(cur, active.id, 'DOOR', step.cost);
+      cur = addNoise(
+        {
+          ...cur,
+          doors: setDoorState(cur.doors, step.doorKey, { open: true }),
+        },
+        NOISE_EMISSIONS.doorToggle,
+      );
+      cur = appendLog(cur, `${active.name} ouvre un sas étanche.`, 'door');
+      allSounds.push('DOOR');
+
+      const doorReveal = checkSalvagerRevealBlips(cur);
+      cur = doorReveal.state;
+      allSounds.push(...doorReveal.sounds);
+      if (cur.placement) {
+        lastToast = '📡 Écho révélé derrière le sas — placez les Sporulés.';
+        lastToastTone = 'info';
+        break;
+      }
+      continue;
+    }
+
     const stepValid =
       step.moveType === 'LADDER'
         ? (() => {
@@ -722,15 +749,6 @@ export function salvagerMoveToTile(
 
   if (executedMoveSteps >= NOISE_EMISSIONS.sprintMinSteps) {
     cur = addNoise(cur, NOISE_EMISSIONS.sprintBonus);
-  }
-  if (executedMoveSteps > 0) {
-    const pickup = collectLootAtSalvagerPosition(cur, m.id);
-    cur = pickup.state;
-    allSounds.push(...pickup.sounds);
-    if (!lastToast && pickup.toast) {
-      lastToast = pickup.toast;
-      lastToastTone = pickup.toastTone;
-    }
   }
   if (waypoints.length > 1) {
     cur = appendEffect(
@@ -907,6 +925,18 @@ export function salvagerGiveItem(state: GameState): ActionResult {
   next = appendLog(next, `${m.name} confie la Boîte Noire B-09 à ${ally.name}.`, 'objective');
   next = evaluateEndConditions(next, { type: 'MOVE' });
   return finishAction(state, next, ['PING']);
+}
+
+export function salvagerPickupLoot(state: GameState, lootId?: string | null): ActionResult {
+  const blocked = phaseBlock(state);
+  if (blocked) return blocked;
+  const m = getSelectedSalvager(state);
+  if (!m) return ok(state);
+  const check = checkSalvagerAction(state, m, 'PICKUP_LOOT', { lootId });
+  if (!check.ok) return ok(state, [], check.reason);
+  const paid = payAction({ ...state, targetMode: null }, m.id, 'PICKUP_LOOT', check.cost);
+  const pickup = collectLootAction(paid, m.id, lootId);
+  return finishAction(state, pickup.state, pickup.sounds, pickup.toast, pickup.toastTone);
 }
 
 export function spendCommandPoint(state: GameState): ActionResult {
@@ -1110,12 +1140,11 @@ export function salvagerShootAndMove(state: GameState, deps: EngineDeps = {}): A
 
   const paid = payAction({ ...state, targetMode: null }, m.id, 'SHOOT_AND_MOVE', check.cost);
   const outcome = applyPaidStepOutcome(paid, m, fwdOpt.x, fwdOpt.y, deps);
-  const pickup = collectLootAtSalvagerPosition(outcome.state, m.id);
-  const sounds: SoundId[] = [...outcome.sounds, ...pickup.sounds];
-  const toast = outcome.toast ?? pickup.toast;
-  const toastTone = outcome.toast ? outcome.toastTone : pickup.toastTone;
+  const sounds: SoundId[] = [...outcome.sounds];
+  const toast = outcome.toast;
+  const toastTone = outcome.toastTone;
   let after = appendEffect(
-    pickup.state,
+    outcome.state,
     {
       type: 'MOVE_PATH',
       unitId: m.id,
@@ -1283,7 +1312,8 @@ export type ClickIntent =
   | { kind: 'MELEE'; salvagerId: string; sporedId: string }
   | { kind: 'SHOOT'; salvagerId: string; sporedId: string }
   | { kind: 'DOOR'; doorKey: string }
-  | { kind: 'MOVE'; moveType: MoveType };
+  | { kind: 'MOVE'; moveType: MoveType }
+  | { kind: 'MOVE_PATH'; x: number; y: number };
 
 export function resolveClickIntent(state: GameState, x: number, y: number): ClickIntent {
   if (!inBounds(state, x, y)) return { kind: 'NONE' };
@@ -1324,13 +1354,17 @@ export function resolveClickIntent(state: GameState, x: number, y: number): Clic
     }
   }
 
+  const moveOpt = getSalvagerMoveOptions(state, sel).find((o) => o.x === x && o.y === y);
+  if (moveOpt) return { kind: 'MOVE', moveType: moveOpt.type };
+
+  if (planSalvagerMove(state, sel, x, y).possible) {
+    return { kind: 'MOVE_PATH', x, y };
+  }
+
   const frontDoor = getDoorBetween(state, sel.x, sel.y, x, y);
   if (frontDoor && isFront && !frontDoor.open) {
     return { kind: 'DOOR', doorKey: getEdgeKey(sel.x, sel.y, x, y) };
   }
-
-  const moveOpt = getSalvagerMoveOptions(state, sel).find((o) => o.x === x && o.y === y);
-  if (moveOpt) return { kind: 'MOVE', moveType: moveOpt.type };
 
   return { kind: 'NONE' };
 }
@@ -1361,6 +1395,8 @@ export function handleCanvasClick(
       return salvagerToggleDoor(state, intent.doorKey);
     case 'MOVE':
       return salvagerMove(state, intent.moveType, deps);
+    case 'MOVE_PATH':
+      return salvagerMoveToTile(state, intent.x, intent.y, deps);
   }
 }
 
@@ -1482,6 +1518,8 @@ export function dispatchGameAction(
       return salvagerAttackDoor(state, deps);
     case 'GIVE_ITEM':
       return salvagerGiveItem(state);
+    case 'PICKUP_LOOT':
+      return salvagerPickupLoot(state, action.lootId);
     case 'SPEND_CP':
       return spendCommandPoint(state);
     case 'FIRE_BUTTON':

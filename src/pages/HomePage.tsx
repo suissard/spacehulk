@@ -1,13 +1,14 @@
-import { useMemo, type CSSProperties } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { ActionButton } from '../components/ActionButton';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ResourceStockStrip } from '../components/ResourceStockStrip';
 import { UnlockTimelineRail } from '../components/UnlockTimelineRail';
 import { groupTimelineMilestones } from '../components/unlockTimelineRailLayout';
 import { buildUnlockTimeline } from '../economy/unlockTimeline';
 import { computeDifficultyProfile } from '../game/generator';
 import { getProceduralMission } from '../game/missions';
-import { CURRENCY_NAME, estimateNextMissionReward, selectBuyableCount } from '../game/shop';
+import { estimateNextMissionReward, selectBuyableCount } from '../game/shop';
 import { TUTORIAL_MISSIONS } from '../game/tutorial';
 import { ROLE_UNLOCK_SCHEDULE } from '../game/unlocks';
 import {
@@ -33,8 +34,9 @@ export function HomePage() {
   const { progression, resourceState } = usePlayerProfile();
   const { timerEnabled, timerSeconds } = useUiPreferences();
   const { shopProgression, economy, economyMode, unlockedLoadouts } = useEconomy();
-  const { startSelectedMission } = useGameDispatch();
+  const { startSelectedMission, startTutorialMission } = useGameDispatch();
   const { resumeGame } = useUiOverlay();
+  const [confirmOverwriteOpen, setConfirmOverwriteOpen] = useState(false);
 
   const nextMissionNum = useMemo(() => getNextUncompletedMission(progression), [progression]);
   const nextMission = useMemo(() => getProceduralMission(nextMissionNum), [nextMissionNum]);
@@ -59,7 +61,14 @@ export function HomePage() {
       unlockedLoadouts: new Set(unlockedLoadouts),
       purchasedShopIds: new Set(economy.purchasedIds),
     });
-    return groupTimelineMilestones(items);
+    const grouped = groupTimelineMilestones(items);
+    // Fenêtre glissante : tous les paliers atteints + les 4 prochains jalons à venir
+    let upcomingShown = 0;
+    return grouped.filter((m) => {
+      if (m.requiredContracts <= completedLevels) return true;
+      upcomingShown += 1;
+      return upcomingShown <= 4;
+    });
   }, [completedLevels, unlockedLoadouts, economy.purchasedIds]);
 
   const navUnlocks = useNavUnlocks();
@@ -78,7 +87,7 @@ export function HomePage() {
       icon: '🎓',
       title: 'Formation',
       subtitle: `Formation ${formatTabularCounter(completedTutorials, TUTORIAL_MISSIONS.length)}`,
-      tooltip: 'Apprendre les manœuvres pas à pas en 4 modules',
+      tooltip: 'Apprendre les manœuvres pas à pas en 5 modules',
       badge: 0,
       lockedHint: null,
     },
@@ -182,43 +191,75 @@ export function HomePage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
           <div className="min-h-[46px] px-2.5 py-1.5 rounded-lg bg-slate-950/80 border border-[var(--border-subtle)] flex flex-col justify-center min-w-0">
             <span className="text-[11px] text-[var(--text-muted)] uppercase">Objectif</span>
-            <span
-              title={nextMission.shortObj}
-              className="font-semibold text-[var(--text-primary)] truncate"
-            >
+            <span className="font-semibold text-[var(--text-primary)] leading-snug">
               {nextMission.shortObj}
             </span>
           </div>
           <div className="min-h-[46px] px-2.5 py-1.5 rounded-lg bg-slate-950/80 border border-[var(--border-subtle)] flex flex-col justify-center min-w-0">
-            <span className="text-[11px] text-[var(--text-muted)] uppercase">Difficulté</span>
-            <span className="font-semibold text-[var(--text-primary)] truncate sh-tabular">
-              Budget {nextProfile.difficultyBudget}/100 · {nextMission.map[0]?.length}×
+            <span className="text-[11px] text-[var(--text-muted)] uppercase">Secteur</span>
+            <span className="font-semibold text-[var(--text-primary)] leading-snug sh-tabular">
+              {nextProfile.tierLabel} · Carte {nextMission.map[0]?.length}×
               {nextMission.map.length}
             </span>
           </div>
         </div>
 
-        <ActionButton
-          variant="valider"
-          size="lg"
-          fullWidth
-          onClick={() =>
-            startSelectedMission(nextMissionNum - 1, timerEnabled, nextMission, timerSeconds)
-          }
-          data-tooltip={`Déployer immédiatement sur ${nextMission.code}`}
-          className="font-orbitron tracking-wider text-sm sm:text-base"
-        >
-          ▶ JOUER ({nextMission.code})
-        </ActionButton>
+        {completedTutorials === 0 && !hasActiveGame ? (
+          <div className="space-y-2">
+            <ActionButton
+              variant="valider"
+              size="lg"
+              fullWidth
+              onClick={() => startTutorialMission(1)}
+              data-tooltip="Apprendre les bases tactiques en 5 courts modules guidés"
+              className="font-orbitron tracking-wider text-sm sm:text-base"
+            >
+              🎓 COMMENCER LA FORMATION (FOR-1)
+            </ActionButton>
+            <ActionButton
+              variant="neutre"
+              size="md"
+              fullWidth
+              onClick={() =>
+                startSelectedMission(nextMissionNum - 1, timerEnabled, nextMission, timerSeconds)
+              }
+              data-tooltip={`Passer la formation et déployer directement sur ${nextMission.code}`}
+              className="font-orbitron text-xs"
+            >
+              ▶ Passer et JOUER ({nextMission.code})
+            </ActionButton>
+          </div>
+        ) : (
+          <ActionButton
+            variant="valider"
+            size="lg"
+            fullWidth
+            onClick={() => {
+              if (hasActiveGame) {
+                setConfirmOverwriteOpen(true);
+              } else {
+                startSelectedMission(nextMissionNum - 1, timerEnabled, nextMission, timerSeconds);
+              }
+            }}
+            data-tooltip={
+              hasActiveGame
+                ? `Lancer ${nextMission.code} (remplace la partie en cours après confirmation)`
+                : `Déployer immédiatement sur ${nextMission.code}`
+            }
+            className="font-orbitron tracking-wider text-sm sm:text-base"
+          >
+            ▶ JOUER ({nextMission.code})
+          </ActionButton>
+        )}
       </section>
 
-      {/* Progression chiffrée (4 cellules fixes à chiffres tabulaires) */}
+      {/* Progression chiffrée (3 cellules fixes à chiffres tabulaires, sans répéter le solde du header) */}
       <section
         aria-label="Progression de campagne"
-        className="grid grid-cols-2 sm:grid-cols-4 gap-2"
+        className="grid grid-cols-3 gap-2"
       >
         {[
           {
@@ -236,11 +277,6 @@ export function HomePage() {
             value: formatTabularCounter(completedLevels),
             cls: 'text-[var(--text-primary)]',
           },
-          {
-            label: CURRENCY_NAME,
-            value: formatCurrencyAmount(economy.balance),
-            cls: 'text-[var(--amber-300)]',
-          },
         ].map((stat, idx) => (
           <div
             key={stat.label}
@@ -257,23 +293,25 @@ export function HomePage() {
         ))}
       </section>
 
-      <ResourceStockStrip state={resourceState} />
+      {navUnlocks.homeResources && <ResourceStockStrip state={resourceState} />}
 
-      {/* Frise compacte des déblocages */}
-      <section aria-label="Chronologie des déblocages" className="flex items-center gap-2 min-w-0">
-        <div className="flex-1 min-w-0">
-          <UnlockTimelineRail
-            milestones={timelineMilestones}
-            completedContracts={completedLevels}
-          />
-        </div>
-        <Link
-          to={ROUTES.timeline}
-          className="shrink-0 min-h-[44px] inline-flex items-center px-1.5 text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] underline-offset-2 hover:underline"
-        >
-          Chronologie
-        </Link>
-      </section>
+      {/* Frise compacte des déblocages (fenêtre glissante des prochains jalons) */}
+      {navUnlocks.homeTimeline && (
+        <section aria-label="Chronologie des déblocages" className="flex items-center gap-2 min-w-0">
+          <div className="flex-1 min-w-0">
+            <UnlockTimelineRail
+              milestones={timelineMilestones}
+              completedContracts={completedLevels}
+            />
+          </div>
+          <Link
+            to={ROUTES.timeline}
+            className="shrink-0 min-h-[44px] inline-flex items-center px-1.5 text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] underline-offset-2 hover:underline"
+          >
+            Chronologie
+          </Link>
+        </section>
+      )}
 
       {/* Accès aux sections principales (liens réels de routage avec stagger & hover) */}
       <nav aria-label="Sections principales" className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
@@ -281,7 +319,6 @@ export function HomePage() {
           card.lockedHint ? (
             <div
               key={card.to}
-              aria-disabled="true"
               style={{ '--stagger-index': idx } as CSSProperties}
               className="sh-stagger-item min-h-[78px] p-3 rounded-xl bg-slate-950/60 border border-dashed border-[var(--border-subtle)] flex flex-col items-start justify-between text-left opacity-70"
             >
@@ -304,16 +341,14 @@ export function HomePage() {
                 <span className="font-orbitron text-xs sm:text-sm font-bold text-[var(--text-primary)] truncate">
                   {card.icon} {card.title}
                 </span>
-                <span
-                  aria-hidden="true"
-                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-orbitron font-bold sh-tabular shrink-0 ${
-                    card.badge > 0
-                      ? 'bg-cyan-900 border border-cyan-400 text-cyan-100 visible'
-                      : 'invisible'
-                  }`}
-                >
-                  {card.badge}
-                </span>
+                {card.badge > 0 && (
+                  <span
+                    aria-label={`${card.badge} article${card.badge > 1 ? 's' : ''} disponible${card.badge > 1 ? 's' : ''}`}
+                    className="px-1.5 py-0.5 rounded-full text-[11px] font-orbitron font-bold sh-tabular shrink-0 bg-cyan-900 border border-cyan-400 text-cyan-100 leading-none"
+                  >
+                    {card.badge}
+                  </span>
+                )}
               </span>
               <span className="text-[11px] text-[var(--text-secondary)] truncate w-full sh-tabular">
                 {card.subtitle}
@@ -322,6 +357,21 @@ export function HomePage() {
           ),
         )}
       </nav>
+
+      <ConfirmDialog
+        open={confirmOverwriteOpen}
+        titleId="home-overwrite-confirm-title"
+        title="Remplacer la partie en cours ?"
+        message={`Le contrat ${state.mission.code} (Tour ${state.turn}) est encore en cours. Lancer ${nextMission.code} remplacera votre sauvegarde actuelle.`}
+        confirmLabel={`Lancer ${nextMission.code}`}
+        cancelLabel="Garder ma partie"
+        confirmVariant="combat"
+        onConfirm={() => {
+          setConfirmOverwriteOpen(false);
+          startSelectedMission(nextMissionNum - 1, timerEnabled, nextMission, timerSeconds);
+        }}
+        onCancel={() => setConfirmOverwriteOpen(false)}
+      />
     </div>
   );
 }

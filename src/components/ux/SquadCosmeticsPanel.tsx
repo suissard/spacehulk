@@ -45,7 +45,7 @@ export function SquadCosmeticsPanel({
             🎨
           </span>
           <span className="font-orbitron text-xs font-bold text-[var(--amber-300)] tracking-wide">
-            LIVRÉE CONSORTIUM (OPTIONNEL)
+            LIVRÉE &amp; FINITIONS PAR FERRAILLEUR
           </span>
           <span className="text-xs text-[var(--text-muted)] sh-tabular">
             {activeConsortium ? `${activeConsortium.name} · ` : ''}

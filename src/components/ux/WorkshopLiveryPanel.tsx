@@ -14,6 +14,7 @@ import {
 } from '../../paint/palette';
 import { cloneSquadPaintConfig } from '../../paint/storage';
 import { SquadCosmeticsPanel } from './SquadCosmeticsPanel';
+import { handleRovingKeyDown } from './ariaRoving';
 
 /**
  * Livrée par Ferrailleur, dans l'Atelier : choix du consortium et des finitions membre
@@ -23,7 +24,7 @@ export function WorkshopLiveryPanel() {
   const { paintConfig, applyPaintConfig } = usePlayerProfile();
   const { economy } = useEconomy();
   const [activeCode, setActiveCode] = useState<string>(SQUAD_SLOTS[0].code);
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
 
   const consortiums = useMemo(
     () => [...CONSORTIUM_PRESETS, ...getPurchasedConsortiumPresets(economy)],
@@ -46,9 +47,9 @@ export function WorkshopLiveryPanel() {
       <div
         role="radiogroup"
         aria-label="Ferrailleur à personnaliser"
-        className="grid grid-cols-5 gap-1"
+        className="grid grid-cols-1 sm:grid-cols-5 gap-1.5"
       >
-        {SQUAD_SLOTS.map((slot) => {
+        {SQUAD_SLOTS.map((slot, idx) => {
           const active = slot.code === activeCode;
           const name = paintConfig.salvagers[slot.code]?.name ?? slot.name;
           return (
@@ -57,7 +58,11 @@ export function WorkshopLiveryPanel() {
               type="button"
               role="radio"
               aria-checked={active}
+              tabIndex={active ? 0 : -1}
               title={name}
+              onKeyDown={(e) =>
+                handleRovingKeyDown(e, SQUAD_SLOTS, idx, (next) => setActiveCode(next.code))
+              }
               onClick={() => setActiveCode(slot.code)}
               className={`min-h-[44px] px-1 rounded-lg border text-[11px] font-bold leading-tight break-words transition cursor-pointer ${
                 active

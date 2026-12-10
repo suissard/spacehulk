@@ -358,13 +358,14 @@ describe('actionable doors enumeration, directional labels, hit-testing and targ
     expect(after.doors[frontKey].open).toBe(true);
 
     // Clic sur une case bordée par plusieurs sas (5,7) quand le Ferrailleur ne peut pas s'y déplacer
-    // (ex: sas neKey fermé entre (5,8) et (5,7)) -> propose le choix sans refus muet
+    // (ex: 1 PA restant : assez pour ouvrir un sas, pas pour entrer) -> propose le choix sans refus muet
     const blockedState: GameState = {
       ...multiState,
       doors: {
         ...multiState.doors,
         [frontKey]: { ...multiState.doors[frontKey], open: false },
       },
+      salvagers: multiState.salvagers.map((u, idx) => (idx === 0 ? { ...u, ap: 1 } : u)),
     };
     const diag = explainCanvasClick(blockedState, 5, 7);
     expect(diag.reason).toBeNull();

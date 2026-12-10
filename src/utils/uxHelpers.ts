@@ -28,6 +28,7 @@ import {
   weaponStartingAmmo,
 } from '../game/weapons';
 import { checkCemModule, resolveClickIntent } from '../game/engine';
+import { planSalvagerMove } from '../game/movePreview';
 import {
   getMeleeTargetForSalvager,
   getShootableDoorsForSalvager,
@@ -66,6 +67,7 @@ export type TacticalActionKind =
   | 'LADDER'
   | 'RELOAD'
   | 'GIVE'
+  | 'PICKUP_LOOT'
   | 'ATTACK_DOOR'
   | 'TURN_L'
   | 'TURN_R'
@@ -302,6 +304,7 @@ export function explainCanvasClick(
     case 'SELECT':
     case 'SHOOT':
     case 'MOVE':
+    case 'MOVE_PATH':
     case 'PLACE':
     case 'CEM':
       return { accepted: true, reason: null };
@@ -312,6 +315,9 @@ export function explainCanvasClick(
   // Si la case cliquée borde des portes actionnables (ex. porte frontale diagonale ou plusieurs portes ambiguës),
   // proposer le choix explicite au lieu d'un refus muet.
   if (!state.targetMode && state.grid[y][x] !== 0) {
+    if (planSalvagerMove(state, sel, x, y).possible) {
+      return { accepted: true, reason: null };
+    }
     const touchingDoors = getActionableDoorsTouchingTile(state, sel, x, y);
     if (touchingDoors.length > 0) {
       return { accepted: false, reason: null, doorChoices: touchingDoors };
@@ -428,7 +434,7 @@ export function explainCanvasClick(
 
   return {
     accepted: false,
-    reason: 'Case hors de portée immédiate — touchez une case surlignée en cyan/ambre.',
+    reason: 'Case hors de portée — touchez une case surlignée en vert.',
   };
 }
 
@@ -443,6 +449,7 @@ const TACTICAL_TO_ACTION: Partial<Record<TacticalActionKind, SalvagerActionKind>
   LADDER: 'LADDER',
   RELOAD: 'RELOAD',
   GIVE: 'GIVE',
+  PICKUP_LOOT: 'PICKUP_LOOT',
   ATTACK_DOOR: 'ATTACK_DOOR',
   TURN_L: 'TURN',
   TURN_R: 'TURN',
@@ -541,6 +548,7 @@ export type VisibleControlId =
   | 'recharge-energy'
   | 'attack-door'
   | 'give'
+  | 'pickup-loot'
   | 'cem-analyze'
   | 'cem-barrier'
   | 'cem-surge'
@@ -651,6 +659,9 @@ export function getVisibleControlIds(
     }
     if (m.hasBlackBox && checkSalvagerAction(state, m, 'GIVE').ok) {
       visible.add('give');
+    }
+    if (checkSalvagerAction(state, m, 'PICKUP_LOOT').ok) {
+      visible.add('pickup-loot');
     }
 
     if (m.role === 'CEM_OP' && state.phase === 'SALVAGERS') {

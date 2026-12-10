@@ -7,10 +7,14 @@ import {
   MAX_LOOT_CREDITS_PER_MISSION,
   MAX_LOOT_ITEMS_PER_MISSION,
   computeLootCredits,
+  findHitActionableLoot,
   generateMissionLoot,
+  getActionableLootForSalvager,
   getExtractedLoot,
+  getLootPillPosition,
   sanitizeLootList,
 } from '../loot';
+import { getVisibleControlIds } from '../../utils/uxHelpers';
 import { getProceduralMission } from '../missions';
 import { appendLocalLedger, calculateMissionReward, createEmptyEconomy, creditCurrency, parseEconomy } from '../shop';
 import { buildDuelMission } from '../sim/duel';
@@ -79,20 +83,18 @@ describe('Axe 5a — butin récupérable sur la carte', () => {
     expect(withLoot.state.blips).toEqual(withoutLoot.state.blips);
   });
 
-  it('ramasse le butin gratuitement en finissant le déplacement sur la case, recharge CAP et supporte UNDO', () => {
+  it('exige une action explicite (1 PA) à portée pour ramasser le butin, recharge CAP et supporte UNDO', () => {
     const baseMission = {
       ...REFERENCE_MISSIONS[0],
       loot: [
         { id: 'loot-1', kind: 'RELIC' as const, x: 5, y: 8, value: LOOT_CATALOG.RELIC.value },
-        { id: 'loot-2', kind: 'CAPACITOR' as const, x: 6, y: 8, value: LOOT_CATALOG.CAPACITOR.value },
+        { id: 'loot-2', kind: 'CAPACITOR' as const, x: 7, y: 8, value: LOOT_CATALOG.CAPACITOR.value },
       ],
     };
     const init = startMission(createInitialState(0, baseMission), 0, false, { rng: fixedRng }, baseMission).state;
     const d1 = getEdgeKey(4, 8, 5, 8);
-    // Mettre m1 (Lask, scaphandre MEDIUM) avec énergie partielle pour tester le bonus de la Capsule
-    const opened = {
+    const closedDoorState = {
       ...init,
-      doors: { ...init.doors, [d1]: { ...init.doors[d1], open: true } },
       salvagers: init.salvagers.map((u, idx) =>
         idx === 0 && u.d100
           ? { ...u, d100: { ...u.d100, energy: 50, maxEnergy: 100 } }
@@ -100,31 +102,61 @@ describe('Axe 5a — butin récupérable sur la carte', () => {
       ),
     };
 
-    // 1. Déplacement d'un pas vers (5,8) : ramasse la Relique sans PA supplémentaire
+    // 0. Sas fermé entre (4,8) et (5,8) : loot-1 n'est PAS à portée tant que le sas est fermé
+    expect(getActionableLootForSalvager(closedDoorState, closedDoorState.salvagers[0])).toEqual([]);
+    const blockedPickup = applyGameAction(closedDoorState, { type: 'PICKUP_LOOT', lootId: 'loot-1' });
+    expect(blockedPickup.state.salvagers[0].carriedLoot).toEqual([]);
+    expect(blockedPickup.toast).toContain('hors de portée');
+
+    const opened = {
+      ...closedDoorState,
+      doors: { ...closedDoorState.doors, [d1]: { ...closedDoorState.doors[d1], open: true } },
+    };
+
+    // 1. Sas ouvert : loot-1 (adjacent en (5,8)) est maintenant à portée, pas loot-2 (trop loin en (7,8))
+    const actionable = getActionableLootForSalvager(opened, opened.salvagers[0]);
+    expect(actionable.map((i) => i.id)).toEqual(['loot-1']);
+    expect(getVisibleControlIds(opened, false).has('pickup-loot')).toBe(true);
+    const pillPos = getLootPillPosition(opened, actionable[0]);
+    expect(findHitActionableLoot(pillPos.x, pillPos.y, opened, actionable)[0]?.id).toBe('loot-1');
+
+    // 2. Déplacement sur (5,8) ne ramasse PLUS automatiquement le butin
     const moveRes = salvagerMove(opened, 'FWD', { rng: fixedRng });
     expect(moveRes.state.salvagers[0].x).toBe(5);
-    expect(moveRes.state.salvagers[0].ap).toBe(3); // 1 PA de mouvement seulement
-    expect(moveRes.state.salvagers[0].carriedLoot).toHaveLength(1);
-    expect(moveRes.state.salvagers[0].carriedLoot?.[0].kind).toBe('RELIC');
-    expect(moveRes.state.loot).toHaveLength(1);
-    expect(moveRes.sounds).toContain('PING');
-    expect(moveRes.toast).toContain('Relique technique');
-    expect(moveRes.state.logs[0].msg).toContain('Relique technique');
+    expect(moveRes.state.salvagers[0].ap).toBe(3);
+    expect(moveRes.state.salvagers[0].carriedLoot).toEqual([]);
+    expect(moveRes.state.loot).toHaveLength(2);
 
-    // 2. Déplacement multi-cases vers (6,8) : ramasse la Capsule et recharge +15 ÉN
-    const multiRes = salvagerMoveToTile(moveRes.state, 6, 8, { rng: fixedRng });
+    // 3. Action explicite PICKUP_LOOT (1 PA) ramasse loot-1 sur la case
+    const pickup1 = applyGameAction(moveRes.state, { type: 'PICKUP_LOOT', lootId: 'loot-1' });
+    expect(pickup1.state.salvagers[0].ap).toBe(2);
+    expect(pickup1.state.salvagers[0].carriedLoot).toHaveLength(1);
+    expect(pickup1.state.salvagers[0].carriedLoot?.[0].kind).toBe('RELIC');
+    expect(pickup1.state.loot).toHaveLength(1);
+    expect(pickup1.sounds).toContain('PING');
+    expect(pickup1.toast).toContain('Relique technique');
+    expect(pickup1.state.logs[0].msg).toContain('Relique technique');
+
+    // 4. Déplacement multi-cases vers (6,8) (adjacent à loot-2 en (7,8)) puis PICKUP_LOOT recharge +15 ÉN
+    const multiRes = salvagerMoveToTile(pickup1.state, 6, 8, { rng: fixedRng });
     expect(multiRes.state.salvagers[0].x).toBe(6);
-    expect(multiRes.state.salvagers[0].carriedLoot).toHaveLength(2);
-    expect(multiRes.state.salvagers[0].d100?.energy).toBe(65);
-    expect(multiRes.state.loot).toEqual([]);
+    expect(multiRes.state.salvagers[0].ap).toBe(1);
+    expect(multiRes.state.loot).toHaveLength(1);
+    const pickup2 = applyGameAction(multiRes.state, { type: 'PICKUP_LOOT' });
+    expect(pickup2.state.salvagers[0].ap).toBe(0);
+    expect(pickup2.state.salvagers[0].carriedLoot).toHaveLength(2);
+    expect(pickup2.state.salvagers[0].d100?.energy).toBe(65);
+    expect(pickup2.state.loot).toEqual([]);
 
-    // 3. UNDO via storeReducer restaure le butin au sol si réversible
+    // 5. UNDO via storeReducer restaure le butin au sol et les PA dépensés
     let store = createStore(opened);
-    store = storeReducer(store, { kind: 'GAME', action: { type: 'MOVE_SALVAGER', moveType: 'FWD' }, now: 100 });
+    store = storeReducer(store, { kind: 'GAME', action: { type: 'PICKUP_LOOT', lootId: 'loot-1' }, now: 100 });
     expect(store.game.salvagers[0].carriedLoot).toHaveLength(1);
+    expect(store.game.salvagers[0].ap).toBe(3);
     expect(store.game.loot).toHaveLength(1);
     store = storeReducer(store, { kind: 'UNDO' });
     expect(store.game.salvagers[0].carriedLoot).toEqual([]);
+    expect(store.game.salvagers[0].ap).toBe(4);
     expect(store.game.loot).toHaveLength(2);
   });
 

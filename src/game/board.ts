@@ -448,7 +448,7 @@ function formatDirectionLabelFromCenter(
 /**
  * Retourne les 5 arêtes de l'arc frontal d'un Ferrailleur.
  */
-function getFrontDoorEdgesForSalvager(
+export function getFrontDoorEdgesForSalvager(
   s: Pick<Salvager, 'x' | 'y' | 'dir'>,
 ): [number, number, number, number][] {
   const fdx = DIR_DX[s.dir];
@@ -467,6 +467,25 @@ function getFrontDoorEdgesForSalvager(
     [s.x + ldx, s.y + ldy, frontX + ldx, frontY + ldy],
     [s.x + rdx, s.y + rdy, frontX + rdx, frontY + rdy],
   ];
+}
+
+/** Clés d'arête (normalisées) des 5 sas potentiels dans l'arc frontal d'un Ferrailleur. */
+export function getFrontDoorEdgeKeysForSalvager(
+  s: Pick<Salvager, 'x' | 'y' | 'dir'>,
+): Set<string> {
+  return new Set(
+    getFrontDoorEdgesForSalvager(s).map(([x1, y1, x2, y2]) => getEdgeKey(x1, y1, x2, y2)),
+  );
+}
+
+/** Vrai si le sas `doorKey` est fermé, intact, non soudé et non bloqué par le feu (ouvrable à 1 PA). */
+export function isDoorOpenableByAction(
+  state: Pick<GameState, 'doors' | 'fireTiles'>,
+  doorKey: string,
+): boolean {
+  const door = state.doors[doorKey];
+  if (!door || door.open || door.destroyed || door.welded) return false;
+  return !isDoorGroupAdjacentToFire(state, doorKey);
 }
 
 export function getFrontDoorForSalvager(

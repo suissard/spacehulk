@@ -30,6 +30,7 @@ export type GameSemanticAction =
   | 'door'
   | 'weld-door'
   | 'give'
+  | 'pickup-loot'
   | 'equip-cosmetic'
   // Actions défensives & commandement (ambre)
   | 'fire-unjam'
@@ -101,6 +102,7 @@ export const ACTION_VARIANT_MAP: Readonly<Record<GameSemanticAction, ActionVaria
   door: 'deplacement',
   'weld-door': 'deplacement',
   give: 'deplacement',
+  'pickup-loot': 'deplacement',
   'equip-cosmetic': 'deplacement',
 
   // Actions défensives (ambre)

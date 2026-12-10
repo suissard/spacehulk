@@ -50,8 +50,8 @@ export function NoiseGauge({ noise, creaturePool }: NoiseGaugeProps) {
   return (
     <div
       role="status"
+      tabIndex={0}
       aria-label={ariaLabel}
-      title={tooltip}
       data-tooltip={tooltip}
       data-noise-gauge="true"
       data-noise-tier={tier.id}
@@ -61,7 +61,7 @@ export function NoiseGauge({ noise, creaturePool }: NoiseGaugeProps) {
       className={`min-h-[40px] px-2 py-1 rounded-md border min-w-[96px] whitespace-nowrap flex flex-col justify-center gap-0.5 ${visual.containerCls}`}
     >
       <div className="flex items-center justify-between gap-2 leading-none">
-        <span className="text-[10px] font-semibold text-[var(--text-muted)] uppercase">
+        <span className="text-[11px] font-semibold text-[var(--text-muted)] uppercase">
           Bruit
         </span>
         <span className={`font-orbitron text-[11px] font-bold ${visual.labelCls}`}>
@@ -82,6 +82,14 @@ export function NoiseGauge({ noise, creaturePool }: NoiseGaugeProps) {
         <span className={`font-orbitron text-xs font-bold leading-none sh-tabular ${visual.labelCls}`}>
           {formatTabularCounter(value)}
         </span>
+        {total > 0 && (
+          <span
+            aria-hidden="true"
+            className="text-[11px] font-semibold text-[var(--text-muted)] leading-none sh-tabular"
+          >
+            · {remaining}/{total}
+          </span>
+        )}
       </div>
     </div>
   );

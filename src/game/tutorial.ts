@@ -1,4 +1,5 @@
 import { getEdgeKey } from './board';
+import { LOOT_CATALOG } from './lootCatalog';
 import { computeMissionCreaturePoolSpec } from './noise';
 import { getVisibleSporedForSalvager } from './pathfinding';
 import type { GameState, MissionDef } from './types';
@@ -14,11 +15,12 @@ export interface TutorialCoachTip {
 }
 
 /**
- * Les 4 modules progressifs du Chantier d'Instruction Terra Nullius :
+ * Les 5 modules progressifs du Chantier d'Instruction Terra Nullius :
  * 1. Manœuvres, Sas & Points de Commandement (sans menace)
  * 2. Lidar (Échos), Tir Soutenu & Activation séquentielle
  * 3. État d'Alerte, Désenrayage & Réactions pendant la phase Sporulée
  * 4. Spécialistes : Scie de Brèche & Chalumeau Purgeur (débloque le rôle Thermique)
+ * 5. Bruit, Soudure de sas & Extraction de butin
  */
 const RAW_TUTORIAL_MISSIONS: readonly MissionDef[] = [
   {
@@ -26,7 +28,7 @@ const RAW_TUTORIAL_MISSIONS: readonly MissionDef[] = [
     code: 'TUTO I',
     title: 'Manœuvres & Commandement',
     shortObj: "Rejoindre l'Objectif",
-    desc: "Module 1/4 (zone saine) : apprenez à déplacer un Ferrailleur (4 PA/tour), ouvrir les sas étanches, pivoter dans les angles et convertir vos Points de Commandement en PA supplémentaires.",
+    desc: "Module 1/5 (zone saine) : apprenez à déplacer un Ferrailleur (4 PA/tour), ouvrir les sas étanches, pivoter dans les angles et convertir vos Points de Commandement en PA supplémentaires.",
     winType: 'REACH_EXIT',
     winTarget: 1,
     blackBoxPos: null,
@@ -66,7 +68,7 @@ const RAW_TUTORIAL_MISSIONS: readonly MissionDef[] = [
     code: 'TUTO II',
     title: 'Lidar, Tir Soutenu & Mêlée',
     shortObj: 'Abattre 2 Sporulés',
-    desc: "Module 2/4 : révélez un écho Lidar en ouvrant un sas, profitez du Tir Soutenu (5+ au lieu de 6+ sur la même cible) et gérez l'ordre d'activation de 2 Ferrailleurs.",
+    desc: "Module 2/5 : révélez un écho Lidar en ouvrant un sas, profitez du bonus de Tir Soutenu sur la même cible et gérez l'ordre d'activation de 2 Ferrailleurs.",
     winType: 'KILL_COUNT',
     winTarget: 2,
     blackBoxPos: null,
@@ -108,7 +110,7 @@ const RAW_TUTORIAL_MISSIONS: readonly MissionDef[] = [
     code: 'TUTO III',
     title: "État d'Alerte & Réactions",
     shortObj: 'Abattre 3 Sporulés',
-    desc: "Module 3/4 : verrouillez une baie en tir croisé grâce à l'État d'Alerte (2 PA), gérez les fenêtres de Réaction pendant la phase Sporulée et débloquez un Rivetier enrayé.",
+    desc: "Module 3/5 : verrouillez une baie en tir croisé grâce à l'État d'Alerte (2 PA), gérez les fenêtres de Réaction pendant la phase Sporulée et débloquez un Rivetier enrayé.",
     winType: 'KILL_COUNT',
     winTarget: 3,
     blackBoxPos: null,
@@ -150,7 +152,7 @@ const RAW_TUTORIAL_MISSIONS: readonly MissionDef[] = [
     code: 'TUTO IV',
     title: 'Spécialistes : Brèche & Chalumeau',
     shortObj: 'Purger la Baie (Chalumeau)',
-    desc: "Module 4/4 : découpez un sas bloqué à la Scie de Brèche, escortez Zora (Chalumeau Purgeur) et incinérez la Baie des Réacteurs pour certifier définitivement le rôle Opérateur Thermique !",
+    desc: "Module 4/5 : découpez un sas bloqué à la Scie de Brèche, escortez Zora (Chalumeau Purgeur) et incinérez la Baie des Réacteurs pour certifier définitivement le rôle Opérateur Thermique !",
     winType: 'PURGE_ROOM',
     winTarget: 1,
     blackBoxPos: null,
@@ -191,6 +193,56 @@ const RAW_TUTORIAL_MISSIONS: readonly MissionDef[] = [
       { x: 2, y: 3, dir: 1 }, // G : Gordo (Scie de Brèche devant le sas)
     ],
     initialBlips: [{ x: 7, y: 1 }],
+  },
+  {
+    id: 'tuto5',
+    code: 'TUTO V',
+    title: 'Bruit, Soudure & Butin',
+    shortObj: "Extraire le butin vers l'Objectif",
+    desc: "Module 5/5 : surveillez la jauge de Bruit et le vivier de renforts, soudez un sas pour verrouiller un couloir latéral et ramassez une caisse de butin avant de rejoindre la sortie.",
+    winType: 'REACH_EXIT',
+    winTarget: 1,
+    blackBoxPos: null,
+    isTutorial: true,
+    tutorialStep: 5,
+    squad: { L: 'FOREMAN_CUTTER', Z: 'HEAVY_RIVETER' },
+    balance: {
+      difficultyBudget: 20,
+      tier: 1,
+      maxTurns: null,
+      cpBonus: 2,
+      reinforcePerTurn: 1,
+      reinforceRampTurn: 99,
+      maxBlipSize: 1,
+      maxActiveSpored: 3,
+      minSpawnDistance: 6,
+    },
+    map: [
+      [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 5, 0],
+      [0, 4, 4, 0, 0, 1, 0, 0, 0, 3, 3, 3, 0],
+      [0, 4, 4, 1, 1, 1, 1, 1, 1, 3, 3, 3, 0],
+      [0, 4, 4, 0, 0, 0, 0, 0, 0, 3, 3, 3, 0],
+      [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    ],
+    doors: [
+      [5, 1, 5, 2],
+      [8, 3, 9, 3],
+    ],
+    salvagers: [
+      { x: 2, y: 3, dir: 1 },
+      { x: 1, y: 3, dir: 1 },
+    ],
+    initialBlips: [{ x: 8, y: 1 }],
+    loot: [
+      {
+        id: 'tuto5-loot-1',
+        kind: 'SAMPLE',
+        x: 5,
+        y: 3,
+        value: LOOT_CATALOG.SAMPLE.value,
+      },
+    ],
   },
 ];
 
@@ -316,7 +368,7 @@ export function getTutorialCoachTip(state: GameState): TutorialCoachTip | null {
         totalSteps: 3,
         title: 'Tir au Rivetier & Tir Soutenu',
         instruction:
-          "Cliquez sur le Sporulé (ou « 🔥 Tirer » / F, 1 PA : touche sur 6+). Si vous manquez, retirez tout de suite avec le MÊME Ferrailleur : le Tir Soutenu passe à 5+ (56%) ! Utilisez vos PC (+1 PA) au besoin.",
+          "Cliquez sur le Sporulé (ou « 🔥 Tirer » / F, 1 PA). Si vous tirez une seconde fois sur la MÊME cible avec le même Ferrailleur, le Tir Soutenu augmente vos chances de toucher ! Utilisez vos PC (+1 PA) au besoin.",
         actionHint: 'Tirez sur le Sporulé visible [F]',
       };
     }
@@ -417,6 +469,51 @@ export function getTutorialCoachTip(state: GameState): TutorialCoachTip | null {
         state.targetMode === 'TORCH'
           ? 'Cliquez sur une case PURGE'
           : 'Sélectionnez Z [2] -> 🔥 Chalumeau [F]',
+    };
+  }
+
+  // module 5 : Bruit, Soudure & Butin
+  if (state.mission.id === 'tuto5') {
+    const northDoor = state.doors[getEdgeKey(5, 1, 5, 2)];
+    const eastDoor = state.doors[getEdgeKey(8, 3, 9, 3)];
+    const hasLoot = state.salvagers.some(
+      (s) => s.alive && (s.carriedLoot?.length ?? 0) > 0,
+    );
+
+    if (!hasLoot && (state.loot?.length ?? 0) > 0) {
+      return {
+        chapterNumber,
+        totalChapters,
+        stepNumber: 1,
+        totalSteps: 3,
+        title: 'Ramasser du butin au sol',
+        instruction:
+          "Une caisse de butin brille dans la coursive centrale (5, 3). Avancez à côté ou dessus puis cliquez sur sa pastille ou « 📦 Ramasser » (1 PA, touche L) : tout butin porté par un survivant rapporte des Crédits ¤ à l'extraction.",
+        actionHint: 'Ramassez la caisse en (5, 3) [L]',
+      };
+    }
+    if (northDoor && !northDoor.welded && !northDoor.destroyed) {
+      return {
+        chapterNumber,
+        totalChapters,
+        stepNumber: 2,
+        totalSteps: 3,
+        title: 'Bruit, Vivier & Soudure de sas',
+        instruction:
+          "Surveillez la jauge de Bruit en haut : tirs et déplacements attirent des renforts du vivier par la baie Nord. Placez un Ferrailleur en (5, 2) face au sas Nord puis cliquez sur « 🔩 Souder » (2 PA, touche B) pour verrouiller ce flanc.",
+        actionHint: 'Soudez le sas Nord [B] (2 PA)',
+      };
+    }
+    return {
+      chapterNumber,
+      totalChapters,
+      stepNumber: 3,
+      totalSteps: 3,
+      title: "Extraire le butin vers l'Objectif",
+      instruction: eastDoor?.open
+        ? "Le flanc Nord est scellé et la voie Est est ouverte ! Faites entrer un Ferrailleur dans la zone ambre « OBJECTIF » pour valider le module."
+        : "Le flanc Nord est scellé ! Ouvrez le sas Est (1 PA, touche E) puis rejoignez la zone ambre « OBJECTIF » avec votre butin.",
+      actionHint: "Rejoignez la zone OBJECTIF à l'Est",
     };
   }
 

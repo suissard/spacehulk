@@ -26,7 +26,7 @@ export function SquadBar() {
   const { state } = useGameState();
   const { paintConfig } = usePlayerProfile();
   const { dispatch } = useGameDispatch();
-  const { pingSalvagerLocator } = useUiOverlay();
+  const { pingSalvagerLocator, openUnitDetail } = useUiOverlay();
   const sel = getSelectedSalvager(state);
   const statusInfo = getSalvagerStatusInfo(sel);
   const activePaint = getSalvagerConfig(paintConfig, sel?.code ?? 'L');
@@ -65,13 +65,21 @@ export function SquadBar() {
               >
                 {activeName}
               </span>
-              <span className="text-[10px] font-orbitron font-bold px-1 rounded bg-slate-800 border border-[var(--border-subtle)] text-[var(--text-muted)] shrink-0">
+              <span className="text-[11px] font-orbitron font-bold px-1 rounded bg-slate-800 border border-[var(--border-subtle)] text-[var(--text-muted)] shrink-0">
                 {sel?.code ?? 'L'}
               </span>
+              {sel?.d100 && (
+                <span
+                  aria-label={`${Math.ceil(sel.d100.hp)} PV sur ${Math.ceil(sel.d100.maxHp)}`}
+                  className="text-[11px] font-orbitron font-bold px-1.5 py-0.5 rounded bg-slate-900 border border-[var(--border-subtle)] text-emerald-300 shrink-0 sh-tabular"
+                >
+                  {Math.ceil(sel.d100.hp)}/{Math.ceil(sel.d100.maxHp)} PV
+                </span>
+              )}
               {selLootCount > 0 && (
                 <span
                   title={`${selLootCount} objet(s) de butin porté(s)`}
-                  className="text-[10px] font-orbitron font-bold px-1.5 py-0.5 rounded bg-emerald-950/90 border border-emerald-500/70 text-emerald-200 shrink-0 sh-tabular"
+                  className="text-[11px] font-orbitron font-bold px-1.5 py-0.5 rounded bg-emerald-950/90 border border-emerald-500/70 text-emerald-200 shrink-0 sh-tabular"
                 >
                   ◆ {selLootCount}
                 </span>
@@ -87,9 +95,20 @@ export function SquadBar() {
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {sel && sel.alive && !state.gameOver && (
+            <button
+              type="button"
+              onClick={() => openUnitDetail(sel.id)}
+              aria-label={`Ouvrir la fiche détaillée de ${sel.name}`}
+              data-tooltip={`Inspecter ${sel.name} (PV, blindage, armes, butin)`}
+              className="hud-icon-btn text-xs font-orbitron font-bold"
+            >
+              <span aria-hidden="true">ⓘ</span>
+            </button>
+          )}
           <span
             title={statusInfo.label}
-            className={`min-w-[88px] max-w-[88px] text-center truncate text-[11px] px-1.5 py-0.5 rounded border font-bold tracking-wide ${STATUS_BADGE_CLASSES[statusInfo.tone]}`}
+            className={`min-w-[82px] max-w-[88px] text-center truncate text-[11px] px-1.5 py-0.5 rounded border font-bold tracking-wide ${STATUS_BADGE_CLASSES[statusInfo.tone]}`}
           >
             {statusInfo.shortIcon ? `${statusInfo.shortIcon} ` : ''}
             {statusInfo.label}
@@ -212,7 +231,7 @@ export function SquadBar() {
                   {u.alive && getSalvagerLootCount(u) > 0 && (
                     <span
                       aria-hidden="true"
-                      className="text-[10px] font-bold text-emerald-300"
+                      className="text-[11px] font-bold text-emerald-300"
                       title={`${getSalvagerLootCount(u)} butin(s)`}
                     >
                       ◆
