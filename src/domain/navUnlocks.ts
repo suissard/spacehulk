@@ -15,6 +15,10 @@ export interface NavUnlockInput {
   balance: number;
   purchasedCount: number;
   totalResources?: number;
+  /** Signaux d'usage déjà enregistré (stockage alternatif ou progression antérieure au dévoilement). */
+  hasExistingArmorsOrSupplies?: boolean;
+  hasIndividualsHistory?: boolean;
+  hasSquadPresets?: boolean;
   unlockAllUi?: boolean;
 }
 
@@ -85,15 +89,24 @@ export function computeNavUnlocks(input: NavUnlockInput): NavUnlocks {
   }
   const hasEconomyActivity = input.balance > 0 || input.purchasedCount > 0;
   const workshop = input.completedContracts > 0 || hasEconomyActivity;
-  const squad = workshop || input.completedTutorials > 0;
+  const squad =
+    workshop ||
+    input.completedTutorials > 0 ||
+    Boolean(input.hasExistingArmorsOrSupplies) ||
+    Boolean(input.hasIndividualsHistory) ||
+    Boolean(input.hasSquadPresets);
   return {
     squad,
     workshop,
-    squadArmors: input.completedContracts >= 4,
-    squadIndividuals: input.completedContracts >= 5,
-    squadPresets: input.completedContracts >= 6,
+    squadArmors: input.completedContracts >= 4 || Boolean(input.hasExistingArmorsOrSupplies),
+    squadIndividuals: input.completedContracts >= 5 || Boolean(input.hasIndividualsHistory),
+    squadPresets: input.completedContracts >= 6 || Boolean(input.hasSquadPresets),
     homeResources: (input.totalResources ?? 0) > 0,
-    homeTimeline: input.completedContracts > 0 || input.completedTutorials > 0,
+    homeTimeline:
+      input.completedContracts > 0 ||
+      input.completedTutorials > 0 ||
+      hasEconomyActivity ||
+      (input.totalResources ?? 0) > 0,
   };
 }
 
