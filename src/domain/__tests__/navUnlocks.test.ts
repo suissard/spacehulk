@@ -105,4 +105,26 @@ describe('dévoilement progressif de la navigation et des systèmes', () => {
       squadPresets: true,
     });
   });
+
+  it('« Tout afficher » lève tous les verrous, même à progression nulle', () => {
+    // Régression : le drapeau unlockAllUi traversait jusqu'à computeNavUnlocks
+    // sans jamais y être lu — le bouton des Paramètres ne changeait rien.
+    const fresh = {
+      completedTutorials: 0,
+      completedContracts: 0,
+      balance: 0,
+      purchasedCount: 0,
+      totalResources: 0,
+      unlockAllUi: true,
+    };
+    expect(computeNavUnlocks(fresh)).toEqual({
+      squad: true,
+      workshop: true,
+      squadArmors: true,
+      squadIndividuals: true,
+      squadPresets: true,
+      homeResources: true,
+      homeTimeline: true,
+    });
+  });
 });

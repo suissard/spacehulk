@@ -95,6 +95,20 @@ export function computeNavUnlocks(input: NavUnlockInput): NavUnlocks {
     Boolean(input.hasExistingArmorsOrSupplies) ||
     Boolean(input.hasIndividualsHistory) ||
     Boolean(input.hasSquadPresets);
+  // « Tout afficher » (Paramètres) court-circuite la progression : sans ce retour
+  // anticipé, le drapeau traversait jusqu'ici sans jamais être lu, et un joueur
+  // qui l'activait ne voyait rien changer.
+  if (input.unlockAllUi) {
+    return {
+      squad: true,
+      workshop: true,
+      squadArmors: true,
+      squadIndividuals: true,
+      squadPresets: true,
+      homeResources: true,
+      homeTimeline: true,
+    };
+  }
   return {
     squad,
     workshop,
