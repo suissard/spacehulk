@@ -70,7 +70,10 @@ describe('dévoilement progressif de la navigation et des systèmes', () => {
   });
 
   it('affiche les ressources dès qu’un stock existe et supporte unlockAllUi', () => {
-    expect(computeNavUnlocks({ ...fresh, totalResources: 2 }).homeResources).toBe(true);
+    expect(computeNavUnlocks({ ...fresh, totalResources: 2 })).toMatchObject({
+      homeResources: true,
+      homeTimeline: true,
+    });
     expect(computeNavUnlocks({ ...fresh, unlockAllUi: true })).toEqual({
       squad: true,
       workshop: true,
@@ -79,6 +82,27 @@ describe('dévoilement progressif de la navigation et des systèmes', () => {
       squadPresets: true,
       homeResources: true,
       homeTimeline: true,
+    });
+  });
+
+  it('préserve l’accès aux blocs déjà utilisés (armures/ravitaillement, vivier, modèles) même à 0 contrat', () => {
+    expect(computeNavUnlocks({ ...fresh, hasExistingArmorsOrSupplies: true })).toMatchObject({
+      squad: true,
+      squadArmors: true,
+      squadIndividuals: false,
+      squadPresets: false,
+    });
+    expect(computeNavUnlocks({ ...fresh, hasIndividualsHistory: true })).toMatchObject({
+      squad: true,
+      squadArmors: false,
+      squadIndividuals: true,
+      squadPresets: false,
+    });
+    expect(computeNavUnlocks({ ...fresh, hasSquadPresets: true })).toMatchObject({
+      squad: true,
+      squadArmors: false,
+      squadIndividuals: false,
+      squadPresets: true,
     });
   });
 });
