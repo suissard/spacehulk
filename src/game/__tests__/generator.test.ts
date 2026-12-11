@@ -88,7 +88,7 @@ describe('procedural mission generator (PRNG, invariants 1..200, difficulty curv
       seenHashes.add(hashMission(mission));
     }
 
-    // Les 6 types d'objectifs (historique 4 sur 1..50 + ASSASSINATION/SECURE au-delà) sont représentés et uniques
+    // Les 6 types d'objectifs sont tous représentés et les cartes uniques
     expect(seenWinTypes.size).toBe(6);
     expect(seenHashes.size).toBe(200);
     // 200 générations complètes : la validation PA_opt mesure les vrais coûts de

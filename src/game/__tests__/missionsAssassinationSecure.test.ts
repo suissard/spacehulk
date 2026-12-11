@@ -14,12 +14,20 @@ import {
   chooseSalvagerAction,
   playSalvagerTurn,
 } from '../salvagerAi';
-import type { GameState, MissionBalanceConfig, MissionDef, Point, Spored, TileType } from '../types';
+import type {
+  GameState,
+  MissionBalanceConfig,
+  MissionDef,
+  Point,
+  Spored,
+  TileType,
+  WinType,
+} from '../types';
 import { evaluateEndConditions } from '../victory';
 import { parseSavedSession, serializeGame } from '../../utils/savegame';
 import { parseGameSeedParams } from '../../utils/gameUrlSeed';
-import { getObjectiveSummary } from '../../utils/uxHelpers';
-import { WIN_TYPE_LABELS } from '../sim/aggregate';
+import { getObjectiveIcon, getObjectiveSummary } from '../../utils/uxHelpers';
+import { WIN_TYPE_LABELS, aggregateResults } from '../sim/aggregate';
 
 function parseGrid(rows: string[]): TileType[][] {
   return rows.map((row) =>
@@ -186,22 +194,23 @@ function startCustomMission(mission: MissionDef, seed = 42): GameState {
 }
 
 describe('Jalon 3a : missions ASSASSINATION et SECURE', () => {
-  it('conserve le tirage historique sur les graines 1..50 et expose ASSASSINATION/SECURE au-delà', () => {
-    for (let seed = 1; seed <= 50; seed++) {
+  it('intègre les six types dès les graines 1..50 tout en excluant les types lourds en Initiation (1..3)', () => {
+    for (let seed = 1; seed <= 3; seed++) {
       const m = buildProceduralMission(seed);
       expect(['PURGE_ROOM', 'BOX_RETRIEVAL', 'KILL_COUNT', 'SURVIVE_TURNS']).toContain(m.winType);
     }
 
-    const lateTypes = new Set<string>();
-    for (let seed = 51; seed <= 120; seed++) {
-      lateTypes.add(buildProceduralMission(seed).winType);
+    const earlyTypes = new Set<string>();
+    for (let seed = 1; seed <= 50; seed++) {
+      earlyTypes.add(buildProceduralMission(seed).winType);
     }
-    expect(lateTypes.has('ASSASSINATION')).toBe(true);
-    expect(lateTypes.has('SECURE')).toBe(true);
+    expect(earlyTypes.has('ASSASSINATION')).toBe(true);
+    expect(earlyTypes.has('SECURE')).toBe(true);
+    expect(earlyTypes.size).toBe(6);
 
     expect(parseGameSeedParams('?seed=42&type=ASSASSINATION')?.winType).toBe('ASSASSINATION');
     expect(parseGameSeedParams('?seed=42&type=SECURE')?.winType).toBe('SECURE');
-  }, 30_000);
+  }, 60_000);
 
   it('génère ASSASSINATION et SECURE de façon strictement déterministe (salle >= 4x4, boss, 3..5 brèches accessibles)', () => {
     const a1 = generateSegmentMission({ seed: 77, winType: 'ASSASSINATION' });
@@ -597,14 +606,87 @@ describe('Jalon 3a : missions ASSASSINATION et SECURE', () => {
       expect(reloaded.sealedEntries ?? []).toEqual([]);
       expect(evaluateEndConditions(reloaded, { type: 'KILL' }).phase).toBe('SALVAGERS');
     });
+
+    it('recharge sans erreur une ancienne sauvegarde dont la MissionDef diverge du générateur actuel', () => {
+      // Contrat #5 produit désormais ASSASSINATION, mais une sauvegarde antérieure pouvait stocker SURVIVE_TURNS.
+      const legacyMission: MissionDef = {
+        ...generateSegmentMission({ seed: 5, level: 5, winType: 'SURVIVE_TURNS' }),
+        id: 'proc-5',
+        code: 'CONTRAT #5',
+        seed: 5,
+        missionNumber: 5,
+        isProcedural: true,
+      };
+      const currentMission = buildProceduralMission(5);
+      expect(currentMission.winType).not.toBe(legacyMission.winType);
+
+      const started = startMission(
+        createInitialState(0, legacyMission),
+        4,
+        true,
+        { rng: () => 0.5 },
+        legacyMission,
+      ).state;
+      const raw = serializeGame(started, 1_700_000_000_000);
+      const reloaded = parseSavedSession(raw)?.game;
+      expect(reloaded).toBeDefined();
+      expect(reloaded!.mission.winType).toBe('SURVIVE_TURNS');
+      expect(reloaded!.mission.map).toEqual(legacyMission.map);
+      expect(reloaded!.bossId ?? null).toBeNull();
+      expect(getObjectiveSummary(reloaded!)).toContain('Survivre');
+      expect(evaluateEndConditions(reloaded!, { type: 'TURN_END' }).phase).toBe('SALVAGERS');
+    });
   });
 
-  it("vérifie le coût de scellement, les libellés et le résumé d'objectif HUD", () => {
+  it("vérifie le coût de scellement, les libellés, les icônes, les stats et le résumé d'objectif HUD", () => {
     expect(getActionCost('SEAL_SPAWN')).toBe(RULES.salvagerCosts.sealSpawn);
     const pt: Point = { x: 5, y: 1 };
     expect(getEdgeKey(pt.x, pt.y, pt.x + 1, pt.y)).toBe('5,1|6,1');
+
+    const allWinTypes: readonly WinType[] = [
+      'PURGE_ROOM',
+      'KILL_COUNT',
+      'BOX_RETRIEVAL',
+      'SURVIVE_TURNS',
+      'REACH_EXIT',
+      'ASSASSINATION',
+      'SECURE',
+    ];
+    for (const wt of allWinTypes) {
+      expect(WIN_TYPE_LABELS[wt]).toBeTruthy();
+      expect(getObjectiveIcon(wt)).toBeTruthy();
+    }
+    expect(new Set(allWinTypes.map((wt) => getObjectiveIcon(wt))).size).toBe(allWinTypes.length);
     expect(WIN_TYPE_LABELS.ASSASSINATION).toBe('Assassinat');
     expect(WIN_TYPE_LABELS.SECURE).toBe('Sécurisation');
+
+    const agg = aggregateResults(
+      allWinTypes
+        .filter((wt) => wt !== 'REACH_EXIT')
+        .map((wt, idx) => ({
+          missionId: `m-${idx}`,
+          missionLabel: `Mission ${idx}`,
+          winType: wt,
+          generator: 'segments' as const,
+          mapSeed: idx + 1,
+          seed: idx + 1,
+          policy: 'prudent',
+          outcome: 'VICTORY' as const,
+          endMessage: 'ok',
+          turns: 5,
+          kills: 3,
+          salvagersLost: 0,
+          salvagersTotal: 5,
+          refusals: 0,
+          forcedEnds: 0,
+          salvagers: [],
+          lossCauses: [],
+          enemies: [],
+        })),
+    );
+    expect(agg.byWinType.map((g) => g.label).sort()).toEqual(
+      ['Purge de la Baie', 'Abattages', 'Boîte Noire', 'Survie', 'Assassinat', 'Sécurisation'].sort(),
+    );
 
     const aState = startCustomMission(makeAssassinationMission());
     expect(getObjectiveSummary(aState)).toContain('Cible Alpha');
