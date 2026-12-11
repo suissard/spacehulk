@@ -9,9 +9,13 @@
  */
 import { createRng, mixSeed } from '../rng';
 import type { LoadoutId, MissionDef } from '../types';
+import type { LevelBlueprint } from './blueprint';
 import { computeDifficultyProfile, type GenerationOverrides } from './difficulty';
 import { chooseWinType, type ProceduralWinType } from './naming';
 import { generateSegmentMap } from './segments';
+
+/** Version du générateur procédural (à incrémenter si la géométrie générée change). */
+export const GENERATOR_VERSION = '1.0.0';
 
 /** Type de contrat du numéro `n` (4 types de découverte sur 1..4, puis tirage pondéré par palier sur les 6 types). */
 export function proceduralWinType(missionNumber: number): ProceduralWinType {
@@ -20,14 +24,13 @@ export function proceduralWinType(missionNumber: number): ProceduralWinType {
 }
 
 /**
- * Contrat procédural du jeu pour `missionNumber` (>= 1) : carte à tronçons de niveau `n`,
- * déterministe et validée (ou contrat de secours). Clé de progression et d'économie :
- * `proc:<n>`. `overrides` modifie le profil de génération (banc d'équilibrage).
+ * Construit un contrat procédural complet avec son `LevelBlueprint` intermédiaire
+ * (`getProceduralMission(n)` produit strictement la même `MissionDef`).
  */
-export function buildProceduralMissionDetailed(
+export function buildProceduralMissionWithBlueprint(
   missionNumber: number,
   overrides?: GenerationOverrides,
-): { mission: MissionDef; attempts: number; fallback: boolean } {
+): { mission: MissionDef; blueprint: LevelBlueprint; attempts: number; fallback: boolean } {
   const n = Math.max(1, Math.floor(missionNumber));
   const tier = computeDifficultyProfile(n).tier;
   const r = generateSegmentMap({
@@ -46,7 +49,28 @@ export function buildProceduralMissionDetailed(
     missionNumber: n,
     isProcedural: true,
   };
-  return { mission: withProceduralSquad(mission, n, tier), attempts: r.attempts, fallback: r.fallback };
+  return {
+    mission: withProceduralSquad(mission, n, tier),
+    blueprint: r.blueprint,
+    attempts: r.attempts,
+    fallback: r.fallback,
+  };
+}
+
+/**
+ * Contrat procédural du jeu pour `missionNumber` (>= 1) : carte à tronçons de niveau `n`,
+ * déterministe et validée (ou contrat de secours). Clé de progression et d'économie :
+ * `proc:<n>`. `overrides` modifie le profil de génération (banc d'équilibrage).
+ */
+export function buildProceduralMissionDetailed(
+  missionNumber: number,
+  overrides?: GenerationOverrides,
+): { mission: MissionDef; attempts: number; fallback: boolean } {
+  const { mission, attempts, fallback } = buildProceduralMissionWithBlueprint(
+    missionNumber,
+    overrides,
+  );
+  return { mission, attempts, fallback };
 }
 
 export function buildProceduralMission(

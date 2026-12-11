@@ -52,8 +52,16 @@ export interface SettingsPageProps {
 
 export function SettingsPage({ inModal = false }: SettingsPageProps) {
   const { notify } = useUiOverlay();
-  const { cleanModePref, setCleanModePref, audioEnabled, toggleAudio, unlockAllUi, setUnlockAllUi } =
-    useUiPreferences();
+  const {
+    cleanModePref,
+    setCleanModePref,
+    audioEnabled,
+    toggleAudio,
+    unlockAllUi,
+    setUnlockAllUi,
+    useSeedCatalog,
+    setUseSeedCatalog,
+  } = useUiPreferences();
   const {
     version,
     buildDate,
@@ -177,6 +185,27 @@ export function SettingsPage({ inModal = false }: SettingsPageProps) {
           Rythme des contrats
         </h2>
         <TurnTimerSetting />
+        <div className="p-3 rounded-lg bg-slate-900/80 border border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-3">
+          <div className="flex-1 min-w-[200px] space-y-0.5">
+            <div className="text-xs font-bold text-[var(--text-primary)]">
+              Sélecteur calibré par catalogue de seeds
+            </div>
+            <p className="text-xs text-[var(--text-muted)]">
+              {useSeedCatalog
+                ? 'Active la sélection par palier de dangerosité depuis seed_catalog.json (avec repli automatique sur le générateur si absent ou périmé).'
+                : 'Utilise uniquement l’accès séquentiel classique aux contrats procéduraux (#1, #2, …).'}
+            </p>
+          </div>
+          <ActionButton
+            variant={useSeedCatalog ? 'valider' : 'neutre'}
+            size="sm"
+            aria-pressed={useSeedCatalog}
+            onClick={() => setUseSeedCatalog(!useSeedCatalog)}
+            className="shrink-0 font-orbitron"
+          >
+            {useSeedCatalog ? '🎯 Catalogue actif' : '📋 Standard'}
+          </ActionButton>
+        </div>
       </section>
 
       <section aria-labelledby="settings-audio-heading" className="space-y-2.5">
