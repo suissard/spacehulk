@@ -162,15 +162,20 @@ describe('Jalon 2 — Extraction duale (isExtractionAtEntry vrai et faux)', () =
     });
     expect(res.mission.isExtractionAtEntry).toBe(false);
     const base = startWithMission(res.mission);
-    const reactorTile = res.blueprint.objective.controlRoomTiles[0];
+    const sectors = res.mission.infestedSectors ?? [
+      { id: 'legacy', label: 'Baie des Réacteurs', tiles: res.blueprint.objective.controlRoomTiles },
+    ];
     const extTile = res.mission.extractionZone![0];
 
-    // 1. La purge valide objectiveComplete sans clore la partie
-    const purged = evaluateEndConditions(base, {
-      type: 'TORCH',
-      salvager: base.salvagers[1],
-      tiles: [reactorTile],
-    });
+    // 1. La purge valide objectiveComplete sans clore la partie (après tous les secteurs)
+    let purged = base;
+    for (const sector of sectors) {
+      purged = evaluateEndConditions(purged, {
+        type: 'TORCH',
+        salvager: purged.salvagers[1],
+        tiles: [sector.tiles[0]],
+      });
+    }
     expect(purged.phase).toBe('SALVAGERS');
     expect(purged.objectiveComplete).toBe(true);
     expect(purged.gameOver).toBeNull();

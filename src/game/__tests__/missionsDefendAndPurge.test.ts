@@ -1,0 +1,708 @@
+import { describe, expect, it } from 'vitest';
+import { getObjectiveIcon, getObjectiveSummary } from '../../utils/uxHelpers';
+import { parseGameSeedParams, resolveUrlSeedMission } from '../../utils/gameUrlSeed';
+import { parseSavedSession, serializeGame } from '../../utils/savegame';
+import { computeBfsDistances } from '../generator/gridAnalysis';
+import {
+  ALL_PROCEDURAL_WIN_TYPES,
+  PA_OPT_MAX_RATIO,
+  WIN_TYPE_WEIGHTS_BY_TIER,
+  chooseWinTypeByTier,
+  computeDifficultyProfile,
+  computeMissionOptimalAp,
+  generateSegmentMap,
+  generateSegmentMission,
+  proceduralWinType,
+} from '../generator';
+import { applyGameAction, createInitialState, startMission } from '../engine';
+import { createRng, mixSeed } from '../rng';
+import { playSalvagerTurn, playSporedPhase } from '../salvagerAi';
+import { WIN_TYPE_LABELS } from '../sim/aggregate';
+import { runMatch } from '../sim/runMatch';
+import { TUTORIAL_MISSIONS } from '../tutorial';
+import type { GameState, MissionDef, WinType } from '../types';
+import { evaluateEndConditions } from '../victory';
+import { REFERENCE_MISSIONS } from '../__fixtures__/referenceMissions';
+
+function startCustomMission(mission: MissionDef, seed = 42): GameState {
+  return startMission(
+    createInitialState(0, mission, seed),
+    0,
+    false,
+    { rng: () => 0.5 },
+    mission,
+  ).state;
+}
+
+function makeDefendMission(overrides: Partial<MissionDef> = {}): MissionDef {
+  return {
+    id: 'test-defend',
+    code: 'TEST-DEF',
+    title: 'Bastion test',
+    shortObj: 'Tenir la zone 3 tours',
+    desc: 'Tenir la zone centrale 3 tours puis extraire.',
+    winType: 'DEFEND',
+    winTarget: 3,
+    blackBoxPos: null,
+    isExtractionAtEntry: true,
+    extractionZone: [
+      { x: 1, y: 1 },
+      { x: 1, y: 2 },
+    ],
+    holdZoneTiles: [
+      { x: 4, y: 1 },
+      { x: 5, y: 1 },
+      { x: 6, y: 1 },
+      { x: 4, y: 2 },
+      { x: 5, y: 2 },
+      { x: 6, y: 2 },
+      { x: 4, y: 3 },
+      { x: 5, y: 3 },
+      { x: 6, y: 3 },
+    ],
+    map: [
+      [0, 0, 0, 0, 0, 0, 0, 0, 0],
+      [0, 4, 1, 1, 1, 1, 1, 1, 0],
+      [0, 4, 1, 1, 1, 1, 1, 1, 0],
+      [0, 0, 0, 0, 1, 1, 1, 1, 0],
+      [0, 0, 0, 0, 0, 5, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    ],
+    doors: [
+      [1, 1, 2, 1],
+      [3, 1, 4, 1],
+      [5, 3, 5, 4],
+    ],
+    salvagers: [
+      { x: 1, y: 1, dir: 1 },
+      { x: 1, y: 2, dir: 1 },
+    ],
+    initialBlips: [],
+    maxTurns: 20,
+    ...overrides,
+  };
+}
+
+function makeMultiPurgeMission(overrides: Partial<MissionDef> = {}): MissionDef {
+  return {
+    id: 'test-purge-2',
+    code: 'TEST-PURGE',
+    title: 'Purge double',
+    shortObj: 'Purger 2 secteurs',
+    desc: 'Purger les 2 secteurs infestés.',
+    winType: 'PURGE_ROOM',
+    winTarget: 2,
+    blackBoxPos: null,
+    isExtractionAtEntry: true,
+    purgeRoomCenter: { x: 5, y: 2 },
+    infestedSectors: [
+      {
+        id: 'sector-1',
+        label: 'Secteur S1',
+        center: { x: 5, y: 2 },
+        tiles: [
+          { x: 4, y: 1 },
+          { x: 5, y: 1 },
+          { x: 4, y: 2 },
+          { x: 5, y: 2 },
+        ],
+      },
+      {
+        id: 'sector-2',
+        label: 'Secteur S2',
+        center: { x: 11, y: 2 },
+        tiles: [
+          { x: 10, y: 1 },
+          { x: 11, y: 1 },
+          { x: 10, y: 2 },
+          { x: 11, y: 2 },
+        ],
+      },
+    ],
+    map: [
+      [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      [0, 4, 1, 1, 3, 3, 0, 0, 0, 0, 3, 3, 0],
+      [0, 4, 1, 1, 3, 3, 1, 1, 1, 1, 3, 3, 0],
+      [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    ],
+    doors: [
+      [1, 1, 2, 1],
+      [3, 1, 4, 1],
+      [5, 2, 6, 2],
+      [9, 2, 10, 2],
+    ],
+    salvagers: [
+      { x: 1, y: 1, dir: 1 },
+      { x: 1, y: 2, dir: 1 },
+    ],
+    squad: { L: 'FOREMAN_CUTTER', Z: 'TORCH_PURGER' },
+    initialBlips: [],
+    maxTurns: 25,
+    ...overrides,
+  };
+}
+
+describe('Jalon 3b — Missions DEFEND et PURGE multi-secteurs', () => {
+  describe('1. DEFEND — HOLD_ZONE, compteur T_hold avec RAZ et cycle extraction', () => {
+    it("n'avance pas quand la zone est vide et ne se gagne jamais en restant hors zone", () => {
+      let state = startCustomMission(makeDefendMission({ winTarget: 3 }));
+      expect(state.holdTurns).toBe(0);
+
+      for (let t = 0; t < 6; t++) {
+        state = evaluateEndConditions({ ...state, turn: state.turn + 1 }, { type: 'TURN_END' });
+        expect(state.holdTurns).toBe(0);
+        expect(state.objectiveComplete).toBeFalsy();
+        expect(state.phase).toBe('SALVAGERS');
+      }
+    });
+
+    it('repart strictement de zéro si la zone est vidée en cours de décompte', () => {
+      let state = startCustomMission(makeDefendMission({ winTarget: 3 }));
+      // Entrer dans HOLD_ZONE (4,1)
+      state = {
+        ...state,
+        salvagers: state.salvagers.map((s, idx) => (idx === 0 ? { ...s, x: 4, y: 1 } : s)),
+      };
+      state = evaluateEndConditions({ ...state, turn: 2 }, { type: 'TURN_END' });
+      expect(state.holdTurns).toBe(1);
+      state = evaluateEndConditions({ ...state, turn: 3 }, { type: 'TURN_END' });
+      expect(state.holdTurns).toBe(2);
+      expect(state.objectiveComplete).toBeFalsy();
+
+      // Sortir de la zone : le résumé HUD avertit immédiatement du risque de RAZ
+      const vacated: GameState = {
+        ...state,
+        salvagers: state.salvagers.map((s) => ({ ...s, x: 2, y: 1 })),
+      };
+      expect(getObjectiveSummary(vacated)).toContain('RAZ');
+
+      // Fin de tour hors zone -> remise à zéro !
+      state = evaluateEndConditions({ ...vacated, turn: 4 }, { type: 'TURN_END' });
+      expect(state.holdTurns).toBe(0);
+      expect(state.objectiveComplete).toBeFalsy();
+
+      // Revenir en zone : doit tenir à nouveau 3 tours complets
+      state = {
+        ...state,
+        salvagers: state.salvagers.map((s, idx) => (idx === 0 ? { ...s, x: 5, y: 2 } : s)),
+      };
+      state = evaluateEndConditions({ ...state, turn: 5 }, { type: 'TURN_END' });
+      expect(state.holdTurns).toBe(1);
+      state = evaluateEndConditions({ ...state, turn: 6 }, { type: 'TURN_END' });
+      expect(state.holdTurns).toBe(2);
+      state = evaluateEndConditions({ ...state, turn: 7 }, { type: 'TURN_END' });
+      expect(state.holdTurns).toBe(3);
+      expect(state.objectiveComplete).toBe(true);
+      expect(state.phase).toBe('SALVAGERS');
+
+      // Repli vers l'extraction -> victoire
+      const extracted = evaluateEndConditions(
+        {
+          ...state,
+          salvagers: state.salvagers.map((s, idx) => (idx === 0 ? { ...s, x: 1, y: 1 } : s)),
+        },
+        { type: 'MOVE' },
+      );
+      expect(extracted.phase).toBe('GAMEOVER');
+      expect(extracted.gameOver?.victory).toBe(true);
+    });
+
+    it("supporte aussi l'extraction distante (isExtractionAtEntry === false) après T_hold", () => {
+      const res = generateSegmentMap({
+        seed: 44,
+        level: 8,
+        winType: 'DEFEND',
+        isExtractionAtEntry: false,
+      });
+      expect(res.fallback).toBe(false);
+      expect(res.mission.isExtractionAtEntry).toBe(false);
+      let state = startCustomMission(res.mission, 44);
+      const holdPt = res.mission.holdZoneTiles![0];
+      const extPt = res.mission.extractionZone![0];
+
+      // Tenir T_hold tours
+      state = {
+        ...state,
+        salvagers: state.salvagers.map((s, idx) =>
+          idx === 0 ? { ...s, x: holdPt.x, y: holdPt.y } : s,
+        ),
+      };
+      for (let t = 0; t < res.mission.winTarget; t++) {
+        state = evaluateEndConditions({ ...state, turn: state.turn + 1 }, { type: 'TURN_END' });
+      }
+      expect(state.objectiveComplete).toBe(true);
+      expect(state.phase).toBe('SALVAGERS');
+
+      // Rester sur ENTRY (tuile 4) ne gagne pas quand isExtractionAtEntry=false
+      const entryTile = res.blueprint.entry.tiles[0];
+      const onEntry = evaluateEndConditions(
+        {
+          ...state,
+          salvagers: state.salvagers.map((s, idx) =>
+            idx === 0 ? { ...s, x: entryTile.x, y: entryTile.y } : s,
+          ),
+        },
+        { type: 'MOVE' },
+      );
+      expect(onEntry.phase).toBe('SALVAGERS');
+
+      // Rejoindre extractionZone gagne
+      const onExt = evaluateEndConditions(
+        {
+          ...onEntry,
+          salvagers: onEntry.salvagers.map((s, idx) =>
+            idx === 0 ? { ...s, x: extPt.x, y: extPt.y } : s,
+          ),
+        },
+        { type: 'MOVE' },
+      );
+      expect(onExt.phase).toBe('GAMEOVER');
+      expect(onExt.gameOver?.victory).toBe(true);
+    });
+
+    it('laisse SURVIVE_TURNS strictement inchangé (tutoriels et cartes historiques)', () => {
+      const refSurvive = REFERENCE_MISSIONS.find((m) => m.winType === 'SURVIVE_TURNS')!;
+      let state = startCustomMission(refSurvive);
+      // Hors de toute zone particulière, avancer les tours jusqu'à > winTarget gagne toujours
+      state = {
+        ...state,
+        turn: refSurvive.winTarget + 1,
+        salvagers: state.salvagers.map((s) => ({ ...s, x: 4, y: 2 })),
+      };
+      const after = evaluateEndConditions(state, { type: 'TURN_END' });
+      expect(after.phase).toBe('GAMEOVER');
+      expect(after.gameOver?.victory).toBe(true);
+    });
+  });
+
+  describe('2. PURGE — 1 à 3 secteurs infestés et rétrocompatibilité 1 secteur', () => {
+    it('2 secteurs : purger le 1er ne gagne pas (ni ne double-compte) ; purger les 2 gagne', () => {
+      const m = makeMultiPurgeMission();
+      let state = startCustomMission(m);
+      const torch = state.salvagers.find((s) => s.isTorch)!;
+      expect(getObjectiveSummary(state)).toBe('Secteurs purgés : 0/2');
+
+      // Purger secteur 1
+      state = evaluateEndConditions(state, {
+        type: 'TORCH',
+        salvager: torch,
+        tiles: m.infestedSectors![0].tiles,
+      });
+      expect(state.purgedSectors).toEqual(['sector-1']);
+      expect(state.phase).toBe('SALVAGERS');
+      expect(state.objectiveComplete).toBe(false);
+      expect(getObjectiveSummary(state)).toBe('Secteurs purgés : 1/2');
+
+      // Re-purger secteur 1 ne complète pas l'objectif
+      state = evaluateEndConditions(state, {
+        type: 'TORCH',
+        salvager: torch,
+        tiles: m.infestedSectors![0].tiles,
+      });
+      expect(state.purgedSectors).toEqual(['sector-1']);
+      expect(state.phase).toBe('SALVAGERS');
+
+      // Purger secteur 2 -> victoire
+      const won = evaluateEndConditions(state, {
+        type: 'TORCH',
+        salvager: torch,
+        tiles: m.infestedSectors![1].tiles,
+      });
+      expect(won.purgedSectors).toEqual(['sector-1', 'sector-2']);
+      expect(won.phase).toBe('GAMEOVER');
+      expect(won.gameOver?.victory).toBe(true);
+    });
+
+    it('2 secteurs avec isExtractionAtEntry=false exige le repli vers extractionZone après le 2e secteur', () => {
+      const m = makeMultiPurgeMission({
+        isExtractionAtEntry: false,
+        extractionZone: [{ x: 2, y: 1 }],
+      });
+      let state = startCustomMission(m);
+      const torch = state.salvagers.find((s) => s.isTorch)!;
+
+      state = evaluateEndConditions(state, {
+        type: 'TORCH',
+        salvager: torch,
+        tiles: m.infestedSectors![0].tiles,
+      });
+      expect(state.objectiveComplete).toBe(false);
+
+      state = evaluateEndConditions(state, {
+        type: 'TORCH',
+        salvager: torch,
+        tiles: m.infestedSectors![1].tiles,
+      });
+      expect(state.objectiveComplete).toBe(true);
+      expect(state.phase).toBe('SALVAGERS');
+
+      const extracted = evaluateEndConditions(
+        {
+          ...state,
+          salvagers: state.salvagers.map((s, idx) => (idx === 0 ? { ...s, x: 2, y: 1 } : s)),
+        },
+        { type: 'MOVE' },
+      );
+      expect(extracted.phase).toBe('GAMEOVER');
+      expect(extracted.gameOver?.victory).toBe(true);
+    });
+
+    it('conserve strictement la rétrocompatibilité sur les cartes à 1 seul secteur (tuto4, mission1)', () => {
+      for (const legacy of [REFERENCE_MISSIONS[0], TUTORIAL_MISSIONS[3]]) {
+        const state = startCustomMission(legacy);
+        const torch = state.salvagers.find((s) => s.isTorch)!;
+        let reactorTile = { x: 0, y: 0 };
+        for (let y = 0; y < state.rows; y++) {
+          for (let x = 0; x < state.cols; x++) {
+            if (state.grid[y][x] === 3) reactorTile = { x, y };
+          }
+        }
+        const won = evaluateEndConditions(state, {
+          type: 'TORCH',
+          salvager: torch,
+          tiles: [reactorTile],
+        });
+        expect(won.phase).toBe('GAMEOVER');
+        expect(won.gameOver?.victory).toBe(true);
+        expect(won.gameOver?.message).toContain('Baie des Réacteurs');
+      }
+    });
+  });
+
+  describe('3. Génération — HOLD_ZONE (2..4 portes) et PURGE sur branches distinctes', () => {
+    it('génère HOLD_ZONE conforme (3×3..4×4, 2..4 accès à portes, brèches proches, atteignable) sur tous paliers', () => {
+      for (const level of [2, 6, 12, 25, 45]) {
+        for (let seed = 1; seed <= 10; seed++) {
+          const res = generateSegmentMap({ seed, level, winType: 'DEFEND' });
+          expect(res.fallback, `DEFEND level=${level} seed=${seed}`).toBe(false);
+          const m = res.mission;
+          const hold = m.holdZoneTiles ?? [];
+          expect(hold.length).toBeGreaterThanOrEqual(9);
+          expect(hold.length).toBeLessThanOrEqual(16);
+          const xs = hold.map((p) => p.x);
+          const ys = hold.map((p) => p.y);
+          expect(Math.max(...xs) - Math.min(...xs) + 1).toBeGreaterThanOrEqual(3);
+          expect(Math.max(...xs) - Math.min(...xs) + 1).toBeLessThanOrEqual(4);
+          expect(Math.max(...ys) - Math.min(...ys) + 1).toBeGreaterThanOrEqual(3);
+          expect(Math.max(...ys) - Math.min(...ys) + 1).toBeLessThanOrEqual(4);
+
+          const started = startCustomMission(m, seed);
+          const holdSet = new Set(hold.map((p) => `${p.x},${p.y}`));
+          const doorGroups = new Set<string>();
+          for (const p of hold) {
+            for (const [dx, dy] of [
+              [0, -1],
+              [1, 0],
+              [0, 1],
+              [-1, 0],
+            ]) {
+              const nx = p.x + dx;
+              const ny = p.y + dy;
+              if (
+                ny < 0 ||
+                ny >= started.rows ||
+                nx < 0 ||
+                nx >= started.cols ||
+                started.grid[ny][nx] === 0
+              ) {
+                continue;
+              }
+              if (holdSet.has(`${nx},${ny}`)) continue;
+              const k = `${Math.min(p.x, nx)},${Math.min(p.y, ny)}|${Math.max(p.x, nx)},${Math.max(p.y, ny)}`;
+              const door = started.doors[k];
+              expect(door, `accès sans porte sur HOLD_ZONE ${k}`).toBeDefined();
+              doorGroups.add(door.pair && door.pair < k ? door.pair : k);
+            }
+          }
+          expect(doorGroups.size).toBeGreaterThanOrEqual(2);
+          expect(doorGroups.size).toBeLessThanOrEqual(4);
+
+          const holdBfs = computeBfsDistances(started.grid, hold);
+          const minEntryDist = Math.min(
+            ...started.entryPoints.map((ep) => holdBfs.get(`${ep.x},${ep.y}`) ?? Infinity),
+          );
+          expect(minEntryDist).toBeLessThanOrEqual(22);
+
+          const ap = computeMissionOptimalAp(m);
+          expect(ap.reachable).toBe(true);
+          expect(ap.ratio).toBeLessThanOrEqual(PA_OPT_MAX_RATIO);
+        }
+      }
+    }, 30_000);
+
+    it('génère 1 à 3 secteurs PURGE_ROOM disjoints, accessibles et sur des branches distinctes', () => {
+      const seenCounts = new Set<number>();
+      for (const level of [1, 6, 15, 30, 50]) {
+        for (let seed = 1; seed <= 12; seed++) {
+          const res = generateSegmentMap({ seed, level, winType: 'PURGE_ROOM' });
+          expect(res.fallback, `PURGE level=${level} seed=${seed}`).toBe(false);
+          const m = res.mission;
+          const sectors = m.infestedSectors ?? [];
+          expect(sectors.length).toBeGreaterThanOrEqual(1);
+          expect(sectors.length).toBeLessThanOrEqual(3);
+          if (level === 1) expect(sectors.length).toBe(1);
+          else expect(sectors.length).toBeGreaterThanOrEqual(2);
+          seenCounts.add(sectors.length);
+          expect(m.winTarget).toBe(sectors.length);
+
+          const started = startCustomMission(m, seed);
+          const bfs = computeBfsDistances(
+            started.grid,
+            m.salvagers.map((s) => ({ x: s.x, y: s.y })),
+          );
+          const allTileKeys = new Set<string>();
+          const secIdSets = sectors.map((sec) => {
+            const ids = new Set<number>();
+            for (const p of sec.tiles) {
+              const k = `${p.x},${p.y}`;
+              expect(allTileKeys.has(k)).toBe(false);
+              allTileKeys.add(k);
+              expect(bfs.has(k)).toBe(true);
+              expect(started.grid[p.y][p.x]).toBe(3);
+              ids.add(started.sections[p.y][p.x]);
+            }
+            return ids;
+          });
+
+          // Vérification topologique : paires de secteurs sur branches/sections distinctes (BFS >= 5)
+          for (let i = 0; i < sectors.length; i++) {
+            const secBfs = computeBfsDistances(started.grid, sectors[i].tiles);
+            for (let j = i + 1; j < sectors.length; j++) {
+              const minD = Math.min(
+                ...sectors[j].tiles.map((p) => secBfs.get(`${p.x},${p.y}`) ?? Infinity),
+              );
+              expect(minD).toBeGreaterThanOrEqual(5);
+              for (const id of secIdSets[j]) {
+                expect(secIdSets[i].has(id)).toBe(false);
+              }
+            }
+          }
+
+          const ap = computeMissionOptimalAp(m);
+          expect(ap.reachable).toBe(true);
+          expect(ap.ratio).toBeLessThanOrEqual(PA_OPT_MAX_RATIO);
+        }
+      }
+      expect(seenCounts.has(1)).toBe(true);
+      expect(seenCounts.has(2)).toBe(true);
+      expect(seenCounts.has(3)).toBe(true);
+    }, 30_000);
+  });
+
+  describe('4. IA escouade — tenue de zone DEFEND, purge multi-secteurs et repli', () => {
+    it("en DEFEND, le bot entre en HOLD_ZONE, y reste jusqu'à objectiveComplete puis extrait", () => {
+      const m = generateSegmentMission({ seed: 22, level: 5, winType: 'DEFEND' });
+      const started = startMission(
+        createInitialState(0, m, 22),
+        0,
+        false,
+        { rng: () => 0.5 },
+        m,
+      ).state;
+      // Sans pression écrasante, vérifier étape par étape que le bot reste en zone jusqu'à T_hold puis sort
+      let state: GameState = {
+        ...started,
+        spored: [],
+        blips: [],
+        entryPoints: [],
+        blipReserve: [],
+      };
+      const holdSet = new Set(m.holdZoneTiles!.map((p) => `${p.x},${p.y}`));
+      let sawObjectiveComplete = false;
+      let exitedBeforeObjective = false;
+
+      for (let turn = 0; turn < 14 && state.phase !== 'GAMEOVER'; turn++) {
+        const hadObj = Boolean(state.objectiveComplete);
+        const sTurn = playSalvagerTurn(state);
+        state = sTurn.state;
+        if (!hadObj && !state.objectiveComplete && (state.holdTurns ?? 0) > 0) {
+          const anyInside = state.salvagers.some((u) => u.alive && holdSet.has(`${u.x},${u.y}`));
+          if (!anyInside) exitedBeforeObjective = true;
+        }
+        if (state.phase === 'SPORED') {
+          state = playSporedPhase(state).state;
+        }
+        if (state.objectiveComplete) sawObjectiveComplete = true;
+      }
+
+      expect(exitedBeforeObjective).toBe(false);
+      expect(sawObjectiveComplete).toBe(true);
+      expect(state.phase).toBe('GAMEOVER');
+      expect(state.gameOver?.victory).toBe(true);
+
+      // Aussi jouable de bout en bout avec les vrais renforts via runMatch
+      const sim = runMatch({ mission: m, seed: 22 });
+      expect(['VICTORY', 'DEFEAT']).toContain(sim.outcome);
+    }, 20_000);
+
+    it('en PURGE multi-secteurs, le bot purge le secteur le plus proche puis le suivant jusqu’à la victoire', () => {
+      const m = makeMultiPurgeMission({ isExtractionAtEntry: false, extractionZone: [{ x: 1, y: 1 }] });
+      const base = startCustomMission(m, 33);
+      let state: GameState = { ...base, entryPoints: [], blipReserve: [] };
+      const orderObserved: string[] = [];
+
+      for (let turn = 0; turn < 16 && state.phase !== 'GAMEOVER'; turn++) {
+        state = playSalvagerTurn(state).state;
+        for (const id of state.purgedSectors ?? []) {
+          if (!orderObserved.includes(id)) orderObserved.push(id);
+        }
+        if (state.phase === 'SPORED') {
+          state = playSporedPhase(state).state;
+        }
+      }
+
+      expect(orderObserved).toEqual(['sector-1', 'sector-2']);
+      expect(state.objectiveComplete).toBe(true);
+      expect(state.phase).toBe('GAMEOVER');
+      expect(state.gameOver?.victory).toBe(true);
+    }, 20_000);
+  });
+
+  describe('5. Sauvegardes — round-trip DEFEND/PURGE et rétrocompatibilité', () => {
+    it('préserve holdZoneTiles, holdTurns et objectiveComplete sur un round-trip DEFEND', () => {
+      const m = generateSegmentMission({ seed: 19, level: 6, winType: 'DEFEND' });
+      let state = startCustomMission(m, 19);
+      const holdPt = m.holdZoneTiles![0];
+      state = {
+        ...state,
+        salvagers: state.salvagers.map((s, idx) =>
+          idx === 0 ? { ...s, x: holdPt.x, y: holdPt.y } : s,
+        ),
+      };
+      state = evaluateEndConditions({ ...state, turn: 2 }, { type: 'TURN_END' });
+      expect(state.holdTurns).toBe(1);
+
+      const raw = serializeGame(state, 1_700_000_000_000);
+      const reloaded = parseSavedSession(raw)?.game;
+      expect(reloaded).toBeDefined();
+      expect(reloaded!.mission.holdZoneTiles).toEqual(m.holdZoneTiles);
+      expect(reloaded!.holdTurns).toBe(1);
+
+      // Après rechargement, continuer à tenir atteint objectiveComplete puis l'extraction gagne
+      let cur = reloaded!;
+      while (!cur.objectiveComplete) {
+        cur = evaluateEndConditions({ ...cur, turn: cur.turn + 1 }, { type: 'TURN_END' });
+      }
+      expect(cur.objectiveComplete).toBe(true);
+      const extPt = cur.mission.extractionZone![0];
+      const won = evaluateEndConditions(
+        {
+          ...cur,
+          salvagers: cur.salvagers.map((s, idx) =>
+            idx === 0 ? { ...s, x: extPt.x, y: extPt.y } : s,
+          ),
+        },
+        { type: 'MOVE' },
+      );
+      expect(won.phase).toBe('GAMEOVER');
+      expect(won.gameOver?.victory).toBe(true);
+    });
+
+    it('préserve infestedSectors et purgedSectors sur un round-trip PURGE multi-secteurs', () => {
+      const m = makeMultiPurgeMission();
+      let state = startCustomMission(m, 51);
+      const torch = state.salvagers.find((s) => s.isTorch)!;
+      state = evaluateEndConditions(state, {
+        type: 'TORCH',
+        salvager: torch,
+        tiles: m.infestedSectors![0].tiles,
+      });
+      expect(state.purgedSectors).toEqual(['sector-1']);
+
+      const raw = serializeGame(state, 1_700_000_000_000);
+      const reloaded = parseSavedSession(raw)?.game;
+      expect(reloaded).toBeDefined();
+      expect(reloaded!.mission.infestedSectors).toEqual(m.infestedSectors);
+      expect(reloaded!.purgedSectors).toEqual(['sector-1']);
+
+      const won = evaluateEndConditions(reloaded!, {
+        type: 'TORCH',
+        salvager: torch,
+        tiles: m.infestedSectors![1].tiles,
+      });
+      expect(won.phase).toBe('GAMEOVER');
+      expect(won.gameOver?.victory).toBe(true);
+    });
+
+    it('charge sans erreur une sauvegarde antérieure sans holdZoneTiles/holdTurns/infestedSectors/purgedSectors', () => {
+      const legacyPurge = {
+        ...REFERENCE_MISSIONS[0],
+        infestedSectors: undefined,
+      };
+      const started = startCustomMission(legacyPurge, 12);
+      const legacyState = {
+        ...started,
+        holdTurns: undefined,
+        purgedSectors: undefined,
+      };
+      const raw = serializeGame(legacyState, 1_700_000_000_000);
+      const reloaded = parseSavedSession(raw)?.game;
+      expect(reloaded).toBeDefined();
+      expect(reloaded!.mission.infestedSectors).toBeUndefined();
+      expect(reloaded!.purgedSectors).toBeUndefined();
+
+      const torch = reloaded!.salvagers.find((s) => s.isTorch)!;
+      let reactorTile = { x: 0, y: 0 };
+      for (let y = 0; y < reloaded!.rows; y++) {
+        for (let x = 0; x < reloaded!.cols; x++) {
+          if (reloaded!.grid[y][x] === 3) reactorTile = { x, y };
+        }
+      }
+      const won = evaluateEndConditions(reloaded!, {
+        type: 'TORCH',
+        salvager: torch,
+        tiles: [reactorTile],
+      });
+      expect(won.phase).toBe('GAMEOVER');
+      expect(won.gameOver?.victory).toBe(true);
+    });
+  });
+
+  describe('6. Rotation, libellés, icônes et URL', () => {
+    it('exclut DEFEND du palier Initiation (contrats 1..3 et tier 1)', () => {
+      expect(WIN_TYPE_WEIGHTS_BY_TIER[1].DEFEND).toBe(0);
+      for (let n = 1; n <= 3; n++) {
+        expect(proceduralWinType(n)).not.toBe('DEFEND');
+      }
+      for (let seed = 1; seed <= 40; seed++) {
+        const wt = chooseWinTypeByTier(1, createRng(mixSeed(seed, 0x77a1)));
+        expect(wt).not.toBe('DEFEND');
+      }
+      expect(ALL_PROCEDURAL_WIN_TYPES).toContain('DEFEND');
+      expect(ALL_PROCEDURAL_WIN_TYPES).toContain('PURGE_ROOM');
+    });
+
+    it('expose des libellés, icônes distinctes et paramètres URL pour DEFEND et PURGE', () => {
+      const allWinTypes: readonly WinType[] = [
+        'PURGE_ROOM',
+        'KILL_COUNT',
+        'BOX_RETRIEVAL',
+        'SURVIVE_TURNS',
+        'REACH_EXIT',
+        'ASSASSINATION',
+        'SECURE',
+        'DEFEND',
+      ];
+      for (const wt of allWinTypes) {
+        expect(WIN_TYPE_LABELS[wt]).toBeTruthy();
+        expect(getObjectiveIcon(wt)).toBeTruthy();
+      }
+      expect(new Set(allWinTypes.map((wt) => getObjectiveIcon(wt))).size).toBe(allWinTypes.length);
+      expect(WIN_TYPE_LABELS.DEFEND).toBe('Défense de zone');
+
+      const defendUrl = parseGameSeedParams('?seed=44&type=DEFEND');
+      expect(defendUrl?.winType).toBe('DEFEND');
+      expect(defendUrl?.isExtractionAtEntry).toBe(false);
+      const resolvedDef = resolveUrlSeedMission(defendUrl!);
+      expect(resolvedDef.mission.winType).toBe('DEFEND');
+      expect(resolvedDef.mission.holdZoneTiles?.length).toBeGreaterThanOrEqual(9);
+
+      const purgeUrl = parseGameSeedParams('?seed=55&type=PURGE&level=15');
+      expect(purgeUrl?.winType).toBe('PURGE_ROOM');
+      expect(purgeUrl?.isExtractionAtEntry).toBe(false);
+      const resolvedPurge = resolveUrlSeedMission(purgeUrl!);
+      expect(resolvedPurge.mission.winType).toBe('PURGE_ROOM');
+      expect(resolvedPurge.mission.infestedSectors?.length).toBeGreaterThanOrEqual(2);
+    });
+  });
+});

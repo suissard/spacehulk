@@ -20,34 +20,37 @@ import { createRng, mixSeed } from '../rng';
 const yieldToEventLoop = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 describe('Rééquilibrage procgen : distribution, pondération et bornes par type', () => {
-  it('pondère les types lourds par palier et exclut ASSASSINATION/SECURE en Initiation', () => {
+  it('pondère les types lourds par palier et exclut DEFEND/ASSASSINATION/SECURE en Initiation', () => {
     const t1 = WIN_TYPE_WEIGHTS_BY_TIER[1];
+    expect(t1.DEFEND).toBe(0);
     expect(t1.ASSASSINATION).toBe(0);
     expect(t1.SECURE).toBe(0);
 
     for (let n = 1; n <= 3; n++) {
       expect(computeDifficultyProfile(n).tier).toBe(1);
       const wt = proceduralWinType(n);
+      expect(wt).not.toBe('DEFEND');
       expect(wt).not.toBe('ASSASSINATION');
       expect(wt).not.toBe('SECURE');
     }
 
-    // La part relative des types lourds croît monotonement du palier 1 au palier 5.
+    // La part relative des types tactiques/lourds croît monotonement du palier 1 au palier 5.
     const heavyShare = (tier: number) => {
       const w = WIN_TYPE_WEIGHTS_BY_TIER[tier];
       const total = ALL_PROCEDURAL_WIN_TYPES.reduce((s, t) => s + w[t], 0);
-      return (w.ASSASSINATION + w.SECURE) / total;
+      return (w.DEFEND + w.ASSASSINATION + w.SECURE) / total;
     };
     expect(heavyShare(1)).toBe(0);
     expect(heavyShare(2)).toBeGreaterThan(heavyShare(1));
     expect(heavyShare(3)).toBeGreaterThan(heavyShare(2));
     expect(heavyShare(4)).toBeGreaterThan(heavyShare(3));
     expect(heavyShare(5)).toBeGreaterThan(heavyShare(4));
-    expect(heavyShare(5)).toBeCloseTo(2 / 6, 6);
+    expect(heavyShare(5)).toBeCloseTo(3 / 6, 6);
 
     // generateSegmentMap sans winType suit la pondération du palier.
     for (let seed = 1; seed <= 40; seed++) {
       const rngWt = chooseWinTypeByTier(1, createRng(mixSeed(seed, 0x77a1)));
+      expect(rngWt).not.toBe('DEFEND');
       expect(rngWt).not.toBe('ASSASSINATION');
       expect(rngWt).not.toBe('SECURE');
     }
@@ -57,6 +60,7 @@ describe('Rééquilibrage procgen : distribution, pondération et bornes par typ
         generateSegmentMap({ seed, level: 1 }).mission.winType as ProceduralWinType,
       );
     }
+    expect(lvl1Types.has('DEFEND')).toBe(false);
     expect(lvl1Types.has('ASSASSINATION')).toBe(false);
     expect(lvl1Types.has('SECURE')).toBe(false);
   }, 30_000);

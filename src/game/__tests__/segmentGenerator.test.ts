@@ -206,6 +206,7 @@ describe('générateur de cartes à tronçons (graine)', () => {
       'PURGE_ROOM',
       'BOX_RETRIEVAL',
       'KILL_COUNT',
+      'DEFEND',
       'SURVIVE_TURNS',
       'ASSASSINATION',
       'SECURE',
@@ -215,6 +216,10 @@ describe('générateur de cartes à tronçons (graine)', () => {
       expect(m.map.length).toBe(21);
       expect(m.map[0].length).toBe(21);
       if (winType === 'PURGE_ROOM') expect(m.purgeRoomCenter).not.toBeNull();
+      if (winType === 'DEFEND') {
+        expect(m.holdZoneTiles?.length).toBeGreaterThanOrEqual(9);
+        expect(m.extractionZone?.length).toBeGreaterThan(0);
+      }
       if (winType === 'BOX_RETRIEVAL') {
         expect(m.blackBoxPos).not.toBeNull();
         expect(m.extractionZone?.length).toBeGreaterThan(0);
@@ -289,18 +294,18 @@ describe('non-régression des contrats du jeu (générateur à tronçons)', () =
       'b9a5f289549e26ac',
       'e149c77cbb1d304b',
       '532c0cee07e3af6c',
-      'c9e3b96f7f253681',
+      '9a15fb20fc81817b',
       '0c6b187ba413de68',
-      'b249c05c6af84555',
-      '97c784f952059d52',
-      '00a8e688d73c54fa',
+      '1743df1887a756f7',
+      'b266dc07db0e3171',
+      '93270305bc6fb297',
       '021b4f32d40b4c25',
-      '5aeef8d8e6e6e5aa',
-      'c218f92b8b0929f4',
-      'eb7cd31947d75fd1',
+      '7095673086446a83',
+      '5b3428833c8df3c3',
+      'e472cbfed05a18d4',
       '60008a6dd952f90a',
       'b53a641764a2f850',
-      '81fb55c99c78e2e8',
+      '935677d013b71e48',
       '503ab8d808e0c9d6',
       '8cf21dc913c5ba4b',
       '30a8daa660b59d80',
@@ -321,9 +326,9 @@ describe('non-régression des contrats du jeu (générateur à tronçons)', () =
     }
     expect([1, 2, 3, 4].map((n) => buildProceduralMission(n).winType).sort()).toEqual([
       'BOX_RETRIEVAL',
+      'DEFEND',
       'KILL_COUNT',
       'PURGE_ROOM',
-      'SURVIVE_TURNS',
     ]);
   });
 });
