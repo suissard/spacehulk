@@ -38,6 +38,7 @@ import {
 } from '../game/pathfinding';
 import { RULES } from '../game/rules';
 import { isHoldZoneOccupied } from '../game/victory/defendZone';
+import { requiresPostObjectiveExtraction } from '../game/victory/extractAfterObjective';
 import type { GameState, LoadoutId, Point, Salvager, WinType } from '../game/types';
 
 export type SalvagerStatusTone = 'ready' | 'jammed' | 'overwatch' | 'guard' | 'box' | 'spent';
@@ -241,11 +242,8 @@ export function getObjectiveSummary(
   state: Pick<GameState, 'mission' | 'kills' | 'turn' | 'salvagers' | 'objectiveComplete'> &
     Partial<Pick<GameState, 'bossId' | 'spored' | 'sealedEntries' | 'holdTurns' | 'purgedSectors'>>,
 ): string {
-  if (
-    state.objectiveComplete &&
-    (state.mission.isExtractionAtEntry === false || state.mission.winType === 'DEFEND')
-  ) {
-    return "Objectif accompli — Rejoindre la zone d'extraction";
+  if (state.objectiveComplete && requiresPostObjectiveExtraction(state.mission)) {
+    return "Objectif accompli — rejoindre la zone d'extraction";
   }
   if (state.mission.winType === 'PURGE_ROOM') {
     const sectors = state.mission.infestedSectors;
@@ -279,8 +277,8 @@ export function getObjectiveSummary(
       : undefined;
     if (boss) {
       if (!boss.alive) {
-        return state.mission.isExtractionAtEntry === false
-          ? "Cible éliminée — Rejoindre la zone d'extraction"
+        return requiresPostObjectiveExtraction(state.mission)
+          ? "Objectif accompli — rejoindre la zone d'extraction"
           : 'Cible Alpha éliminée';
       }
       if (boss.d100) {

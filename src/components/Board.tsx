@@ -19,6 +19,7 @@ import { LOOT_CATALOG } from '../game/lootCatalog';
 import { RARITY_DEFS, getLootRarity } from '../game/resources';
 import { RULES } from '../game/rules';
 import { resolveClickIntent } from '../game/engine';
+import { getEffectiveExtractionZone } from '../game/victory/boxRetrieval';
 import type { Point } from '../game/types';
 import {
   useGameDispatch,
@@ -1072,8 +1073,9 @@ export function Board() {
         />
       </div>
 
-      {((state.mission.isExtractionAtEntry === false && (state.mission.extractionZone?.length ?? 0) > 0) ||
-        state.mission.winType === 'DEFEND') && (
+      {!state.mission.isTutorial &&
+        state.mission.winType !== 'REACH_EXIT' &&
+        getEffectiveExtractionZone(state).length > 0 && (
         <aside
           aria-label="Légende des zones de mission"
           className="pointer-events-none absolute top-2.5 left-2.5 z-10 flex flex-wrap items-center gap-2.5 px-2.5 py-1.5 rounded-lg bg-slate-950/85 border border-emerald-500/45 text-[11px] text-slate-200 shadow-lg backdrop-blur-sm"

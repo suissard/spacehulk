@@ -1,5 +1,6 @@
 import { getEnemyProfile } from '../enemyProfile';
 import type { GameState } from '../types';
+import { requiresPostObjectiveExtraction } from './extractAfterObjective';
 import type { EndRule } from './types';
 
 /** Vrai si le Boss désigné du contrat (`state.bossId`) existe et a été éliminé. */
@@ -9,13 +10,14 @@ export function isBossDefeated(state: Pick<GameState, 'bossId' | 'spored'>): boo
 }
 
 /**
- * Victoire (Assassinat) : le Boss désigné de la `BOSS_ROOM` est abattu
- * (hors mode à extraction distante, géré par `extractAfterObjective`).
+ * Victoire immédiate (Assassinat, hors cycle d'extraction pour tutoriels éventuels) :
+ * le Boss désigné de la `BOSS_ROOM` est abattu.
  */
 export const assassination: EndRule = {
   id: 'ASSASSINATION',
   on: ['KILL', 'MOVE', 'TORCH'],
-  applies: (mission) => mission.winType === 'ASSASSINATION' && mission.isExtractionAtEntry !== false,
+  applies: (mission) =>
+    mission.winType === 'ASSASSINATION' && !requiresPostObjectiveExtraction(mission),
   evaluate: (state) => {
     if (!isBossDefeated(state)) return null;
     const boss = state.spored.find((s) => s.id === state.bossId);

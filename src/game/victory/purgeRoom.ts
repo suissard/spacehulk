@@ -1,4 +1,5 @@
 import type { GameState, InfestedSectorSpec, Point } from '../types';
+import { requiresPostObjectiveExtraction } from './extractAfterObjective';
 import type { EndEvent, EndRule } from './types';
 
 /** Case de la Baie des Réacteurs à purger. */
@@ -94,11 +95,12 @@ export function updatePurgeSectorsState(state: GameState, event: EndEvent): Game
   };
 }
 
-/** Victoire (Purge) : tous les secteurs infestés (1 à 3) ont été purgés au Chalumeau. */
+/** Victoire immédiate (Purge, tutoriels uniquement) : tous les secteurs infestés ont été purgés. */
 export const purgeRoom: EndRule = {
   id: 'PURGE_ROOM',
   on: ['TORCH'],
-  applies: (mission) => mission.winType === 'PURGE_ROOM' && mission.isExtractionAtEntry !== false,
+  applies: (mission) =>
+    mission.winType === 'PURGE_ROOM' && !requiresPostObjectiveExtraction(mission),
   evaluate: (state, event) => {
     if (event.type !== 'TORCH') return null;
     const sectors = getEffectiveInfestedSectors(state);

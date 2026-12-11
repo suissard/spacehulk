@@ -9,7 +9,10 @@ import type { GameState } from '../types';
 import { assassination, isBossDefeated } from './assassination';
 import { boxRetrieval, getEffectiveExtractionZone, isInExtractionZone } from './boxRetrieval';
 import { getEffectiveHoldZone, isHoldZoneOccupied, isInHoldZone, updateDefendHoldState } from './defendZone';
-import { extractAfterObjective } from './extractAfterObjective';
+import {
+  extractAfterObjective,
+  requiresPostObjectiveExtraction,
+} from './extractAfterObjective';
 import { killCount } from './killCount';
 import {
   areAllSectorsPurged,
@@ -37,6 +40,7 @@ export {
   isHoldZoneOccupied,
   isInExtractionZone,
   isInHoldZone,
+  requiresPostObjectiveExtraction,
 };
 
 export const END_RULES: readonly EndRule[] = [
@@ -54,13 +58,7 @@ export const END_RULES: readonly EndRule[] = [
 ];
 
 function markObjectiveComplete(state: GameState, event: EndEvent): GameState {
-  const requiresExtraction =
-    state.mission.winType === 'DEFEND' || state.mission.isExtractionAtEntry === false;
-  if (
-    !requiresExtraction ||
-    state.objectiveComplete ||
-    state.mission.winType === 'BOX_RETRIEVAL'
-  ) {
+  if (!requiresPostObjectiveExtraction(state.mission) || state.objectiveComplete) {
     return state;
   }
   const winType = state.mission.winType;

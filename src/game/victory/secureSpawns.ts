@@ -1,13 +1,15 @@
+import { requiresPostObjectiveExtraction } from './extractAfterObjective';
 import type { EndRule } from './types';
 
 /**
- * Victoire (Sécurisation) : le nombre cible `M_seal` de brèches fongiques est scellé
- * (hors mode à extraction distante, géré par `extractAfterObjective`).
+ * Victoire immédiate (Sécurisation, hors cycle d'extraction pour tutoriels éventuels) :
+ * le nombre cible `M_seal` de brèches fongiques est scellé.
  */
 export const secureSpawns: EndRule = {
   id: 'SECURE',
   on: ['SEAL_SPAWN'],
-  applies: (mission) => mission.winType === 'SECURE' && mission.isExtractionAtEntry !== false,
+  applies: (mission) =>
+    mission.winType === 'SECURE' && !requiresPostObjectiveExtraction(mission),
   evaluate: (state) => {
     const sealedCount = state.sealedEntries?.length ?? 0;
     if (sealedCount < state.mission.winTarget) return null;

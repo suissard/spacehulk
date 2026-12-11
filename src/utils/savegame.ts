@@ -7,6 +7,9 @@ import { normalizeLegacySpored } from '../game/enemyProfile';
 import { normalizeLootItems } from '../game/loot';
 import { clampNoise, normalizeCreaturePoolState } from '../game/noise';
 import type { GameState } from '../game/types';
+import { isBossDefeated } from '../game/victory/assassination';
+import { requiresPostObjectiveExtraction } from '../game/victory/extractAfterObjective';
+import { areAllSectorsPurged } from '../game/victory/purgeRoom';
 import {
   parseCompactKillDecals,
   serializeCompactKillDecals,
@@ -256,7 +259,7 @@ export function parseSavedSession(raw: string | null): SavedSession | null {
     : undefined;
 
   // Sauvegardes antérieures : normalisation des compositions, portes et hydratation d100.
-  const hydratedGame: GameState = {
+  let hydratedGame: GameState = {
     ...game,
     mission: hydratedMission,
     ...(game.objectiveComplete === true ? { objectiveComplete: true } : {}),
@@ -300,6 +303,62 @@ export function parseSavedSession(raw: string | null): SavedSession | null {
     }),
     fx: [],
   };
+
+  // Rétrocompatibilité cycle d'extraction : une sauvegarde antérieure hors tutoriel
+  // sans extractionZone (ou déjà au-delà du seuil d'objectif) reçoit sa zone depuis
+  // les tuiles 4 (ou les positions de départ en dernier repli) et passe en phase d'extraction.
+  if (requiresPostObjectiveExtraction(hydratedGame.mission)) {
+    if (
+      hydratedGame.mission.isExtractionAtEntry !== false &&
+      (!hydratedGame.mission.extractionZone || hydratedGame.mission.extractionZone.length === 0)
+    ) {
+      const deployTiles: { x: number; y: number }[] = [];
+      for (let y = 0; y < hydratedGame.grid.length; y++) {
+        const row = hydratedGame.grid[y] ?? [];
+        for (let x = 0; x < row.length; x++) {
+          if (row[x] === 4) deployTiles.push({ x, y });
+        }
+      }
+      const fallbackZone =
+        deployTiles.length > 0
+          ? deployTiles
+          : hydratedGame.mission.salvagers.length > 0
+            ? hydratedGame.mission.salvagers.map((s) => ({ x: s.x, y: s.y }))
+            : hydratedGame.salvagers.filter((s) => s.alive).map((s) => ({ x: s.x, y: s.y }));
+      if (fallbackZone.length > 0) {
+        hydratedGame = {
+          ...hydratedGame,
+          mission: { ...hydratedGame.mission, extractionZone: fallbackZone },
+        };
+      }
+    }
+
+    if (!hydratedGame.objectiveComplete) {
+      const wt = hydratedGame.mission.winType;
+      const alreadyMet =
+        (wt === 'PURGE_ROOM' && areAllSectorsPurged(hydratedGame)) ||
+        (wt === 'KILL_COUNT' && hydratedGame.kills >= hydratedGame.mission.winTarget) ||
+        (wt === 'SURVIVE_TURNS' && hydratedGame.turn > hydratedGame.mission.winTarget) ||
+        (wt === 'DEFEND' &&
+          (hydratedGame.holdTurns ?? 0) >= Math.max(1, hydratedGame.mission.winTarget)) ||
+        (wt === 'ASSASSINATION' && isBossDefeated(hydratedGame)) ||
+        (wt === 'SECURE' &&
+          (hydratedGame.sealedEntries?.length ?? 0) >= hydratedGame.mission.winTarget);
+      if (alreadyMet) {
+        const entry = {
+          id: hydratedGame.nextLogId,
+          msg: "🎯 Objectif accompli ! Repliez l'escouade vers la zone d'extraction.",
+          tone: 'objective' as const,
+        };
+        hydratedGame = {
+          ...hydratedGame,
+          objectiveComplete: true,
+          logs: [entry, ...hydratedGame.logs].slice(0, 50),
+          nextLogId: hydratedGame.nextLogId + 1,
+        };
+      }
+    }
+  }
   return {
     game: hydratedGame,
     lentCodes: normalizeCodeList(data.lentCodes),

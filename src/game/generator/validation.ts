@@ -133,6 +133,7 @@ export function computeMissionOptimalAp(mission: MissionDef): {
 
   const probeState = makeProbeGameState(mission);
   const isDistantExt = mission.isExtractionAtEntry === false;
+  const requiresReturnExtraction = !mission.isTutorial && mission.winType !== 'REACH_EXIT';
   const extTargets: Point[] =
     mission.extractionZone && mission.extractionZone.length > 0
       ? mission.extractionZone
@@ -209,7 +210,7 @@ export function computeMissionOptimalAp(mission: MissionDef): {
       remaining.splice(bestIdx, 1);
     }
 
-    if (isDistantExt) {
+    if (requiresReturnExtraction) {
       if (extTargets.length === 0) {
         return { paOpt: Infinity, paMaxMission, ratio: Infinity, reachable: false };
       }
@@ -249,7 +250,7 @@ export function computeMissionOptimalAp(mission: MissionDef): {
     const leg1 = bestFromSquad(bossTargets);
     if (!leg1) return { paOpt: Infinity, paMaxMission, ratio: Infinity, reachable: false };
     let paOpt = leg1.ap;
-    if (isDistantExt) {
+    if (requiresReturnExtraction) {
       if (extTargets.length === 0) {
         return { paOpt: Infinity, paMaxMission, ratio: Infinity, reachable: false };
       }
@@ -300,7 +301,7 @@ export function computeMissionOptimalAp(mission: MissionDef): {
       remaining.splice(bestIdx, 1);
     }
 
-    if (isDistantExt) {
+    if (requiresReturnExtraction) {
       if (extTargets.length === 0 || !curPos) {
         return { paOpt: Infinity, paMaxMission, ratio: Infinity, reachable: false };
       }
@@ -781,18 +782,24 @@ export function validateGeneratedMission(
     }
   }
 
-  // 8. Zone d'extraction distante (`isExtractionAtEntry === false`)
-  if (mission.isExtractionAtEntry === false) {
+  // 8. Zone d'extraction (toujours présente hors tutoriel : confondue avec ENTRY ou distante)
+  if (!mission.isTutorial && mission.winType !== 'REACH_EXIT') {
     if (!mission.extractionZone || mission.extractionZone.length === 0) {
-      violations.push("zone d'extraction distante manquante");
+      violations.push(
+        mission.isExtractionAtEntry === false
+          ? "zone d'extraction distante manquante"
+          : "zone d'extraction manquante",
+      );
     } else {
       for (const p of mission.extractionZone) {
         if (p.y < 0 || p.y >= rows || p.x < 0 || p.x >= cols || grid[p.y][p.x] === 0) {
-          violations.push(`case d'extraction distante invalide en (${p.x},${p.y})`);
-        } else if (grid[p.y][p.x] === 4) {
+          violations.push(`case d'extraction invalide en (${p.x},${p.y})`);
+        } else if (mission.isExtractionAtEntry === false && grid[p.y][p.x] === 4) {
           violations.push(`zone d'extraction distante confondue avec ENTRY en (${p.x},${p.y})`);
+        } else if (mission.isExtractionAtEntry !== false && grid[p.y][p.x] !== 4) {
+          violations.push(`zone d'extraction à l'entrée hors tuile ENTRY en (${p.x},${p.y})`);
         } else if (!bfs.has(`${p.x},${p.y}`)) {
-          violations.push(`zone d'extraction distante inaccessible en (${p.x},${p.y})`);
+          violations.push(`zone d'extraction inaccessible en (${p.x},${p.y})`);
         }
       }
     }

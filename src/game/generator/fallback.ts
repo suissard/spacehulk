@@ -167,18 +167,12 @@ export function buildGuaranteedFallbackMission(
           ? `Sceller ${winTarget}/${entries.length} brèches`
           : textMeta.shortObj;
 
-  const extractionZone: Point[] | undefined =
-    winType === 'BOX_RETRIEVAL' || winType === 'DEFEND'
-      ? (() => {
-          const pts: Point[] = [];
-          for (let y = 0; y < rows; y++) {
-            for (let x = 0; x < cols; x++) {
-              if (grid[y][x] === 4) pts.push({ x, y });
-            }
-          }
-          return pts;
-        })()
-      : undefined;
+  const extractionZone: Point[] = [];
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      if (grid[y][x] === 4) extractionZone.push({ x, y });
+    }
+  }
 
   const fallbackMission: MissionDef = {
     id: `proc-${missionNumber}`,
@@ -189,7 +183,8 @@ export function buildGuaranteedFallbackMission(
     winType,
     winTarget,
     blackBoxPos,
-    ...(extractionZone ? { extractionZone } : {}),
+    extractionZone,
+    isExtractionAtEntry: true,
     map: grid,
     doors,
     salvagers,

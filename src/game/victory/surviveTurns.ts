@@ -1,10 +1,12 @@
+import { requiresPostObjectiveExtraction } from './extractAfterObjective';
 import type { EndRule } from './types';
 
-/** Victoire (Survie) : l'équipe a tenu le nombre de tours requis. */
+/** Victoire immédiate (Survie, tutoriels uniquement) : l'équipe a tenu le nombre de tours requis. */
 export const surviveTurns: EndRule = {
   id: 'SURVIVE_TURNS',
   on: ['TURN_END'],
-  applies: (mission) => mission.winType === 'SURVIVE_TURNS' && mission.isExtractionAtEntry !== false,
+  applies: (mission) =>
+    mission.winType === 'SURVIVE_TURNS' && !requiresPostObjectiveExtraction(mission),
   evaluate: (state) =>
     state.turn > state.mission.winTarget
       ? {

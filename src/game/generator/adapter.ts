@@ -36,12 +36,8 @@ export function adaptBlueprintToMissionDef(
     else doors.push([...d.edge] as [number, number, number, number]);
   }
 
-  const includeExtractionZone =
-    !bp.extraction.isExtractionAtEntry ||
-    bp.objective.winType === 'BOX_RETRIEVAL' ||
-    bp.objective.winType === 'DEFEND';
   const extractionZone =
-    includeExtractionZone && bp.extraction.tiles.length > 0
+    bp.extraction.tiles.length > 0
       ? bp.extraction.tiles.map((p) => ({ x: p.x, y: p.y }))
       : undefined;
 
@@ -55,7 +51,7 @@ export function adaptBlueprintToMissionDef(
     winTarget: bp.objective.winTarget,
     blackBoxPos: bp.objective.blackBoxPos ? { ...bp.objective.blackBoxPos } : null,
     ...(extractionZone ? { extractionZone } : {}),
-    ...(!bp.extraction.isExtractionAtEntry ? { isExtractionAtEntry: false } : {}),
+    isExtractionAtEntry: bp.extraction.isExtractionAtEntry,
     map: bp.tiles.map((row) => [...row]),
     doors,
     wideDoors,

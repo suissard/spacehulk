@@ -7,7 +7,11 @@ import { useGameDispatch, useGameState, useUiOverlay, useUiPreferences } from '.
 import { usePwa } from '../pwa/usePwa';
 import { getHudLayoutConfig, resolveHudLayoutMode } from '../utils/hudLayout';
 import { formatTabularCounter } from '../utils/layoutStability';
-import { getBoxRetrievalFocus, getObjectiveSummary } from '../utils/uxHelpers';
+import {
+  getBoxRetrievalFocus,
+  getObjectiveIcon,
+  getObjectiveSummary,
+} from '../utils/uxHelpers';
 import { ActionButton } from './ActionButton';
 import { D100TargetPreview } from './D100TargetPreview';
 import { NoiseGauge } from './NoiseGauge';
@@ -83,6 +87,7 @@ export function Hud() {
 
   const objText = getObjectiveSummary(state);
   const boxDelivering = getBoxRetrievalFocus(state).kind === 'DELIVER_BOX';
+  const extractionPhase = Boolean(state.objectiveComplete) && !state.mission.isTutorial;
   const lootCounters = getLootCounters(state);
 
   const phaseMeta =
@@ -190,12 +195,23 @@ export function Hud() {
               )}
             </div>
             <div
-              title={objText}
-              className={`text-xs sm:text-sm font-semibold leading-tight truncate ${
-                boxDelivering ? 'text-cyan-300' : 'text-[var(--text-primary)]'
+              title={
+                extractionPhase ? `${state.mission.shortObj} — ${objText}` : objText
+              }
+              className={`text-xs sm:text-sm font-semibold leading-tight truncate flex items-center gap-1.5 ${
+                boxDelivering
+                  ? 'text-cyan-300'
+                  : extractionPhase
+                    ? 'text-emerald-300'
+                    : 'text-[var(--text-primary)]'
               }`}
             >
-              {objText}
+              {extractionPhase && (
+                <span className="text-[var(--text-muted)] shrink-0">
+                  {getObjectiveIcon(state.mission.winType)} {state.mission.shortObj} ·
+                </span>
+              )}
+              <span className="truncate">{objText}</span>
             </div>
           </div>
         </div>

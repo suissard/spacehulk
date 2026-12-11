@@ -299,7 +299,8 @@ function buildCandidate(
   const wideChance = options.wideChance ?? 0.35;
   const roomChance = options.roomChance ?? 0.3;
   const customChance = options.customChance ?? 0.45;
-  const isExtractionAtEntry = options.isExtractionAtEntry ?? true;
+  const isExtractionAtEntry =
+    options.isExtractionAtEntry ?? createRng(mixSeed(seed, 0x3e71)).chance(0.5);
 
   // 1. Déploiement à l'Ouest.
   const deployRow = rng.int(0, CH - 1);
@@ -1100,9 +1101,11 @@ function buildCandidate(
         ? Math.min(28, winTarget + 10)
         : winType === 'DEFEND'
           ? Math.max(winTarget + 12, Math.round(16 + total * 1.5))
-          : winType === 'BOX_RETRIEVAL' || winType === 'SECURE'
+          : winType === 'BOX_RETRIEVAL'
             ? Math.round(16 + total * 1.8)
-            : winType === 'ASSASSINATION'
+            : winType === 'SECURE'
+              ? Math.round(18 + total * 1.8 + Math.max(0, winTarget - 1) * 3)
+              : winType === 'ASSASSINATION'
               ? Math.round(16 + total * 1.6)
               : Math.round(14 + total * 1.5 + Math.max(0, sectorCount - 1) * 3);
   const balance: MissionBalanceConfig = {
@@ -1157,7 +1160,9 @@ function buildCandidate(
       ? `Secteur #${level} (${meta.title}) : récupérez la Boîte Noire B-09 (icône cyan), puis repliez-la vers la zone d'extraction distante.`
       : !isExtractionAtEntry
         ? `${baseDesc} Une fois l'objectif rempli, repliez l'escouade dans la zone d'extraction distante.`
-        : baseDesc;
+        : winType === 'BOX_RETRIEVAL' || winType === 'DEFEND'
+          ? baseDesc
+          : `${baseDesc} Une fois l'objectif rempli, repliez l'escouade vers la zone d'extraction.`;
 
   const orientedDoors = doorList.map(te);
   const doorEdges: BlueprintDoorEdge[] = [

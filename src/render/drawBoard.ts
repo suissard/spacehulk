@@ -1048,16 +1048,16 @@ export function drawBoardLayers(
     ctx.fillText('ANTRE ALPHA', cx, cy);
   }
 
-  // 4. Zone d'extraction (Boîte Noire, DEFEND, ou extraction distante) + balise au sol
+  // 4. Zone d'extraction (toujours visible hors tutoriel) + balise au sol
   const boxFocus = getBoxRetrievalFocus(state);
-  const distantZone =
-    state.mission.isExtractionAtEntry === false || state.mission.winType === 'DEFEND'
+  const alwaysExtractionZone =
+    !state.mission.isTutorial && state.mission.winType !== 'REACH_EXIT'
       ? getEffectiveExtractionZone(state)
       : [];
   const extractionZoneToDraw =
     boxFocus.kind !== 'NONE' && boxFocus.extractionZone.length > 0
       ? boxFocus.extractionZone
-      : distantZone;
+      : alwaysExtractionZone;
   if (extractionZoneToDraw.length > 0) {
     const extractionActive =
       boxFocus.kind === 'DELIVER_BOX' || Boolean(state.objectiveComplete);
