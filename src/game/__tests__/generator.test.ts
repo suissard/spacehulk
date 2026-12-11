@@ -88,8 +88,8 @@ describe('procedural mission generator (PRNG, invariants 1..200, difficulty curv
       seenHashes.add(hashMission(mission));
     }
 
-    // Les 4 types d'objectifs sont représentés et les 200 cartes sont toutes uniques
-    expect(seenWinTypes.size).toBe(4);
+    // Les 6 types d'objectifs (historique 4 sur 1..50 + ASSASSINATION/SECURE au-delà) sont représentés et uniques
+    expect(seenWinTypes.size).toBe(6);
     expect(seenHashes.size).toBe(200);
     // 200 générations complètes : la validation PA_opt mesure les vrais coûts de
     // déplacement, ce qui dépasse largement les 5 s par défaut de Vitest.
@@ -101,8 +101,15 @@ describe('procedural mission generator (PRNG, invariants 1..200, difficulty curv
       const init = createInitialState(0, mission);
       const started = startMission(init, 0, true, { rng: () => 0.5 }, mission).state;
 
-      // Aucun Sporulé révélé au tour 1 (aucun écho en LdV au déploiement)
-      expect(started.spored.filter((s) => s.alive)).toHaveLength(0);
+      // Aucun écho révélé au tour 1 ; en ASSASSINATION, seul le Boss (et son éventuelle escorte) est présent en salle du Boss
+      const aliveSpored = started.spored.filter((s) => s.alive);
+      if (mission.winType === 'ASSASSINATION') {
+        const expectedBossUnits = 1 + (mission.boss?.escort?.length ?? 0);
+        expect(aliveSpored).toHaveLength(expectedBossUnits);
+        expect(started.bossId).toBeTruthy();
+      } else {
+        expect(aliveSpored).toHaveLength(0);
+      }
       expect(started.blips.filter((b) => b.alive).length).toBe(mission.initialBlips.length);
 
       // Distance BFS exacte depuis tous les Ferrailleurs > 6 PA (portée max d'un tour Sporulé)
@@ -112,6 +119,11 @@ describe('procedural mission generator (PRNG, invariants 1..200, difficulty curv
       );
       for (const b of started.blips) {
         const dist = bfs.get(`${b.x},${b.y}`);
+        expect(dist).toBeDefined();
+        expect(dist!).toBeGreaterThanOrEqual(8);
+      }
+      for (const s of aliveSpored) {
+        const dist = bfs.get(`${s.x},${s.y}`);
         expect(dist).toBeDefined();
         expect(dist!).toBeGreaterThanOrEqual(8);
       }

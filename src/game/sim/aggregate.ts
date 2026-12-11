@@ -126,7 +126,7 @@ export interface SimAggregate {
   lossCauses: { cause: string; count: number }[];
 }
 
-const WIN_TYPE_LABELS: Readonly<Record<WinType, string>> = {
+export const WIN_TYPE_LABELS: Readonly<Record<WinType, string>> = {
   PURGE_ROOM: 'Purge de la Baie',
   KILL_COUNT: 'Abattages',
   BOX_RETRIEVAL: 'Boîte Noire',

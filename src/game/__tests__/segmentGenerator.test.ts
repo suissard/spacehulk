@@ -174,9 +174,9 @@ describe('générateur de cartes à tronçons (graine)', () => {
       winTypes.add(m.winType);
       if ((m.wideDoors ?? []).length > 0) withWide++;
     }
-    expect(winTypes.size).toBe(4);
+    expect(winTypes.size).toBe(6);
     expect(withWide).toBeGreaterThan(100);
-  });
+  }, 30_000);
 
   it('les raccords larges deviennent des sas de 2 cases jumelés dans le moteur', () => {
     const m = generateSegmentMission({ seed: 3, wideChance: 1 });
@@ -202,7 +202,14 @@ describe('générateur de cartes à tronçons (graine)', () => {
   });
 
   it('respecte le type de contrat et la taille de grille imposés', () => {
-    for (const winType of ['PURGE_ROOM', 'BOX_RETRIEVAL', 'KILL_COUNT', 'SURVIVE_TURNS'] as const) {
+    for (const winType of [
+      'PURGE_ROOM',
+      'BOX_RETRIEVAL',
+      'KILL_COUNT',
+      'SURVIVE_TURNS',
+      'ASSASSINATION',
+      'SECURE',
+    ] as const) {
       const m = generateSegmentMission({ seed: 77, winType, cells: { cols: 3, rows: 3 } });
       expect(m.winType).toBe(winType);
       expect(m.map.length).toBe(21);
@@ -211,6 +218,18 @@ describe('générateur de cartes à tronçons (graine)', () => {
       if (winType === 'BOX_RETRIEVAL') {
         expect(m.blackBoxPos).not.toBeNull();
         expect(m.extractionZone?.length).toBeGreaterThan(0);
+      }
+      if (winType === 'ASSASSINATION') {
+        expect(m.boss).toBeDefined();
+        expect(['mycelium_mother', 'spored_brute']).toContain(m.boss!.presetId);
+        expect((m.bossRoomTiles ?? []).length).toBeGreaterThanOrEqual(16);
+      }
+      if (winType === 'SECURE') {
+        const entryTiles = m.map.flat().filter((t) => t === 5).length;
+        expect(entryTiles).toBeGreaterThanOrEqual(3);
+        expect(entryTiles).toBeLessThanOrEqual(5);
+        expect(m.winTarget).toBeGreaterThanOrEqual(2);
+        expect(m.winTarget).toBeLessThanOrEqual(entryTiles);
       }
     }
   });
