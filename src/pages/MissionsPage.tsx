@@ -8,7 +8,7 @@ import { getProceduralMission } from '../game/missions';
 import { estimateNextMissionReward } from '../game/shop';
 import { LOADOUT_CATALOG, resolveSquadTemplates } from '../game/squad';
 import { TUTORIAL_MISSIONS } from '../game/tutorial';
-import type { MissionDef, WinType } from '../game/types';
+import type { MissionDef } from '../game/types';
 import { ROLE_UNLOCK_SCHEDULE, isLoadoutUnlocked } from '../game/unlocks';
 import { getIndividualLoadoutBonus } from '../game/individuals';
 import {
@@ -30,29 +30,10 @@ import {
   getProceduralProgressKey,
   type MissionCompletionRecord,
 } from '../utils/progression';
-import { ROLE_WEAPON_ACCENT } from '../utils/uxHelpers';
+import { getObjectiveIcon, ROLE_WEAPON_ACCENT } from '../utils/uxHelpers';
 
 const PAGE_SIZE = 20;
 const MAX_MISSION_NUMBER = 999_999;
-
-function getObjectiveIcon(winType: WinType): string {
-  switch (winType) {
-    case 'PURGE_ROOM':
-      return '🔥';
-    case 'KILL_COUNT':
-      return '💀';
-    case 'BOX_RETRIEVAL':
-      return '📦';
-    case 'SURVIVE_TURNS':
-      return '🛡';
-    case 'REACH_EXIT':
-      return '🚩';
-    case 'ASSASSINATION':
-      return '🎯';
-    case 'SECURE':
-      return '🔒';
-  }
-}
 
 function clampMissionNumber(value: number): number {
   if (!Number.isFinite(value)) return 1;

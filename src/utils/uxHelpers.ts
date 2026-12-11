@@ -37,7 +37,7 @@ import {
   isInFrontArc,
 } from '../game/pathfinding';
 import { RULES } from '../game/rules';
-import type { GameState, LoadoutId, Point, Salvager } from '../game/types';
+import type { GameState, LoadoutId, Point, Salvager, WinType } from '../game/types';
 
 export type SalvagerStatusTone = 'ready' | 'jammed' | 'overwatch' | 'guard' | 'box' | 'spent';
 
@@ -213,6 +213,25 @@ export function getBoxRetrievalFocus(
     };
   }
   return { kind: 'NONE' };
+}
+
+export function getObjectiveIcon(winType: WinType): string {
+  switch (winType) {
+    case 'PURGE_ROOM':
+      return '🔥';
+    case 'KILL_COUNT':
+      return '💀';
+    case 'BOX_RETRIEVAL':
+      return '📦';
+    case 'SURVIVE_TURNS':
+      return '🛡';
+    case 'REACH_EXIT':
+      return '🚩';
+    case 'ASSASSINATION':
+      return '🎯';
+    case 'SECURE':
+      return '🔒';
+  }
 }
 
 export function getObjectiveSummary(

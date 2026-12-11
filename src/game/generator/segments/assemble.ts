@@ -42,7 +42,7 @@ import {
 } from '../difficulty';
 import { buildGuaranteedFallbackMission } from '../fallback';
 import { computeBfsDistances, findLongestUnbrokenRun, getDoorBounds } from '../gridAnalysis';
-import { makeMissionTitle } from '../naming';
+import { chooseWinTypeByTier, makeMissionTitle } from '../naming';
 import { repairBlueprint } from '../validation';
 import {
   buildBreach,
@@ -124,19 +124,6 @@ export interface SegmentMapResult {
   lastViolations: string[];
 }
 
-const WIN_TYPES: readonly Exclude<WinType, 'REACH_EXIT'>[] = [
-  'PURGE_ROOM',
-  'KILL_COUNT',
-  'BOX_RETRIEVAL',
-  'SURVIVE_TURNS',
-];
-
-const ALL_WIN_TYPES: readonly Exclude<WinType, 'REACH_EXIT'>[] = [
-  ...WIN_TYPES,
-  'ASSASSINATION',
-  'SECURE',
-];
-
 /** Taille de grille par défaut selon le palier de difficulté. */
 export function defaultSegmentGrid(tier: number): { cols: number; rows: number } {
   if (tier <= 1) return { cols: 3, rows: 2 };
@@ -181,7 +168,7 @@ export function generateSegmentMap(options: SegmentMapOptions): SegmentMapResult
   };
   const winType =
     options.winType ??
-    createRng(mixSeed(seed, 0x77a1)).pick(seed <= 50 ? WIN_TYPES : ALL_WIN_TYPES);
+    chooseWinTypeByTier(profile.tier, createRng(mixSeed(seed, 0x77a1)));
   let lastViolations: string[] = [];
 
   for (let attempt = 0; attempt < MAX_GEN_ATTEMPTS; attempt++) {

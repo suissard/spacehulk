@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { WIN_TYPE_LABELS } from '../../game/sim/aggregate';
 import {
   METRIC_LABELS,
   analyzeExperiment,
@@ -13,16 +14,6 @@ import { AdminField, AdminPanel, DataTable, StatTile, adminInputClass } from './
 import { ImpactChart, InteractionMatrix, MainEffects, PairHeatmap } from './experimentCharts';
 import { formatDelta, formatMetric } from './experimentFormat';
 import { TableToggle } from './simCharts';
-
-const WIN_TYPE_LABELS: Readonly<Record<WinType, string>> = {
-  PURGE_ROOM: 'Purge de la Baie',
-  BOX_RETRIEVAL: 'Boîte Noire',
-  KILL_COUNT: 'Abattages',
-  SURVIVE_TURNS: 'Survie',
-  REACH_EXIT: 'Sortie',
-  ASSASSINATION: 'Assassinat',
-  SECURE: 'Sécurisation',
-};
 
 /** Panneau d'analyse statistique d'un plan d'expérience. */
 export function ExperimentResultsPanel({

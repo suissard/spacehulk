@@ -1,5 +1,8 @@
 import type { SeededRng } from '../rng';
 import type { WinType } from '../types';
+import { computeDifficultyProfile } from './difficulty';
+
+export type ProceduralWinType = Exclude<WinType, 'REACH_EXIT'>;
 
 export const SECTOR_PREFIXES = [
   'Pont',
@@ -35,28 +38,63 @@ export const SECTOR_SUFFIXES = [
   'Titan-III',
 ] as const;
 
-const HISTORICAL_WIN_TYPES: readonly WinType[] = [
+const INTRO_WIN_TYPES: readonly ProceduralWinType[] = [
   'PURGE_ROOM',
   'KILL_COUNT',
   'BOX_RETRIEVAL',
   'SURVIVE_TURNS',
 ];
 
-const ALL_WIN_TYPES: readonly WinType[] = [
-  ...HISTORICAL_WIN_TYPES,
+export const ALL_PROCEDURAL_WIN_TYPES: readonly ProceduralWinType[] = [
+  ...INTRO_WIN_TYPES,
   'ASSASSINATION',
   'SECURE',
 ];
 
-export function chooseWinType(missionNumber: number, rng: SeededRng): WinType {
-  // Contrats 1..50 : tirage historique inchangé pour préserver à l'octet près les cartes figées.
-  if (missionNumber <= 4) {
-    return HISTORICAL_WIN_TYPES[(missionNumber - 1) % HISTORICAL_WIN_TYPES.length];
+/**
+ * Pondération des types de contrats par palier de difficulté (1..5).
+ *
+ * - Palier 1 (Initiation, contrats #1..#3) : `ASSASSINATION` et `SECURE` sont exclus (poids 0)
+ *   afin de présenter les mécaniques fondamentales avant les contrats lourds.
+ * - Paliers 2 à 4 : les deux types lourds montent progressivement en fréquence.
+ * - Palier 5 (Cauchemar, #35+) : tirage uniforme entre les 6 types.
+ */
+export const WIN_TYPE_WEIGHTS_BY_TIER: Readonly<
+  Record<number, Readonly<Record<ProceduralWinType, number>>>
+> = {
+  1: { PURGE_ROOM: 1, KILL_COUNT: 1, BOX_RETRIEVAL: 1, SURVIVE_TURNS: 1, ASSASSINATION: 0, SECURE: 0 },
+  2: { PURGE_ROOM: 2, KILL_COUNT: 2, BOX_RETRIEVAL: 2, SURVIVE_TURNS: 2, ASSASSINATION: 1, SECURE: 1 },
+  3: { PURGE_ROOM: 3, KILL_COUNT: 3, BOX_RETRIEVAL: 3, SURVIVE_TURNS: 3, ASSASSINATION: 2, SECURE: 2 },
+  4: { PURGE_ROOM: 4, KILL_COUNT: 4, BOX_RETRIEVAL: 4, SURVIVE_TURNS: 4, ASSASSINATION: 3, SECURE: 3 },
+  5: { PURGE_ROOM: 1, KILL_COUNT: 1, BOX_RETRIEVAL: 1, SURVIVE_TURNS: 1, ASSASSINATION: 1, SECURE: 1 },
+};
+
+/** Tire un type de contrat pondéré selon le palier de difficulté (`1..5`). */
+export function chooseWinTypeByTier(tier: number, rng: SeededRng): ProceduralWinType {
+  const clampedTier = Math.max(1, Math.min(5, Math.floor(tier)));
+  const weights = WIN_TYPE_WEIGHTS_BY_TIER[clampedTier] ?? WIN_TYPE_WEIGHTS_BY_TIER[5];
+  const totalWeight = ALL_PROCEDURAL_WIN_TYPES.reduce((sum, wt) => sum + weights[wt], 0);
+  if (totalWeight <= 0) {
+    return rng.pick(INTRO_WIN_TYPES);
   }
-  if (missionNumber <= 50) {
-    return rng.pick(HISTORICAL_WIN_TYPES);
+  let cursor = rng.next() * totalWeight;
+  for (const wt of ALL_PROCEDURAL_WIN_TYPES) {
+    const w = weights[wt];
+    if (w <= 0) continue;
+    cursor -= w;
+    if (cursor < 0) return wt;
   }
-  return rng.pick(ALL_WIN_TYPES);
+  return ALL_PROCEDURAL_WIN_TYPES[0];
+}
+
+export function chooseWinType(missionNumber: number, rng: SeededRng): ProceduralWinType {
+  const n = Math.max(1, Math.floor(missionNumber));
+  // Contrats 1..4 : découverte ordonnée des 4 types de base (aucun type lourd en Initiation).
+  if (n <= INTRO_WIN_TYPES.length) {
+    return INTRO_WIN_TYPES[n - 1];
+  }
+  const tier = computeDifficultyProfile(n).tier;
+  return chooseWinTypeByTier(tier, rng);
 }
 
 export function makeMissionTitle(

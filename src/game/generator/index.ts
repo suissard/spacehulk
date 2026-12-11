@@ -13,10 +13,10 @@ import { computeDifficultyProfile, type GenerationOverrides } from './difficulty
 import { chooseWinType } from './naming';
 import { generateSegmentMap } from './segments';
 
-/** Type de contrat du numéro `n` (les 4 types dès les 4 premiers, puis tiré par la graine). */
+/** Type de contrat du numéro `n` (4 types de découverte sur 1..4, puis tirage pondéré par palier sur les 6 types). */
 export function proceduralWinType(missionNumber: number): Exclude<WinType, 'REACH_EXIT'> {
   const n = Math.max(1, Math.floor(missionNumber));
-  return chooseWinType(n, createRng(mixSeed(n, 0x77a1))) as Exclude<WinType, 'REACH_EXIT'>;
+  return chooseWinType(n, createRng(mixSeed(n, 0x77a1)));
 }
 
 /**
@@ -77,6 +77,13 @@ export function withProceduralSquad(mission: MissionDef, n: number, tier: number
   };
 }
 
+export {
+  ALL_PROCEDURAL_WIN_TYPES,
+  WIN_TYPE_WEIGHTS_BY_TIER,
+  chooseWinType,
+  chooseWinTypeByTier,
+  type ProceduralWinType,
+} from './naming';
 export {
   CORRIDOR_BOUNDS,
   DIFFICULTY_BOUNDS,
