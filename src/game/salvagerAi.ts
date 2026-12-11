@@ -55,6 +55,7 @@ import { RULES } from './rules';
 import { getActionableLootForSalvager, isLootInRangeForSalvager } from './loot';
 import { getEffectiveExtractionZone, isInExtractionZone } from './victory/boxRetrieval';
 import { getEffectiveHoldZone, isHoldZoneOccupied } from './victory/defendZone';
+import { requiresPostObjectiveExtraction } from './victory/extractAfterObjective';
 import { getEffectiveInfestedSectors, getRemainingInfestedSectors } from './victory/purgeRoom';
 import type {
   AllEnemyThreats,
@@ -171,6 +172,8 @@ interface Ctx {
   state: GameState;
   policy: SalvagerAiPolicy;
   attemptLoot: boolean;
+  /** Vrai une fois l'objectif principal accompli sur un contrat exigeant l'extraction. */
+  extractingAfterObjective: boolean;
   threats: AllEnemyThreats;
   alive: Salvager[];
   /** Ferrailleur chargé de l'objectif (Chalumeau, coureur ou porteur de la Boîte Noire). */
@@ -197,32 +200,37 @@ interface Candidate {
 
 const key = (x: number, y: number) => `${x},${y}`;
 
+function isExtractingAfterObjective(state: GameState): boolean {
+  return Boolean(state.objectiveComplete) && requiresPostObjectiveExtraction(state.mission);
+}
+
 function buildCtx(state: GameState, policy: SalvagerAiPolicy, options?: SalvagerAiOptions): Ctx {
   const attemptLoot = options?.attemptLoot ?? policy.attemptLoot ?? false;
   const alive = state.salvagers.filter((m) => m.alive);
   const box = state.mission.winType === 'BOX_RETRIEVAL';
-  const extracting =
-    box ||
-    (Boolean(state.objectiveComplete) &&
-      (state.mission.isExtractionAtEntry === false || state.mission.winType === 'DEFEND'));
+  const extractingAfterObjective = isExtractingAfterObjective(state);
+  const extracting = box || extractingAfterObjective;
   const extDist = extracting ? distanceField(state, getEffectiveExtractionZone(state)) : null;
   const boxDist = box && state.blackBoxPos ? distanceField(state, [state.blackBoxPos]) : null;
   let objDist: Map<string, number> | null = null;
-  if (state.mission.winType === 'ASSASSINATION') {
-    const boss = state.bossId ? state.spored.find((s) => s.id === state.bossId && s.alive) : null;
-    const targets = boss ? [boss] : (state.mission.bossRoomTiles ?? []);
-    if (targets.length > 0) objDist = distanceField(state, targets);
-  } else if (state.mission.winType === 'SECURE') {
-    const unsealed = state.entryPoints.filter((ep) => !isEntrySealed(state, ep.x, ep.y));
-    if (unsealed.length > 0) objDist = distanceField(state, unsealed);
-  } else if (state.mission.winType === 'DEFEND' && !state.objectiveComplete) {
-    const holdTiles = getEffectiveHoldZone(state);
-    if (holdTiles.length > 0) objDist = distanceField(state, holdTiles);
+  if (!state.objectiveComplete) {
+    if (state.mission.winType === 'ASSASSINATION') {
+      const boss = state.bossId ? state.spored.find((s) => s.id === state.bossId && s.alive) : null;
+      const targets = boss ? [boss] : (state.mission.bossRoomTiles ?? []);
+      if (targets.length > 0) objDist = distanceField(state, targets);
+    } else if (state.mission.winType === 'SECURE') {
+      const unsealed = state.entryPoints.filter((ep) => !isEntrySealed(state, ep.x, ep.y));
+      if (unsealed.length > 0) objDist = distanceField(state, unsealed);
+    } else if (state.mission.winType === 'DEFEND') {
+      const holdTiles = getEffectiveHoldZone(state);
+      if (holdTiles.length > 0) objDist = distanceField(state, holdTiles);
+    }
   }
   return {
     state,
     policy,
     attemptLoot,
+    extractingAfterObjective,
     threats: computeThreats(state),
     alive,
     primaryId: pickPrimary(state, alive, boxDist, extDist, objDist),
@@ -345,11 +353,7 @@ function pickPrimary(
   objDist?: Map<string, number> | null,
 ): string | null {
   const mission = state.mission;
-  if (
-    state.objectiveComplete &&
-    mission.winType !== 'BOX_RETRIEVAL' &&
-    (mission.isExtractionAtEntry === false || mission.winType === 'DEFEND')
-  ) {
+  if (isExtractingAfterObjective(state)) {
     let best: Salvager | null = null;
     let bestLen = Infinity;
     for (const m of alive) {
@@ -435,11 +439,7 @@ function tilesAround(state: GameState, c: Point, r: number): Set<string> {
 function goalFor(ctx: Ctx, m: Salvager): Goal | null {
   const { state, policy } = ctx;
   const mission = state.mission;
-  if (
-    state.objectiveComplete &&
-    mission.winType !== 'BOX_RETRIEVAL' &&
-    (mission.isExtractionAtEntry === false || mission.winType === 'DEFEND')
-  ) {
+  if (ctx.extractingAfterObjective) {
     const ext = getEffectiveExtractionZone(state);
     return ext.length ? { tiles: new Set(ext.map((p) => key(p.x, p.y))), wins: true } : null;
   }
@@ -988,7 +988,7 @@ function bestTorch(ctx: Ctx, m: Salvager): TorchShot | null {
     const objectiveHit = hitSectors.length > 0;
     const completesObjective =
       objectiveHit && totalSectors > 0 && purgedCount + hitSectors.length >= totalSectors;
-    const wins = completesObjective && state.mission.isExtractionAtEntry !== false;
+    const wins = completesObjective && !requiresPostObjectiveExtraction(state.mission);
     let enemies = 0;
     let score = 0;
     let close = false;
@@ -1008,6 +1008,7 @@ function bestTorch(ctx: Ctx, m: Salvager): TorchShot | null {
     if (wins) score += WIN_SCORE;
     else if (objectiveHit) score += WIN_SCORE * 0.85;
     else {
+      if (ctx.extractingAfterObjective && !close) return;
       // Une menace au contact de l'équipe justifie une charge même pour une seule cible.
       if (enemies < (close ? 1 : policy.torchMinTargets)) return;
       // En contrat de purge, garder au moins 1 charge par secteur restant à purger.
@@ -1204,6 +1205,7 @@ function computeLocalLootDanger(ctx: Ctx, x: number, y: number): number {
 
 function isEligibleForLootDetour(ctx: Ctx, m: Salvager): boolean {
   const { state } = ctx;
+  if (ctx.extractingAfterObjective) return false;
   if (m.hasBlackBox) return false;
   if (m.d100 && m.d100.hp < m.d100.maxHp * 0.5) return false;
   if (
@@ -1324,6 +1326,54 @@ function bestCandidate(ctx: Ctx, m: Salvager, budget: number): Candidate | null 
   const sel = { ...m, ap: budget };
   const threatened = isCovered(ctx, m.x, m.y) || ctx.threats.threatenedSalvagerIds.has(m.id);
 
+  // Plan de déplacement vers l'objectif / l'extraction (évalué tôt pour arbitrer le repli)
+  let moveCand: Candidate | null = null;
+  const goal = goalFor(ctx, m);
+  if (goal) {
+    const plan = planPath(ctx, m, goal.tiles);
+    if (plan?.first && plan.first.kind !== 'WAIT') {
+      const first = plan.first;
+      const kind = first.kind === 'MOVE' ? first.moveType : first.kind === 'TURN' ? 'TURN' : 'DOOR';
+      const doorKey = first.kind === 'DOOR' ? first.doorKey : undefined;
+      if (ok(state, m, kind, budget, doorKey)) {
+        const winsNow = goal.wins && plan.cost <= budget + 1e-9;
+        // La réserve s'apprécie sur le premier vrai pas (pivots préalables compris).
+        const lead = plan.lead ?? { x: m.x, y: m.y, ap: first.cost };
+        // Le coureur (porteur, Chalumeau, extraction) avance aussi avec les PC : ses pas sont « décisifs ».
+        const sprint = isSprinter(ctx, m);
+        const destCovered = isCovered(ctx, lead.x, lead.y);
+        const turnsLeft = state.mission.maxTurns
+          ? Math.max(1, state.mission.maxTurns - state.turn + 1)
+          : Infinity;
+        // Pression du délai : rapport entre le chemin restant et ce qu'on parcourt en avançant couvert.
+        const pressure = Number.isFinite(turnsLeft)
+          ? Math.max(1, plan.cost / (turnsLeft * RULES.salvagerAp * 0.6))
+          : 1;
+        // Le Chalumeau d'un contrat de purge (avant extraction) est irremplaçable : il garde
+        // toujours de quoi se couvrir. Les autres renoncent à la réserve quand le délai presse.
+        const reserve =
+          m.id === ctx.primaryId &&
+          state.mission.winType === 'PURGE_ROOM' &&
+          !ctx.extractingAfterObjective
+            ? Math.max(2, policy.stanceApReserve)
+            : pressure > 1.25
+              ? 0
+              : policy.stanceApReserve;
+        const reserveOk = !destCovered || (sprint ? budget : m.ap) - lead.ap >= reserve;
+        if (winsNow || reserveOk) {
+          moveCand = {
+            action: planFirstToAction(first),
+            cost: first.cost,
+            score: winsNow ? WIN_SCORE : policy.weights.objective * pressure,
+            category: winsNow ? 'WIN' : 'MOVE',
+            goalCost: plan.cost,
+            decisive: winsNow || sprint,
+          };
+        }
+      }
+    }
+  }
+
   // 1. Désenrayer
   if (m.jammed && weapon !== null && ok(state, m, 'UNJAM', budget)) {
     const shot = bestShot(ctx, { ...m, jammed: false });
@@ -1335,16 +1385,18 @@ function bestCandidate(ctx: Ctx, m: Salvager, budget: number): Candidate | null 
     });
   }
 
-  // 2. Tir direct
+  // 2. Tir direct (en phase de repli, ne pas bloquer l'extraction pour des cibles lointaines)
   const shot = bestShot(ctx, sel);
   if (shot && ok(state, m, 'SHOOT', budget)) {
+    const targetDist = chebyshev(m.x, m.y, shot.target.x, shot.target.y);
+    const keepAttackPriority = !ctx.extractingAfterObjective || !moveCand || targetDist <= 3;
     cands.push({
       action: shot.viaButton
         ? { type: 'SHOOT_BUTTON' }
         : { type: 'CANVAS_CLICK', x: shot.target.x, y: shot.target.y },
       cost: getActionCost('SHOOT'),
-      score: shot.score,
-      category: 'ATTACK',
+      score: keepAttackPriority ? shot.score : 0.3,
+      category: keepAttackPriority ? 'ATTACK' : 'STANCE',
       decisive:
         nearestSalvagerDist(ctx, shot.target.x, shot.target.y) <= 1 &&
         shot.score >= policy.weights.kill * 0.5,
@@ -1375,13 +1427,21 @@ function bestCandidate(ctx: Ctx, m: Salvager, budget: number): Candidate | null 
   }
 
   // 5. Pivoter pour engager une cible hors de l'arc frontal (flanc, dos)
+  // En phase de repli, ne se retourner que contre une menace immédiate (<= 3 cases) si le trajet est libre.
   for (const turns of [1, 2] as const) {
     for (const delta of [-1, 1] as const) {
       if (turns === 2 && delta === -1) continue;
       const nd = ((m.dir + delta * turns + 8) % 4) as Direction;
       const turned: Salvager = { ...m, dir: nd, sustainedTarget: null };
       const tCost = turns * getActionCost('TURN');
-      const shotT = bestShot(ctx, turned);
+      const shotTRaw = bestShot(ctx, turned);
+      const shotT =
+        shotTRaw &&
+        (!ctx.extractingAfterObjective ||
+          !moveCand ||
+          chebyshev(m.x, m.y, shotTRaw.target.x, shotTRaw.target.y) <= 3)
+          ? shotTRaw
+          : null;
       const meleeT = meleeScore(ctx, turned);
       const torchT = bestTorch(ctx, turned);
       const torchScore = torchT
@@ -1446,7 +1506,8 @@ function bestCandidate(ctx: Ctx, m: Salvager, budget: number): Candidate | null 
       const target = sealable[0];
       const sealedAfter = (state.sealedEntries?.length ?? 0) + 1;
       const wins =
-        state.mission.isExtractionAtEntry !== false && sealedAfter >= state.mission.winTarget;
+        !requiresPostObjectiveExtraction(state.mission) &&
+        sealedAfter >= state.mission.winTarget;
       cands.push({
         action: { type: 'SEAL_SPAWN', entryPos: { x: target.x, y: target.y } },
         cost: getActionCost('SEAL_SPAWN'),
@@ -1458,8 +1519,8 @@ function bestCandidate(ctx: Ctx, m: Salvager, budget: number): Candidate | null 
     }
   }
 
-  // 7c. Ramassage immédiat d'un butin optionnel à portée (sous contrainte de risque et de PA de repli)
-  if (ctx.attemptLoot && ok(state, m, 'PICKUP_LOOT', budget)) {
+  // 7c. Ramassage immédiat d'un butin optionnel à portée (jamais après complétion de l'objectif)
+  if (ctx.attemptLoot && !ctx.extractingAfterObjective && ok(state, m, 'PICKUP_LOOT', budget)) {
     const actionable = getActionableLootForSalvager(state, sel);
     if (actionable.length > 0) {
       const item = actionable[0];
@@ -1513,50 +1574,8 @@ function bestCandidate(ctx: Ctx, m: Salvager, budget: number): Candidate | null 
     }
   }
 
-  // 8. Déplacement vers l'objectif
-  const goal = goalFor(ctx, m);
-  if (goal) {
-    const plan = planPath(ctx, m, goal.tiles);
-    if (plan?.first && plan.first.kind !== 'WAIT') {
-      const first = plan.first;
-      const kind = first.kind === 'MOVE' ? first.moveType : first.kind === 'TURN' ? 'TURN' : 'DOOR';
-      const doorKey = first.kind === 'DOOR' ? first.doorKey : undefined;
-      if (ok(state, m, kind, budget, doorKey)) {
-        const winsNow = goal.wins && plan.cost <= budget + 1e-9;
-        // La réserve s'apprécie sur le premier vrai pas (pivots préalables compris).
-        const lead = plan.lead ?? { x: m.x, y: m.y, ap: first.cost };
-        // Le coureur (porteur, Chalumeau) avance aussi avec les PC : ses pas sont « décisifs ».
-        const sprint = isSprinter(ctx, m);
-        const destCovered = isCovered(ctx, lead.x, lead.y);
-        const turnsLeft = state.mission.maxTurns
-          ? Math.max(1, state.mission.maxTurns - state.turn + 1)
-          : Infinity;
-        // Pression du délai : rapport entre le chemin restant et ce qu'on parcourt en avançant couvert.
-        const pressure = Number.isFinite(turnsLeft)
-          ? Math.max(1, plan.cost / (turnsLeft * RULES.salvagerAp * 0.6))
-          : 1;
-        // Le Chalumeau d'un contrat de purge est irremplaçable : il garde toujours de quoi se
-        // couvrir. Les autres renoncent à la réserve quand le délai presse.
-        const reserve =
-          m.id === ctx.primaryId && state.mission.winType === 'PURGE_ROOM'
-            ? Math.max(2, policy.stanceApReserve)
-            : pressure > 1.25
-              ? 0
-              : policy.stanceApReserve;
-        const reserveOk = !destCovered || (sprint ? budget : m.ap) - lead.ap >= reserve;
-        if (winsNow || reserveOk) {
-          cands.push({
-            action: planFirstToAction(first),
-            cost: first.cost,
-            score: winsNow ? WIN_SCORE : policy.weights.objective * pressure,
-            category: winsNow ? 'WIN' : 'MOVE',
-            goalCost: plan.cost,
-            decisive: winsNow || sprint,
-          });
-        }
-      }
-    }
-  }
+  // 8. Déplacement vers l'objectif ou la zone d'extraction
+  if (moveCand) cands.push(moveCand);
 
   const pick = (list: Candidate[]): Candidate | null => {
     const valid = list.filter((c) => {
@@ -1637,10 +1656,7 @@ function bestCandidate(ctx: Ctx, m: Salvager, budget: number): Candidate | null 
  */
 function isSprinter(ctx: Ctx, m: Salvager): boolean {
   const winType = ctx.state.mission.winType;
-  if (
-    ctx.state.objectiveComplete &&
-    (ctx.state.mission.isExtractionAtEntry === false || winType === 'DEFEND')
-  ) {
+  if (ctx.extractingAfterObjective) {
     return m.id === ctx.primaryId;
   }
   if (winType === 'DEFEND' && !isHoldZoneOccupied(ctx.state)) {
@@ -1661,9 +1677,7 @@ function isSprinter(ctx: Ctx, m: Salvager): boolean {
  */
 export function getObjectiveRunnerId(state: GameState): string | null {
   const winType = state.mission.winType;
-  const extracting =
-    Boolean(state.objectiveComplete) &&
-    (state.mission.isExtractionAtEntry === false || winType === 'DEFEND');
+  const extracting = isExtractingAfterObjective(state);
   const enteringHoldZone = winType === 'DEFEND' && !state.objectiveComplete && !isHoldZoneOccupied(state);
   if (
     !extracting &&
@@ -1830,6 +1844,7 @@ export function chooseSalvagerAction(
         // Boîte Noire : le coureur (puis le porteur) agit d'abord, l'escorte suit.
         const order = (u: Salvager) => {
           if (u.id !== ctx.primaryId) return 0;
+          if (ctx.extractingAfterObjective) return -100;
           if (state.mission.winType === 'PURGE_ROOM') return 100;
           return state.mission.winType === 'BOX_RETRIEVAL' ? -100 : 0;
         };
