@@ -1072,15 +1072,24 @@ export function Board() {
         />
       </div>
 
-      {state.mission.isExtractionAtEntry === false && (state.mission.extractionZone?.length ?? 0) > 0 && (
+      {((state.mission.isExtractionAtEntry === false && (state.mission.extractionZone?.length ?? 0) > 0) ||
+        state.mission.winType === 'DEFEND') && (
         <aside
-          aria-label="Légende de la zone d'extraction"
+          aria-label="Légende des zones de mission"
           className="pointer-events-none absolute top-2.5 left-2.5 z-10 flex flex-wrap items-center gap-2.5 px-2.5 py-1.5 rounded-lg bg-slate-950/85 border border-emerald-500/45 text-[11px] text-slate-200 shadow-lg backdrop-blur-sm"
         >
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-xs bg-[#0f1f26] border border-slate-400/70 inline-block" />
-            Déploiement
-          </span>
+          {state.mission.winType === 'DEFEND' && (
+            <span className="inline-flex items-center gap-1.5 font-semibold text-sky-200">
+              <span className="w-2.5 h-2.5 rounded-xs bg-[#172536] border border-sky-400 inline-block" />
+              Zone à tenir ({state.holdTurns ?? 0}/{state.mission.winTarget})
+            </span>
+          )}
+          {state.mission.isExtractionAtEntry === false && (
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-xs bg-[#0f1f26] border border-slate-400/70 inline-block" />
+              Déploiement
+            </span>
+          )}
           <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-200">
             <span className="w-2.5 h-2.5 rounded-xs bg-[#0b2c2a] border border-emerald-400 inline-block" />
             Zone d&apos;extraction

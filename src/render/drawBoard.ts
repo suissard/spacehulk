@@ -31,6 +31,9 @@ import { RARITY_DEFS, getLootRarity } from '../game/resources';
 import { computeEnemyReach, hasLineOfSight } from '../game/pathfinding';
 import { RULES } from '../game/rules';
 import { getEnemyProfile } from '../game/enemyProfile';
+import { getEffectiveExtractionZone } from '../game/victory/boxRetrieval';
+import { getEffectiveHoldZone, isHoldZoneOccupied } from '../game/victory/defendZone';
+import { getEffectiveInfestedSectors } from '../game/victory/purgeRoom';
 import type { AllEnemyThreats, Door, GameState, Point, Spored } from '../game/types';
 import { getBoxRetrievalFocus, getFiringArcTiles } from '../utils/uxHelpers';
 import { drawBoardDecal, generateBoardDecals, type BoardDecal } from './boardDecals';
@@ -177,6 +180,8 @@ interface StaticBoardCacheEntry {
   isExtractionAtEntry: boolean;
   extractionCount: number;
   bossRoomCount: number;
+  holdZoneCount: number;
+  infestedSectorCount: number;
   cols: number;
   rows: number;
   tileSize: number;
@@ -245,6 +250,10 @@ function drawStaticBoardTiles(
     state.mission.winType === 'ASSASSINATION' && state.mission.bossRoomTiles?.length
       ? new Set(state.mission.bossRoomTiles.map((p) => `${p.x},${p.y}`))
       : null;
+  const holdZoneSet =
+    state.mission.winType === 'DEFEND' && state.mission.holdZoneTiles?.length
+      ? new Set(state.mission.holdZoneTiles.map((p) => `${p.x},${p.y}`))
+      : null;
 
   const wallT = Math.max(2, Math.floor(tileSize * 0.1));
   for (let y = 0; y < state.rows; y++) {
@@ -257,6 +266,7 @@ function drawStaticBoardTiles(
       const tileKey = `${x},${y}`;
       const isDistantExt = distantExtractionSet?.has(tileKey) ?? false;
       const isBossRoom = bossRoomSet?.has(tileKey) ?? false;
+      const isHoldZone = holdZoneSet?.has(tileKey) ?? false;
 
       if (t === 3) {
         ctx.fillStyle = '#2b1c10'; // Compartiment objectif / purge
@@ -271,6 +281,8 @@ function drawStaticBoardTiles(
         ctx.fillStyle = '#14210c'; // Brèche fongique
       } else if (isBossRoom) {
         ctx.fillStyle = (x + y) % 2 === 0 ? '#241118' : '#1d0d13'; // Antre de la cible
+      } else if (isHoldZone) {
+        ctx.fillStyle = (x + y) % 2 === 0 ? '#172536' : '#13202e'; // Bastion HOLD_ZONE
       } else {
         ctx.fillStyle = (x + y) % 2 === 0 ? '#14181e' : '#101419';
       }
@@ -296,12 +308,15 @@ function drawStaticBoardTiles(
         ctx.fillRect(px + tileSize - wallT, py, wallT, tileSize);
       }
 
-      // Marqueurs spéciaux (Salle de contrôle / Antre cible / Zone d'extraction distante)
+      // Marqueurs spéciaux (Salle de contrôle / Antre cible / Bastion / Zone d'extraction distante)
       if (t === 3) {
         ctx.strokeStyle = 'rgba(245, 158, 11, 0.52)';
         ctx.strokeRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
       } else if (isBossRoom && t !== 4 && t !== 5) {
         ctx.strokeStyle = 'rgba(248, 113, 113, 0.34)';
+        ctx.strokeRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
+      } else if (isHoldZone && t !== 4 && t !== 5) {
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.34)';
         ctx.strokeRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
       } else if (isDistantExt) {
         const cx = px + tileSize / 2;
@@ -378,6 +393,8 @@ function getCachedStaticBoard(
   const isExtractionAtEntry = state.mission.isExtractionAtEntry !== false;
   const extractionCount = state.mission.extractionZone?.length ?? 0;
   const bossRoomCount = state.mission.bossRoomTiles?.length ?? 0;
+  const holdZoneCount = state.mission.holdZoneTiles?.length ?? 0;
+  const infestedSectorCount = state.mission.infestedSectors?.length ?? 0;
   if (
     staticBoardCache &&
     staticBoardCache.grid === state.grid &&
@@ -385,6 +402,8 @@ function getCachedStaticBoard(
     staticBoardCache.isExtractionAtEntry === isExtractionAtEntry &&
     staticBoardCache.extractionCount === extractionCount &&
     staticBoardCache.bossRoomCount === bossRoomCount &&
+    staticBoardCache.holdZoneCount === holdZoneCount &&
+    staticBoardCache.infestedSectorCount === infestedSectorCount &&
     staticBoardCache.cols === state.cols &&
     staticBoardCache.rows === state.rows &&
     staticBoardCache.tileSize === tileSize &&
@@ -414,6 +433,8 @@ function getCachedStaticBoard(
     isExtractionAtEntry,
     extractionCount,
     bossRoomCount,
+    holdZoneCount,
+    infestedSectorCount,
     cols: state.cols,
     rows: state.rows,
     tileSize,
@@ -974,8 +995,10 @@ export function drawBoardLayers(
 
   drawTacticalMarkers(ctx, state, tileSize, now, reducedMotion, overlay);
 
-  // 3. Étiquette Salle de Contrôle / Objectif (PURGE_ROOM & REACH_EXIT)
-  if (state.mission.winType === 'PURGE_ROOM' || state.mission.winType === 'REACH_EXIT') {
+  // 3. Étiquette / contour permanent des objectifs (PURGE multi-secteurs, DEFEND HOLD_ZONE, REACH_EXIT, ASSASSINATION)
+  if (state.mission.winType === 'PURGE_ROOM') {
+    drawInfestedSectorsOverlay(ctx, state, tileSize, now, reducedMotion);
+  } else if (state.mission.winType === 'REACH_EXIT') {
     let labelX = 15;
     let labelY = 1;
     if (state.mission.purgeRoomCenter) {
@@ -1003,8 +1026,9 @@ export function drawBoardLayers(
     ctx.font = `bold ${Math.max(8, Math.floor(tileSize * 0.3))}px Orbitron`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const roomLabel = state.mission.winType === 'REACH_EXIT' ? 'OBJECTIF' : 'PURGE';
-    ctx.fillText(roomLabel, (labelX + 0.5) * tileSize, (labelY + 0.5) * tileSize);
+    ctx.fillText('OBJECTIF', (labelX + 0.5) * tileSize, (labelY + 0.5) * tileSize);
+  } else if (state.mission.winType === 'DEFEND') {
+    drawHoldZoneOverlay(ctx, state, canvasWidth, canvasHeight, tileSize, now, reducedMotion);
   } else if (state.mission.winType === 'ASSASSINATION' && state.mission.bossRoomTiles?.length) {
     let sumX = 0;
     let sumY = 0;
@@ -1021,10 +1045,12 @@ export function drawBoardLayers(
     ctx.fillText('ANTRE ALPHA', cx, cy);
   }
 
-  // 4. Zone d'extraction (Boîte Noire ou extraction distante) + balise au sol
+  // 4. Zone d'extraction (Boîte Noire, DEFEND, ou extraction distante) + balise au sol
   const boxFocus = getBoxRetrievalFocus(state);
   const distantZone =
-    state.mission.isExtractionAtEntry === false ? (state.mission.extractionZone ?? []) : [];
+    state.mission.isExtractionAtEntry === false || state.mission.winType === 'DEFEND'
+      ? getEffectiveExtractionZone(state)
+      : [];
   const extractionZoneToDraw =
     boxFocus.kind !== 'NONE' && boxFocus.extractionZone.length > 0
       ? boxFocus.extractionZone
@@ -1667,6 +1693,240 @@ function drawExtractionZone(
   ctx.strokeRect(pillX, pillY, pillW, pillH);
 
   ctx.fillStyle = active ? '#a5f3fc' : '#bae6fd';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, pillX + pillW / 2, pillY + pillH / 2 + 0.5);
+  ctx.restore();
+}
+
+/**
+ * Trace le contour extérieur d'un ensemble de cases sans encombrer l'intérieur.
+ */
+function traceZonePerimeter(
+  ctx: CanvasRenderingContext2D,
+  zone: readonly Point[],
+  tileSize: number,
+  inset = 2,
+): { minX: number; maxX: number; minY: number; maxY: number } {
+  const zoneSet = new Set(zone.map((p) => `${p.x},${p.y}`));
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  ctx.beginPath();
+  for (const p of zone) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+    const x0 = p.x * tileSize;
+    const y0 = p.y * tileSize;
+    const x1 = x0 + tileSize;
+    const y1 = y0 + tileSize;
+    if (!zoneSet.has(`${p.x},${p.y - 1}`)) {
+      ctx.moveTo(x0 + inset, y0 + inset);
+      ctx.lineTo(x1 - inset, y0 + inset);
+    }
+    if (!zoneSet.has(`${p.x},${p.y + 1}`)) {
+      ctx.moveTo(x0 + inset, y1 - inset);
+      ctx.lineTo(x1 - inset, y1 - inset);
+    }
+    if (!zoneSet.has(`${p.x - 1},${p.y}`)) {
+      ctx.moveTo(x0 + inset, y0 + inset);
+      ctx.lineTo(x0 + inset, y1 - inset);
+    }
+    if (!zoneSet.has(`${p.x + 1},${p.y}`)) {
+      ctx.moveTo(x1 - inset, y0 + inset);
+      ctx.lineTo(x1 - inset, y1 - inset);
+    }
+  }
+  return { minX, maxX, minY, maxY };
+}
+
+/**
+ * Rendu permanent (visible hors LoS et en mode épuré) des 1 à 3 secteurs infestés de `PURGE_ROOM`
+ * avec distinction nette purgé / non purgé.
+ */
+function drawInfestedSectorsOverlay(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  tileSize: number,
+  now: number,
+  reducedMotion: boolean,
+): void {
+  const sectors = getEffectiveInfestedSectors(state);
+  if (sectors.length === 0) return;
+  const purgedSet = new Set(state.purgedSectors ?? []);
+  const pulse = reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(now / 280);
+  const multiNamed = Boolean(state.mission.infestedSectors && state.mission.infestedSectors.length > 0);
+
+  ctx.save();
+  for (let i = 0; i < sectors.length; i++) {
+    const sec = sectors[i];
+    const isPurged = purgedSet.has(sec.id);
+
+    ctx.fillStyle = isPurged
+      ? 'rgba(16, 185, 129, 0.11)'
+      : `rgba(245, 158, 11, ${(0.08 + pulse * 0.08).toFixed(3)})`;
+    for (const p of sec.tiles) {
+      ctx.fillRect(p.x * tileSize + 1.5, p.y * tileSize + 1.5, tileSize - 3, tileSize - 3);
+    }
+
+    traceZonePerimeter(ctx, sec.tiles, tileSize, 2);
+    if (isPurged) {
+      ctx.strokeStyle = 'rgba(52, 211, 153, 0.82)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([]);
+      ctx.shadowBlur = 0;
+    } else {
+      ctx.shadowColor = '#f59e0b';
+      ctx.shadowBlur = reducedMotion ? 4 : 5 + pulse * 4;
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([6, 4]);
+      ctx.lineDashOffset = reducedMotion ? 0 : -(now / 42);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.shadowBlur = 0;
+
+    const cx = (sec.center.x + 0.5) * tileSize;
+    const cy = (sec.center.y + 0.5) * tileSize;
+    const shortTag = !multiNamed
+      ? isPurged
+        ? 'PURGÉ ✓'
+        : 'PURGE'
+      : sectors.length === 1
+        ? isPurged
+          ? 'PURGÉ ✓'
+          : 'PURGE'
+        : isPurged
+          ? `S${i + 1} ✓`
+          : `S${i + 1}`;
+
+    const fontSize = Math.max(8, Math.min(11, Math.floor(tileSize * 0.28)));
+    ctx.font = `bold ${fontSize}px Orbitron`;
+    const padX = 5;
+    const pillW = ctx.measureText(shortTag).width + padX * 2;
+    const pillH = fontSize + 5;
+
+    ctx.fillStyle = isPurged ? 'rgba(6, 78, 59, 0.9)' : 'rgba(69, 26, 3, 0.9)';
+    ctx.strokeStyle = isPurged ? '#34d399' : '#fbbf24';
+    ctx.lineWidth = 1.3;
+    ctx.fillRect(cx - pillW / 2, cy - pillH / 2, pillW, pillH);
+    ctx.strokeRect(cx - pillW / 2, cy - pillH / 2, pillW, pillH);
+
+    ctx.fillStyle = isPurged ? '#a7f3d0' : '#fde68a';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(shortTag, cx, cy + 0.5);
+  }
+  ctx.restore();
+}
+
+/**
+ * Rendu permanent (visible hors LoS et en mode épuré) de la `HOLD_ZONE` (`DEFEND`) :
+ * indique en temps réel si la zone est tenue, vide avec risque de RAZ, ou déjà accomplie.
+ */
+function drawHoldZoneOverlay(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  canvasWidth: number,
+  canvasHeight: number,
+  tileSize: number,
+  now: number,
+  reducedMotion: boolean,
+): void {
+  const zone = getEffectiveHoldZone(state);
+  if (zone.length === 0) return;
+
+  const complete = Boolean(state.objectiveComplete);
+  const occupied = isHoldZoneOccupied(state);
+  const held = state.holdTurns ?? 0;
+  const target = Math.max(1, state.mission.winTarget);
+  const dangerEmpty = !complete && held > 0 && !occupied;
+  const holding = !complete && occupied;
+  const pulse = reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(now / 220);
+
+  let fillStyle: string;
+  let strokeStyle: string;
+  let shadowColor: string;
+  let pillBg: string;
+  let pillText: string;
+  let label: string;
+
+  if (complete) {
+    fillStyle = 'rgba(16, 185, 129, 0.12)';
+    strokeStyle = '#34d399';
+    shadowColor = '#10b981';
+    pillBg = 'rgba(6, 78, 59, 0.92)';
+    pillText = '#a7f3d0';
+    label = '✓ ZONE TENUE — EXTRACTION';
+  } else if (dangerEmpty) {
+    fillStyle = `rgba(239, 68, 68, ${(0.14 + pulse * 0.14).toFixed(3)})`;
+    strokeStyle = '#f87171';
+    shadowColor = '#ef4444';
+    pillBg = 'rgba(127, 29, 29, 0.95)';
+    pillText = '#fecaca';
+    label = `⚠ ZONE VIDE · RAZ ${held}/${target}`;
+  } else if (holding) {
+    fillStyle = `rgba(56, 189, 248, ${(0.12 + pulse * 0.08).toFixed(3)})`;
+    strokeStyle = '#38bdf8';
+    shadowColor = '#0ea5e9';
+    pillBg = 'rgba(8, 47, 73, 0.92)';
+    pillText = '#bae6fd';
+    label = `🛡 TENUE · ${held}/${target}`;
+  } else {
+    fillStyle = 'rgba(245, 158, 11, 0.10)';
+    strokeStyle = '#fbbf24';
+    shadowColor = '#f59e0b';
+    pillBg = 'rgba(69, 26, 3, 0.9)';
+    pillText = '#fde68a';
+    label = `🏰 TENIR ZONE · 0/${target}`;
+  }
+
+  ctx.save();
+  ctx.fillStyle = fillStyle;
+  for (const p of zone) {
+    ctx.fillRect(p.x * tileSize + 1.5, p.y * tileSize + 1.5, tileSize - 3, tileSize - 3);
+  }
+
+  const { minX, maxX, minY, maxY } = traceZonePerimeter(ctx, zone, tileSize, 2);
+  ctx.shadowColor = shadowColor;
+  ctx.shadowBlur = reducedMotion ? 4 : complete ? 5 : 6 + pulse * 5;
+  ctx.strokeStyle = strokeStyle;
+  ctx.lineWidth = dangerEmpty || holding ? 2.6 : 2.1;
+  ctx.setLineDash(complete ? [] : [7, 4]);
+  if (!complete && !reducedMotion) {
+    ctx.lineDashOffset = -(now / (dangerEmpty ? 28 : 40));
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.shadowBlur = 0;
+
+  const fontSize = Math.max(8, Math.min(12, Math.floor(tileSize * 0.27)));
+  ctx.font = `bold ${fontSize}px Orbitron`;
+  const padX = 6;
+  const pillW = ctx.measureText(label).width + padX * 2;
+  const pillH = fontSize + 6;
+  const centerX = ((minX + maxX + 1) / 2) * tileSize;
+  const pillX = Math.max(4, Math.min(canvasWidth - pillW - 4, centerX - pillW / 2));
+  const aboveY = minY * tileSize - pillH - 4;
+  const belowY = (maxY + 1) * tileSize + 4;
+  const pillY =
+    aboveY >= 4
+      ? aboveY
+      : belowY + pillH <= canvasHeight - 4
+        ? belowY
+        : Math.max(4, minY * tileSize + 4);
+
+  ctx.fillStyle = pillBg;
+  ctx.strokeStyle = strokeStyle;
+  ctx.lineWidth = 1.4;
+  ctx.fillRect(pillX, pillY, pillW, pillH);
+  ctx.strokeRect(pillX, pillY, pillW, pillH);
+
+  ctx.fillStyle = pillText;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(label, pillX + pillW / 2, pillY + pillH / 2 + 0.5);

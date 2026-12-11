@@ -55,9 +55,21 @@ export function generateBoardDecals(params: {
   const rng = createRng(mixSeed(baseSeed, 0x7a3d91b5));
   const intensity = computeDecalIntensity(missionNum);
 
-  // Coordonnées à exclure (centre Salle de Purge, Boîte Noire, emplacements initiaux des Ferrailleurs)
+  // Coordonnées à exclure (centre Salle de Purge / secteurs, zone à tenir, Boîte Noire)
   const excluded = new Set<string>();
   if (blackBoxPos) excluded.add(`${blackBoxPos.x},${blackBoxPos.y}`);
+  for (const sec of mission.infestedSectors ?? []) {
+    excluded.add(`${sec.center.x},${sec.center.y}`);
+  }
+  if (mission.holdZoneTiles && mission.holdZoneTiles.length > 0) {
+    const hx = Math.round(
+      mission.holdZoneTiles.reduce((a, p) => a + p.x, 0) / mission.holdZoneTiles.length,
+    );
+    const hy = Math.round(
+      mission.holdZoneTiles.reduce((a, p) => a + p.y, 0) / mission.holdZoneTiles.length,
+    );
+    excluded.add(`${hx},${hy}`);
+  }
   if (mission.purgeRoomCenter) {
     excluded.add(`${mission.purgeRoomCenter.x},${mission.purgeRoomCenter.y}`);
   } else if (mission.winType === 'PURGE_ROOM' || mission.winType === 'REACH_EXIT') {

@@ -24,7 +24,7 @@ const WIN_TYPE_ALIASES: Readonly<
   PURGE_ROOM: { winType: 'PURGE_ROOM', defaultAtEntry: true },
   ELIMINATION: { winType: 'KILL_COUNT', defaultAtEntry: false },
   KILL_COUNT: { winType: 'KILL_COUNT', defaultAtEntry: true },
-  DEFEND: { winType: 'SURVIVE_TURNS', defaultAtEntry: false },
+  DEFEND: { winType: 'DEFEND', defaultAtEntry: false },
   SURVIVE_TURNS: { winType: 'SURVIVE_TURNS', defaultAtEntry: true },
   ASSASSINATION: { winType: 'ASSASSINATION', defaultAtEntry: true },
   ASSASSINAT: { winType: 'ASSASSINATION', defaultAtEntry: true },
