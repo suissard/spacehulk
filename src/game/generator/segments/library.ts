@@ -64,6 +64,25 @@ export const BLACK_BOX_ROOM_TEMPLATES: readonly RoomTemplate[] = [
   },
 ];
 
+/** Salle dédiée du Boss (`BOSS_ROOM`, au moins 4×4) pour les contrats `ASSASSINATION`. */
+export const BOSS_ROOM_TEMPLATES: readonly RoomTemplate[] = [
+  {
+    id: 'nid-alpha',
+    name: 'Nid de la Souche Alpha',
+    pattern: ['.....', '.....', '.....', '.....', '.....'],
+  },
+  {
+    id: 'chambre-gestation',
+    name: 'Chambre de gestation',
+    pattern: ['....', '....', '....', '....'],
+  },
+  {
+    id: 'sanctuaire-fongique',
+    name: 'Sanctuaire ossifié',
+    pattern: ['#....', '.....', '.....', '.....', '.....'],
+  },
+];
+
 /**
  * Tronçons dessinés à la main (prises déduites des bords, orientés automatiquement).
  * Toutes les prises sont centrées : 1 case à l'offset 3, ou 2 cases aux offsets 2-3 / 3-4.

@@ -18,6 +18,7 @@ import { RULES } from '../../rules';
 import type {
   Direction,
   MissionBalanceConfig,
+  MissionBossSpec,
   MissionDef,
   Point,
   TileType,
@@ -48,11 +49,13 @@ import {
   buildCorridor,
   buildDeploy,
   buildRoom,
+  buildSecureBreachRoom,
   fitSegmentDef,
   oppositeSide,
 } from './carve';
 import {
   BLACK_BOX_ROOM_TEMPLATES,
+  BOSS_ROOM_TEMPLATES,
   PURGE_ROOM_TEMPLATES,
   ROOM_TEMPLATES,
   SEGMENT_LIBRARY,
@@ -128,6 +131,12 @@ const WIN_TYPES: readonly Exclude<WinType, 'REACH_EXIT'>[] = [
   'SURVIVE_TURNS',
 ];
 
+const ALL_WIN_TYPES: readonly Exclude<WinType, 'REACH_EXIT'>[] = [
+  ...WIN_TYPES,
+  'ASSASSINATION',
+  'SECURE',
+];
+
 /** Taille de grille par défaut selon le palier de difficulté. */
 export function defaultSegmentGrid(tier: number): { cols: number; rows: number } {
   if (tier <= 1) return { cols: 3, rows: 2 };
@@ -170,7 +179,9 @@ export function generateSegmentMap(options: SegmentMapOptions): SegmentMapResult
     cols: clampInt(grid.cols, SEGMENT_GRID_BOUNDS.MIN_COLS, SEGMENT_GRID_BOUNDS.MAX_COLS),
     rows: clampInt(grid.rows, SEGMENT_GRID_BOUNDS.MIN_ROWS, SEGMENT_GRID_BOUNDS.MAX_ROWS),
   };
-  const winType = options.winType ?? createRng(mixSeed(seed, 0x77a1)).pick(WIN_TYPES);
+  const winType =
+    options.winType ??
+    createRng(mixSeed(seed, 0x77a1)).pick(seed <= 50 ? WIN_TYPES : ALL_WIN_TYPES);
   let lastViolations: string[] = [];
 
   for (let attempt = 0; attempt < MAX_GEN_ATTEMPTS; attempt++) {
@@ -260,6 +271,8 @@ function buildFallbackBlueprint(
       blackBoxPos: mission.blackBoxPos ? { ...mission.blackBoxPos } : null,
       purgeRoomCenter: mission.purgeRoomCenter ? { ...mission.purgeRoomCenter } : null,
       controlRoomTiles,
+      ...(mission.boss ? { boss: mission.boss } : {}),
+      ...(mission.bossRoomTiles ? { bossRoomTiles: mission.bossRoomTiles } : {}),
     },
     tier: profile.tier,
     difficultyBudget: profile.difficultyBudget,
@@ -383,16 +396,35 @@ function buildCandidate(
     }
   }
   const leaves = [...Array(total).keys()].filter((i) => i !== deploy && degree(i) === 1);
-  const needsObjectiveRoom = winType === 'PURGE_ROOM' || winType === 'BOX_RETRIEVAL';
-  const breachPool = rng.shuffle(leaves.filter((i) => (macroDist.get(i) ?? 0) >= 2));
-  // On réserve d'abord les brèches (au moins 2), l'objectif prend la cellule la plus lointaine restante.
-  const breachCount = Math.min(profile.entryPointCount, breachPool.length);
-  if (breachCount < 2) return null;
-  const breaches = new Set(
-    breachPool
-      .sort((x, y) => (macroDist.get(y) ?? 0) - (macroDist.get(x) ?? 0))
-      .slice(0, breachCount),
-  );
+  const needsObjectiveRoom =
+    winType === 'PURGE_ROOM' || winType === 'BOX_RETRIEVAL' || winType === 'ASSASSINATION';
+  let breaches: Set<number>;
+  if (winType === 'SECURE') {
+    const desiredBreaches = Math.max(3, Math.min(5, profile.entryPointCount));
+    const leafCandidates = rng.shuffle(leaves.filter((i) => (macroDist.get(i) ?? 0) >= 2));
+    const branchCandidates = rng.shuffle(
+      [...Array(total).keys()].filter(
+        (i) => i !== deploy && i !== start && degree(i) >= 2 && (macroDist.get(i) ?? 0) >= 2,
+      ),
+    );
+    const orderedPool = [...leafCandidates, ...branchCandidates].sort(
+      (x, y) => (macroDist.get(y) ?? 0) - (macroDist.get(x) ?? 0),
+    );
+    const maxAllowed = isExtractionAtEntry ? orderedPool.length : Math.max(0, orderedPool.length - 1);
+    const secureCount = Math.min(desiredBreaches, maxAllowed);
+    if (secureCount < 3) return null;
+    breaches = new Set(orderedPool.slice(0, secureCount));
+  } else {
+    const breachPool = rng.shuffle(leaves.filter((i) => (macroDist.get(i) ?? 0) >= 2));
+    // On réserve d'abord les brèches (au moins 2), l'objectif prend la cellule la plus lointaine restante.
+    const breachCount = Math.min(profile.entryPointCount, breachPool.length);
+    if (breachCount < 2) return null;
+    breaches = new Set(
+      breachPool
+        .sort((x, y) => (macroDist.get(y) ?? 0) - (macroDist.get(x) ?? 0))
+        .slice(0, breachCount),
+    );
+  }
   let objective = -1;
   if (needsObjectiveRoom) {
     const candidates = [...Array(total).keys()].filter(
@@ -457,16 +489,24 @@ function buildCandidate(
       seg = buildDeploy(1, sockets[1] ?? [NARROW_LANE]);
     } else if (i === objective) {
       const tpl = rng.pick(
-        winType === 'PURGE_ROOM' ? PURGE_ROOM_TEMPLATES : BLACK_BOX_ROOM_TEMPLATES,
+        winType === 'PURGE_ROOM'
+          ? PURGE_ROOM_TEMPLATES
+          : winType === 'ASSASSINATION'
+            ? BOSS_ROOM_TEMPLATES
+            : BLACK_BOX_ROOM_TEMPLATES,
       );
       seg = buildRoom(tpl, sockets, 'objectif');
     } else if (i === extractionCell) {
       seg = buildRoom(EXTRACTION_ROOM_TEMPLATE, sockets, 'baie');
     } else if (breaches.has(i)) {
-      const drawn = rng.chance(customChance)
-        ? fitFromLibrary(library, ['breche'], sockets, rng)
-        : null;
-      seg = drawn ?? buildBreach(sockets, rng.pick([0, 0, -1, 1] as const));
+      if (winType === 'SECURE' && degree(i) >= 2) {
+        seg = buildSecureBreachRoom(sockets, rng.int(0, 3));
+      } else {
+        const drawn = rng.chance(customChance)
+          ? fitFromLibrary(library, ['breche'], sockets, rng)
+          : null;
+        seg = drawn ?? buildBreach(sockets, rng.pick([0, 0, -1, 1] as const));
+      }
     } else if (degree(i) === 1) {
       const tpl = rng.pick(ROOM_TEMPLATES);
       seg = buildRoom(tpl, sockets, 'impasse');
@@ -494,6 +534,8 @@ function buildCandidate(
   let spawns: { x: number; y: number; dir: Direction }[] = [];
   let blackBoxPos: Point | null = null;
   let purgeRoomCenter: Point | null = null;
+  let bossLocal: MissionBossSpec | null = null;
+  const bossRoomLocalTiles: Point[] = [];
   const extractionLocalTiles: Point[] = [];
   placed.forEach((seg, i) => {
     const ox = cxOf(i) * S;
@@ -508,6 +550,62 @@ function buildCandidate(
       blackBoxPos = { x: ox + seg.blackBox.x, y: oy + seg.blackBox.y };
     if (i === objective && seg.purgeCenter)
       purgeRoomCenter = { x: ox + seg.purgeCenter.x, y: oy + seg.purgeCenter.y };
+    if (i === objective && winType === 'ASSASSINATION') {
+      for (let y = 1; y <= S - 2; y++) {
+        for (let x = 1; x <= S - 2; x++) {
+          if (seg.tiles[y][x] !== 0) bossRoomLocalTiles.push({ x: ox + x, y: oy + y });
+        }
+      }
+      if (bossRoomLocalTiles.length > 0) {
+        const centerX = ox + 3;
+        const centerY = oy + 3;
+        const sortedByCenter = [...bossRoomLocalTiles].sort(
+          (a, b) =>
+            Math.abs(a.x - centerX) +
+              Math.abs(a.y - centerY) -
+              (Math.abs(b.x - centerX) + Math.abs(b.y - centerY)) ||
+            a.y - b.y ||
+            a.x - b.x,
+        );
+        const bossTile = sortedByCenter[0];
+        const bossPreset: MissionBossSpec['presetId'] =
+          profile.tier >= 3
+            ? rng.chance(0.65)
+              ? 'mycelium_mother'
+              : 'spored_brute'
+            : rng.chance(0.35)
+              ? 'mycelium_mother'
+              : 'spored_brute';
+        const escortTarget = profile.tier <= 1 ? 0 : profile.tier <= 3 ? 1 : 2;
+        const escortTiles = bossRoomLocalTiles
+          .filter((p) => p.x !== bossTile.x || p.y !== bossTile.y)
+          .sort(
+            (a, b) =>
+              Math.abs(a.x - bossTile.x) +
+                Math.abs(a.y - bossTile.y) -
+                (Math.abs(b.x - bossTile.x) + Math.abs(b.y - bossTile.y)) ||
+              a.y - b.y ||
+              a.x - b.x,
+          )
+          .slice(0, escortTarget);
+        bossLocal = {
+          presetId: bossPreset,
+          x: bossTile.x,
+          y: bossTile.y,
+          dir: 3,
+          ...(escortTiles.length > 0
+            ? {
+                escort: escortTiles.map((ep, idx) => ({
+                  presetId: idx % 2 === 1 && profile.tier >= 2 ? 'spored_creeper' : 'spored',
+                  x: ep.x,
+                  y: ep.y,
+                  dir: 3 as Direction,
+                })),
+              }
+            : {}),
+        };
+      }
+    }
     if (i === extractionCell) {
       for (let y = 2; y <= 4; y++) {
         for (let x = 2; x <= 4; x++) {
@@ -658,6 +756,14 @@ function buildCandidate(
       if (t !== 1 && t !== 5) continue;
       const bb = blackBoxPos as Point | null;
       if (bb && bb.x === x && bb.y === y) continue;
+      const bossSpec = bossLocal as MissionBossSpec | null;
+      if (
+        bossSpec &&
+        ((bossSpec.x === x && bossSpec.y === y) ||
+          bossSpec.escort?.some((esc) => esc.x === x && esc.y === y))
+      ) {
+        continue;
+      }
       const d = dist.get(`${x},${y}`);
       if (d === undefined || d < profile.minSpawnDistance) continue;
       if (
@@ -731,15 +837,21 @@ function buildCandidate(
       ? profile.killTarget
       : winType === 'SURVIVE_TURNS'
         ? profile.surviveTarget
-        : 1;
+        : winType === 'SECURE'
+          ? spawnTiles.length >= 4
+            ? spawnTiles.length - 1
+            : spawnTiles.length
+          : 1;
   const maxTurns =
     winType === 'SURVIVE_TURNS'
       ? null
       : winType === 'KILL_COUNT'
         ? Math.min(28, winTarget + 10)
-        : winType === 'BOX_RETRIEVAL'
+        : winType === 'BOX_RETRIEVAL' || winType === 'SECURE'
           ? Math.round(16 + total * 1.8)
-          : Math.round(14 + total * 1.5);
+          : winType === 'ASSASSINATION'
+            ? Math.round(16 + total * 1.6)
+            : Math.round(14 + total * 1.5);
   const balance: MissionBalanceConfig = {
     difficultyBudget: profile.difficultyBudget,
     tier: profile.tier,
@@ -751,12 +863,34 @@ function buildCandidate(
     maxActiveSpored: profile.maxActiveSpored,
     minSpawnDistance: profile.minSpawnDistance,
   };
+  const bossSpecRaw = bossLocal as MissionBossSpec | null;
+  const orientedBoss: MissionBossSpec | null = bossSpecRaw
+    ? {
+        presetId: bossSpecRaw.presetId,
+        ...tp(bossSpecRaw),
+        dir: td(bossSpecRaw.dir),
+        ...(bossSpecRaw.escort
+          ? {
+              escort: bossSpecRaw.escort.map((esc) => ({
+                presetId: esc.presetId,
+                ...tp(esc),
+                dir: td(esc.dir),
+              })),
+            }
+          : {}),
+      }
+    : null;
+  const orientedBossRoomTiles = bossRoomLocalTiles.map(tp);
   const shortObj =
     winType === 'KILL_COUNT'
       ? `Abattre ${winTarget} Sporulés`
       : winType === 'SURVIVE_TURNS'
         ? `Survivre ${winTarget} tours`
-        : meta.shortObj;
+        : winType === 'SECURE'
+          ? `Sceller ${winTarget}/${spawnTiles.length} brèches`
+          : winType === 'ASSASSINATION' && orientedBoss
+            ? `Éliminer ${orientedBoss.presetId === 'mycelium_mother' ? 'le Mycète-Mère' : 'la Souche Alpha'}`
+            : meta.shortObj;
   const desc =
     !isExtractionAtEntry && winType === 'BOX_RETRIEVAL'
       ? `Secteur #${level} (${meta.title}) : récupérez la Boîte Noire B-09 (icône cyan), puis repliez-la vers la zone d'extraction distante.`
@@ -805,6 +939,8 @@ function buildCandidate(
       blackBoxPos: orientedBlackBox,
       purgeRoomCenter: orientedPurgeCenter,
       controlRoomTiles,
+      ...(orientedBoss ? { boss: orientedBoss } : {}),
+      ...(orientedBossRoomTiles.length > 0 ? { bossRoomTiles: orientedBossRoomTiles } : {}),
     },
     tier: profile.tier,
     difficultyBudget: profile.difficultyBudget,

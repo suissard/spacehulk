@@ -35,13 +35,28 @@ export const SECTOR_SUFFIXES = [
   'Titan-III',
 ] as const;
 
+const HISTORICAL_WIN_TYPES: readonly WinType[] = [
+  'PURGE_ROOM',
+  'KILL_COUNT',
+  'BOX_RETRIEVAL',
+  'SURVIVE_TURNS',
+];
+
+const ALL_WIN_TYPES: readonly WinType[] = [
+  ...HISTORICAL_WIN_TYPES,
+  'ASSASSINATION',
+  'SECURE',
+];
+
 export function chooseWinType(missionNumber: number, rng: SeededRng): WinType {
-  const types: readonly WinType[] = ['PURGE_ROOM', 'KILL_COUNT', 'BOX_RETRIEVAL', 'SURVIVE_TURNS'];
-  // Garantit que les 4 types apparaissent dès les 4 premiers contrats tout en restant piloté par la seed
+  // Contrats 1..50 : tirage historique inchangé pour préserver à l'octet près les cartes figées.
   if (missionNumber <= 4) {
-    return types[(missionNumber - 1) % types.length];
+    return HISTORICAL_WIN_TYPES[(missionNumber - 1) % HISTORICAL_WIN_TYPES.length];
   }
-  return rng.pick(types);
+  if (missionNumber <= 50) {
+    return rng.pick(HISTORICAL_WIN_TYPES);
+  }
+  return rng.pick(ALL_WIN_TYPES);
 }
 
 export function makeMissionTitle(
@@ -76,6 +91,20 @@ export function makeMissionTitle(
       title,
       shortObj: 'Tenir le secteur',
       desc: `Secteur #${missionNumber} (${title}) : verrouillez les coursives en État d'Alerte et tenez la position face aux vagues de Sporulés jusqu'au largage du treuil d'extraction.`,
+    };
+  }
+  if (winType === 'ASSASSINATION') {
+    return {
+      title,
+      shortObj: 'Éliminer la Souche Alpha',
+      desc: `Secteur #${missionNumber} (${title}) : infiltrez la salle du nid fongique et abattez le spécimen Alpha qui commande l'essaim.`,
+    };
+  }
+  if (winType === 'SECURE') {
+    return {
+      title,
+      shortObj: 'Sceller les brèches',
+      desc: `Secteur #${missionNumber} (${title}) : progressez vers les brèches d'accès et scellez les cloisons (2 PA) pour couper les renforts ennemis.`,
     };
   }
   return {

@@ -67,6 +67,19 @@ export function adaptBlueprintToMissionDef(
     balance: { ...bp.balance },
     purgeRoomCenter: bp.objective.purgeRoomCenter ? { ...bp.objective.purgeRoomCenter } : null,
     myceliumMother: bp.myceliumMother,
+    ...(bp.objective.boss
+      ? {
+          boss: {
+            ...bp.objective.boss,
+            ...(bp.objective.boss.escort
+              ? { escort: bp.objective.boss.escort.map((e) => ({ ...e })) }
+              : {}),
+          },
+        }
+      : {}),
+    ...(bp.objective.bossRoomTiles?.length
+      ? { bossRoomTiles: bp.objective.bossRoomTiles.map((p) => ({ x: p.x, y: p.y })) }
+      : {}),
   };
 
   const loot: LootItem[] | undefined = options.includeRewardsAsLoot

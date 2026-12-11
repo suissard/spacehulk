@@ -1,6 +1,6 @@
 import { computeMissionCreaturePoolSpec } from '../noise';
 import { createRng, deriveSeed } from '../rng';
-import type { MissionDef, MissionSalvagerSpawn, Point, TileType } from '../types';
+import type { MissionBossSpec, MissionDef, MissionSalvagerSpawn, Point, TileType } from '../types';
 import type { DifficultyProfile } from './difficulty';
 import { chooseWinType, makeMissionTitle } from './naming';
 
@@ -55,6 +55,8 @@ export function buildGuaranteedFallbackMission(
 
   let purgeRoomCenter: Point | null = null;
   let blackBoxPos: Point | null = null;
+  let boss: MissionBossSpec | null = null;
+  let bossRoomTiles: Point[] | undefined;
   const doors: [number, number, number, number][] = [
     [2, yMid, 3, yMid],
     [x1, yMid, x1 + 1, yMid],
@@ -80,6 +82,20 @@ export function buildGuaranteedFallbackMission(
     purgeRoomCenter = { x: cols - 3, y: 2 };
   } else if (winType === 'BOX_RETRIEVAL') {
     blackBoxPos = { x: x3, y: yTop };
+  } else if (winType === 'ASSASSINATION') {
+    bossRoomTiles = [];
+    for (let y = 1; y <= 4; y++) {
+      for (let x = cols - 5; x <= cols - 2; x++) {
+        grid[y][x] = 1;
+        bossRoomTiles.push({ x, y });
+      }
+    }
+    boss = {
+      presetId: profile.tier >= 3 ? 'mycelium_mother' : 'spored_brute',
+      x: cols - 3,
+      y: 2,
+      dir: 3,
+    };
   }
 
   // Entrées périphériques éloignées
@@ -91,8 +107,12 @@ export function buildGuaranteedFallbackMission(
     { x: cols - 1, y: yBot },
   ];
   const entries: Point[] = [];
+  const targetEntries =
+    winType === 'SECURE'
+      ? Math.min(Math.max(3, profile.entryPointCount), candidateEntries.length)
+      : Math.min(profile.entryPointCount, candidateEntries.length);
   for (const ep of candidateEntries) {
-    if (entries.length >= Math.min(profile.entryPointCount, candidateEntries.length)) break;
+    if (entries.length >= targetEntries) break;
     if (grid[ep.y][ep.x] === 0) {
       grid[ep.y][ep.x] = 5;
       entries.push(ep);
@@ -106,14 +126,18 @@ export function buildGuaranteedFallbackMission(
       ? profile.killTarget
       : winType === 'SURVIVE_TURNS'
         ? profile.surviveTarget
-        : 1;
+        : winType === 'SECURE'
+          ? entries.length
+          : 1;
   const maxTurns = winType === 'SURVIVE_TURNS' ? null : 18;
   const shortObj =
     winType === 'KILL_COUNT'
       ? `Abattre ${winTarget} Sporulés`
       : winType === 'SURVIVE_TURNS'
         ? `Survivre ${winTarget} tours`
-        : textMeta.shortObj;
+        : winType === 'SECURE'
+          ? `Sceller ${winTarget}/${entries.length} brèches`
+          : textMeta.shortObj;
 
   const extractionZone: Point[] | undefined =
     winType === 'BOX_RETRIEVAL'
@@ -158,6 +182,7 @@ export function buildGuaranteedFallbackMission(
       minSpawnDistance: profile.minSpawnDistance,
     },
     purgeRoomCenter,
+    ...(boss ? { boss, bossRoomTiles } : {}),
     myceliumMother: profile.tier >= 3,
   };
   return {

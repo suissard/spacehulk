@@ -365,6 +365,41 @@ export function buildBreach(sockets: SegmentSockets, bend: -1 | 0 | 1 = 0): Plac
   };
 }
 
+const SECURE_BREACH_CORNERS: readonly { x: number; y: number }[] = [
+  { x: 1, y: 1 },
+  { x: 5, y: 1 },
+  { x: 1, y: 5 },
+  { x: 5, y: 5 },
+];
+
+/**
+ * Baie traversante portant une brèche fongique accessible sur un coin intérieur (`5×5`),
+ * utilisée par `SECURE` lorsque la cellule possède 2 prises ou plus (non-impasse).
+ */
+export function buildSecureBreachRoom(
+  sockets: SegmentSockets,
+  cornerIndex = 0,
+): PlacedSegment {
+  const tiles = emptyBlock();
+  for (let y = 1; y <= 5; y++) {
+    for (let x = 1; x <= 5; x++) {
+      setTile(tiles, x, y, 1);
+    }
+  }
+  for (const side of SIDES) {
+    const lanes = sockets[side];
+    if (lanes) carveLanesToFloor(tiles, side, lanes);
+  }
+  const corner = SECURE_BREACH_CORNERS[Math.abs(cornerIndex) % SECURE_BREACH_CORNERS.length];
+  setTile(tiles, corner.x, corner.y, 5);
+  return {
+    kind: 'breche',
+    sourceId: 'breche-traversante',
+    tiles,
+    sockets,
+  };
+}
+
 /**
  * Baie de déploiement (bloc 2 × 3 de cases D contre la cloison opposée à la sortie), sortie
  * étroite ou large protégée par un sas. Construite sortie à l'Est puis orientée vers `side`.

@@ -1,6 +1,6 @@
 import { getActionCost } from '../actions';
 import { buildBoardFromMission, DIR_DX, DIR_DY, getEdgeKey, getWideDoorTwinEdge, setDoorState } from '../board';
-import { computeOptimalApToTargets } from '../movePreview';
+import { computeOptimalApToTargets, type OptimalApPathResult } from '../movePreview';
 import { hasLineOfSight } from '../pathfinding';
 import { RULES } from '../rules';
 import type { Door, GameState, MissionDef, Point } from '../types';
@@ -192,6 +192,82 @@ export function computeMissionOptimalAp(mission: MissionDef): {
       paOpt += leg2.ap;
     }
     return { paOpt, paMaxMission, ratio: paOpt / paMaxMission, reachable: true };
+  }
+
+  if (mission.winType === 'ASSASSINATION') {
+    const bossTargets = mission.boss
+      ? [{ x: mission.boss.x, y: mission.boss.y }]
+      : (mission.bossRoomTiles ?? []);
+    if (bossTargets.length === 0) {
+      return { paOpt: Infinity, paMaxMission, ratio: Infinity, reachable: false };
+    }
+    const leg1 = bestFromSquad(bossTargets);
+    if (!leg1) return { paOpt: Infinity, paMaxMission, ratio: Infinity, reachable: false };
+    let paOpt = leg1.ap;
+    if (isDistantExt) {
+      if (extTargets.length === 0) {
+        return { paOpt: Infinity, paMaxMission, ratio: Infinity, reachable: false };
+      }
+      let nextDoors = probeState.doors;
+      for (const dk of leg1.openedDoorKeys) nextDoors = setDoorState(nextDoors, dk, { open: true });
+      const leg2 = computeOptimalApToTargets(
+        { ...probeState, doors: nextDoors },
+        { ...leg1.endPos, dir: leg1.endDir },
+        extTargets,
+      );
+      if (!leg2) return { paOpt: Infinity, paMaxMission, ratio: Infinity, reachable: false };
+      paOpt += leg2.ap;
+    }
+    return { paOpt, paMaxMission, ratio: paOpt / paMaxMission, reachable: true };
+  }
+
+  if (mission.winType === 'SECURE') {
+    const breaches = probeState.entryPoints;
+    const needed = Math.max(1, Math.min(breaches.length, mission.winTarget));
+    if (breaches.length === 0) {
+      return { paOpt: Infinity, paMaxMission, ratio: Infinity, reachable: false };
+    }
+    const remaining = [...breaches];
+    let curDoors = probeState.doors;
+    let curPos: { x: number; y: number; dir: 0 | 1 | 2 | 3 } | null = null;
+    let totalAp = 0;
+
+    for (let step = 0; step < needed; step++) {
+      let bestLeg: ReturnType<typeof computeOptimalApToTargets> = null;
+      let bestIdx = -1;
+      for (let i = 0; i < remaining.length; i++) {
+        const ep = remaining[i];
+        const stateSnap = { ...probeState, doors: curDoors };
+        const leg: OptimalApPathResult | null = curPos
+          ? computeOptimalApToTargets(stateSnap, curPos, [ep])
+          : bestFromSquad([ep]);
+        if (leg && (!bestLeg || leg.ap < bestLeg.ap)) {
+          bestLeg = leg;
+          bestIdx = i;
+        }
+      }
+      if (!bestLeg || bestIdx < 0) {
+        return { paOpt: Infinity, paMaxMission, ratio: Infinity, reachable: false };
+      }
+      totalAp += bestLeg.ap + getActionCost('SEAL_SPAWN');
+      for (const dk of bestLeg.openedDoorKeys) curDoors = setDoorState(curDoors, dk, { open: true });
+      curPos = { ...bestLeg.endPos, dir: bestLeg.endDir };
+      remaining.splice(bestIdx, 1);
+    }
+
+    if (isDistantExt) {
+      if (extTargets.length === 0 || !curPos) {
+        return { paOpt: Infinity, paMaxMission, ratio: Infinity, reachable: false };
+      }
+      const legExt = computeOptimalApToTargets(
+        { ...probeState, doors: curDoors },
+        curPos,
+        extTargets,
+      );
+      if (!legExt) return { paOpt: Infinity, paMaxMission, ratio: Infinity, reachable: false };
+      totalAp += legExt.ap;
+    }
+    return { paOpt: totalAp, paMaxMission, ratio: totalAp / paMaxMission, reachable: true };
   }
 
   if (isDistantExt) {
@@ -505,6 +581,64 @@ export function validateGeneratedMission(
       violations.push("zone d'extraction Boîte Noire manquante");
     }
   }
+  if (mission.winType === 'ASSASSINATION') {
+    if (!mission.boss) {
+      violations.push('spécification Boss manquante pour ASSASSINATION');
+    } else {
+      const b = mission.boss;
+      if (b.presetId !== 'mycelium_mother' && b.presetId !== 'spored_brute') {
+        violations.push(`archétype Boss invalide (${b.presetId})`);
+      }
+      if (b.y < 0 || b.y >= rows || b.x < 0 || b.x >= cols || grid[b.y][b.x] === 0) {
+        violations.push(`Boss hors zone praticable en (${b.x},${b.y})`);
+      } else {
+        const bd = bfs.get(`${b.x},${b.y}`);
+        if (bd === undefined || bd < profile.minSpawnDistance) {
+          violations.push(
+            `Boss inaccessible ou trop proche du déploiement (BFS=${bd ?? '∞'} < ${profile.minSpawnDistance})`,
+          );
+        }
+        const spotted = losState.salvagers.some((m) =>
+          hasLineOfSight(losState, m.x, m.y, m.dir, b.x, b.y, RULES.riveterRange),
+        );
+        if (spotted) {
+          violations.push(`Boss visible dès le tour 1 en (${b.x},${b.y})`);
+        }
+      }
+      const occupied = new Set<string>([`${b.x},${b.y}`]);
+      for (const s of mission.salvagers) occupied.add(`${s.x},${s.y}`);
+      for (const esc of b.escort ?? []) {
+        const ek = `${esc.x},${esc.y}`;
+        if (esc.y < 0 || esc.y >= rows || esc.x < 0 || esc.x >= cols || grid[esc.y][esc.x] === 0) {
+          violations.push(`escorte Boss hors zone praticable en (${esc.x},${esc.y})`);
+        } else if (!bfs.has(ek)) {
+          violations.push(`escorte Boss inaccessible en (${esc.x},${esc.y})`);
+        } else if (occupied.has(ek)) {
+          violations.push(`superposition sur escorte Boss en (${esc.x},${esc.y})`);
+        }
+        occupied.add(ek);
+      }
+    }
+    const bossTiles = mission.bossRoomTiles ?? [];
+    if (bossTiles.length < 16) {
+      violations.push(`salle BOSS_ROOM absente ou trop petite (${bossTiles.length} < 16 cases)`);
+    } else if (!bossTiles.every((p) => p.y >= 0 && p.y < rows && p.x >= 0 && p.x < cols && grid[p.y][p.x] !== 0 && bfs.has(`${p.x},${p.y}`))) {
+      violations.push('salle BOSS_ROOM partiellement inaccessible ou sur mur');
+    }
+  }
+  if (mission.winType === 'SECURE') {
+    if (entryPoints.length < 3) {
+      violations.push(`trop peu de brèches pour SECURE (${entryPoints.length} < 3)`);
+    }
+    if (mission.winTarget < 1 || mission.winTarget > entryPoints.length) {
+      violations.push(`objectif M_seal=${mission.winTarget} incohérent avec ${entryPoints.length} brèches`);
+    }
+    for (const ep of entryPoints) {
+      if (getWalkableNeighbors(grid, ep.x, ep.y).length === 0) {
+        violations.push(`brèche (${ep.x},${ep.y}) isolée sans case adjacente accessible`);
+      }
+    }
+  }
 
   // 8. Zone d'extraction distante (`isExtractionAtEntry === false`)
   if (mission.isExtractionAtEntry === false) {
@@ -552,11 +686,14 @@ export function validateGeneratedMission(
         isExtractionAtEntry: mission.isExtractionAtEntry !== false,
         tiles: mission.extractionZone ?? deployTiles,
       },
+      spawns: entryPoints,
       objective: {
         winType: mission.winType as Exclude<typeof mission.winType, 'REACH_EXIT'>,
         blackBoxPos: mission.blackBoxPos,
         purgeRoomCenter: mission.purgeRoomCenter ?? null,
         controlRoomTiles,
+        ...(mission.boss ? { boss: mission.boss } : {}),
+        ...(mission.bossRoomTiles ? { bossRoomTiles: mission.bossRoomTiles } : {}),
       },
     });
     for (const rw of rewards) {
@@ -658,6 +795,19 @@ function cloneBlueprint(bp: LevelBlueprint): LevelBlueprint {
       blackBoxPos: bp.objective.blackBoxPos ? { ...bp.objective.blackBoxPos } : null,
       purgeRoomCenter: bp.objective.purgeRoomCenter ? { ...bp.objective.purgeRoomCenter } : null,
       controlRoomTiles: bp.objective.controlRoomTiles.map((p) => ({ ...p })),
+      ...(bp.objective.boss
+        ? {
+            boss: {
+              ...bp.objective.boss,
+              ...(bp.objective.boss.escort
+                ? { escort: bp.objective.boss.escort.map((e) => ({ ...e })) }
+                : {}),
+            },
+          }
+        : {}),
+      ...(bp.objective.bossRoomTiles
+        ? { bossRoomTiles: bp.objective.bossRoomTiles.map((p) => ({ ...p })) }
+        : {}),
     },
     balance: { ...bp.balance },
     layout: bp.layout.map((c) => ({ ...c })),
@@ -689,6 +839,11 @@ function applySingleLocalRepair(
     excluded.add(`${bp.objective.blackBoxPos.x},${bp.objective.blackBoxPos.y}`);
   }
   for (const p of bp.objective.controlRoomTiles) excluded.add(`${p.x},${p.y}`);
+  if (bp.objective.boss) {
+    excluded.add(`${bp.objective.boss.x},${bp.objective.boss.y}`);
+    for (const esc of bp.objective.boss.escort ?? []) excluded.add(`${esc.x},${esc.y}`);
+  }
+  for (const p of bp.objective.bossRoomTiles ?? []) excluded.add(`${p.x},${p.y}`);
 
   const isAdjacentToDeploy = (x: number, y: number): boolean => {
     for (let d = 0; d < 4; d++) {
@@ -865,6 +1020,13 @@ function applySingleLocalRepair(
           bp.objective.blackBoxPos &&
           bp.objective.blackBoxPos.x === x &&
           bp.objective.blackBoxPos.y === y
+        ) {
+          continue;
+        }
+        if (
+          bp.objective.boss &&
+          ((bp.objective.boss.x === x && bp.objective.boss.y === y) ||
+            bp.objective.boss.escort?.some((esc) => esc.x === x && esc.y === y))
         ) {
           continue;
         }

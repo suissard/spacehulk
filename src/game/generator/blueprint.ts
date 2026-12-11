@@ -4,6 +4,7 @@ import { hashString, type SeededRng } from '../rng';
 import type {
   LootKind,
   MissionBalanceConfig,
+  MissionBossSpec,
   MissionSalvagerSpawn,
   Point,
   TileType,
@@ -89,6 +90,8 @@ export interface LevelBlueprint {
     blackBoxPos: Point | null;
     purgeRoomCenter: Point | null;
     controlRoomTiles: Point[];
+    boss?: MissionBossSpec | null;
+    bossRoomTiles?: Point[];
   };
   tier: number;
   difficultyBudget: number;
@@ -140,11 +143,14 @@ function resolveCriticalAnchors(bp: {
   tiles: TileType[][];
   entry: { tiles: Point[]; salvagers: MissionSalvagerSpawn[] };
   extraction: { isExtractionAtEntry: boolean; tiles: Point[] };
+  spawns?: Point[];
   objective: {
     winType: Exclude<WinType, 'REACH_EXIT'>;
     blackBoxPos: Point | null;
     purgeRoomCenter: Point | null;
     controlRoomTiles: Point[];
+    boss?: MissionBossSpec | null;
+    bossRoomTiles?: Point[];
   };
 }): { entrySources: Point[]; primaryTarget: Point | null; extractionTargets: Point[] } {
   const entrySources =
@@ -161,6 +167,22 @@ function resolveCriticalAnchors(bp: {
     primaryTarget = bp.objective.blackBoxPos;
   } else if (bp.objective.winType === 'PURGE_ROOM') {
     primaryTarget = bp.objective.purgeRoomCenter ?? bp.objective.controlRoomTiles[0] ?? null;
+  } else if (bp.objective.winType === 'ASSASSINATION') {
+    primaryTarget = bp.objective.boss
+      ? { x: bp.objective.boss.x, y: bp.objective.boss.y }
+      : (bp.objective.bossRoomTiles?.[0] ?? null);
+  } else if (bp.objective.winType === 'SECURE' && bp.spawns && bp.spawns.length > 0) {
+    const dEntry = computeBfsDistances(bp.tiles, entrySources);
+    let bestSpawn: Point | null = null;
+    let bestDist = -1;
+    for (const sp of bp.spawns) {
+      const d = dEntry.get(`${sp.x},${sp.y}`);
+      if (d !== undefined && d > bestDist) {
+        bestDist = d;
+        bestSpawn = sp;
+      }
+    }
+    primaryTarget = bestSpawn;
   } else if (!bp.extraction.isExtractionAtEntry && bp.extraction.tiles.length > 0) {
     primaryTarget = bp.extraction.tiles[0];
   } else {
@@ -198,11 +220,14 @@ export function computeCriticalPathDetours(bp: {
   tiles: TileType[][];
   entry: { tiles: Point[]; salvagers: MissionSalvagerSpawn[] };
   extraction: { isExtractionAtEntry: boolean; tiles: Point[] };
+  spawns?: Point[];
   objective: {
     winType: Exclude<WinType, 'REACH_EXIT'>;
     blackBoxPos: Point | null;
     purgeRoomCenter: Point | null;
     controlRoomTiles: Point[];
+    boss?: MissionBossSpec | null;
+    bossRoomTiles?: Point[];
   };
 }): Map<string, number> {
   const detours = new Map<string, number>();
@@ -286,6 +311,11 @@ export function selectBlueprintRewards(
     excluded.add(`${bp.objective.purgeRoomCenter.x},${bp.objective.purgeRoomCenter.y}`);
   }
   for (const p of bp.objective.controlRoomTiles) excluded.add(`${p.x},${p.y}`);
+  if (bp.objective.boss) {
+    excluded.add(`${bp.objective.boss.x},${bp.objective.boss.y}`);
+    for (const esc of bp.objective.boss.escort ?? []) excluded.add(`${esc.x},${esc.y}`);
+  }
+  for (const p of bp.objective.bossRoomTiles ?? []) excluded.add(`${p.x},${p.y}`);
 
   const rows = bp.tiles.length;
   const cols = bp.tiles[0]?.length ?? 0;
