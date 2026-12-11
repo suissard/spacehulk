@@ -2,6 +2,9 @@ node_modules/
 dist/
 .DS_Store
 *.log
+logs/
+*.partial.json
+*.partial.json.*.tmp
 server/pb_data/
 server/pb_data_prod/
 server/pb_public/
