@@ -21,6 +21,7 @@ import {
 import {
   AdminCheck,
   AdminField,
+  AdminNav,
   AdminPanel,
   DataTable,
   StatTile,
@@ -521,6 +522,7 @@ export function SimulationPage() {
 
   return (
     <div className="space-y-3">
+      <AdminNav />
       {message && (
         <p
           role="status"

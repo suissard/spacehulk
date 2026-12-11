@@ -172,7 +172,7 @@ export function RateChart({
             {rows.map((r) => (
               <div
                 key={r.key}
-                className="grid grid-cols-[minmax(0,9rem)_1fr_4.5rem] items-center gap-2 rounded px-1 hover:bg-white/[0.03]"
+                className="grid grid-cols-[minmax(0,6.5rem)_1fr_4rem] sm:grid-cols-[minmax(0,9rem)_1fr_4.5rem] items-center gap-2 rounded px-1 hover:bg-white/[0.03]"
                 onMouseMove={(e) =>
                   show(
                     e,
@@ -231,7 +231,7 @@ export function RateChart({
               </div>
             ))}
           </div>
-          <div className="grid grid-cols-[minmax(0,9rem)_1fr_4.5rem] gap-2 px-1 pt-1 text-[10px] text-[var(--text-muted)] sh-tabular">
+          <div className="grid grid-cols-[minmax(0,6.5rem)_1fr_4rem] sm:grid-cols-[minmax(0,9rem)_1fr_4.5rem] gap-2 px-1 pt-1 text-[10px] text-[var(--text-muted)] sh-tabular">
             <span />
             <div className="flex justify-between">
               <span>0 %</span>
@@ -288,7 +288,7 @@ export function HBarChart({
           {rows.map((r) => (
             <div
               key={r.key}
-              className="grid grid-cols-[minmax(0,9rem)_1fr_4.5rem] items-center gap-2 rounded px-1 hover:bg-white/[0.03]"
+              className="grid grid-cols-[minmax(0,6.5rem)_1fr_4rem] sm:grid-cols-[minmax(0,9rem)_1fr_4.5rem] items-center gap-2 rounded px-1 hover:bg-white/[0.03]"
               onMouseMove={(e) =>
                 show(
                   e,
@@ -381,7 +381,7 @@ export function SplitBarChart({
             return (
               <div
                 key={r.key}
-                className="grid grid-cols-[minmax(0,9rem)_1fr_4.5rem] items-center gap-2 rounded px-1 hover:bg-white/[0.03]"
+                className="grid grid-cols-[minmax(0,6.5rem)_1fr_4rem] sm:grid-cols-[minmax(0,9rem)_1fr_4.5rem] items-center gap-2 rounded px-1 hover:bg-white/[0.03]"
                 onMouseMove={(e) =>
                   show(
                     e,
@@ -537,7 +537,7 @@ export function TurnsHistogram({
 export function TableToggle({ children }: { children: ReactNode }) {
   return (
     <details className="group">
-      <summary className="cursor-pointer select-none text-[11px] text-[var(--text-muted)] hover:text-[var(--text-secondary)]">
+      <summary className="flex min-h-[44px] cursor-pointer select-none items-center text-xs text-[var(--text-muted)] hover:text-[var(--text-secondary)]">
         Voir le tableau
       </summary>
       <div className="pt-2">{children}</div>

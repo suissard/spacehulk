@@ -38,7 +38,14 @@ import { useDuelRunner } from '../../hooks/useDuelRunner';
 import { DuelHistogram } from './DuelHistogram';
 import { DuelModifierPanel } from './DuelModifierPanel';
 import { num, parseIntIn, pct } from './adminFormat';
-import { AdminField, AdminPanel, StatTile, adminInputClass } from './adminUi';
+import {
+  AdminField,
+  AdminNav,
+  AdminPanel,
+  AdminTableScroll,
+  StatTile,
+  adminInputClass,
+} from './adminUi';
 
 const MAX_DUEL_ITERATIONS = 200;
 const ALL_DISTANCES = Array.from(
@@ -169,7 +176,8 @@ function DuelCellButton({
             IC 95 % : {pct(cell.win.low)}–{pct(cell.win.high)}
           </div>
           <div className="mt-1 text-[11px] opacity-85 sh-tabular">
-            PV {num(cell.avgSalvagerHp)}/{num(cell.avgSalvagerHpMax, 0)} ({pct(cell.avgSalvagerHpPct)})
+            PV {num(cell.avgSalvagerHp)}/{num(cell.avgSalvagerHpMax, 0)} (
+            {pct(cell.avgSalvagerHpPct)})
           </div>
           <div className="text-[11px] opacity-75 sh-tabular">
             {num(cell.avgTurns)} t. · {num(cell.avgShots)} tir · {num(cell.avgMeleeFights)} CàC
@@ -191,16 +199,13 @@ export function DuelCrossTable({
 }) {
   const slice = toSliceMatrix(matrix);
   const profile = resolveUnitProfile(slice.unit);
-  const allCells = [
-    ...slice.rows.flatMap((r) => r.cells),
-    ...slice.summaryByMonstrosity,
-  ];
+  const allCells = [...slice.rows.flatMap((r) => r.cells), ...slice.summaryByMonstrosity];
   const selectedCell = selectedKey
-    ? slice.byCellKey[selectedKey] ??
+    ? (slice.byCellKey[selectedKey] ??
       allCells.find(
         (c) => duelCellKey(c.unitId, c.distance, c.monstrosity, c.monsterCount) === selectedKey,
       ) ??
-      null
+      null)
     : null;
 
   const cornerHeader =
@@ -228,11 +233,11 @@ export function DuelCrossTable({
         </span>
       </div>
 
-      <div className="overflow-x-auto">
+      <AdminTableScroll>
         <table className="w-full border-separate border-spacing-1.5 text-xs">
           <thead>
             <tr>
-              <th className="px-2 py-1.5 text-left font-semibold text-[var(--text-muted)]">
+              <th className="sticky left-0 z-10 bg-[var(--surface-panel)] px-2 py-1.5 text-left font-semibold text-[var(--text-muted)]">
                 {cornerHeader}
               </th>
               {slice.monstrosities.map((mId) => (
@@ -251,7 +256,7 @@ export function DuelCrossTable({
           <tbody>
             {slice.rows.map((row) => (
               <tr key={row.key}>
-                <th className="px-2 py-2 text-left font-semibold text-[var(--text-primary)] whitespace-nowrap align-middle">
+                <th className="sticky left-0 z-10 bg-[var(--surface-panel)] px-2 py-2 text-left font-semibold text-[var(--text-primary)] whitespace-nowrap align-middle">
                   <span>{row.label}</span>
                   <div className="text-[10px] font-normal text-[var(--text-muted)]">
                     {row.sublabel}
@@ -279,7 +284,7 @@ export function DuelCrossTable({
           </tbody>
           <tfoot>
             <tr>
-              <th className="px-2 py-2 text-left font-semibold text-[var(--amber-300)] whitespace-nowrap align-middle border-t border-[var(--border-subtle)]">
+              <th className="sticky left-0 z-10 bg-[var(--surface-panel)] px-2 py-2 text-left font-semibold text-[var(--amber-300)] whitespace-nowrap align-middle border-t border-[var(--border-subtle)]">
                 Synthèse
                 <div className="text-[10px] font-normal text-[var(--text-muted)]">
                   Moy. sur {slice.rows.length} ligne{slice.rows.length > 1 ? 's' : ''}
@@ -308,7 +313,7 @@ export function DuelCrossTable({
             </tr>
           </tfoot>
         </table>
-      </div>
+      </AdminTableScroll>
 
       {!selectedCell ? (
         <p className="text-xs text-[var(--text-muted)]">
@@ -334,9 +339,9 @@ export function DuelCrossTable({
               {monstrosityLabel(selectedCell.monstrosity)}
             </div>
             <div className="text-xs text-[var(--text-muted)] sh-tabular">
-              {selectedCell.wins} Victoire{selectedCell.wins > 1 ? 's' : ''} ·{' '}
-              {selectedCell.losses} Défaite{selectedCell.losses > 1 ? 's' : ''} ·{' '}
-              {selectedCell.draws} Match{selectedCell.draws > 1 ? 's' : ''} nul
+              {selectedCell.wins} Victoire{selectedCell.wins > 1 ? 's' : ''} · {selectedCell.losses}{' '}
+              Défaite{selectedCell.losses > 1 ? 's' : ''} · {selectedCell.draws} Match
+              {selectedCell.draws > 1 ? 's' : ''} nul
               {selectedCell.draws > 1 ? 's' : ''} / {selectedCell.games} duels
             </div>
           </div>
@@ -677,6 +682,7 @@ export function DuelPage() {
 
   return (
     <div className="space-y-4">
+      <AdminNav />
       <AdminPanel
         title="Banc de duel — Puissance, modificateurs et nombre"
         actions={
@@ -743,7 +749,7 @@ export function DuelPage() {
                   key={preset.label}
                   type="button"
                   onClick={() => setMonsterCounts([...preset.counts])}
-                  className="rounded-lg border border-[var(--border-subtle)] bg-slate-950/60 px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:border-[var(--amber-500)]/60 hover:text-[var(--text-primary)] cursor-pointer"
+                  className="inline-flex min-h-[44px] items-center rounded-lg border border-[var(--border-subtle)] bg-slate-950/60 px-3 py-1 text-xs text-[var(--text-secondary)] hover:border-[var(--amber-500)]/60 hover:text-[var(--text-primary)] cursor-pointer"
                 >
                   {preset.label}
                 </button>
@@ -760,7 +766,7 @@ export function DuelPage() {
               return (
                 <label
                   key={m}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs cursor-pointer transition sh-tabular ${
+                  className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-lg border px-3 py-1 text-sm cursor-pointer transition sh-tabular ${
                     checked
                       ? 'border-[var(--amber-500)] bg-[var(--amber-500)]/15 text-[var(--amber-200)] font-semibold'
                       : 'border-[var(--border-subtle)] bg-slate-950/40 text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -770,7 +776,7 @@ export function DuelPage() {
                     type="checkbox"
                     checked={checked}
                     onChange={() => toggleMonsterCount(m)}
-                    className="accent-[var(--amber-500)]"
+                    className="h-6 w-6 shrink-0 accent-[var(--amber-500)]"
                     aria-label={`${m} monstre${m > 1 ? 's' : ''}`}
                   />
                   <span>{m}</span>
@@ -792,7 +798,7 @@ export function DuelPage() {
                   key={preset.label}
                   type="button"
                   onClick={() => setDistances([...preset.distances])}
-                  className="rounded-lg border border-[var(--border-subtle)] bg-slate-950/60 px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:border-[var(--amber-500)]/60 hover:text-[var(--text-primary)] cursor-pointer"
+                  className="inline-flex min-h-[44px] items-center rounded-lg border border-[var(--border-subtle)] bg-slate-950/60 px-3 py-1 text-xs text-[var(--text-secondary)] hover:border-[var(--amber-500)]/60 hover:text-[var(--text-primary)] cursor-pointer"
                 >
                   {preset.label}
                 </button>
@@ -805,7 +811,7 @@ export function DuelPage() {
               return (
                 <label
                   key={d}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs cursor-pointer transition sh-tabular ${
+                  className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-lg border px-3 py-1 text-sm cursor-pointer transition sh-tabular ${
                     checked
                       ? 'border-[var(--amber-500)] bg-[var(--amber-500)]/15 text-[var(--amber-200)] font-semibold'
                       : 'border-[var(--border-subtle)] bg-slate-950/40 text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -815,7 +821,7 @@ export function DuelPage() {
                     type="checkbox"
                     checked={checked}
                     onChange={() => toggleDistance(d)}
-                    className="accent-[var(--amber-500)]"
+                    className="h-6 w-6 shrink-0 accent-[var(--amber-500)]"
                     aria-label={`Distance ${d}`}
                   />
                   <span>{d}</span>
@@ -826,9 +832,9 @@ export function DuelPage() {
         </div>
 
         <p className="text-xs text-[var(--text-muted)]">
-          Couloir droit dégagé : 1 Ferrailleur affronte M monstruosité(s) présente(s) ensemble
-          dans le même tour. À 1–2 cases : corps à corps / tir immédiat ; au-delà de 2 cases : mise
-          en Alerte systématique.
+          Couloir droit dégagé : 1 Ferrailleur affronte M monstruosité(s) présente(s) ensemble dans
+          le même tour. À 1–2 cases : corps à corps / tir immédiat ; au-delà de 2 cases : mise en
+          Alerte systématique.
         </p>
 
         {validationError && (
@@ -940,7 +946,7 @@ export function DuelPage() {
                   setViewMode('BY_COUNT');
                   setSelectedCellKey(null);
                 }}
-                className={`rounded-lg border px-2.5 py-1 text-xs cursor-pointer transition ${
+                className={`inline-flex min-h-[44px] items-center rounded-lg border px-3 py-1 text-sm cursor-pointer transition ${
                   viewMode === 'BY_COUNT'
                     ? 'border-[var(--amber-500)] bg-[var(--amber-500)]/20 text-[var(--amber-200)] font-semibold'
                     : 'border-[var(--border-subtle)] bg-slate-950/50 text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -956,7 +962,7 @@ export function DuelPage() {
                   setViewMode('BY_DISTANCE');
                   setSelectedCellKey(null);
                 }}
-                className={`rounded-lg border px-2.5 py-1 text-xs cursor-pointer transition ${
+                className={`inline-flex min-h-[44px] items-center rounded-lg border px-3 py-1 text-sm cursor-pointer transition ${
                   viewMode === 'BY_DISTANCE'
                     ? 'border-[var(--amber-500)] bg-[var(--amber-500)]/20 text-[var(--amber-200)] font-semibold'
                     : 'border-[var(--border-subtle)] bg-slate-950/50 text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -980,7 +986,7 @@ export function DuelPage() {
                         setActiveUnitId(u.id);
                         setSelectedCellKey(null);
                       }}
-                      className={`rounded-lg border px-2.5 py-1 text-xs cursor-pointer transition ${
+                      className={`inline-flex min-h-[44px] items-center rounded-lg border px-3 py-1 text-sm cursor-pointer transition ${
                         active
                           ? 'border-[var(--amber-500)] bg-[var(--amber-500)]/20 text-[var(--amber-200)] font-semibold'
                           : 'border-[var(--border-subtle)] bg-slate-950/50 text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -1014,7 +1020,7 @@ export function DuelPage() {
                     setFixedDistance(opt.value);
                     setSelectedCellKey(null);
                   }}
-                  className={`rounded-lg border px-2 py-1 text-[11px] cursor-pointer transition sh-tabular ${
+                  className={`inline-flex min-h-[44px] items-center rounded-lg border px-3 py-1 text-xs cursor-pointer transition sh-tabular ${
                     effectiveFixedDistance === opt.value
                       ? 'border-[var(--amber-500)] bg-[var(--amber-500)]/20 text-[var(--amber-200)] font-semibold'
                       : 'border-[var(--border-subtle)] bg-slate-950/50 text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -1037,7 +1043,7 @@ export function DuelPage() {
                     setFixedMonsterCount(opt.value);
                     setSelectedCellKey(null);
                   }}
-                  className={`rounded-lg border px-2 py-1 text-[11px] cursor-pointer transition sh-tabular ${
+                  className={`inline-flex min-h-[44px] items-center rounded-lg border px-3 py-1 text-xs cursor-pointer transition sh-tabular ${
                     effectiveFixedMonsterCount === opt.value
                       ? 'border-[var(--amber-500)] bg-[var(--amber-500)]/20 text-[var(--amber-200)] font-semibold'
                       : 'border-[var(--border-subtle)] bg-slate-950/50 text-[var(--text-secondary)] hover:text-[var(--text-primary)]'

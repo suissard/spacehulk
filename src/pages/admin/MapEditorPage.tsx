@@ -45,7 +45,7 @@ import {
   type DevRecord,
 } from '../../net/devTools';
 import { downloadText, num, parseIntIn, pct } from './adminFormat';
-import { AdminField, AdminPanel, StatTile, adminInputClass } from './adminUi';
+import { AdminField, AdminNav, AdminPanel, StatTile, adminInputClass } from './adminUi';
 import { drawBlackBox, drawEditorMap, drawTiles } from './editorCanvas';
 import { GridCanvas, type GridPointerPhase } from './GridCanvas';
 import { MatchViewer } from './MatchViewer';
@@ -279,7 +279,11 @@ function MapEditor({
           </>
         }
       >
-        <div className="flex flex-wrap gap-1.5" role="toolbar" aria-label="Outils de l’éditeur">
+        <div
+          className="sticky top-[64px] z-20 -mx-1 flex flex-wrap gap-1.5 rounded-lg bg-[var(--surface-panel)]/95 px-1 py-1.5 backdrop-blur"
+          role="toolbar"
+          aria-label="Outils de l’éditeur"
+        >
           {TILE_TOOLS.map((t) => (
             <ToolButton
               key={t}
@@ -322,8 +326,10 @@ function MapEditor({
             </select>
           )}
         </div>
-        <p className="text-[11px] text-[var(--text-muted)]">
-          Cliquer-glisser pour peindre. Sas : cliquer près d’une arête entre deux cases praticables
+        <p className="text-xs leading-relaxed text-[var(--text-muted)]">
+          Toucher-glisser pour peindre. Sur mobile, la carte défile dans son cadre :
+          utilisez « Ajuster à l’écran » pour la voir entière, ou zoomez pour peindre
+          case par case. Sas : toucher près d’une arête entre deux cases praticables
           (bleu = sas de 2 cases, le second battant est en dessous ou à droite). Ferrailleur : sur
           une case de déploiement ; recliquer change l’orientation ou retire.
         </p>
@@ -338,15 +344,28 @@ function MapEditor({
           />
         </div>
         <div className="flex flex-wrap items-end gap-2">
-          <AdminField label="Zoom">
+          <AdminField label={`Zoom (${zoom} px/case)`}>
             <input
               type="range"
               min={10}
               max={36}
               value={zoom}
               onChange={(e) => setZoom(Number(e.target.value))}
+              className="h-11 w-44 accent-[var(--amber-500)]"
+              aria-label="Zoom de la carte, en pixels par case"
             />
           </AdminField>
+          <ActionButton
+            variant="neutre"
+            size="sm"
+            onClick={() =>
+              setZoom(
+                Math.max(10, Math.min(36, Math.floor((window.innerWidth - 72) / cols))),
+              )
+            }
+          >
+            Ajuster à l’écran
+          </ActionButton>
           <AdminField label="Largeur">
             <input
               className={`${adminInputClass} w-20`}
@@ -439,7 +458,7 @@ function MapEditor({
         </AdminPanel>
 
         <AdminPanel title="Partir d’une base">
-          <div className="grid grid-cols-4 gap-2 items-end">
+          <div className="grid grid-cols-2 gap-2 items-end sm:grid-cols-4">
             <AdminField label="Graine">
               <input
                 className={adminInputClass}
@@ -983,6 +1002,7 @@ export function MapEditorPage() {
 
   return (
     <div className="space-y-3">
+      <AdminNav />
       <div
         className="flex flex-wrap items-center gap-2"
         role="tablist"
