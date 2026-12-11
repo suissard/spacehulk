@@ -4,7 +4,7 @@ import type { EndRule } from './types';
 export const surviveTurns: EndRule = {
   id: 'SURVIVE_TURNS',
   on: ['TURN_END'],
-  applies: (mission) => mission.winType === 'SURVIVE_TURNS',
+  applies: (mission) => mission.winType === 'SURVIVE_TURNS' && mission.isExtractionAtEntry !== false,
   evaluate: (state) =>
     state.turn > state.mission.winTarget
       ? {

@@ -1029,6 +1029,28 @@ export function Board() {
         />
       </div>
 
+      {state.mission.isExtractionAtEntry === false && (state.mission.extractionZone?.length ?? 0) > 0 && (
+        <aside
+          aria-label="Légende de la zone d'extraction"
+          className="pointer-events-none absolute top-2.5 left-2.5 z-10 flex flex-wrap items-center gap-2.5 px-2.5 py-1.5 rounded-lg bg-slate-950/85 border border-emerald-500/45 text-[11px] text-slate-200 shadow-lg backdrop-blur-sm"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-xs bg-[#0f1f26] border border-slate-400/70 inline-block" />
+            Déploiement
+          </span>
+          <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-200">
+            <span className="w-2.5 h-2.5 rounded-xs bg-[#0b2c2a] border border-emerald-400 inline-block" />
+            Zone d&apos;extraction
+          </span>
+          {state.mission.winType === 'BOX_RETRIEVAL' && (
+            <span className="inline-flex items-center gap-1.5 text-cyan-200">
+              <span className="w-2.5 h-2.5 rounded-full bg-cyan-500 border border-cyan-100 inline-block" />
+              Balise B-09
+            </span>
+          )}
+        </aside>
+      )}
+
       {hoveredEnemy && (
         <EnemyInfoCard
           spored={hoveredEnemy}

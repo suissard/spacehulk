@@ -4,7 +4,7 @@ import type { EndRule } from './types';
 export const killCount: EndRule = {
   id: 'KILL_COUNT',
   on: ['KILL', 'MOVE', 'TORCH'],
-  applies: (mission) => mission.winType === 'KILL_COUNT',
+  applies: (mission) => mission.winType === 'KILL_COUNT' && mission.isExtractionAtEntry !== false,
   evaluate: (state) =>
     state.kills >= state.mission.winTarget
       ? {

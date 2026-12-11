@@ -48,6 +48,7 @@ import {
   isInFrontArc,
 } from './pathfinding';
 import { RULES } from './rules';
+import { getEffectiveExtractionZone, isInExtractionZone } from './victory/boxRetrieval';
 import type {
   AllEnemyThreats,
   Direction,
@@ -143,7 +144,6 @@ const DEFAULT_POLICY = SALVAGER_AI_PROFILES.prudent;
 // ---------------------------------------------------------------------------
 
 const REACTOR_TILE = 3;
-const EXTRACTION_TILE = 4;
 const ENTRY_TILE = 5;
 /** Bonus d'une action qui remporte immédiatement le contrat. */
 const WIN_SCORE = 1000;
@@ -180,14 +180,16 @@ const key = (x: number, y: number) => `${x},${y}`;
 function buildCtx(state: GameState, policy: SalvagerAiPolicy): Ctx {
   const alive = state.salvagers.filter((m) => m.alive);
   const box = state.mission.winType === 'BOX_RETRIEVAL';
-  const extDist = box ? distanceField(state, tilesOfType(state, EXTRACTION_TILE)) : null;
+  const extracting =
+    box || (state.mission.isExtractionAtEntry === false && Boolean(state.objectiveComplete));
+  const extDist = extracting ? distanceField(state, getEffectiveExtractionZone(state)) : null;
   const boxDist = box && state.blackBoxPos ? distanceField(state, [state.blackBoxPos]) : null;
   return {
     state,
     policy,
     threats: computeThreats(state),
     alive,
-    primaryId: pickPrimary(state, alive, boxDist),
+    primaryId: pickPrimary(state, alive, boxDist, extDist),
     extDist,
     boxDist,
   };
@@ -301,8 +303,21 @@ function pickPrimary(
   state: GameState,
   alive: Salvager[],
   boxDist: Map<string, number> | null,
+  extDist?: Map<string, number> | null,
 ): string | null {
   const mission = state.mission;
+  if (mission.isExtractionAtEntry === false && state.objectiveComplete && mission.winType !== 'BOX_RETRIEVAL') {
+    let best: Salvager | null = null;
+    let bestLen = Infinity;
+    for (const m of alive) {
+      const len = distAt(extDist ?? null, m);
+      if (len < bestLen) {
+        bestLen = len;
+        best = m;
+      }
+    }
+    return best?.id ?? alive[0]?.id ?? null;
+  }
   if (mission.winType === 'PURGE_ROOM') {
     const torch = alive.find((m) => m.isTorch && m.ammo > 0) ?? alive.find((m) => m.isTorch);
     return torch?.id ?? null;
@@ -350,6 +365,14 @@ function tilesAround(state: GameState, c: Point, r: number): Set<string> {
 function goalFor(ctx: Ctx, m: Salvager): Goal | null {
   const { state, policy } = ctx;
   const mission = state.mission;
+  if (
+    mission.isExtractionAtEntry === false &&
+    state.objectiveComplete &&
+    mission.winType !== 'BOX_RETRIEVAL'
+  ) {
+    const ext = getEffectiveExtractionZone(state);
+    return ext.length ? { tiles: new Set(ext.map((p) => key(p.x, p.y))), wins: true } : null;
+  }
   switch (mission.winType) {
     case 'PURGE_ROOM': {
       const reactor = tilesOfType(state, REACTOR_TILE);
@@ -368,8 +391,8 @@ function goalFor(ctx: Ctx, m: Salvager): Goal | null {
     }
     case 'BOX_RETRIEVAL': {
       if (m.hasBlackBox) {
-        const ext = tilesOfType(state, EXTRACTION_TILE);
-        return { tiles: new Set(ext.map((p) => key(p.x, p.y))), wins: true };
+        const ext = getEffectiveExtractionZone(state);
+        return ext.length ? { tiles: new Set(ext.map((p) => key(p.x, p.y))), wins: true } : null;
       }
       const box = state.blackBoxPos;
       if (box && m.id === ctx.primaryId)
@@ -765,7 +788,7 @@ function bestTorch(ctx: Ctx, m: Salvager): TorchShot | null {
   if (!isAreaWeapon(weapon) || m.ammo <= 0) return null;
   const range = weaponRange(weapon);
   const p = getD100TorchHitChance(m) / 100;
-  const purge = state.mission.winType === 'PURGE_ROOM';
+  const purge = state.mission.winType === 'PURGE_ROOM' && !state.objectiveComplete;
   const seen = new Set<number>();
   let best: TorchShot | null = null;
 
@@ -1185,6 +1208,9 @@ function bestCandidate(ctx: Ctx, m: Salvager, budget: number): Candidate | null 
  */
 function isSprinter(ctx: Ctx, m: Salvager): boolean {
   const winType = ctx.state.mission.winType;
+  if (ctx.state.mission.isExtractionAtEntry === false && ctx.state.objectiveComplete) {
+    return m.id === ctx.primaryId;
+  }
   return m.id === ctx.primaryId && (winType === 'BOX_RETRIEVAL' || winType === 'PURGE_ROOM');
 }
 
@@ -1194,13 +1220,16 @@ function isSprinter(ctx: Ctx, m: Salvager): boolean {
  */
 export function getObjectiveRunnerId(state: GameState): string | null {
   const winType = state.mission.winType;
-  if (winType !== 'BOX_RETRIEVAL' && winType !== 'PURGE_ROOM') return null;
+  const extracting =
+    state.mission.isExtractionAtEntry === false && Boolean(state.objectiveComplete);
+  if (!extracting && winType !== 'BOX_RETRIEVAL' && winType !== 'PURGE_ROOM') return null;
   const alive = state.salvagers.filter((m) => m.alive);
   const boxDist =
     winType === 'BOX_RETRIEVAL' && state.blackBoxPos
       ? distanceField(state, [state.blackBoxPos])
       : null;
-  return pickPrimary(state, alive, boxDist);
+  const extDist = extracting ? distanceField(state, getEffectiveExtractionZone(state)) : null;
+  return pickPrimary(state, alive, boxDist, extDist);
 }
 
 /**
@@ -1225,7 +1254,7 @@ function relayCandidate(ctx: Ctx, m: Salvager, budget: number): Candidate | null
     if (!best || gain > best.gain) best = { ally, dir, gain };
   }
   if (!best) return null;
-  const wins = state.grid[best.ally.y][best.ally.x] === EXTRACTION_TILE;
+  const wins = isInExtractionZone(state, best.ally.x, best.ally.y);
   const score = wins ? WIN_SCORE : policy.weights.objective * 1.5 + best.gain;
   if (best.dir !== m.dir) {
     const turns = (best.dir - m.dir + 4) % 4 === 2 ? 2 : 1;

@@ -215,8 +215,11 @@ export function getBoxRetrievalFocus(
 }
 
 export function getObjectiveSummary(
-  state: Pick<GameState, 'mission' | 'kills' | 'turn' | 'salvagers'>,
+  state: Pick<GameState, 'mission' | 'kills' | 'turn' | 'salvagers' | 'objectiveComplete'>,
 ): string {
+  if (state.mission.isExtractionAtEntry === false && state.objectiveComplete) {
+    return "Objectif accompli — Rejoindre la zone d'extraction";
+  }
   if (state.mission.winType === 'KILL_COUNT') {
     return `Sporulés : ${state.kills}/${state.mission.winTarget}`;
   }
@@ -225,9 +228,12 @@ export function getObjectiveSummary(
   }
   if (state.mission.winType === 'BOX_RETRIEVAL') {
     const carrier = state.salvagers.find((m) => m.alive && m.hasBlackBox);
-    return carrier
-      ? `Extraire balise (${carrier.code}) — Porter la Boîte Noire vers le sas`
-      : state.mission.shortObj;
+    if (carrier) {
+      return state.mission.isExtractionAtEntry === false
+        ? `Extraire balise (${carrier.code}) — Rejoindre la zone d'extraction`
+        : `Extraire balise (${carrier.code}) — Porter la Boîte Noire vers le sas`;
+    }
+    return state.mission.shortObj;
   }
   return state.mission.shortObj;
 }

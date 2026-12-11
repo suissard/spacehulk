@@ -6,7 +6,8 @@
  * les défaites universelles (équipe anéantie) passent avant les règles de contrat.
  */
 import type { GameState } from '../types';
-import { boxRetrieval } from './boxRetrieval';
+import { boxRetrieval, getEffectiveExtractionZone, isInExtractionZone } from './boxRetrieval';
+import { extractAfterObjective } from './extractAfterObjective';
 import { killCount } from './killCount';
 import { purgeRoom } from './purgeRoom';
 import { reachZone } from './reachZone';
@@ -17,6 +18,7 @@ import { turnLimit } from './turnLimit';
 import type { EndEvent, EndRule } from './types';
 
 export type { EndEvent, EndEventType, EndRule } from './types';
+export { getEffectiveExtractionZone, isInExtractionZone };
 
 export const END_RULES: readonly EndRule[] = [
   squadWiped,
@@ -26,8 +28,41 @@ export const END_RULES: readonly EndRule[] = [
   killCount,
   boxRetrieval,
   surviveTurns,
+  extractAfterObjective,
   turnLimit,
 ];
+
+function markObjectiveComplete(state: GameState, event: EndEvent): GameState {
+  if (
+    state.mission.isExtractionAtEntry !== false ||
+    state.objectiveComplete ||
+    state.mission.winType === 'BOX_RETRIEVAL'
+  ) {
+    return state;
+  }
+  const winType = state.mission.winType;
+  let completed = false;
+  if (winType === 'PURGE_ROOM') {
+    completed =
+      event.type === 'TORCH' && event.tiles.some((t) => state.grid[t.y]?.[t.x] === 3);
+  } else if (winType === 'KILL_COUNT') {
+    completed = state.kills >= state.mission.winTarget;
+  } else if (winType === 'SURVIVE_TURNS') {
+    completed = event.type === 'TURN_END' && state.turn > state.mission.winTarget;
+  }
+  if (!completed) return state;
+  const entry = {
+    id: state.nextLogId,
+    msg: "🎯 Objectif accompli ! Repliez l'escouade vers la zone d'extraction.",
+    tone: 'objective' as const,
+  };
+  return {
+    ...state,
+    objectiveComplete: true,
+    logs: [entry, ...state.logs].slice(0, 50),
+    nextLogId: state.nextLogId + 1,
+  };
+}
 
 /** Termine la partie (victoire ou défaite) et fige la phase de jeu. */
 export function triggerGameOver(state: GameState, victory: boolean, message: string): GameState {
@@ -51,10 +86,11 @@ export function evaluateEndConditions(
   rules: readonly EndRule[] = END_RULES,
 ): GameState {
   if (state.phase === 'GAMEOVER') return state;
+  const next = markObjectiveComplete(state, event);
   for (const rule of rules) {
-    if (!rule.on.includes(event.type) || !rule.applies(state.mission)) continue;
-    const outcome = rule.evaluate(state, event);
-    if (outcome) return triggerGameOver(state, outcome.victory, outcome.message);
+    if (!rule.on.includes(event.type) || !rule.applies(next.mission)) continue;
+    const outcome = rule.evaluate(next, event);
+    if (outcome) return triggerGameOver(next, outcome.victory, outcome.message);
   }
-  return state;
+  return next;
 }

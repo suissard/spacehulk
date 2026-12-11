@@ -170,6 +170,8 @@ type StaticBoardSurface = OffscreenCanvas | HTMLCanvasElement;
 interface StaticBoardCacheEntry {
   grid: GameState['grid'];
   missionId: string;
+  isExtractionAtEntry: boolean;
+  extractionCount: number;
   cols: number;
   rows: number;
   tileSize: number;
@@ -230,6 +232,11 @@ function drawStaticBoardTiles(
   ctx.stroke();
   ctx.restore();
 
+  const distantExtractionSet =
+    state.mission.isExtractionAtEntry === false && state.mission.extractionZone?.length
+      ? new Set(state.mission.extractionZone.map((p) => `${p.x},${p.y}`))
+      : null;
+
   const wallT = Math.max(2, Math.floor(tileSize * 0.1));
   for (let y = 0; y < state.rows; y++) {
     for (let x = 0; x < state.cols; x++) {
@@ -238,11 +245,14 @@ function drawStaticBoardTiles(
 
       const px = x * tileSize;
       const py = y * tileSize;
+      const isDistantExt = distantExtractionSet?.has(`${x},${y}`) ?? false;
 
       if (t === 3) {
         ctx.fillStyle = '#2b1c10'; // Compartiment objectif / purge
       } else if (t === 4) {
-        ctx.fillStyle = '#0f1f26'; // Sas de déploiement / Extraction
+        ctx.fillStyle = '#0f1f26'; // Sas de déploiement
+      } else if (isDistantExt) {
+        ctx.fillStyle = '#0b2c2a'; // Zone d'extraction distante distincte
       } else if (t === 5) {
         ctx.fillStyle = '#14210c'; // Brèche fongique
       } else {
@@ -270,10 +280,23 @@ function drawStaticBoardTiles(
         ctx.fillRect(px + tileSize - wallT, py, wallT, tileSize);
       }
 
-      // Marqueurs spéciaux (Salle de contrôle)
+      // Marqueurs spéciaux (Salle de contrôle / Zone d'extraction distante)
       if (t === 3) {
         ctx.strokeStyle = 'rgba(245, 158, 11, 0.52)';
         ctx.strokeRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
+      } else if (isDistantExt) {
+        const cx = px + tileSize / 2;
+        const cy = py + tileSize / 2;
+        const r = Math.max(3, tileSize * 0.16);
+        ctx.strokeStyle = 'rgba(52, 211, 153, 0.55)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - r);
+        ctx.lineTo(cx + r, cy);
+        ctx.lineTo(cx, cy + r);
+        ctx.lineTo(cx - r, cy);
+        ctx.closePath();
+        ctx.stroke();
       }
     }
   }
@@ -333,10 +356,14 @@ function getCachedStaticBoard(
   tileSize: number,
   dpr: number,
 ): StaticBoardSurface | null {
+  const isExtractionAtEntry = state.mission.isExtractionAtEntry !== false;
+  const extractionCount = state.mission.extractionZone?.length ?? 0;
   if (
     staticBoardCache &&
     staticBoardCache.grid === state.grid &&
     staticBoardCache.missionId === state.mission.id &&
+    staticBoardCache.isExtractionAtEntry === isExtractionAtEntry &&
+    staticBoardCache.extractionCount === extractionCount &&
     staticBoardCache.cols === state.cols &&
     staticBoardCache.rows === state.rows &&
     staticBoardCache.tileSize === tileSize &&
@@ -363,6 +390,8 @@ function getCachedStaticBoard(
   staticBoardCache = {
     grid: state.grid,
     missionId: state.mission.id,
+    isExtractionAtEntry,
+    extractionCount,
     cols: state.cols,
     rows: state.rows,
     tileSize,
@@ -943,19 +972,59 @@ export function drawBoardLayers(
     ctx.fillText(roomLabel, (labelX + 0.5) * tileSize, (labelY + 0.5) * tileSize);
   }
 
-  // 4. Objectif Boîte Noire : zone d'extraction + balise au sol (Contrat III & procéduraux BOX_RETRIEVAL)
+  // 4. Zone d'extraction (Boîte Noire ou extraction distante) + balise au sol
   const boxFocus = getBoxRetrievalFocus(state);
-  if (boxFocus.kind !== 'NONE' && boxFocus.extractionZone.length > 0) {
+  const distantZone =
+    state.mission.isExtractionAtEntry === false ? (state.mission.extractionZone ?? []) : [];
+  const extractionZoneToDraw =
+    boxFocus.kind !== 'NONE' && boxFocus.extractionZone.length > 0
+      ? boxFocus.extractionZone
+      : distantZone;
+  if (extractionZoneToDraw.length > 0) {
+    const extractionActive =
+      boxFocus.kind === 'DELIVER_BOX' || Boolean(state.objectiveComplete);
+    const extractionLabel =
+      state.mission.winType === 'BOX_RETRIEVAL'
+        ? extractionActive
+          ? 'DÉPOSER LA BALISE'
+          : "ZONE D'EXTRACTION"
+        : extractionActive
+          ? 'REPLI EXTRACTION'
+          : "ZONE D'EXTRACTION";
     drawExtractionZone(
       ctx,
-      boxFocus.extractionZone,
+      extractionZoneToDraw,
       canvasWidth,
       canvasHeight,
       tileSize,
       now,
       reducedMotion,
-      boxFocus.kind === 'DELIVER_BOX',
+      extractionActive,
+      extractionLabel,
     );
+  }
+  if (state.mission.isExtractionAtEntry === false) {
+    let sx = 0;
+    let sy = 0;
+    let cnt = 0;
+    for (let y = 0; y < state.rows; y++) {
+      for (let x = 0; x < state.cols; x++) {
+        if (state.grid[y][x] === 4) {
+          sx += x;
+          sy += y;
+          cnt++;
+        }
+      }
+    }
+    if (cnt > 0) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.72)';
+      ctx.font = `bold ${Math.max(7, Math.floor(tileSize * 0.22))}px Orbitron`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('DÉPLOIEMENT', (sx / cnt + 0.5) * tileSize, (sy / cnt + 0.5) * tileSize);
+      ctx.restore();
+    }
   }
 
   if (state.blackBoxPos) {
@@ -1425,6 +1494,7 @@ function drawExtractionZone(
   now: number,
   reducedMotion: boolean,
   active: boolean,
+  customLabel?: string,
 ): void {
   const zoneSet = new Set(zone.map((p) => `${p.x},${p.y}`));
   let minX = Infinity;
@@ -1489,7 +1559,7 @@ function drawExtractionZone(
   ctx.shadowBlur = 0;
 
   // Libellé compact placé au-dessus (ou au-dessous si près du bord haut) pour ne pas masquer les cases
-  const label = active ? 'DÉPOSER LA BALISE' : "ZONE D'EXTRACTION";
+  const label = customLabel ?? (active ? 'DÉPOSER LA BALISE' : "ZONE D'EXTRACTION");
   const fontSize = Math.max(8, Math.min(12, Math.floor(tileSize * 0.28)));
   ctx.font = `bold ${fontSize}px Orbitron`;
   const textWidth = ctx.measureText(label).width;
