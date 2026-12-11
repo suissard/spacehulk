@@ -203,7 +203,7 @@ describe('toggleControlAccordion', () => {
 });
 
 describe('BOX_RETRIEVAL extraction zone and focus transitions', () => {
-  it('defines extractionZone on classic and procedural BOX_RETRIEVAL missions only', () => {
+  it('defines extractionZone on missions requiring extraction (BOX_RETRIEVAL, DEFEND, or distant extraction)', () => {
     for (const m of REFERENCE_MISSIONS) {
       if (m.winType === 'BOX_RETRIEVAL') {
         expect(m.extractionZone).toBeDefined();
@@ -217,11 +217,13 @@ describe('BOX_RETRIEVAL extraction zone and focus transitions', () => {
     }
 
     let seenBoxProcedural = 0;
+    let seenDefendProcedural = 0;
     let seenOtherProcedural = 0;
     for (let n = 1; n <= 30; n++) {
       const pm = getProceduralMission(n);
-      if (pm.winType === 'BOX_RETRIEVAL') {
-        seenBoxProcedural++;
+      if (pm.winType === 'BOX_RETRIEVAL' || pm.winType === 'DEFEND' || pm.isExtractionAtEntry === false) {
+        if (pm.winType === 'BOX_RETRIEVAL') seenBoxProcedural++;
+        if (pm.winType === 'DEFEND') seenDefendProcedural++;
         expect(pm.extractionZone).toBeDefined();
         expect(pm.extractionZone!.length).toBeGreaterThan(0);
         for (const p of pm.extractionZone!) {
@@ -233,6 +235,7 @@ describe('BOX_RETRIEVAL extraction zone and focus transitions', () => {
       }
     }
     expect(seenBoxProcedural).toBeGreaterThan(0);
+    expect(seenDefendProcedural).toBeGreaterThan(0);
     expect(seenOtherProcedural).toBeGreaterThan(0);
   });
 

@@ -443,40 +443,23 @@ function goalFor(ctx: Ctx, m: Salvager): Goal | null {
         }
       }
       const inTargetSection = targetSec.tiles.some((t) => sameSection(state, m.x, m.y, t.x, t.y));
-      if (m.id === ctx.primaryId) {
-        if (inTargetSection) {
-          const outside = new Set<string>();
-          for (const t of targetSec.tiles) {
-            for (const [dx, dy] of NEIGHBOR_OFFSETS) {
-              const nx = t.x + dx;
-              const ny = t.y + dy;
-              if (
-                isWalkableTile(state, nx, ny) &&
-                !targetSec.tiles.some((st) => sameSection(state, nx, ny, st.x, st.y))
-              ) {
-                outside.add(key(nx, ny));
-              }
+      if (m.id === ctx.primaryId && inTargetSection) {
+        const outside = new Set<string>();
+        for (const t of targetSec.tiles) {
+          for (const [dx, dy] of NEIGHBOR_OFFSETS) {
+            const nx = t.x + dx;
+            const ny = t.y + dy;
+            if (
+              isWalkableTile(state, nx, ny) &&
+              !targetSec.tiles.some((st) => sameSection(state, nx, ny, st.x, st.y))
+            ) {
+              outside.add(key(nx, ny));
             }
           }
-          return outside.size ? { tiles: outside, wins: false } : null;
         }
-        return { tiles: new Set(targetSec.tiles.map((p) => key(p.x, p.y))), wins: false };
+        if (outside.size > 0) return { tiles: outside, wins: false };
       }
-      // Escorte : accompagner hors de la section cible pour ne pas gêner le tir de Chalumeau.
-      const near = new Set<string>();
-      for (const k of tilesWithinSteps(state, targetSec.center, 4)) {
-        const [tx, ty] = k.split(',').map(Number);
-        if (!targetSec.tiles.some((st) => sameSection(state, tx, ty, st.x, st.y))) {
-          near.add(k);
-        }
-      }
-      if (inTargetSection) return near.size ? { tiles: near, wins: false } : null;
-      if (near.has(key(m.x, m.y)) || chebyshev(m.x, m.y, runner.x, runner.y) <= policy.escortRadius) {
-        return null;
-      }
-      return near.size
-        ? { tiles: near, wins: false }
-        : { tiles: new Set(targetSec.tiles.map((p) => key(p.x, p.y))), wins: false };
+      return { tiles: new Set(targetSec.tiles.map((p) => key(p.x, p.y))), wins: false };
     }
     case 'REACH_EXIT': {
       const room = tilesOfType(state, REACTOR_TILE);

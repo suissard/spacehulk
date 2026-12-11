@@ -1807,7 +1807,11 @@ function drawInfestedSectorsOverlay(
     const fontSize = Math.max(8, Math.min(11, Math.floor(tileSize * 0.28)));
     ctx.font = `bold ${fontSize}px Orbitron`;
     const padX = 5;
-    const pillW = ctx.measureText(shortTag).width + padX * 2;
+    const textWidth =
+      typeof ctx.measureText === 'function'
+        ? ctx.measureText(shortTag).width
+        : shortTag.length * fontSize * 0.62;
+    const pillW = textWidth + padX * 2;
     const pillH = fontSize + 5;
 
     ctx.fillStyle = isPurged ? 'rgba(6, 78, 59, 0.9)' : 'rgba(69, 26, 3, 0.9)';
@@ -1907,7 +1911,11 @@ function drawHoldZoneOverlay(
   const fontSize = Math.max(8, Math.min(12, Math.floor(tileSize * 0.27)));
   ctx.font = `bold ${fontSize}px Orbitron`;
   const padX = 6;
-  const pillW = ctx.measureText(label).width + padX * 2;
+  const labelWidth =
+    typeof ctx.measureText === 'function'
+      ? ctx.measureText(label).width
+      : label.length * fontSize * 0.62;
+  const pillW = labelWidth + padX * 2;
   const pillH = fontSize + 6;
   const centerX = ((minX + maxX + 1) / 2) * tileSize;
   const pillX = Math.max(4, Math.min(canvasWidth - pillW - 4, centerX - pillW / 2));

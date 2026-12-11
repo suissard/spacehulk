@@ -181,6 +181,10 @@ function computeDifficultyProfile(missionNumber) {
     DIFFICULTY_BOUNDS.MAX_SURVIVE_TURNS,
     Math.round(5 + (difficultyBudget - 18) / 82 * 4)
   );
+  const defendTarget = Math.min(
+    5,
+    Math.max(3, Math.round(3 + (difficultyBudget - 18) / 82 * 2))
+  );
   return {
     difficultyBudget,
     tier,
@@ -199,7 +203,8 @@ function computeDifficultyProfile(missionNumber) {
     extraLoops,
     roomBudget,
     killTarget,
-    surviveTarget
+    surviveTarget,
+    defendTarget
   };
 }
 

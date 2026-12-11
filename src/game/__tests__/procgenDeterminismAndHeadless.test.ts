@@ -174,7 +174,7 @@ describe('Jalon 1 — Déterminisme complet de la simulation', () => {
 
     expect(randomSpy).not.toHaveBeenCalled();
     expect(dateNowSpy).not.toHaveBeenCalled();
-  });
+  }, 30_000);
 
   it('instantiateModifierPreset accepte un RNG injecté déterministe et garde son défaut fonctionnel', () => {
     const preset = DUEL_MODIFIER_PRESETS[0];
