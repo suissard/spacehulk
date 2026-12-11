@@ -5,7 +5,6 @@ import { ROUTES } from '../domain/routes';
 import { RoleWeaponIcon } from '../components/RoleWeaponIcon';
 import { computeDifficultyProfile } from '../game/generator';
 import {
-  MissionSelector,
   resolveTierFromProgression,
   type MissionSelectionResult,
 } from '../game/missionSelector';
@@ -32,7 +31,7 @@ import {
 import { formatTextWithSalvagerNames } from '../paint/storage';
 import { formatCurrencyAmount, formatTabularCounter } from '../utils/layoutStability';
 import { formatTimerPreset } from '../utils/preferences';
-import { loadSeedCatalogCached } from '../utils/seedCatalogClient';
+import { createBrowserMissionSelector, loadSeedCatalogCached } from '../utils/seedCatalogClient';
 import {
   formatCompletionDate,
   getCompletedLevelsCount,
@@ -120,7 +119,7 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
 
   const missionSelector = useMemo(() => {
     void playedSeedVersion;
-    return new MissionSelector({ catalog: catalogPayload });
+    return createBrowserMissionSelector(catalogPayload);
   }, [catalogPayload, playedSeedVersion]);
 
   const catalogStatus = useMemo(() => missionSelector.getStatus(), [missionSelector]);

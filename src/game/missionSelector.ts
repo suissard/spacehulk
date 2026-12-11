@@ -25,17 +25,8 @@ export const PLAYED_CATALOG_SEEDS_KEY = 'terranullius_played_catalog_seeds_v1';
 
 export type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
-function getDefaultStorage(): StorageLike | null {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return null;
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
-
 export function loadPlayedCatalogSeeds(
-  storage: Pick<Storage, 'getItem'> | null | undefined = getDefaultStorage(),
+  storage: Pick<Storage, 'getItem'> | null | undefined = null,
   storageKey = PLAYED_CATALOG_SEEDS_KEY,
 ): number[] {
   if (!storage) return [];
@@ -60,7 +51,7 @@ export function loadPlayedCatalogSeeds(
 
 export function savePlayedCatalogSeeds(
   seeds: Iterable<number>,
-  storage: Pick<Storage, 'setItem'> | null | undefined = getDefaultStorage(),
+  storage: Pick<Storage, 'setItem'> | null | undefined = null,
   storageKey = PLAYED_CATALOG_SEEDS_KEY,
 ): boolean {
   if (!storage) return false;
@@ -144,7 +135,7 @@ export class MissionSelector {
 
   constructor(options: MissionSelectorOptions = {}) {
     this.catalog = options.catalog ?? null;
-    this.storage = options.storage !== undefined ? options.storage : getDefaultStorage();
+    this.storage = options.storage ?? null;
     this.storageKey = options.storageKey ?? PLAYED_CATALOG_SEEDS_KEY;
     this.expectedBalanceHash = options.expectedBalanceHash ?? computeBalanceHash();
     this.expectedGeneratorVersion = options.expectedGeneratorVersion ?? GENERATOR_VERSION;

@@ -31,6 +31,7 @@ import {
   type MissionCompletionRecord,
   type ProgressionData,
 } from '../utils/progression';
+import { PLAYED_CATALOG_SEEDS_KEY } from '../game/missionSelector';
 import { SAVE_KEY } from '../utils/savegame';
 import { UNLOCK_ALL_UI_KEY } from '../utils/preferences';
 
@@ -115,6 +116,7 @@ export const SESSION_STORAGE_KEYS: readonly string[] = [
   SAVE_KEY,
   SYNC_META_STORAGE_KEY,
   UNLOCK_ALL_UI_KEY,
+  PLAYED_CATALOG_SEEDS_KEY,
 ];
 
 /** Purge les clés locales liées au compte lors de la déconnexion, sans toucher aux préférences UI. */
