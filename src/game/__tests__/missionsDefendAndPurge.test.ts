@@ -8,13 +8,12 @@ import {
   PA_OPT_MAX_RATIO,
   WIN_TYPE_WEIGHTS_BY_TIER,
   chooseWinTypeByTier,
-  computeDifficultyProfile,
   computeMissionOptimalAp,
   generateSegmentMap,
   generateSegmentMission,
   proceduralWinType,
 } from '../generator';
-import { applyGameAction, createInitialState, startMission } from '../engine';
+import { createInitialState, startMission } from '../engine';
 import { createRng, mixSeed } from '../rng';
 import { playSalvagerTurn, playSporedPhase } from '../salvagerAi';
 import { WIN_TYPE_LABELS } from '../sim/aggregate';
