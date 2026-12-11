@@ -16,6 +16,7 @@ import {
   computeDifficultyProfile,
   CORRIDOR_BOUNDS,
   MAP_BOUNDS,
+  SEGMENT_MAP_BOUNDS,
   type DifficultyProfile,
   type MissionValidationResult,
 } from './difficulty';
@@ -107,7 +108,12 @@ export function computeMissionOptimalAp(mission: MissionDef): {
   reachable: boolean;
 } {
   const effectiveMaxTurns =
-    mission.maxTurns ?? (mission.winType === 'SURVIVE_TURNS' ? Math.max(1, mission.winTarget) : 20);
+    mission.maxTurns ??
+    (mission.winType === 'SURVIVE_TURNS'
+      ? mission.isExtractionAtEntry === false
+        ? Math.max(20, mission.winTarget + 14)
+        : Math.max(1, mission.winTarget)
+      : 20);
   const paMaxMission = RULES.salvagerAp * effectiveMaxTurns;
 
   if (mission.salvagers.length === 0) {
@@ -604,11 +610,16 @@ export function validateGeneratedMission(
 /** Valide directement un `LevelBlueprint` (invariants grille/arêtes, `PA_opt`, détours `REWARD`). */
 export function validateBlueprint(
   blueprint: LevelBlueprint,
-  profile: DifficultyProfile = computeDifficultyProfile(blueprint.level),
+  profile: DifficultyProfile = {
+    ...computeDifficultyProfile(blueprint.level),
+    colsRange: [blueprint.cols, blueprint.cols],
+    rowsRange: [blueprint.rows, blueprint.rows],
+  },
   options: Omit<MissionValidationOptions, 'rewards'> = {},
 ): MissionValidationResult {
   const mission = GameLevelAdapter.toMissionDef(blueprint);
   return validateGeneratedMission(mission, profile, {
+    mapBounds: SEGMENT_MAP_BOUNDS,
     ...options,
     rewards: blueprint.rewards,
     requireRewards: true,
@@ -946,15 +957,23 @@ function applySingleLocalRepair(
  */
 export function repairBlueprint(
   blueprint: LevelBlueprint,
-  profile: DifficultyProfile = computeDifficultyProfile(blueprint.level),
+  profile: DifficultyProfile = {
+    ...computeDifficultyProfile(blueprint.level),
+    colsRange: [blueprint.cols, blueprint.cols],
+    rowsRange: [blueprint.rows, blueprint.rows],
+  },
   options: Omit<MissionValidationOptions, 'rewards'> = {},
   maxRepairs: number = MAX_LOCAL_REPAIRS,
 ): BlueprintRepairResult {
+  const effectiveOptions: Omit<MissionValidationOptions, 'rewards'> = {
+    mapBounds: SEGMENT_MAP_BOUNDS,
+    ...options,
+  };
   const current = cloneBlueprint(blueprint);
   const repairs: string[] = [];
 
   for (let step = 0; step <= maxRepairs; step++) {
-    const check = validateBlueprint(current, profile, options);
+    const check = validateBlueprint(current, profile, effectiveOptions);
     if (check.valid) {
       return { blueprint: current, valid: true, repairs, violations: [] };
     }
@@ -968,7 +987,7 @@ export function repairBlueprint(
     repairs.push(repairMsg);
   }
 
-  const finalCheck = validateBlueprint(current, profile, options);
+  const finalCheck = validateBlueprint(current, profile, effectiveOptions);
   return {
     blueprint: current,
     valid: finalCheck.valid,

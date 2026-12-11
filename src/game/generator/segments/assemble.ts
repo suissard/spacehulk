@@ -35,6 +35,7 @@ import {
   computeDifficultyProfile,
   CORRIDOR_BOUNDS,
   MAX_GEN_ATTEMPTS,
+  SEGMENT_MAP_BOUNDS,
   type DifficultyProfile,
   type GenerationOverrides,
 } from '../difficulty';
@@ -68,13 +69,7 @@ import {
   type SocketLanes,
 } from './types';
 
-/** Bornes de taille des cartes à tronçons (en cases). */
-export const SEGMENT_MAP_BOUNDS = {
-  MIN_COLS: 14,
-  MAX_COLS: 42,
-  MIN_ROWS: 14,
-  MAX_ROWS: 35,
-} as const;
+export { SEGMENT_MAP_BOUNDS };
 
 /** Bornes de la grille de macro-cellules. */
 export const SEGMENT_GRID_BOUNDS = { MIN_COLS: 2, MAX_COLS: 6, MIN_ROWS: 2, MAX_ROWS: 5 } as const;

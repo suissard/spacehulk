@@ -8,6 +8,14 @@ export const MAP_BOUNDS = {
   MAX_ROWS: 15,
 } as const;
 
+/** Bornes de taille des cartes à tronçons (en cases). */
+export const SEGMENT_MAP_BOUNDS = {
+  MIN_COLS: 14,
+  MAX_COLS: 42,
+  MIN_ROWS: 14,
+  MAX_ROWS: 35,
+} as const;
+
 /** Bornes documentées de géométrie des couloirs. */
 export const CORRIDOR_BOUNDS = {
   /** Aucun couloir dégénéré d'une case (embranchement cul-de-sac de longueur 1). */
