@@ -282,7 +282,10 @@ function drawStaticBoardTiles(
       } else if (isBossRoom) {
         ctx.fillStyle = (x + y) % 2 === 0 ? '#241118' : '#1d0d13'; // Antre de la cible
       } else if (isHoldZone) {
-        ctx.fillStyle = (x + y) % 2 === 0 ? '#172536' : '#13202e'; // Bastion HOLD_ZONE
+        // Bastion à tenir : teinte ambre franche. L'ancienne (#172536) différait de
+        // deux points du sol ordinaire (#14181e) — à l'écran, la zone à tenir était
+        // invisible, alors que c'est l'objectif de la mission.
+        ctx.fillStyle = (x + y) % 2 === 0 ? '#3a2c0f' : '#33260d'; // Bastion HOLD_ZONE
       } else {
         ctx.fillStyle = (x + y) % 2 === 0 ? '#14181e' : '#101419';
       }
