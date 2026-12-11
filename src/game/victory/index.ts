@@ -5,12 +5,13 @@
  * puis l'ajouter à `END_RULES` ci-dessous. La première règle qui conclut gagne :
  * les défaites universelles (équipe anéantie) passent avant les règles de contrat.
  */
-import type { GameState } from '../types';
+import type { GameOverOutcome, GameState, ObjectiveImpossibleReason } from '../types';
 import { assassination, isBossDefeated } from './assassination';
 import { boxRetrieval, getEffectiveExtractionZone, isInExtractionZone } from './boxRetrieval';
 import { getEffectiveHoldZone, isHoldZoneOccupied, isInHoldZone, updateDefendHoldState } from './defendZone';
 import {
   extractAfterObjective,
+  extractOnImpossible,
   requiresPostObjectiveExtraction,
 } from './extractAfterObjective';
 import { killCount } from './killCount';
@@ -25,7 +26,7 @@ import { reachZone } from './reachZone';
 import { secureSpawns } from './secureSpawns';
 import { squadWiped } from './squadWiped';
 import { surviveTurns } from './surviveTurns';
-import { torchLost } from './torchLost';
+import { hasLivingTorchOperator, torchLost } from './torchLost';
 import { turnLimit } from './turnLimit';
 import type { EndEvent, EndRule } from './types';
 
@@ -36,6 +37,7 @@ export {
   getEffectiveHoldZone,
   getEffectiveInfestedSectors,
   getRemainingInfestedSectors,
+  hasLivingTorchOperator,
   isBossDefeated,
   isHoldZoneOccupied,
   isInExtractionZone,
@@ -54,11 +56,16 @@ export const END_RULES: readonly EndRule[] = [
   assassination,
   secureSpawns,
   extractAfterObjective,
+  extractOnImpossible,
   turnLimit,
 ];
 
 function markObjectiveComplete(state: GameState, event: EndEvent): GameState {
-  if (!requiresPostObjectiveExtraction(state.mission) || state.objectiveComplete) {
+  if (
+    !requiresPostObjectiveExtraction(state.mission) ||
+    state.objectiveComplete ||
+    state.objectiveImpossible
+  ) {
     return state;
   }
   const winType = state.mission.winType;
@@ -91,15 +98,55 @@ function markObjectiveComplete(state: GameState, event: EndEvent): GameState {
   };
 }
 
+function markObjectiveImpossible(state: GameState, event: EndEvent): GameState {
+  if (
+    state.objectiveComplete ||
+    state.objectiveImpossible ||
+    state.mission.isTutorial ||
+    !state.salvagers.some((m) => m.alive)
+  ) {
+    return state;
+  }
+  if (
+    event.type === 'SALVAGER_DEATH' &&
+    state.mission.winType === 'PURGE_ROOM' &&
+    !hasLivingTorchOperator(state)
+  ) {
+    const entry = {
+      id: state.nextLogId,
+      msg: `⚠️ ${event.salvager.name} est hors combat ! Sans Chalumeau Purgeur, l'objectif est impossible — repliez l'escouade vers la zone d'extraction.`,
+      tone: 'alert' as const,
+    };
+    return {
+      ...state,
+      objectiveImpossible: true,
+      objectiveImpossibleReason: 'TORCH_LOST',
+      logs: [entry, ...state.logs].slice(0, 50),
+      nextLogId: state.nextLogId + 1,
+    };
+  }
+  return state;
+}
+
 /** Termine la partie (victoire ou défaite) et fige la phase de jeu. */
-export function triggerGameOver(state: GameState, victory: boolean, message: string): GameState {
+export function triggerGameOver(
+  state: GameState,
+  victory: boolean,
+  message: string,
+  meta?: { outcome?: GameOverOutcome; reason?: ObjectiveImpossibleReason },
+): GameState {
   return {
     ...state,
     phase: 'GAMEOVER',
     isAnimating: false,
     targetMode: null,
     ai: null,
-    gameOver: { victory, message },
+    gameOver: {
+      victory,
+      message,
+      ...(meta?.outcome !== undefined ? { outcome: meta.outcome } : {}),
+      ...(meta?.reason !== undefined ? { reason: meta.reason } : {}),
+    },
   };
 }
 
@@ -119,11 +166,16 @@ export function evaluateEndConditions(
   } else if (event.type === 'TORCH') {
     progressed = updatePurgeSectorsState(progressed, event);
   }
-  const next = markObjectiveComplete(progressed, event);
+  const next = markObjectiveImpossible(markObjectiveComplete(progressed, event), event);
   for (const rule of rules) {
     if (!rule.on.includes(event.type) || !rule.applies(next.mission)) continue;
     const outcome = rule.evaluate(next, event);
-    if (outcome) return triggerGameOver(next, outcome.victory, outcome.message);
+    if (outcome) {
+      return triggerGameOver(next, outcome.victory, outcome.message, {
+        outcome: outcome.outcome,
+        reason: outcome.reason,
+      });
+    }
   }
   return next;
 }

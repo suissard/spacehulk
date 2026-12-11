@@ -94,17 +94,25 @@ function ChartFrame({
 
 export function OutcomeBar({
   victory,
+  failedExtracted = 0,
   defeat,
   aborted,
 }: {
   victory: number;
+  failedExtracted?: number;
   defeat: number;
   aborted: number;
 }) {
   const { ref, show, hide, layer } = useTip();
-  const total = victory + defeat + aborted || 1;
+  const total = victory + failedExtracted + defeat + aborted || 1;
   const parts = [
     { key: 'victory', label: 'Victoires', value: victory, color: OUTCOME_COLORS.victory },
+    {
+      key: 'failedExtracted',
+      label: 'Échecs extraits',
+      value: failedExtracted,
+      color: OUTCOME_COLORS.failedExtracted,
+    },
     { key: 'defeat', label: 'Défaites', value: defeat, color: OUTCOME_COLORS.defeat },
     { key: 'aborted', label: 'Interrompues', value: aborted, color: OUTCOME_COLORS.aborted },
   ].filter((p) => p.value > 0);

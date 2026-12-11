@@ -18,7 +18,7 @@ import {
   type RateWithCi,
   type WeaponStats,
 } from './aggregate';
-import { runMatch, type MatchResult } from './runMatch';
+import { runMatch, type MatchOutcome, type MatchResult } from './runMatch';
 
 export const CALIBRATION_CORPUS_VERSION = 'corpus-v2';
 export const CALIBRATION_CORPUS_V1_VERSION = 'corpus-v1';
@@ -48,6 +48,7 @@ export interface CalibrationBucketStats {
   readonly label: string;
   readonly games: number;
   readonly victories: number;
+  readonly failedExtracted?: number;
   readonly defeats: number;
   readonly aborted: number;
   readonly win: RateWithCi;
@@ -174,10 +175,18 @@ function round2(value: number): number {
 }
 
 /** Normalise un message de défaite moteur pour regrouper les causes de défaite. */
-export function normalizeDefeatReason(message: string): string {
+export function normalizeDefeatReason(message: string, outcome?: MatchOutcome): string {
+  if (outcome === 'FAILED_EXTRACTED') return 'Extraction de secours (échec)';
   const trimmed = message.trim();
   if (!trimmed) return 'inconnue';
   const low = trimmed.toLowerCase();
+  if (
+    low.includes('extraction de secours') ||
+    low.includes('repli sans objectif') ||
+    (low.includes('objectif impossible') && low.includes('extraction'))
+  ) {
+    return 'Extraction de secours (échec)';
+  }
   if (low.includes('décimée') || low.includes('tous les ferrailleurs')) return 'Escouade décimée';
   if (low.includes('opérateur thermique') || low.includes('chalumeau')) {
     return 'Opérateur thermique neutralisé';
@@ -227,7 +236,10 @@ function buildBucketStats(
   durations: readonly number[],
 ): CalibrationBucketStats {
   const victories = results.filter((r) => r.outcome === 'VICTORY');
-  const defeats = results.filter((r) => r.outcome === 'DEFEAT');
+  const failedExtracted = results.filter((r) => r.outcome === 'FAILED_EXTRACTED');
+  const defeats = results.filter(
+    (r) => r.outcome === 'DEFEAT' || r.outcome === 'FAILED_EXTRACTED',
+  );
   const finished = results.filter((r) => r.outcome !== 'ABORTED');
   const games = results.length;
 
@@ -236,7 +248,7 @@ function buildBucketStats(
     'cause',
   );
   const defeatReasons = countMapToSorted(
-    defeats.map((r) => normalizeDefeatReason(r.endMessage)),
+    defeats.map((r) => normalizeDefeatReason(r.endMessage, r.outcome)),
     'reason',
   );
 
@@ -245,6 +257,7 @@ function buildBucketStats(
     label,
     games,
     victories: victories.length,
+    failedExtracted: failedExtracted.length,
     defeats: defeats.length,
     aborted: games - finished.length,
     win: wilson(victories.length, games),

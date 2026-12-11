@@ -107,6 +107,7 @@ export const purgeRoom: EndRule = {
     if (!areAllSectorsPurged(state)) return null;
     return {
       victory: true,
+      outcome: 'VICTORY',
       message:
         sectors.length > 1
           ? `Tous les secteurs infestés (${sectors.length}/${sectors.length}) ont été incinérés par ${event.salvager.name} !`

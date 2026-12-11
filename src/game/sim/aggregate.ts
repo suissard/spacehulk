@@ -69,6 +69,7 @@ export interface GroupStats {
   label: string;
   games: number;
   win: RateWithCi;
+  failedExtracted?: number;
   avgTurns: number;
   avgLosses: number;
   avgKills: number;
@@ -140,7 +141,7 @@ export interface SimAggregate {
   /** Même répartition, séparée par issue (même longueur que `turnsHistogram`). */
   turnsVictory?: number[];
   turnsDefeat?: number[];
-  outcomes?: { victory: number; defeat: number; aborted: number };
+  outcomes?: { victory: number; failedExtracted: number; defeat: number; aborted: number };
   /** Par variante (composition / statistiques) — une seule entrée hors comparaison. */
   byVariant?: GroupStats[];
   /** Par profil d'IA. */
@@ -205,6 +206,7 @@ function group(
         label: labelOf(list[0]),
         games: list.length,
         win: wilson(list.filter((r) => r.outcome === 'VICTORY').length, list.length),
+        failedExtracted: list.filter((r) => r.outcome === 'FAILED_EXTRACTED').length,
         avgTurns: avg(finished.map((r) => r.turns)),
         avgLosses: avg(list.map((r) => r.salvagersLost)),
         avgKills: avg(list.map((r) => r.kills)),
@@ -217,14 +219,18 @@ function group(
 export function aggregateResults(results: readonly MatchResult[]): SimAggregate {
   const finished = results.filter((r) => r.outcome !== 'ABORTED');
   const victories = results.filter((r) => r.outcome === 'VICTORY');
+  const failedExtracted = results.filter((r) => r.outcome === 'FAILED_EXTRACTED');
   const defeats = results.filter((r) => r.outcome === 'DEFEAT');
+  const allDefeats = results.filter(
+    (r) => r.outcome === 'DEFEAT' || r.outcome === 'FAILED_EXTRACTED',
+  );
   const turnsHistogram: number[] = [];
   for (const r of finished) turnsHistogram[r.turns] = (turnsHistogram[r.turns] ?? 0) + 1;
   for (let i = 0; i < turnsHistogram.length; i++) turnsHistogram[i] ??= 0;
   const turnsVictory = turnsHistogram.map(() => 0);
   const turnsDefeat = turnsHistogram.map(() => 0);
   for (const r of victories) turnsVictory[r.turns]++;
-  for (const r of defeats) turnsDefeat[r.turns]++;
+  for (const r of allDefeats) turnsDefeat[r.turns]++;
 
   const weapons = new Map<string, WeaponStats>();
   const melee = new Map<string, MeleeStats>();
@@ -336,7 +342,7 @@ export function aggregateResults(results: readonly MatchResult[]): SimAggregate 
     aborted: results.length - finished.length,
     avgTurns: avg(finished.map((r) => r.turns)),
     avgTurnsVictory: avg(victories.map((r) => r.turns)),
-    avgTurnsDefeat: avg(defeats.map((r) => r.turns)),
+    avgTurnsDefeat: avg(allDefeats.map((r) => r.turns)),
     avgLosses: avg(results.map((r) => r.salvagersLost)),
     avgKills: avg(results.map((r) => r.kills)),
     refusals: results.reduce((a, r) => a + r.refusals, 0),
@@ -345,6 +351,7 @@ export function aggregateResults(results: readonly MatchResult[]): SimAggregate 
     turnsDefeat,
     outcomes: {
       victory: victories.length,
+      failedExtracted: failedExtracted.length,
       defeat: defeats.length,
       aborted: results.length - finished.length,
     },
@@ -740,6 +747,8 @@ export interface MissionDangerEvaluation {
   simulations: number;
   /** Taille d'échantillon N (identique à `simulations`). */
   N: number;
+  /** Échecs terminés par extraction de secours (`FAILED_EXTRACTED`). */
+  failedExtracted?: number;
   /** Parties interrompues au garde-fou (`ABORTED`). */
   aborted: number;
   /** Vrai si la carte échoue au filtrage de faisabilité. */
@@ -852,6 +861,7 @@ export function summarizeDangerResults(
   const balanceHash = options.balanceHash ?? computeBalanceHash();
 
   const victories = results.filter((r) => r.outcome === 'VICTORY').length;
+  const failedExtracted = results.filter((r) => r.outcome === 'FAILED_EXTRACTED').length;
   const finished = results.filter((r) => r.outcome !== 'ABORTED');
   const winRateCi = wilson(victories, n);
   const winRate = winRateCi.rate;
@@ -921,6 +931,7 @@ export function summarizeDangerResults(
     lootAttemptRate,
     simulations: n,
     N: n,
+    failedExtracted,
     aborted: n - finished.length,
     rejected: feasibility.rejected,
     rejectReason: feasibility.rejectReason,

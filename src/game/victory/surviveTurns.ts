@@ -11,6 +11,7 @@ export const surviveTurns: EndRule = {
     state.turn > state.mission.winTarget
       ? {
           victory: true,
+          outcome: 'VICTORY',
           message: `Votre équipe a tenu ${state.mission.winTarget} tours complets ! Extraction par treuil réussie.`,
         }
       : null,

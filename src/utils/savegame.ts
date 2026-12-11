@@ -6,10 +6,11 @@ import {
 import { normalizeLegacySpored } from '../game/enemyProfile';
 import { normalizeLootItems } from '../game/loot';
 import { clampNoise, normalizeCreaturePoolState } from '../game/noise';
-import type { GameState } from '../game/types';
+import type { GameState, ObjectiveImpossibleReason } from '../game/types';
 import { isBossDefeated } from '../game/victory/assassination';
 import { requiresPostObjectiveExtraction } from '../game/victory/extractAfterObjective';
 import { areAllSectorsPurged } from '../game/victory/purgeRoom';
+import { hasLivingTorchOperator } from '../game/victory/torchLost';
 import {
   parseCompactKillDecals,
   serializeCompactKillDecals,
@@ -257,12 +258,35 @@ export function parseSavedSession(raw: string | null): SavedSession | null {
   const hydratedPurgedSectors = Array.isArray(game.purgedSectors)
     ? normalizeCodeList(game.purgedSectors)
     : undefined;
+  const validImpossibleReasons = new Set<ObjectiveImpossibleReason>([
+    'TORCH_LOST',
+    'BLACK_BOX_LOST',
+    'INSUFFICIENT_RESOURCES',
+  ]);
+  const hydratedImpossibleReason =
+    typeof game.objectiveImpossibleReason === 'string' &&
+    validImpossibleReasons.has(game.objectiveImpossibleReason as ObjectiveImpossibleReason)
+      ? (game.objectiveImpossibleReason as ObjectiveImpossibleReason)
+      : undefined;
 
   // Sauvegardes antérieures : normalisation des compositions, portes et hydratation d100.
   let hydratedGame: GameState = {
     ...game,
     mission: hydratedMission,
     ...(game.objectiveComplete === true ? { objectiveComplete: true } : {}),
+    ...(game.objectiveImpossible === true
+      ? {
+          objectiveImpossible: true,
+          objectiveImpossibleReason:
+            hydratedImpossibleReason ??
+            (hydratedMission.winType === 'PURGE_ROOM' ? 'TORCH_LOST' : null),
+        }
+      : game.objectiveImpossible === false
+        ? {
+            objectiveImpossible: false,
+            ...(game.objectiveImpossibleReason === null ? { objectiveImpossibleReason: null } : {}),
+          }
+        : {}),
     ...(hydratedBossId !== undefined ? { bossId: hydratedBossId } : {}),
     ...(hydratedSealedEntries !== undefined ? { sealedEntries: hydratedSealedEntries } : {}),
     ...(hydratedHoldTurns !== undefined ? { holdTurns: hydratedHoldTurns } : {}),
@@ -309,7 +333,8 @@ export function parseSavedSession(raw: string | null): SavedSession | null {
   // entrer proprement en phase d'extraction sans perdre l'équivalence exacte d'aller-retour JSON.
   if (requiresPostObjectiveExtraction(hydratedGame.mission)) {
     let becameObjectiveComplete = hydratedGame.objectiveComplete === true;
-    if (!hydratedGame.objectiveComplete) {
+    let becameObjectiveImpossible = hydratedGame.objectiveImpossible === true;
+    if (!hydratedGame.objectiveComplete && !hydratedGame.objectiveImpossible) {
       const wt = hydratedGame.mission.winType;
       const alreadyMet =
         (wt === 'PURGE_ROOM' && areAllSectorsPurged(hydratedGame)) ||
@@ -333,6 +358,24 @@ export function parseSavedSession(raw: string | null): SavedSession | null {
           nextLogId: hydratedGame.nextLogId + 1,
         };
         becameObjectiveComplete = true;
+      } else if (
+        wt === 'PURGE_ROOM' &&
+        hydratedGame.salvagers.some((m) => m.alive) &&
+        !hasLivingTorchOperator(hydratedGame)
+      ) {
+        const entry = {
+          id: hydratedGame.nextLogId,
+          msg: "⚠️ Plus de Chalumeau Purgeur — objectif impossible ! Repliez l'escouade vers la zone d'extraction.",
+          tone: 'alert' as const,
+        };
+        hydratedGame = {
+          ...hydratedGame,
+          objectiveImpossible: true,
+          objectiveImpossibleReason: 'TORCH_LOST',
+          logs: [entry, ...hydratedGame.logs].slice(0, 50),
+          nextLogId: hydratedGame.nextLogId + 1,
+        };
+        becameObjectiveImpossible = true;
       }
     }
 
@@ -347,7 +390,7 @@ export function parseSavedSession(raw: string | null): SavedSession | null {
           if (row[x] === 4) deployTiles.push({ x, y });
         }
       }
-      if (becameObjectiveComplete || deployTiles.length === 0) {
+      if (becameObjectiveComplete || becameObjectiveImpossible || deployTiles.length === 0) {
         const fallbackZone =
           deployTiles.length > 0
             ? deployTiles

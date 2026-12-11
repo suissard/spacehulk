@@ -88,6 +88,7 @@ export function Hud() {
   const objText = getObjectiveSummary(state);
   const boxDelivering = getBoxRetrievalFocus(state).kind === 'DELIVER_BOX';
   const extractionPhase = Boolean(state.objectiveComplete) && !state.mission.isTutorial;
+  const impossiblePhase = Boolean(state.objectiveImpossible) && !state.mission.isTutorial;
   const lootCounters = getLootCounters(state);
 
   const phaseMeta =
@@ -98,13 +99,23 @@ export function Hud() {
           cls: 'bg-lime-950/90 border-lime-400 text-lime-100',
         }
       : state.phase === 'GAMEOVER'
-        ? {
-            label: state.gameOver?.victory ? 'CONTRAT REMPLI' : 'ÉCHEC',
-            shortLabel: state.gameOver?.victory ? 'GAGNÉ' : 'ÉCHEC',
-            cls: state.gameOver?.victory
-              ? 'bg-amber-950/90 border-amber-400 text-amber-100'
-              : 'bg-orange-950/95 border-orange-400 text-orange-100',
-          }
+        ? state.gameOver?.victory
+          ? {
+              label: 'CONTRAT REMPLI',
+              shortLabel: 'GAGNÉ',
+              cls: 'bg-amber-950/90 border-amber-400 text-amber-100',
+            }
+          : state.gameOver?.outcome === 'FAILED_EXTRACTED'
+            ? {
+                label: 'REPLI SURVIE',
+                shortLabel: 'REPLI',
+                cls: 'bg-orange-950/95 border-amber-400 text-amber-100',
+              }
+            : {
+                label: 'ÉCHEC',
+                shortLabel: 'ÉCHEC',
+                cls: 'bg-orange-950/95 border-orange-400 text-orange-100',
+              }
         : {
             label: 'VOTRE TOUR',
             shortLabel: 'ÉQUIPE',
@@ -196,17 +207,28 @@ export function Hud() {
             </div>
             <div
               title={
-                extractionPhase ? `${state.mission.shortObj} — ${objText}` : objText
+                impossiblePhase
+                  ? `${state.mission.shortObj} — ${objText} (sauvez les Ferrailleurs)`
+                  : extractionPhase
+                    ? `${state.mission.shortObj} — ${objText}`
+                    : objText
               }
               className={`text-xs sm:text-sm font-semibold leading-tight truncate flex items-center gap-1.5 ${
-                boxDelivering
-                  ? 'text-cyan-300'
-                  : extractionPhase
-                    ? 'text-emerald-300'
-                    : 'text-[var(--text-primary)]'
+                impossiblePhase
+                  ? 'text-orange-300'
+                  : boxDelivering
+                    ? 'text-cyan-300'
+                    : extractionPhase
+                      ? 'text-emerald-300'
+                      : 'text-[var(--text-primary)]'
               }`}
             >
-              {extractionPhase && (
+              {impossiblePhase && (
+                <span className="px-1.5 py-0.5 rounded bg-orange-950/90 border border-orange-400/80 text-[10px] font-orbitron font-bold text-orange-200 uppercase shrink-0">
+                  ⚠️ Repli survie
+                </span>
+              )}
+              {!impossiblePhase && extractionPhase && (
                 <span className="text-[var(--text-muted)] shrink-0">
                   {getObjectiveIcon(state.mission.winType)} {state.mission.shortObj} ·
                 </span>

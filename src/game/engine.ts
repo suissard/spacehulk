@@ -364,6 +364,8 @@ export function startMission(
     holdTurns: 0,
     purgedSectors: [],
     objectiveComplete: false,
+    objectiveImpossible: false,
+    objectiveImpossibleReason: null,
     blackBoxPos: board.blackBoxPos,
     loot: generateMissionLoot(mission, state.rngState),
     salvagers,

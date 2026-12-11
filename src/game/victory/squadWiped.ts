@@ -10,6 +10,7 @@ export const squadWiped: EndRule = {
       ? null
       : {
           victory: false,
+          outcome: 'SQUAD_WIPED',
           message:
             "Toute l'équipe de salvage a été submergée par la Verdure dans les entrailles de l'épave.",
         },

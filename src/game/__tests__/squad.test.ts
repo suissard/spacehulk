@@ -111,7 +111,7 @@ describe('squad composition, constraints and random generator', () => {
     expect(m1.salvagers.some((m) => m.isTorch)).toBe(true);
   });
 
-  it('torchLost only ends PURGE_ROOM defeat when the last living torch dies', () => {
+  it('torchLost only marks PURGE_ROOM objectiveImpossible when the last living torch dies', () => {
     const rng3 = createRng(3);
     const base = startMission(
       createInitialState(0, REFERENCE_MISSIONS[0]),
@@ -133,18 +133,21 @@ describe('squad composition, constraints and random generator', () => {
       salvager: zora,
     });
     expect(stillPlaying.phase).not.toBe('GAMEOVER');
+    expect(stillPlaying.objectiveImpossible).not.toBe(true);
 
     const dax = { ...withOneTorchLeft.salvagers[3], alive: false };
     const noTorchLeft = {
       ...withOneTorchLeft,
       salvagers: withOneTorchLeft.salvagers.map((m) => (m.id === dax.id ? dax : m)),
     };
-    const lost = evaluateEndConditions(noTorchLeft, {
+    const impossible = evaluateEndConditions(noTorchLeft, {
       type: 'SALVAGER_DEATH',
       salvager: dax,
     });
-    expect(lost.phase).toBe('GAMEOVER');
-    expect(lost.gameOver?.victory).toBe(false);
+    expect(impossible.phase).toBe('SALVAGERS');
+    expect(impossible.gameOver).toBeNull();
+    expect(impossible.objectiveImpossible).toBe(true);
+    expect(impossible.objectiveImpossibleReason).toBe('TORCH_LOST');
   });
 
   it('parses valid saved loadout maps and ignores corrupted values', () => {

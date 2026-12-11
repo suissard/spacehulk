@@ -1409,7 +1409,11 @@ export function Board() {
           data-tooltip="Réouvrir la fenêtre de bilan et statistiques de fin de mission"
           className="absolute top-2 right-2 font-orbitron z-20"
         >
-          {state.gameOver.victory ? '🏆 Voir le bilan' : '☠️ Voir le bilan'}
+          {state.gameOver.victory
+            ? '🏆 Voir le bilan'
+            : state.gameOver.outcome === 'FAILED_EXTRACTED'
+              ? '🛡️ Voir le bilan'
+              : '☠️ Voir le bilan'}
         </ActionButton>
       )}
 

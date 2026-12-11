@@ -24,6 +24,7 @@ export const assassination: EndRule = {
     const label = boss ? getEnemyProfile(boss).name : 'La cible Alpha';
     return {
       victory: true,
+      outcome: 'VICTORY',
       message: `Cible éliminée ! ${label} a été abattu(e).`,
     };
   },

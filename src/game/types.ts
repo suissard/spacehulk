@@ -641,9 +641,24 @@ export interface LogEntry {
   tone: LogTone;
 }
 
+/** Raison structurée pour laquelle l'objectif du contrat est devenu impossible. */
+export type ObjectiveImpossibleReason = 'TORCH_LOST' | 'BLACK_BOX_LOST' | 'INSUFFICIENT_RESOURCES';
+
+/** Issue explicite d'une partie terminée (distingue le repli sans objectif du massacre). */
+export type GameOverOutcome =
+  | 'VICTORY'
+  | 'FAILED_EXTRACTED'
+  | 'SQUAD_WIPED'
+  | 'TURN_LIMIT'
+  | 'TORCH_LOST';
+
 export interface GameOverInfo {
   victory: boolean;
   message: string;
+  /** Issue explicite de fin de contrat (`FAILED_EXTRACTED`, `SQUAD_WIPED`, `TURN_LIMIT`, `VICTORY`…). */
+  outcome?: GameOverOutcome;
+  /** Raison structurée éventuelle associée à un échec ou une impossibilité d'objectif. */
+  reason?: ObjectiveImpossibleReason;
 }
 
 /**
@@ -778,6 +793,10 @@ export interface GameState {
   ai: AiTurnState | null;
   /** Vrai une fois l'objectif principal rempli lorsque `mission.isExtractionAtEntry === false`. */
   objectiveComplete?: boolean;
+  /** Vrai lorsque l'objectif principal est devenu impossible (le repli vers l'extraction reste possible). */
+  objectiveImpossible?: boolean;
+  /** Raison structurée pour laquelle l'objectif est devenu impossible (ex. `TORCH_LOST`). */
+  objectiveImpossibleReason?: ObjectiveImpossibleReason | null;
   /** Identifiant de l'entité Boss dans `spored` pour les contrats `ASSASSINATION`. */
   bossId?: string | null;
   /** Coordonnées des brèches fongiques définitivement scellées (`SEAL_SPAWN`). */

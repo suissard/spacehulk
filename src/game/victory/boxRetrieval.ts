@@ -55,6 +55,7 @@ export const boxRetrieval: EndRule = {
     return carrier
       ? {
           victory: true,
+          outcome: 'VICTORY',
           message:
             state.mission.isExtractionAtEntry === false
               ? `${carrier.name} a extrait la Boîte Noire B-09 vers la zone d'extraction !`

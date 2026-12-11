@@ -18,10 +18,12 @@ import {
 import type {
   ArmorId,
   GameEvent,
+  GameOverOutcome,
   GameState,
   LoadoutId,
   MeleeWeapon,
   MissionDef,
+  ObjectiveImpossibleReason,
   RangedWeapon,
   WinType,
 } from '../types';
@@ -89,7 +91,7 @@ export interface EnemyMatchStats {
   salvagersKilled: number;
 }
 
-export type MatchOutcome = 'VICTORY' | 'DEFEAT' | 'ABORTED';
+export type MatchOutcome = 'VICTORY' | 'FAILED_EXTRACTED' | 'DEFEAT' | 'ABORTED';
 
 export interface MatchResult {
   missionId: string;
@@ -104,6 +106,10 @@ export interface MatchResult {
   /** Index de la variante dans le lot (cellule d'un plan d'expérience). */
   variantIndex?: number;
   outcome: MatchOutcome;
+  /** Issue détaillée du moteur (`VICTORY`, `FAILED_EXTRACTED`, `SQUAD_WIPED`, `TURN_LIMIT`, `TORCH_LOST`). */
+  gameOverOutcome?: GameOverOutcome;
+  /** Raison structurée d'impossibilité d'objectif si la partie est passée par cet état. */
+  objectiveImpossibleReason?: ObjectiveImpossibleReason | null;
   endMessage: string;
   turns: number;
   kills: number;
@@ -347,7 +353,13 @@ function playMatch(config: MatchConfig): DetailedMatchResult {
   const authorizedTurns =
     typeof mission.maxTurns === 'number' && mission.maxTurns > 0 ? mission.maxTurns : turnLimit;
   const outcome: MatchOutcome =
-    aborted || !state.gameOver ? 'ABORTED' : state.gameOver.victory ? 'VICTORY' : 'DEFEAT';
+    aborted || !state.gameOver
+      ? 'ABORTED'
+      : state.gameOver.victory
+        ? 'VICTORY'
+        : state.gameOver.outcome === 'FAILED_EXTRACTED'
+          ? 'FAILED_EXTRACTED'
+          : 'DEFEAT';
   return {
     result: {
       missionId: mission.id,
@@ -358,6 +370,10 @@ function playMatch(config: MatchConfig): DetailedMatchResult {
       seed: config.seed,
       policy: policy.id,
       outcome,
+      ...(state.gameOver?.outcome ? { gameOverOutcome: state.gameOver.outcome } : {}),
+      ...(state.objectiveImpossibleReason
+        ? { objectiveImpossibleReason: state.objectiveImpossibleReason }
+        : {}),
       endMessage: state.gameOver?.message ?? (aborted ? 'Partie interrompue (garde-fou)' : ''),
       turns: state.turn,
       kills: state.kills,

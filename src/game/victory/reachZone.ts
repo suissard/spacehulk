@@ -17,6 +17,7 @@ export const reachZone: EndRule = {
       const names = reached.map((m) => m.name).join(', ');
       return {
         victory: true,
+        outcome: 'VICTORY',
         message: `Objectif sécurisé ! ${names} ${reached.length > 1 ? 'ont rejoint' : 'a rejoint'} la Baie d'Objectif.`,
       };
     }

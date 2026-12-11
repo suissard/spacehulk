@@ -34,6 +34,7 @@ export function EndDialog() {
   const { dismissEndModal, openMissionsFromEnd, openPaint, goHome } = useUiOverlay();
   const gameOver = state.gameOver;
   const victory = gameOver?.victory ?? false;
+  const failedExtracted = !victory && gameOver?.outcome === 'FAILED_EXTRACTED';
   const completedLevelsCount = getCompletedLevelsCount(progression);
   const unlockedSystems =
     victory && !state.mission.isTutorial && lastVictoryReward
@@ -101,7 +102,7 @@ export function EndDialog() {
           {victory && <div aria-hidden="true" className="sh-juice-rays" />}
           <div ref={trophyRef} className="relative text-4xl" aria-hidden="true">
             <span className={victory ? 'sh-juice-trophy' : ''}>
-              {victory ? (isTutorial ? '🎓' : '🏆') : '☠️'}
+              {victory ? (isTutorial ? '🎓' : '🏆') : failedExtracted ? '🛡️' : '☠️'}
             </span>
           </div>
           <div className="space-y-1.5">
@@ -123,6 +124,12 @@ export function EndDialog() {
             >
               {gameOver.message}
             </p>
+            {failedExtracted && (
+              <div className="p-2 rounded-xl bg-amber-950/60 border border-amber-500/60 text-xs text-amber-100">
+                Repli d&apos;urgence : {aliveCount}/{squadTotal} Ferrailleur{aliveCount > 1 ? 's' : ''}{' '}
+                sauvé{aliveCount > 1 ? 's' : ''} · aucune prime de contrat versée.
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-3 gap-2">

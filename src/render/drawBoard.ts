@@ -1060,15 +1060,19 @@ export function drawBoardLayers(
       : alwaysExtractionZone;
   if (extractionZoneToDraw.length > 0) {
     const extractionActive =
-      boxFocus.kind === 'DELIVER_BOX' || Boolean(state.objectiveComplete);
+      boxFocus.kind === 'DELIVER_BOX' ||
+      Boolean(state.objectiveComplete) ||
+      Boolean(state.objectiveImpossible);
     const extractionLabel =
       state.mission.winType === 'BOX_RETRIEVAL'
         ? extractionActive
           ? 'DÉPOSER LA BALISE'
           : "ZONE D'EXTRACTION"
-        : extractionActive
-          ? 'REPLI EXTRACTION'
-          : "ZONE D'EXTRACTION";
+        : state.objectiveImpossible
+          ? 'REPLI DE SECOURS'
+          : extractionActive
+            ? 'REPLI EXTRACTION'
+            : "ZONE D'EXTRACTION";
     drawExtractionZone(
       ctx,
       extractionZoneToDraw,

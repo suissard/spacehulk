@@ -167,6 +167,7 @@ function Results({ agg, variantOrder }: { agg: SimAggregate; variantOrder: reado
   const turnsDefeat = agg.turnsDefeat ?? agg.turnsHistogram.map(() => 0);
   const outcomes = agg.outcomes ?? {
     victory: agg.win.successes,
+    failedExtracted: 0,
     defeat: agg.games - agg.win.successes - agg.aborted,
     aborted: agg.aborted,
   };

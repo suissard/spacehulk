@@ -367,7 +367,7 @@ export interface ExperimentSample {
 export function toSamples(results: readonly MatchResult[]): ExperimentSample[] {
   return results.map((r) => ({
     v: r.variantIndex ?? 0,
-    o: r.outcome === 'VICTORY' ? 'V' : r.outcome === 'DEFEAT' ? 'D' : 'A',
+    o: r.outcome === 'VICTORY' ? 'V' : r.outcome === 'ABORTED' ? 'A' : 'D',
     turns: r.turns,
     kills: r.kills,
     lost: r.salvagersLost,

@@ -23,6 +23,7 @@ import { sanitizeLootOutcome } from '../../economy/rules';
 import { createStore, storeReducer } from '../../hooks/gameStore';
 import { parseSavedSession, serializeGame } from '../../utils/savegame';
 import { REFERENCE_MISSIONS } from '../__fixtures__/referenceMissions';
+import { evaluateEndConditions } from '../victory';
 
 const MIGRATIONS = import.meta.glob('/server/pb_migrations/*.js', {
   query: '?raw',
@@ -203,10 +204,14 @@ describe('Axe 5a — butin récupérable sur la carte', () => {
     expect(extracted.kinds).toEqual(['RELIC']);
     expect(extracted.totalCredits).toBe(18);
 
-    // En cas de défaite (ex. Zora tombe), même avec Lask vivant portant RELIC, 0 butin est crédité
-    const lost = killSalvager(carriedState, 'm2', 'tombée au test').state;
+    // En cas d'échec (repli sans objectif après perte du chalumeau ou abandon), même avec Lask vivant portant RELIC, 0 butin est crédité
+    const afterZoraDeath = killSalvager(carriedState, 'm2', 'tombée au test').state;
+    expect(afterZoraDeath.phase).toBe('SALVAGERS');
+    expect(afterZoraDeath.objectiveImpossible).toBe(true);
+    const lost = evaluateEndConditions(afterZoraDeath, { type: 'MOVE' });
     expect(lost.phase).toBe('GAMEOVER');
     expect(lost.gameOver?.victory).toBe(false);
+    expect(lost.gameOver?.outcome).toBe('FAILED_EXTRACTED');
     expect(getExtractedLoot(lost)).toEqual({ items: [], kinds: [], totalCredits: 0 });
   });
 

@@ -10,6 +10,7 @@ export const turnLimit: EndRule = {
     return typeof maxTurns === 'number' && state.turn > maxTurns
       ? {
           victory: false,
+          outcome: 'TURN_LIMIT',
           message: `Délai du contrat dépassé (${maxTurns} tours) : l'épave dérive hors fenêtre d'extraction.`,
         }
       : null;

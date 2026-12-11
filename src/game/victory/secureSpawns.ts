@@ -15,6 +15,7 @@ export const secureSpawns: EndRule = {
     if (sealedCount < state.mission.winTarget) return null;
     return {
       victory: true,
+      outcome: 'VICTORY',
       message: `Secteur sécurisé ! ${sealedCount}/${state.mission.winTarget} brèches scellées.`,
     };
   },

@@ -240,8 +240,28 @@ export function getObjectiveIcon(winType: WinType): string {
 
 export function getObjectiveSummary(
   state: Pick<GameState, 'mission' | 'kills' | 'turn' | 'salvagers' | 'objectiveComplete'> &
-    Partial<Pick<GameState, 'bossId' | 'spored' | 'sealedEntries' | 'holdTurns' | 'purgedSectors'>>,
+    Partial<
+      Pick<
+        GameState,
+        | 'bossId'
+        | 'spored'
+        | 'sealedEntries'
+        | 'holdTurns'
+        | 'purgedSectors'
+        | 'objectiveImpossible'
+        | 'objectiveImpossibleReason'
+      >
+    >,
 ): string {
+  if (state.objectiveImpossible) {
+    const reasonText =
+      state.objectiveImpossibleReason === 'TORCH_LOST'
+        ? 'Chalumeau perdu'
+        : state.objectiveImpossibleReason === 'BLACK_BOX_LOST'
+          ? 'Balise perdue'
+          : 'Objectif irréalisable';
+    return `Mission perdue (${reasonText}) — repli vers la zone d'extraction`;
+  }
   if (state.objectiveComplete && requiresPostObjectiveExtraction(state.mission)) {
     return "Objectif accompli — rejoindre la zone d'extraction";
   }

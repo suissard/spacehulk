@@ -11,6 +11,7 @@ export const killCount: EndRule = {
     state.kills >= state.mission.winTarget
       ? {
           victory: true,
+          outcome: 'VICTORY',
           message: `Objectif de nettoyage atteint ! ${state.kills} Sporulés abattus.`,
         }
       : null,

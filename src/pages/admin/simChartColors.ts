@@ -8,6 +8,7 @@ export const MAX_SERIES = SERIES_COLORS.length;
 
 export const OUTCOME_COLORS = {
   victory: '#0ca30c',
+  failedExtracted: '#f59e0b',
   defeat: '#e66767',
   aborted: '#64748b',
 } as const;
