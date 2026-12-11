@@ -77,6 +77,7 @@ describe('pages interactives : contrôles, textes critiques et accessibilité (M
     expect(settingsHtml).toContain('Audio');
     expect(settingsHtml).toContain('Cache hors-ligne');
     expect(settingsHtml).toContain('Forcer le rechargement depuis le serveur');
+    expect(settingsHtml).toContain('Sélecteur calibré par catalogue de seeds');
   });
 
   it('LogPage (modale) et NotFoundPage rendent correctement', async () => {
