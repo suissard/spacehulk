@@ -3,15 +3,19 @@ import { getObjectiveIcon, getObjectiveSummary } from '../../utils/uxHelpers';
 import { parseGameSeedParams, resolveUrlSeedMission } from '../../utils/gameUrlSeed';
 import { parseSavedSession, serializeGame } from '../../utils/savegame';
 import { computeBfsDistances } from '../generator/gridAnalysis';
+import { buildGuaranteedFallbackMission } from '../generator/fallback';
 import {
   ALL_PROCEDURAL_WIN_TYPES,
   PA_OPT_MAX_RATIO,
+  SEGMENT_MAP_BOUNDS,
   WIN_TYPE_WEIGHTS_BY_TIER,
   chooseWinTypeByTier,
+  computeDifficultyProfile,
   computeMissionOptimalAp,
   generateSegmentMap,
   generateSegmentMission,
   proceduralWinType,
+  validateGeneratedMission,
 } from '../generator';
 import { createInitialState, startMission } from '../engine';
 import { createRng, mixSeed } from '../rng';
@@ -540,6 +544,53 @@ describe('Jalon 3b — Missions DEFEND et PURGE multi-secteurs', () => {
       expect(seenCounts.has(2)).toBe(true);
       expect(seenCounts.has(3)).toBe(true);
     }, 30_000);
+
+    it('applique le plancher à 2 secteurs PURGE_ROOM hors palier 1 dans la validation et le fallback', () => {
+      // Palier 1 (Initiation) : 1 secteur reste valide pour la découverte
+      const t1 = generateSegmentMap({ seed: 1, level: 1, winType: 'PURGE_ROOM' }).mission;
+      expect(t1.infestedSectors).toHaveLength(1);
+      const t1Prof = computeDifficultyProfile(1);
+      const t1Check = validateGeneratedMission(
+        t1,
+        {
+          ...t1Prof,
+          colsRange: [t1.map[0].length, t1.map[0].length],
+          rowsRange: [t1.map.length, t1.map.length],
+        },
+        { mapBounds: SEGMENT_MAP_BOUNDS },
+      );
+      expect(t1Check.violations).toEqual([]);
+
+      // Hors palier 1 (tier >= 2) : validateGeneratedMission rejette 1 secteur (ou infestedSectors absent)
+      const t2Prof = computeDifficultyProfile(6);
+      const invalidSingle = validateGeneratedMission(
+        { ...t1, isProcedural: true },
+        {
+          ...t2Prof,
+          colsRange: [t1.map[0].length, t1.map[0].length],
+          rowsRange: [t1.map.length, t1.map.length],
+        },
+        { mapBounds: SEGMENT_MAP_BOUNDS },
+      );
+      expect(invalidSingle.valid).toBe(false);
+      expect(invalidSingle.violations.some((v) => v.includes('secteurs infestés hors bornes'))).toBe(
+        true,
+      );
+
+      // Fallback garanti : 1 secteur au palier 1, 2 secteurs valides sur branches distinctes aux paliers 2..5
+      const fb1 = buildGuaranteedFallbackMission(1, computeDifficultyProfile(1), 'PURGE_ROOM');
+      expect(fb1.infestedSectors).toHaveLength(1);
+      for (const level of [4, 10, 20, 40]) {
+        const prof = computeDifficultyProfile(level);
+        const fb = buildGuaranteedFallbackMission(level, prof, 'PURGE_ROOM');
+        expect(fb.infestedSectors).toHaveLength(2);
+        expect(fb.winTarget).toBe(2);
+        const W = fb.map[0].length;
+        const H = fb.map.length;
+        const v = validateGeneratedMission(fb, { ...prof, colsRange: [W, W], rowsRange: [H, H] });
+        expect(v.violations, `fallback PURGE level=${level}`).toEqual([]);
+      }
+    });
   });
 
   describe('4. IA escouade — tenue de zone DEFEND, purge multi-secteurs et repli', () => {
