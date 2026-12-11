@@ -52,6 +52,7 @@ import {
   isInFrontArc,
 } from './pathfinding';
 import { RULES } from './rules';
+import { getActionableLootForSalvager, isLootInRangeForSalvager } from './loot';
 import { getEffectiveExtractionZone, isInExtractionZone } from './victory/boxRetrieval';
 import { getEffectiveHoldZone, isHoldZoneOccupied } from './victory/defendZone';
 import { getEffectiveInfestedSectors, getRemainingInfestedSectors } from './victory/purgeRoom';
@@ -61,6 +62,7 @@ import type {
   GameAction,
   GameEvent,
   GameState,
+  LootItem,
   MoveType,
   Point,
   Salvager,
@@ -112,6 +114,17 @@ export interface SalvagerAiPolicy {
   reactionMinHit: number;
   /** Rayon d'escorte autour du porteur de la Boîte Noire ou de l'objectif. */
   escortRadius: number;
+  /** Autorise la tentative de récupération du butin optionnel (`PICKUP_LOOT`). */
+  attemptLoot?: boolean;
+  /** Seuil maximal de danger local toléré pour ramasser ou dévier vers un butin. */
+  maxLootDanger?: number;
+  /** Coût maximal en PA (détour) pour aller chercher un butin optionnel. */
+  maxLootDetourAp?: number;
+}
+
+export interface SalvagerAiOptions {
+  /** Surcharge : autorise le bot à tenter de ramasser le butin optionnel (`PICKUP_LOOT`). */
+  attemptLoot?: boolean;
 }
 
 export const SALVAGER_AI_PROFILES: Readonly<Record<SalvagerAiProfileId, SalvagerAiPolicy>> = {
@@ -157,6 +170,7 @@ const WIN_SCORE = 1000;
 interface Ctx {
   state: GameState;
   policy: SalvagerAiPolicy;
+  attemptLoot: boolean;
   threats: AllEnemyThreats;
   alive: Salvager[];
   /** Ferrailleur chargé de l'objectif (Chalumeau, coureur ou porteur de la Boîte Noire). */
@@ -183,7 +197,8 @@ interface Candidate {
 
 const key = (x: number, y: number) => `${x},${y}`;
 
-function buildCtx(state: GameState, policy: SalvagerAiPolicy): Ctx {
+function buildCtx(state: GameState, policy: SalvagerAiPolicy, options?: SalvagerAiOptions): Ctx {
+  const attemptLoot = options?.attemptLoot ?? policy.attemptLoot ?? false;
   const alive = state.salvagers.filter((m) => m.alive);
   const box = state.mission.winType === 'BOX_RETRIEVAL';
   const extracting =
@@ -207,6 +222,7 @@ function buildCtx(state: GameState, policy: SalvagerAiPolicy): Ctx {
   return {
     state,
     policy,
+    attemptLoot,
     threats: computeThreats(state),
     alive,
     primaryId: pickPrimary(state, alive, boxDist, extDist, objDist),
@@ -1134,6 +1150,154 @@ function turnDelta(from: Direction, to: Direction): -1 | 1 {
 }
 
 // ---------------------------------------------------------------------------
+// Évaluation du risque et détour pour le butin optionnel
+// ---------------------------------------------------------------------------
+
+const DEFAULT_MAX_LOOT_DANGER = 3;
+const DEFAULT_MAX_LOOT_DETOUR_AP = 12;
+
+function getLootDangerThreshold(policy: SalvagerAiPolicy, m: Salvager): number {
+  const base =
+    policy.maxLootDanger ?? (policy.id === 'offensif' ? 4 : DEFAULT_MAX_LOOT_DANGER);
+  const hpRatio = m.d100 ? m.d100.hp / Math.max(1, m.d100.maxHp) : 1;
+  return hpRatio < 0.5 ? base * 0.5 : base;
+}
+
+/**
+ * Mesure le danger local sur `(x, y)` pour la décision de ramasser un butin :
+ * - case en feu ou contact ennemi immédiat (distance <= 1) -> `Infinity` (interdit) ;
+ * - case couverte par un Sporulé (+2) ou un Écho/brèche (+1) ;
+ * - proximité d'ennemis (<= 4 cases : +1 par Sporulé, +0.5 par Écho) ;
+ * - terrain découvert sous menace (aucun mur ni sas fermé adjacent : +0.75).
+ */
+function computeLocalLootDanger(ctx: Ctx, x: number, y: number): number {
+  const { state, threats } = ctx;
+  if (isFireTile(state, x, y)) return Infinity;
+  const k = key(x, y);
+  const sporedCovered = threats.sporedTiles.has(k);
+  const blipCovered = threats.blipTiles.has(k);
+  let danger = sporedCovered ? 2 : blipCovered ? 1 : 0;
+
+  for (const st of aliveSpored(state)) {
+    const d = chebyshev(st.x, st.y, x, y);
+    if (d <= 1) return Infinity;
+    if (d <= 4) danger += 1;
+  }
+  for (const b of state.blips) {
+    if (!b.alive) continue;
+    if (chebyshev(b.x, b.y, x, y) <= 4) danger += 0.5;
+  }
+  if (sporedCovered || blipCovered) {
+    let hasAdjacentCover = false;
+    for (const [dx, dy] of NEIGHBOR_OFFSETS) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (!isWalkableTile(state, nx, ny) || isDoorClosedBetween(state, x, y, nx, ny)) {
+        hasAdjacentCover = true;
+        break;
+      }
+    }
+    if (!hasAdjacentCover) danger += 0.75;
+  }
+  return danger;
+}
+
+function isEligibleForLootDetour(ctx: Ctx, m: Salvager): boolean {
+  const { state } = ctx;
+  if (m.hasBlackBox) return false;
+  if (m.d100 && m.d100.hp < m.d100.maxHp * 0.5) return false;
+  if (
+    m.id === ctx.primaryId &&
+    !state.objectiveComplete &&
+    (state.mission.winType === 'PURGE_ROOM' || state.mission.winType === 'BOX_RETRIEVAL')
+  ) {
+    return false;
+  }
+  if (state.mission.winType === 'DEFEND' && !state.objectiveComplete) {
+    const holdSet = new Set(getEffectiveHoldZone(state).map((p) => key(p.x, p.y)));
+    if (holdSet.has(key(m.x, m.y))) {
+      const inside = ctx.alive.filter((u) => holdSet.has(key(u.x, u.y)));
+      if (inside.length <= 1) return false;
+    }
+  }
+  if (typeof state.mission.maxTurns === 'number') {
+    const turnsLeft = state.mission.maxTurns - state.turn + 1;
+    if (turnsLeft <= 4) return false;
+  }
+  return true;
+}
+
+function lootPickupTiles(state: GameState, item: LootItem): Set<string> {
+  const tiles = new Set<string>();
+  if (isWalkableTile(state, item.x, item.y) && !isFireTile(state, item.x, item.y)) {
+    tiles.add(key(item.x, item.y));
+  }
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (dx === 0 && dy === 0) continue;
+      const nx = item.x + dx;
+      const ny = item.y + dy;
+      if (
+        isWalkableTile(state, nx, ny) &&
+        !isFireTile(state, nx, ny) &&
+        isLootInRangeForSalvager(state, { x: nx, y: ny, alive: true }, item)
+      ) {
+        tiles.add(key(nx, ny));
+      }
+    }
+  }
+  return tiles;
+}
+
+function chooseSafeLootDetour(
+  ctx: Ctx,
+  m: Salvager,
+): { item: LootItem; plan: Plan; danger: number } | null {
+  const { state, policy } = ctx;
+  const boardLoot = state.loot ?? [];
+  if (!ctx.attemptLoot || boardLoot.length === 0) return null;
+  if (!isEligibleForLootDetour(ctx, m)) return null;
+
+  const threshold = getLootDangerThreshold(policy, m);
+  const maxDetourAp = policy.maxLootDetourAp ?? DEFAULT_MAX_LOOT_DETOUR_AP;
+  const eligibleSquad = ctx.alive.filter((u) => isEligibleForLootDetour(ctx, u));
+  let best: { item: LootItem; plan: Plan; danger: number } | null = null;
+
+  for (const item of boardLoot) {
+    if (isFireTile(state, item.x, item.y)) continue;
+    // Un seul Ferrailleur (le plus proche éligible) dévie pour un objet donné.
+    let closestId = m.id;
+    let closestDist = Infinity;
+    for (const u of eligibleSquad) {
+      const d = chebyshev(u.x, u.y, item.x, item.y);
+      if (d < closestDist || (d === closestDist && u.id < closestId)) {
+        closestDist = d;
+        closestId = u.id;
+      }
+    }
+    if (closestId !== m.id || closestDist > maxDetourAp) continue;
+
+    const danger = computeLocalLootDanger(ctx, item.x, item.y);
+    if (danger > threshold) continue;
+
+    const tiles = lootPickupTiles(state, item);
+    if (tiles.size === 0) continue;
+    const plan = planPath(ctx, m, tiles);
+    if (!plan?.first || plan.first.kind === 'WAIT' || plan.cost > maxDetourAp) continue;
+
+    const enemyCloser = aliveSpored(state).some(
+      (st) => chebyshev(st.x, st.y, item.x, item.y) <= Math.min(4, plan.cost),
+    );
+    if (enemyCloser) continue;
+
+    if (!best || plan.cost < best.plan.cost) {
+      best = { item, plan, danger };
+    }
+  }
+  return best;
+}
+
+// ---------------------------------------------------------------------------
 // Choix d'action d'un Ferrailleur
 // ---------------------------------------------------------------------------
 
@@ -1291,6 +1455,61 @@ function bestCandidate(ctx: Ctx, m: Salvager, budget: number): Candidate | null 
         goalCost: 0,
         decisive: true,
       });
+    }
+  }
+
+  // 7c. Ramassage immédiat d'un butin optionnel à portée (sous contrainte de risque et de PA de repli)
+  if (ctx.attemptLoot && ok(state, m, 'PICKUP_LOOT', budget)) {
+    const actionable = getActionableLootForSalvager(state, sel);
+    if (actionable.length > 0) {
+      const item = actionable[0];
+      const pickupCost = getActionCost('PICKUP_LOOT');
+      const threshold = getLootDangerThreshold(policy, m);
+      const danger = Math.max(
+        computeLocalLootDanger(ctx, m.x, m.y),
+        computeLocalLootDanger(ctx, item.x, item.y),
+      );
+      const apAfter = m.ap - pickupCost;
+      const retreatOrStanceOk =
+        !threatened || apAfter >= Math.max(1, policy.stanceApReserve);
+      if (danger <= threshold && retreatOrStanceOk && apAfter >= 0) {
+        const energyNeed =
+          item.kind === 'CAPACITOR' &&
+          m.d100 &&
+          m.d100.maxEnergy > 0 &&
+          m.d100.energy < m.d100.maxEnergy * 0.6
+            ? 2
+            : 0;
+        cands.push({
+          action: { type: 'PICKUP_LOOT', lootId: item.id },
+          cost: pickupCost,
+          score: Math.max(1.5, policy.weights.objective * 1.5 - danger * 0.6 + energyNeed),
+          category: 'MOVE',
+          goalCost: 0,
+        });
+      }
+    }
+  }
+
+  // 7d. Détour modéré vers un butin optionnel sûr
+  const lootDetour = chooseSafeLootDetour(ctx, m);
+  if (lootDetour?.plan.first && lootDetour.plan.first.kind !== 'WAIT') {
+    const first = lootDetour.plan.first;
+    const kind = first.kind === 'MOVE' ? first.moveType : first.kind === 'TURN' ? 'TURN' : 'DOOR';
+    const doorKey = first.kind === 'DOOR' ? first.doorKey : undefined;
+    if (ok(state, m, kind, budget, doorKey)) {
+      const lead = lootDetour.plan.lead ?? { x: m.x, y: m.y, ap: first.cost };
+      const destCovered = isCovered(ctx, lead.x, lead.y);
+      const reserveOk = !destCovered || m.ap - lead.ap >= policy.stanceApReserve;
+      if (reserveOk && first.cost <= m.ap) {
+        cands.push({
+          action: planFirstToAction(first),
+          cost: first.cost,
+          score: Math.max(1.0, policy.weights.objective * 1.4 - lootDetour.danger * 0.2),
+          category: 'MOVE',
+          goalCost: lootDetour.plan.cost,
+        });
+      }
     }
   }
 
@@ -1553,6 +1772,7 @@ function emit(state: GameState, m: Salvager, c: Candidate): GameAction {
 export function chooseSalvagerAction(
   state: GameState,
   policy: SalvagerAiPolicy = DEFAULT_POLICY,
+  options?: SalvagerAiOptions,
 ): GameAction | null {
   if (state.gameOver || state.phase === 'GAMEOVER') return null;
   if (state.phase === 'SPORED') return chooseReaction(state, policy);
@@ -1564,7 +1784,7 @@ export function chooseSalvagerAction(
   if (state.targetMode) {
     if (state.targetMode !== 'TORCH') return { type: 'CEM_TARGET', mode: state.targetMode };
     const m = state.salvagers.find((u) => u.id === state.selectedSalvagerId && u.alive);
-    const torch = m ? bestTorch(buildCtx(state, policy), m) : null;
+    const torch = m ? bestTorch(buildCtx(state, policy, options), m) : null;
     return torch ? { type: 'CANVAS_CLICK', x: torch.x, y: torch.y } : { type: 'SHOOT_BUTTON' };
   }
 
@@ -1577,7 +1797,7 @@ export function chooseSalvagerAction(
     return { type: 'REROLL_CP' };
   }
 
-  const ctx = buildCtx(state, policy);
+  const ctx = buildCtx(state, policy, options);
   const winCp = cpFor(ctx, true);
   const spareCp = cpFor(ctx, false);
 
@@ -1759,6 +1979,7 @@ export function playSalvagerTurn(
   state: GameState,
   policy: SalvagerAiPolicy = DEFAULT_POLICY,
   maxActions = 300,
+  options?: SalvagerAiOptions,
 ): SalvagerTurnResult {
   let current = state;
   const actions: GameAction[] = [];
@@ -1766,7 +1987,7 @@ export function playSalvagerTurn(
   const events: GameEvent[] = [];
   let idle = 0;
   while (current.phase === 'SALVAGERS' && actions.length < maxActions) {
-    const action = chooseSalvagerAction(current, policy);
+    const action = chooseSalvagerAction(current, policy, options);
     if (!action) break;
     const res = applyGameAction(current, action);
     events.push(...res.events);

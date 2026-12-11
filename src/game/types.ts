@@ -611,7 +611,8 @@ export type GameEvent =
   /** Une unité de la Verdure est abattue (tir, mêlée, feu, CEM, explosion). */
   | { kind: 'ENEMY_DOWN'; enemy: string }
   | { kind: 'SALVAGER_DOWN'; salvagerId: string; reason: string }
-  | { kind: 'EXPLOSION'; salvagerId: string };
+  | { kind: 'EXPLOSION'; salvagerId: string }
+  | { kind: 'LOOT_PICKUP'; salvagerId: string; count: number; value: number };
 
 /** Ton sémantique d'une entrée de journal (la couleur est choisie par l'UI). */
 export type LogTone =

@@ -6,6 +6,7 @@
  * structurés (`GameEvent`) émis par le moteur.
  */
 import { applyAiStep, applyGameAction, createInitialState } from '../engine';
+import { createRng, deriveSubSeed } from '../rng';
 import {
   SALVAGER_AI_PROFILES,
   chooseReaction,
@@ -41,6 +42,10 @@ export interface MatchConfig {
   turnLimit?: number;
   /** Surcharges des statistiques d'armures et d'armes (banc d'équilibrage). */
   stats?: StatOverrides;
+  /** Autorise le bot à tenter de ramasser le butin optionnel (`PICKUP_LOOT`). */
+  attemptLoot?: boolean;
+  /** Ratio de tentative de butin ∈ [0, 1], tiré déterministement via `deriveSubSeed(seed, 'LOOT', 0)` si `attemptLoot` est omis. */
+  lootAttemptRatio?: number;
 }
 
 export interface SalvagerMatchStats {
@@ -66,6 +71,10 @@ export interface SalvagerMatchStats {
   meleeLosses: number;
   cemSurges: number;
   cemKills: number;
+  /** Nombre d'objets de butin optionnel ramassés par ce Ferrailleur. */
+  lootTaken?: number;
+  /** Valeur totale (en Crédits) du butin optionnel ramassé par ce Ferrailleur. */
+  lootValue?: number;
 }
 
 /** Statistiques d'un type d'ennemi (preset du catalogue) sur une partie. */
@@ -107,6 +116,14 @@ export interface MatchResult {
   lossCauses: string[];
   /** Statistiques par type d'ennemi (ordre d'apparition). */
   enemies: EnemyMatchStats[];
+  /** Nombre total d'objets de butin optionnel ramassés pendant la partie. */
+  lootTaken?: number;
+  /** Valeur totale (en Crédits) du butin optionnel ramassé pendant la partie. */
+  lootValue?: number;
+  /** Vrai si le bot d'escouade était autorisé à tenter le ramassage du butin. */
+  lootAttempted?: boolean;
+  /** Limite de tours autorisée pour le contrat (pour calcul de `T_ratio`). */
+  turnLimit?: number;
 }
 
 const DEFAULT_POLICY = SALVAGER_AI_PROFILES.prudent;
@@ -154,6 +171,8 @@ function emptyStats(state: GameState): Map<string, SalvagerMatchStats> {
         meleeLosses: 0,
         cemSurges: 0,
         cemKills: 0,
+        lootTaken: 0,
+        lootValue: 0,
       },
     ]),
   );
@@ -225,6 +244,10 @@ export function accumulateEvents(
         s.survived = false;
         lossCauses.push(normalizeLossCause(ev.reason));
         break;
+      case 'LOOT_PICKUP':
+        s.lootTaken = (s.lootTaken ?? 0) + ev.count;
+        s.lootValue = (s.lootValue ?? 0) + ev.value;
+        break;
       case 'EXPLOSION':
         break;
     }
@@ -247,9 +270,20 @@ export function runMatchDetailed(config: MatchConfig): DetailedMatchResult {
   return withStatOverrides(config.stats, () => playMatch(config));
 }
 
+export function resolveMatchAttemptLoot(config: Pick<MatchConfig, 'seed' | 'attemptLoot' | 'lootAttemptRatio'>): boolean {
+  if (config.attemptLoot !== undefined) return config.attemptLoot;
+  if (config.lootAttemptRatio !== undefined) {
+    const ratio = Math.max(0, Math.min(1, config.lootAttemptRatio));
+    return createRng(deriveSubSeed(config.seed, 'LOOT', 0)).next() < ratio;
+  }
+  return false;
+}
+
 function playMatch(config: MatchConfig): DetailedMatchResult {
   const policy = config.policy ?? DEFAULT_POLICY;
   const turnLimit = config.turnLimit ?? 40;
+  const attemptLoot = resolveMatchAttemptLoot(config);
+  const aiOptions = attemptLoot ? { attemptLoot: true } : undefined;
   const mission: MissionDef = {
     ...config.mission,
     ...(config.squad ? { squad: { ...config.mission.squad, ...config.squad } } : {}),
@@ -284,7 +318,7 @@ function playMatch(config: MatchConfig): DetailedMatchResult {
     }
     const before = state;
     if (state.phase === 'SALVAGERS') {
-      const t = playSalvagerTurn(state, policy);
+      const t = playSalvagerTurn(state, policy, 300, aiOptions);
       refusals += t.refusals.length;
       if (t.forcedEnd) forcedEnds++;
       allEvents.push(...t.events);
@@ -308,6 +342,10 @@ function playMatch(config: MatchConfig): DetailedMatchResult {
     ...s,
     survived: state.salvagers.find((u) => u.id === s.id)?.alive ?? false,
   }));
+  const lootTaken = salvagers.reduce((sum, s) => sum + (s.lootTaken ?? 0), 0);
+  const lootValue = salvagers.reduce((sum, s) => sum + (s.lootValue ?? 0), 0);
+  const authorizedTurns =
+    typeof mission.maxTurns === 'number' && mission.maxTurns > 0 ? mission.maxTurns : turnLimit;
   const outcome: MatchOutcome =
     aborted || !state.gameOver ? 'ABORTED' : state.gameOver.victory ? 'VICTORY' : 'DEFEAT';
   return {
@@ -330,6 +368,10 @@ function playMatch(config: MatchConfig): DetailedMatchResult {
       salvagers,
       lossCauses,
       enemies: [...enemies.values()],
+      lootTaken,
+      lootValue,
+      lootAttempted: attemptLoot,
+      turnLimit: authorizedTurns,
     },
     finalState: state,
     events: allEvents,
@@ -354,6 +396,8 @@ export function createMatchStepper(config: MatchConfig): {
 } {
   const policy = config.policy ?? DEFAULT_POLICY;
   const turnLimit = config.turnLimit ?? 40;
+  const attemptLoot = resolveMatchAttemptLoot(config);
+  const aiOptions = attemptLoot ? { attemptLoot: true } : undefined;
   const mission: MissionDef = {
     ...config.mission,
     ...(config.squad ? { squad: { ...config.mission.squad, ...config.squad } } : {}),
@@ -379,7 +423,7 @@ export function createMatchStepper(config: MatchConfig): {
     steps++;
     if (state.phase === 'SALVAGERS') {
       const action =
-        chooseSalvagerAction(state, policy) ?? ({ type: 'END_SALVAGER_TURN' } as const);
+        chooseSalvagerAction(state, policy, aiOptions) ?? ({ type: 'END_SALVAGER_TURN' } as const);
       const res = applyGameAction(state, action);
       state =
         res.state === state && action.type !== 'END_SALVAGER_TURN'

@@ -37,6 +37,15 @@ export function deriveSeed(missionNumber: number, attempt = 0): number {
 }
 
 /**
+ * Dérive une sous-graine déterministe pour un domaine (`'SIM'`, `'LOOT'`, …) et un index `i`.
+ */
+export function deriveSubSeed(seed: number, domain: string, index = 0): number {
+  const domainHash = hashString(domain);
+  const indexed = mixSeed(seed, domainHash ^ Math.imul(Math.trunc(index) + 1, 0x9e3779b9));
+  return mixSeed(indexed, domainHash + Math.trunc(index));
+}
+
+/**
  * PRNG déterministe Mulberry32 (période 2^32, sans état global ni Math.random).
  */
 export function createRng(seed: number): SeededRng {

@@ -1,5 +1,5 @@
 import { chebyshev, getSpendableAp, getUnitAt } from './board';
-import { appendFloatingText, appendLog } from './combat';
+import { appendEvent, appendFloatingText, appendLog } from './combat';
 import { computeBfsDistances } from './generator/gridAnalysis';
 import {
   LOOT_CATALOG,
@@ -315,6 +315,12 @@ export function collectLootAction(
     actualEnergyGain > 0 ? `+${valueGain} ¤ · +${Math.round(actualEnergyGain)} ÉN` : `+${valueGain} ¤`,
     LOOT_CATALOG[picked[0].kind].accentColor,
   );
+  next = appendEvent(next, {
+    kind: 'LOOT_PICKUP',
+    salvagerId: mover.id,
+    count: picked.length,
+    value: valueGain,
+  });
 
   return {
     state: next,
