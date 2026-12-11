@@ -92,7 +92,13 @@ describe('partie simulée (IA contre IA)', () => {
       last = f.state;
     }
     expect(
-      last.phase === 'GAMEOVER' ? (last.gameOver?.victory ? 'VICTORY' : 'DEFEAT') : 'ABORTED',
+      last.phase === 'GAMEOVER'
+        ? last.gameOver?.victory
+          ? 'VICTORY'
+          : last.gameOver?.outcome === 'FAILED_EXTRACTED'
+            ? 'FAILED_EXTRACTED'
+            : 'DEFEAT'
+        : 'ABORTED',
     ).toBe(fast.outcome);
     expect(last.turn).toBe(fast.turns);
     expect(last.kills).toBe(fast.kills);
@@ -184,9 +190,13 @@ describe('lots de simulation et agrégats', () => {
     }
     const agg = aggregateResults(results);
     expect(agg.byVariant?.map((g) => g.games)).toEqual([2, 2]);
-    expect(agg.outcomes && agg.outcomes.victory + agg.outcomes.defeat + agg.outcomes.aborted).toBe(
-      4,
-    );
+    expect(
+      agg.outcomes &&
+        agg.outcomes.victory +
+          agg.outcomes.failedExtracted +
+          agg.outcomes.defeat +
+          agg.outcomes.aborted,
+    ).toBe(4);
     // Les catalogues sont restaurés après la partie.
     expect(RANGED_WEAPONS.HEAVY_RIVETER.hit).not.toBe(7);
   }, 30000);

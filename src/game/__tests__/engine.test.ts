@@ -98,10 +98,12 @@ describe('engine: PA/PC management, doors, timer and victory conditions', () => 
     expect(win.phase).toBe('GAMEOVER');
     expect(win.gameOver?.victory).toBe(true);
 
-    // Mort de Zora en Contrat I -> Défaite immédiate même si 4 autres Ferrailleurs vivent
-    const loss = killSalvager(base, 'm2', 'tombée au test').state;
-    expect(loss.phase).toBe('GAMEOVER');
-    expect(loss.gameOver?.victory).toBe(false);
+    // Mort de Zora en Contrat I -> objectif impossible sans fin de partie immédiate
+    const impossible = killSalvager(base, 'm2', 'tombée au test').state;
+    expect(impossible.phase).toBe('SALVAGERS');
+    expect(impossible.gameOver).toBeNull();
+    expect(impossible.objectiveImpossible).toBe(true);
+    expect(impossible.objectiveImpossibleReason).toBe('TORCH_LOST');
   });
 
   it('handles Contract III Black Box pickup, drop on death, and extraction victory', () => {
@@ -213,6 +215,7 @@ describe('engine: PA/PC management, doors, timer and victory conditions', () => 
     expect(guarded.logs[0].msg).toContain('Chef Kael');
 
     const loss = killSalvager(renamed, 'm2', 'tombée en test').state;
-    expect(loss.gameOver?.message).toContain('Zora-B');
+    expect(loss.objectiveImpossible).toBe(true);
+    expect(loss.logs.some((l) => l.msg.includes('Zora-B'))).toBe(true);
   });
 });

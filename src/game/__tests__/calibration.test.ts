@@ -101,6 +101,14 @@ describe('banc de calibrage d100 et référence figée', () => {
     expect(normalizeDefeatReason('La limite de tours est dépassée.')).toBe(
       'Limite de tours atteinte',
     );
+    expect(
+      normalizeDefeatReason(
+        "Contrat échoué (objectif impossible) — Lask a rejoint la zone d'extraction (4 survivants).",
+      ),
+    ).toBe('Extraction de secours (échec)');
+    expect(normalizeDefeatReason('Repli effectué', 'FAILED_EXTRACTED')).toBe(
+      'Extraction de secours (échec)',
+    );
   });
 
   it('stripCalibrationTiming produit un JSON identique indépendamment des temps machine', () => {
