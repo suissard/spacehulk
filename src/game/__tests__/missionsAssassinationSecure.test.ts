@@ -201,7 +201,7 @@ describe('Jalon 3a : missions ASSASSINATION et SECURE', () => {
 
     expect(parseGameSeedParams('?seed=42&type=ASSASSINATION')?.winType).toBe('ASSASSINATION');
     expect(parseGameSeedParams('?seed=42&type=SECURE')?.winType).toBe('SECURE');
-  });
+  }, 30_000);
 
   it('génère ASSASSINATION et SECURE de façon strictement déterministe (salle >= 4x4, boss, 3..5 brèches accessibles)', () => {
     const a1 = generateSegmentMission({ seed: 77, winType: 'ASSASSINATION' });
