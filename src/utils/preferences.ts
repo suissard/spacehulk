@@ -23,6 +23,7 @@ const TIMER_SECONDS_KEY = 'terranullius_timer_seconds_v1';
 const TIMER_ENABLED_KEY = 'terranullius_timer_enabled_v1';
 const CLEAN_MODE_KEY = 'terranullius_clean_mode_v1';
 export const UNLOCK_ALL_UI_KEY = 'terranullius_unlock_all_ui_v1';
+export const USE_SEED_CATALOG_KEY = 'terranullius_use_seed_catalog_v1';
 
 function read(key: string): string | null {
   try {
@@ -92,6 +93,14 @@ export function loadUnlockAllUi(): boolean {
 
 export function saveUnlockAllUi(enabled: boolean): void {
   write(UNLOCK_ALL_UI_KEY, enabled ? '1' : '0');
+}
+
+export function loadUseSeedCatalog(): boolean {
+  return read(USE_SEED_CATALOG_KEY) === '1';
+}
+
+export function saveUseSeedCatalog(enabled: boolean): void {
+  write(USE_SEED_CATALOG_KEY, enabled ? '1' : '0');
 }
 
 /**

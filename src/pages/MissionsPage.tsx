@@ -1,10 +1,20 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { ActionButton } from '../components/ActionButton';
 import { ROUTES } from '../domain/routes';
 import { RoleWeaponIcon } from '../components/RoleWeaponIcon';
 import { computeDifficultyProfile } from '../game/generator';
+import {
+  MissionSelector,
+  resolveTierFromProgression,
+  type MissionSelectionResult,
+} from '../game/missionSelector';
 import { getProceduralMission } from '../game/missions';
+import {
+  DIFFICULTY_TIER_BOUNDS,
+  getDifficultyTierLabel,
+  type DifficultyTier,
+} from '../game/seedCatalog';
 import { estimateNextMissionReward } from '../game/shop';
 import { LOADOUT_CATALOG, resolveSquadTemplates } from '../game/squad';
 import { TUTORIAL_MISSIONS } from '../game/tutorial';
@@ -22,6 +32,7 @@ import {
 import { formatTextWithSalvagerNames } from '../paint/storage';
 import { formatCurrencyAmount, formatTabularCounter } from '../utils/layoutStability';
 import { formatTimerPreset } from '../utils/preferences';
+import { loadSeedCatalogCached } from '../utils/seedCatalogClient';
 import {
   formatCompletionDate,
   getCompletedLevelsCount,
@@ -47,7 +58,7 @@ export interface MissionsPageProps {
 export function MissionsPage({ inModal = false }: MissionsPageProps) {
   const { state } = useGameState();
   const { progression, individualsState, paintConfig, squadLoadouts } = usePlayerProfile();
-  const { timerEnabled, timerSeconds } = useUiPreferences();
+  const { timerEnabled, timerSeconds, useSeedCatalog } = useUiPreferences();
   const { purchasedLoadouts, unlockedLoadouts } = useEconomy();
   const {
     openOnboarding,
@@ -86,6 +97,49 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
   const tutorialsCompletedCount = getCompletedTutorialsCount(progression);
   const estReward = useMemo(() => estimateNextMissionReward(cur, progression), [cur, progression]);
 
+  const [catalogPayload, setCatalogPayload] = useState<unknown | null>(null);
+  const [catalogLoaded, setCatalogLoaded] = useState(false);
+  const [catalogTierChoice, setCatalogTierChoice] = useState<DifficultyTier | 'auto'>('auto');
+  const [lastCatalogSelection, setLastCatalogSelection] = useState<MissionSelectionResult | null>(
+    null,
+  );
+  const [playedSeedVersion, setPlayedSeedVersion] = useState(0);
+
+  useEffect(() => {
+    if (!useSeedCatalog) return;
+    let cancelled = false;
+    void loadSeedCatalogCached().then((data) => {
+      if (cancelled) return;
+      setCatalogPayload(data);
+      setCatalogLoaded(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [useSeedCatalog]);
+
+  const missionSelector = useMemo(() => {
+    void playedSeedVersion;
+    return new MissionSelector({ catalog: catalogPayload });
+  }, [catalogPayload, playedSeedVersion]);
+
+  const catalogStatus = useMemo(() => missionSelector.getStatus(), [missionSelector]);
+  const completedProceduralSeeds = useMemo(() => {
+    const out: number[] = [];
+    for (const [key, rec] of Object.entries(progression.completed)) {
+      if (!key.startsWith('proc:')) continue;
+      const n = rec.missionNumber ?? Number.parseInt(key.slice(5), 10);
+      if (Number.isFinite(n) && n >= 1) out.push(Math.floor(n));
+    }
+    return out;
+  }, [progression.completed]);
+  const autoCatalogTier = useMemo(
+    () => resolveTierFromProgression(levelsCompletedCount),
+    [levelsCompletedCount],
+  );
+  const effectiveCatalogTier =
+    catalogTierChoice === 'auto' ? autoCatalogTier : catalogTierChoice;
+
   const gridNumbers = useMemo(
     () => Array.from({ length: PAGE_SIZE }, (_, i) => pageStart + i),
     [pageStart],
@@ -120,7 +174,23 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
     }
   };
 
+  const handlePickFromCatalog = () => {
+    const picked = missionSelector.selectMission({
+      targetTier: effectiveCatalogTier,
+      completedContractsCount: levelsCompletedCount,
+      extraExcludedSeeds: completedProceduralSeeds,
+      fallbackSeed: nextUncompleted,
+    });
+    setLastCatalogSelection(picked);
+    const pickedSeed = picked.mission.seed ?? nextUncompleted;
+    handleSelectProcedural(pickedSeed);
+  };
+
   const handleDeploy = () => {
+    if (useSeedCatalog) {
+      missionSelector.markSeedPlayed(missionsProcNumber);
+      setPlayedSeedVersion((v) => v + 1);
+    }
     startSelectedMission(missionsProcNumber - 1, timerEnabled, selectedProceduralMission, timerSeconds);
   };
 
@@ -180,6 +250,76 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
       )}
 
         <div className="space-y-2.5">
+          {useSeedCatalog && (
+            <div
+              role="region"
+              aria-label="Sélecteur calibré par catalogue"
+              className="p-2.5 rounded-lg bg-cyan-950/35 border border-cyan-600/60 space-y-2 text-xs"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-orbitron font-bold text-cyan-200">
+                    🎯 Sélecteur calibré
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${
+                      catalogStatus.valid
+                        ? 'bg-cyan-950/90 border-cyan-500/70 text-cyan-200'
+                        : 'bg-amber-950/80 border-amber-500/60 text-amber-200'
+                    }`}
+                  >
+                    {!catalogLoaded
+                      ? 'Chargement…'
+                      : catalogStatus.valid
+                        ? `Catalogue actif (${missionSelector.listAvailableEntries({ extraExcludedSeeds: completedProceduralSeeds }).length} dispo)`
+                        : `Repli générateur (${catalogStatus.stale ? 'catalogue périmé' : 'catalogue absent'})`}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <label htmlFor="catalog-tier-select" className="text-[11px] text-cyan-100">
+                    Palier :
+                  </label>
+                  <select
+                    id="catalog-tier-select"
+                    value={String(catalogTierChoice)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCatalogTierChoice(
+                        val === 'auto' ? 'auto' : (Number(val) as DifficultyTier),
+                      );
+                    }}
+                    className="min-h-[36px] px-2 rounded bg-slate-950 border border-cyan-700/70 text-xs text-[var(--text-primary)]"
+                  >
+                    <option value="auto">
+                      Auto ({autoCatalogTier} · {getDifficultyTierLabel(autoCatalogTier)})
+                    </option>
+                    {DIFFICULTY_TIER_BOUNDS.map((b) => (
+                      <option key={b.tier} value={String(b.tier)}>
+                        {b.tier} · {b.label} [{b.min},{b.max}
+                        {b.maxInclusive ? ']' : '['}
+                      </option>
+                    ))}
+                  </select>
+                  <ActionButton
+                    variant="valider"
+                    size="sm"
+                    onClick={handlePickFromCatalog}
+                    className="font-orbitron"
+                  >
+                    Proposer un contrat
+                  </ActionButton>
+                </div>
+              </div>
+              {lastCatalogSelection && (
+                <div className="text-[11px] text-cyan-100/90 sh-tabular">
+                  {lastCatalogSelection.source === 'catalog' && lastCatalogSelection.entry
+                    ? `Sélection catalogue #${lastCatalogSelection.entry.seed} — Palier ${lastCatalogSelection.entry.difficultyTier} (${getDifficultyTierLabel(lastCatalogSelection.entry.difficultyTier)}) · D=${lastCatalogSelection.entry.dangerScore.toFixed(1)} · W=${(lastCatalogSelection.entry.winRate * 100).toFixed(0)}%`
+                    : `Repli générateur sur #${lastCatalogSelection.mission.seed ?? missionsProcNumber} (palier cible ${lastCatalogSelection.targetTier}).`}
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg bg-slate-900/85 border border-[var(--border-default)]">
             <button
               type="button"

@@ -14,12 +14,14 @@ import {
   loadTimerEnabled,
   loadTimerSeconds,
   loadUnlockAllUi,
+  loadUseSeedCatalog,
   nextAiSpeed,
   saveAiSpeed,
   saveCleanMode,
   saveTimerEnabled,
   saveTimerSeconds,
   saveUnlockAllUi,
+  saveUseSeedCatalog,
   type AiSpeed,
   type CleanModePref,
 } from '../utils/preferences';
@@ -45,6 +47,8 @@ export interface UiPreferencesContextValue {
   setCleanModePref: (pref: CleanModePref) => void;
   unlockAllUi: boolean;
   setUnlockAllUi: (enabled: boolean) => void;
+  useSeedCatalog: boolean;
+  setUseSeedCatalog: (enabled: boolean) => void;
 }
 
 const UiPreferencesContext = createContext<UiPreferencesContextValue | null>(null);
@@ -63,6 +67,7 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
   const [timerSeconds, setTimerSecondsState] = useState(() => loadTimerSeconds());
   const [cleanModePref, setCleanModePrefState] = useState<CleanModePref>(() => loadCleanMode());
   const [unlockAllUi, setUnlockAllUiState] = useState<boolean>(() => loadUnlockAllUi());
+  const [useSeedCatalog, setUseSeedCatalogState] = useState<boolean>(() => loadUseSeedCatalog());
 
   const cycleAiSpeed = useCallback(() => {
     setAiSpeed((s) => {
@@ -92,6 +97,11 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
     saveUnlockAllUi(enabled);
   }, []);
 
+  const setUseSeedCatalog = useCallback((enabled: boolean) => {
+    setUseSeedCatalogState(enabled);
+    saveUseSeedCatalog(enabled);
+  }, []);
+
   const value = useMemo<UiPreferencesContextValue>(
     () => ({
       audioEnabled,
@@ -111,6 +121,8 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
       setCleanModePref,
       unlockAllUi,
       setUnlockAllUi,
+      useSeedCatalog,
+      setUseSeedCatalog,
     }),
     [
       audioEnabled,
@@ -130,6 +142,8 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
       setCleanModePref,
       unlockAllUi,
       setUnlockAllUi,
+      useSeedCatalog,
+      setUseSeedCatalog,
     ],
   );
 
