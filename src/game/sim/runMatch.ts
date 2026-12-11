@@ -231,12 +231,23 @@ export function accumulateEvents(
   }
 }
 
+export interface DetailedMatchResult {
+  result: MatchResult;
+  finalState: GameState;
+  events: GameEvent[];
+}
+
 /** Joue une partie complète et renvoie ses statistiques. */
 export function runMatch(config: MatchConfig): MatchResult {
+  return runMatchDetailed(config).result;
+}
+
+/** Joue une partie complète et renvoie ses statistiques, l'état final et les événements bruts. */
+export function runMatchDetailed(config: MatchConfig): DetailedMatchResult {
   return withStatOverrides(config.stats, () => playMatch(config));
 }
 
-function playMatch(config: MatchConfig): MatchResult {
+function playMatch(config: MatchConfig): DetailedMatchResult {
   const policy = config.policy ?? DEFAULT_POLICY;
   const turnLimit = config.turnLimit ?? 40;
   const mission: MissionDef = {
@@ -260,6 +271,7 @@ function playMatch(config: MatchConfig): MatchResult {
   const stats = emptyStats(state);
   const lossCauses: string[] = [];
   const enemies = new Map<string, EnemyMatchStats>();
+  const allEvents: GameEvent[] = [...startRes.events];
   accumulateEvents(stats, startRes.events, lossCauses, enemies);
   let refusals = 0;
   let forcedEnds = 0;
@@ -275,12 +287,14 @@ function playMatch(config: MatchConfig): MatchResult {
       const t = playSalvagerTurn(state, policy);
       refusals += t.refusals.length;
       if (t.forcedEnd) forcedEnds++;
+      allEvents.push(...t.events);
       accumulateEvents(stats, t.events, lossCauses, enemies);
       state = t.state;
     }
     if (state.phase === 'SPORED') {
       const v = playSporedPhase(state, policy);
       refusals += v.refusals.length;
+      allEvents.push(...v.events);
       accumulateEvents(stats, v.events, lossCauses, enemies);
       state = v.state;
     }
@@ -297,24 +311,28 @@ function playMatch(config: MatchConfig): MatchResult {
   const outcome: MatchOutcome =
     aborted || !state.gameOver ? 'ABORTED' : state.gameOver.victory ? 'VICTORY' : 'DEFEAT';
   return {
-    missionId: mission.id,
-    missionLabel: `${mission.code} · ${mission.title}`,
-    winType: mission.winType,
-    generator: originOf(mission),
-    mapSeed: mission.seed ?? null,
-    seed: config.seed,
-    policy: policy.id,
-    outcome,
-    endMessage: state.gameOver?.message ?? (aborted ? 'Partie interrompue (garde-fou)' : ''),
-    turns: state.turn,
-    kills: state.kills,
-    salvagersLost: salvagers.filter((s) => !s.survived).length,
-    salvagersTotal: salvagers.length,
-    refusals,
-    forcedEnds,
-    salvagers,
-    lossCauses,
-    enemies: [...enemies.values()],
+    result: {
+      missionId: mission.id,
+      missionLabel: `${mission.code} · ${mission.title}`,
+      winType: mission.winType,
+      generator: originOf(mission),
+      mapSeed: mission.seed ?? null,
+      seed: config.seed,
+      policy: policy.id,
+      outcome,
+      endMessage: state.gameOver?.message ?? (aborted ? 'Partie interrompue (garde-fou)' : ''),
+      turns: state.turn,
+      kills: state.kills,
+      salvagersLost: salvagers.filter((s) => !s.survived).length,
+      salvagersTotal: salvagers.length,
+      refusals,
+      forcedEnds,
+      salvagers,
+      lossCauses,
+      enemies: [...enemies.values()],
+    },
+    finalState: state,
+    events: allEvents,
   };
 }
 

@@ -345,9 +345,10 @@ export const DUEL_MODIFIER_PRESETS: readonly DuelModifierPreset[] = [
 export function instantiateModifierPreset(
   preset: DuelModifierPreset,
   idPrefix = preset.id,
+  rng: () => number = Math.random,
 ): DuelUnitModifier[] {
   return preset.modifiers.map((m, idx) => ({
-    id: `${idPrefix}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+    id: `${idPrefix}_${idx}_${rng().toString(36).slice(2, 6)}`,
     property: m.property,
     op: m.op,
     value: m.value,
