@@ -12,6 +12,7 @@ import {
   type FactorEffect,
 } from '../../game/sim/experiment';
 import { pct } from './adminFormat';
+import { AdminTableScroll } from './adminUi';
 import { formatDelta, formatMetric } from './experimentFormat';
 import { useChartTip } from './chartTip';
 import { DIVERGING, IMPACT_RAMP, VALUE_RAMP, rampColor } from './simChartColors';
@@ -41,7 +42,7 @@ export function ImpactChart({ analysis }: { analysis: ExperimentAnalysis }) {
   const better = METRIC_HIGHER_IS_BETTER[analysis.metric];
   return (
     <div ref={ref} className="relative space-y-1">
-      <div className="grid grid-cols-[minmax(0,12rem)_1fr_5rem_7rem] gap-2 px-1 text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
+      <div className="grid grid-cols-[minmax(0,7rem)_1fr_3.5rem_5rem] sm:grid-cols-[minmax(0,12rem)_1fr_5rem_7rem] gap-2 px-1 text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
         <span>Facteur</span>
         <span>Part de variance expliquée (η²)</span>
         <span className="text-right">Écart</span>
@@ -53,7 +54,7 @@ export function ImpactChart({ analysis }: { analysis: ExperimentAnalysis }) {
         return (
           <div
             key={f.index}
-            className="grid grid-cols-[minmax(0,12rem)_1fr_5rem_7rem] items-center gap-2 rounded px-1 py-0.5 hover:bg-white/[0.03]"
+            className="grid grid-cols-[minmax(0,7rem)_1fr_3.5rem_5rem] sm:grid-cols-[minmax(0,12rem)_1fr_5rem_7rem] items-center gap-2 rounded px-1 py-0.5 hover:bg-white/[0.03]"
             onMouseMove={(e) =>
               show(
                 e,
@@ -166,88 +167,92 @@ export function InteractionMatrix({
   const max = Math.max(0.0001, ...values);
   const short = (s: string) => (s.length > 18 ? `${s.slice(0, 17)}…` : s);
   return (
-    <div ref={ref} className="relative overflow-x-auto">
-      <table className="border-separate border-spacing-[2px] text-[11px] sh-tabular">
-        <thead>
-          <tr>
-            <th />
-            {f.map((x) => (
-              <th
-                key={x.index}
-                className="h-24 w-16 align-bottom font-normal text-[var(--text-secondary)]"
-                title={x.label}
-              >
-                <div className="mx-auto w-4 [writing-mode:vertical-rl] rotate-180 whitespace-nowrap text-left">
-                  {short(x.label)}
-                </div>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {f.map((row) => (
-            <tr key={row.index}>
-              <th
-                className="max-w-[11rem] truncate pr-2 text-right font-normal text-[var(--text-secondary)]"
-                title={row.label}
-              >
-                {short(row.label)}
-              </th>
-              {f.map((col) => {
-                const diag = row.index === col.index;
-                const v = diag
-                  ? row.eta2
-                  : (findInteraction(analysis, row.index, col.index)?.eta2 ?? 0);
-                const { fill, ink } = rampColor(IMPACT_RAMP, v / max);
-                const isSel =
-                  selected &&
-                  ((selected[0] === row.index && selected[1] === col.index) ||
-                    (selected[1] === row.index && selected[0] === col.index));
-                return (
-                  <td key={col.index} className="p-0">
-                    <button
-                      type="button"
-                      disabled={diag}
-                      onClick={() => onSelect([row.index, col.index])}
-                      onMouseMove={(e) =>
-                        show(
-                          e,
-                          diag ? (
-                            <>
-                              <div className="font-semibold">{row.label}</div>
-                              <div>Effet principal : η² {pct(v, 1)}</div>
-                            </>
-                          ) : (
-                            <>
-                              <div className="font-semibold">
-                                {row.label} × {col.label}
-                              </div>
-                              <div>Interaction : η² {pct(v, 1)}</div>
-                              <div className="text-[var(--text-muted)]">
-                                Cliquer pour la carte de chaleur
-                              </div>
-                            </>
-                          ),
-                        )
-                      }
-                      onMouseLeave={hide}
-                      className={`flex h-10 w-16 items-center justify-center rounded-[3px] ${
-                        diag ? 'cursor-default' : 'cursor-pointer hover:ring-1 hover:ring-white/50'
-                      } ${isSel ? 'ring-2 ring-[var(--text-primary)]' : ''} ${
-                        diag ? 'border border-dashed border-white/25' : ''
-                      }`}
-                      style={{ background: fill, color: ink }}
-                      aria-label={`${row.label}${diag ? '' : ` × ${col.label}`} : ${pct(v, 1)}`}
-                    >
-                      {pct(v, v < 0.1 ? 1 : 0)}
-                    </button>
-                  </td>
-                );
-              })}
+    <div ref={ref} className="relative">
+      <AdminTableScroll>
+        <table className="border-separate border-spacing-[2px] text-[11px] sh-tabular">
+          <thead>
+            <tr>
+              <th />
+              {f.map((x) => (
+                <th
+                  key={x.index}
+                  className="h-24 w-16 align-bottom font-normal text-[var(--text-secondary)]"
+                  title={x.label}
+                >
+                  <div className="mx-auto w-4 [writing-mode:vertical-rl] rotate-180 whitespace-nowrap text-left">
+                    {short(x.label)}
+                  </div>
+                </th>
+              ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {f.map((row) => (
+              <tr key={row.index}>
+                <th
+                  className="max-w-[11rem] truncate pr-2 text-right font-normal text-[var(--text-secondary)]"
+                  title={row.label}
+                >
+                  {short(row.label)}
+                </th>
+                {f.map((col) => {
+                  const diag = row.index === col.index;
+                  const v = diag
+                    ? row.eta2
+                    : (findInteraction(analysis, row.index, col.index)?.eta2 ?? 0);
+                  const { fill, ink } = rampColor(IMPACT_RAMP, v / max);
+                  const isSel =
+                    selected &&
+                    ((selected[0] === row.index && selected[1] === col.index) ||
+                      (selected[1] === row.index && selected[0] === col.index));
+                  return (
+                    <td key={col.index} className="p-0">
+                      <button
+                        type="button"
+                        disabled={diag}
+                        onClick={() => onSelect([row.index, col.index])}
+                        onMouseMove={(e) =>
+                          show(
+                            e,
+                            diag ? (
+                              <>
+                                <div className="font-semibold">{row.label}</div>
+                                <div>Effet principal : η² {pct(v, 1)}</div>
+                              </>
+                            ) : (
+                              <>
+                                <div className="font-semibold">
+                                  {row.label} × {col.label}
+                                </div>
+                                <div>Interaction : η² {pct(v, 1)}</div>
+                                <div className="text-[var(--text-muted)]">
+                                  Cliquer pour la carte de chaleur
+                                </div>
+                              </>
+                            ),
+                          )
+                        }
+                        onMouseLeave={hide}
+                        className={`flex h-10 w-16 items-center justify-center rounded-[3px] ${
+                          diag
+                            ? 'cursor-default'
+                            : 'cursor-pointer hover:ring-1 hover:ring-white/50'
+                        } ${isSel ? 'ring-2 ring-[var(--text-primary)]' : ''} ${
+                          diag ? 'border border-dashed border-white/25' : ''
+                        }`}
+                        style={{ background: fill, color: ink }}
+                        aria-label={`${row.label}${diag ? '' : ` × ${col.label}`} : ${pct(v, 1)}`}
+                      >
+                        {pct(v, v < 0.1 ? 1 : 0)}
+                      </button>
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </AdminTableScroll>
       <div className="mt-2 flex items-center gap-2 text-[10px] text-[var(--text-muted)]">
         <span>0 %</span>
         <div
@@ -300,7 +305,7 @@ export function PairHeatmap({
           interaction η² {pct(inter.eta2, 1)}
         </span>
       </div>
-      <div className="overflow-x-auto">
+      <AdminTableScroll>
         <table className="border-separate border-spacing-[2px] text-[11px] sh-tabular">
           <thead>
             <tr>
@@ -352,7 +357,7 @@ export function PairHeatmap({
             ))}
           </tbody>
         </table>
-      </div>
+      </AdminTableScroll>
       <div className="flex items-center gap-2 text-[10px] text-[var(--text-muted)]">
         <span>{better ? 'défavorable' : 'favorable'}</span>
         <div

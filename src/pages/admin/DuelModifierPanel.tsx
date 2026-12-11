@@ -115,7 +115,7 @@ export function DuelModifierPanel({
             type="button"
             title={preset.description}
             onClick={() => onChange(instantiateModifierPreset(preset))}
-            className="rounded-lg border border-[var(--border-subtle)] bg-slate-900/70 px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:border-[var(--amber-500)]/60 hover:text-[var(--text-primary)] cursor-pointer"
+            className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-[var(--border-subtle)] bg-slate-900/70 px-3 py-1 text-xs text-[var(--text-secondary)] hover:border-[var(--amber-500)]/60 hover:text-[var(--text-primary)] sm:min-h-[28px] sm:px-2 sm:text-[11px]"
           >
             {preset.label}
           </button>
@@ -148,7 +148,7 @@ export function DuelModifierPanel({
                 </span>
 
                 <select
-                  className={`${adminInputClass} text-xs min-w-[170px]`}
+                  className={`${adminInputClass} w-full sm:min-w-[170px]`}
                   value={mod.property}
                   onChange={(e) =>
                     updateRow(mod.id, { property: e.target.value as DuelModifierProperty })
@@ -197,7 +197,7 @@ export function DuelModifierPanel({
                 </span>
 
                 {stat && (
-                  <span className="text-[11px] text-[var(--text-secondary)] sh-tabular flex-1 min-w-[140px]">
+                  <span className="text-[11px] text-[var(--text-secondary)] sh-tabular flex-1 min-w-0">
                     {stat.applicable ? (
                       <>
                         {formatPreviewValue(stat, false)} →{' '}

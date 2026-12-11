@@ -1,4 +1,47 @@
-import type { ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { ADMIN_NAV_ITEMS } from '../../domain/routes';
+
+/**
+ * Navigation entre outils admin, collée en haut du défilement.
+ * Sur mobile, la barre du jeu ne contient pas les entrées admin : sans ceci,
+ * changer d'outil impose de repasser par les Paramètres.
+ */
+export function AdminNav() {
+  // Volontairement sans useLocation/<Link> : les pages admin sont aussi rendues
+  // hors routeur (tests), et un lien classique suffit entre outils.
+  const pathname = typeof window === 'undefined' ? '' : window.location.pathname;
+  const base = pathname.includes('/admin/') ? pathname.slice(0, pathname.indexOf('/admin/')) : '';
+  const activeRef = useRef<HTMLAnchorElement | null>(null);
+  // Les 4 outils ne tiennent pas en 390px : on amène l'outil courant en vue.
+  useEffect(() => {
+    activeRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [pathname]);
+  return (
+    <nav
+      aria-label="Outils d'administration"
+      className="sticky top-0 z-30 -mx-1 flex gap-1.5 overflow-x-auto bg-[var(--surface-base)]/95 px-1 py-2 backdrop-blur"
+    >
+      {ADMIN_NAV_ITEMS.map((tool) => {
+        const active = pathname.endsWith(tool.to);
+        return (
+          <a
+            key={tool.to}
+            href={`${base}${tool.to}`}
+            ref={active ? activeRef : undefined}
+            aria-current={active ? 'page' : undefined}
+            className={`inline-flex min-h-[44px] shrink-0 items-center rounded-xl border px-3 text-sm font-bold transition ${
+              active
+                ? 'border-[var(--amber-500)] bg-[var(--amber-500)]/15 text-[var(--amber-200)]'
+                : 'border-[var(--border-subtle)] bg-[var(--surface-panel)] text-[var(--text-secondary)]'
+            }`}
+          >
+            <span aria-hidden="true">{tool.icon}</span> {tool.label}
+          </a>
+        );
+      })}
+    </nav>
+  );
+}
 
 /** Panneau de section des outils admin. */
 export function AdminPanel({
@@ -14,10 +57,12 @@ export function AdminPanel({
 }) {
   return (
     <section
-      className={`rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-4 space-y-3 ${className}`}
+      className={`rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-3 space-y-3 sm:p-4 ${className}`}
     >
       <header className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-orbitron text-sm font-bold text-[var(--amber-300)]">{title}</h2>
+        <h2 className="font-orbitron text-base font-bold text-[var(--amber-300)] sm:text-sm">
+          {title}
+        </h2>
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </header>
       {children}
@@ -45,7 +90,7 @@ export function AdminField({
 }
 
 export const adminInputClass =
-  'min-h-[36px] rounded-lg border border-[var(--border-default)] bg-slate-950/70 px-2 text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--amber-500)]';
+  'min-h-[44px] w-full min-w-0 rounded-lg border border-[var(--border-default)] bg-slate-950/70 px-2.5 text-base text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--amber-500)] sm:min-h-[40px] sm:text-sm';
 
 /** Case à cocher étiquetée. */
 export function AdminCheck({
@@ -58,10 +103,12 @@ export function AdminCheck({
   children: ReactNode;
 }) {
   return (
-    <label className="inline-flex min-h-[32px] items-center gap-2 text-sm text-[var(--text-primary)] cursor-pointer">
+    // Zone tactile = le label entier (≥44px de haut), pas seulement la case :
+    // toucher le texte coche/décoche aussi.
+    <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-lg px-1.5 py-2 text-sm text-[var(--text-primary)] active:bg-white/5">
       <input
         type="checkbox"
-        className="h-4 w-4 accent-[var(--amber-500)]"
+        className="h-6 w-6 shrink-0 accent-[var(--amber-500)]"
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
       />
@@ -82,15 +129,11 @@ export function StatTile({
 }) {
   return (
     <div className="rounded-xl border border-[var(--border-subtle)] bg-slate-950/50 px-3 py-2 min-w-0">
-      <div className="text-[11px] uppercase tracking-wide text-[var(--text-muted)] truncate">
-        {label}
-      </div>
+      <div className="text-[11px] uppercase tracking-wide text-[var(--text-muted)]">{label}</div>
       <div className="font-orbitron text-lg font-bold text-[var(--text-primary)] sh-tabular">
         {value}
       </div>
-      {detail && (
-        <div className="text-[11px] text-[var(--text-secondary)] sh-tabular">{detail}</div>
-      )}
+      {detail && <div className="text-xs text-[var(--text-secondary)] sh-tabular">{detail}</div>}
     </div>
   );
 }
@@ -100,6 +143,63 @@ export interface Column<T> {
   label: string;
   render: (row: T) => ReactNode;
   align?: 'left' | 'right';
+}
+
+/**
+ * Conteneur de tableau défilable horizontalement, confiné à la largeur du
+ * panneau. Sur mobile, un tableau large sans indice a l'air tronqué : on
+ * affiche « Faire défiler » et un fondu à droite tant qu'il reste des
+ * colonnes hors écran (détecté à la mesure, pas en dur).
+ */
+export function AdminTableScroll({
+  children,
+  className = '',
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [scrollable, setScrollable] = useState(false);
+  const [atEnd, setAtEnd] = useState(false);
+  const update = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    setScrollable(el.scrollWidth > el.clientWidth + 4);
+    setAtEnd(el.scrollLeft + el.clientWidth >= el.scrollWidth - 4);
+  }, []);
+  useEffect(() => {
+    update();
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    return () => ro.disconnect();
+  }, [update, children]);
+  return (
+    <div className={`space-y-1 ${className}`}>
+      {scrollable && (
+        <p aria-hidden="true" className="text-[11px] text-[var(--text-muted)] sm:hidden">
+          ← Faire défiler le tableau →
+        </p>
+      )}
+      <div className="relative">
+        <div
+          ref={ref}
+          onScroll={update}
+          className="overflow-x-auto rounded-lg [-webkit-overflow-scrolling:touch] [scrollbar-width:thin]"
+        >
+          {children}
+        </div>
+        {scrollable && !atEnd && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-10 rounded-r-lg bg-gradient-to-l from-black/55 to-transparent sm:hidden"
+          />
+        )}
+      </div>
+    </div>
+  );
 }
 
 /** Tableau de données compact, défilable horizontalement. */
@@ -114,14 +214,14 @@ export function DataTable<T>({
 }) {
   if (rows.length === 0) return <p className="text-sm text-[var(--text-muted)]">{empty}</p>;
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-xs sh-tabular">
+    <AdminTableScroll>
+      <table className="w-full text-[13px] sh-tabular sm:text-xs">
         <thead>
           <tr className="text-[var(--text-muted)] border-b border-[var(--border-subtle)]">
             {columns.map((c) => (
               <th
                 key={c.key}
-                className={`py-1.5 px-2 font-semibold ${c.align === 'right' ? 'text-right' : 'text-left'}`}
+                className={`whitespace-nowrap px-2.5 py-2 font-semibold first:sticky first:left-0 first:z-10 first:bg-[var(--surface-panel)] first:shadow-[8px_0_8px_-8px_rgba(0,0,0,0.9)] ${c.align === 'right' ? 'text-right' : 'text-left'}`}
               >
                 {c.label}
               </th>
@@ -137,7 +237,7 @@ export function DataTable<T>({
               {columns.map((c) => (
                 <td
                   key={c.key}
-                  className={`py-1.5 px-2 ${c.align === 'right' ? 'text-right' : 'text-left'}`}
+                  className={`whitespace-nowrap px-2.5 py-2 first:sticky first:left-0 first:z-10 first:bg-[var(--surface-panel)] first:shadow-[8px_0_8px_-8px_rgba(0,0,0,0.9)] ${c.align === 'right' ? 'text-right' : 'text-left'}`}
                 >
                   {c.render(row)}
                 </td>
@@ -146,7 +246,7 @@ export function DataTable<T>({
           ))}
         </tbody>
       </table>
-    </div>
+    </AdminTableScroll>
   );
 }
 

@@ -138,7 +138,7 @@ export function ExperimentFactorEditor({
       <div className="flex flex-wrap items-end gap-2">
         <AdminField label="Ajouter un facteur">
           <select
-            className={`${adminInputClass} min-w-[18rem]`}
+            className={`${adminInputClass} w-full sm:min-w-[18rem]`}
             value={pick}
             onChange={(e) => setPick(e.target.value)}
           >
