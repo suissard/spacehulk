@@ -9,14 +9,19 @@ import {
   PA_OPT_MAX_RATIO,
   SEGMENT_MAP_BOUNDS,
   WIN_TYPE_WEIGHTS_BY_TIER,
+  buildProceduralMission,
   chooseWinTypeByTier,
   computeDifficultyProfile,
   computeMissionOptimalAp,
   generateSegmentMap,
   generateSegmentMission,
   proceduralWinType,
+  resolveMissionReinforceBalance,
+  resolvePurgeMultiSectorPoolCap,
   validateGeneratedMission,
 } from '../generator';
+import { initAiTurn, stepAiTurn } from '../ai';
+import { computeMissionCreaturePoolSpec } from '../noise';
 import { createInitialState, startMission } from '../engine';
 import { createRng, mixSeed } from '../rng';
 import { playSalvagerTurn, playSporedPhase } from '../salvagerAi';
@@ -807,6 +812,141 @@ describe('Jalon 3b — Missions DEFEND et PURGE multi-secteurs', () => {
       const resolvedPurge = resolveUrlSeedMission(purgeUrl!);
       expect(resolvedPurge.mission.winType).toBe('PURGE_ROOM');
       expect(resolvedPurge.mission.infestedSectors?.length).toBeGreaterThanOrEqual(2);
+    });
+  });
+
+  describe('7. Échelonnement des renforts PURGE_ROOM multi-secteurs', () => {
+    it('laisse tous les autres types de mission et PURGE_ROOM à 1 secteur strictement inchangés', () => {
+      const otherTypes: readonly WinType[] = [
+        'KILL_COUNT',
+        'BOX_RETRIEVAL',
+        'DEFEND',
+        'ASSASSINATION',
+        'SECURE',
+        'SURVIVE_TURNS',
+      ];
+      for (const level of [1, 6, 12, 25, 47]) {
+        const profile = computeDifficultyProfile(level);
+        expect(resolvePurgeMultiSectorPoolCap(profile.tier, 1)).toBeNull();
+        expect(resolveMissionReinforceBalance(profile, 'PURGE_ROOM', 1)).toEqual({
+          reinforcePerTurn: profile.reinforcePerTurn,
+          reinforceRampTurn: profile.reinforceRampTurn,
+          maxActiveSpored: profile.maxActiveSpored,
+        });
+        for (const wt of otherTypes) {
+          for (const sectors of [1, 2, 3]) {
+            expect(resolveMissionReinforceBalance(profile, wt, sectors)).toEqual({
+              reinforcePerTurn: profile.reinforcePerTurn,
+              reinforceRampTurn: profile.reinforceRampTurn,
+              maxActiveSpored: profile.maxActiveSpored,
+            });
+          }
+        }
+      }
+
+      // Vérification sur des cartes générées non-PURGE_ROOM au palier 5 (niveau 45)
+      const level5 = 45;
+      const prof5 = computeDifficultyProfile(level5);
+      for (const wt of ['KILL_COUNT', 'BOX_RETRIEVAL', 'DEFEND', 'ASSASSINATION', 'SECURE'] as const) {
+        const m = generateSegmentMap({ seed: 5, level: level5, winType: wt }).mission;
+        expect(m.balance?.reinforcePerTurn).toBe(prof5.reinforcePerTurn);
+        expect(m.balance?.reinforceRampTurn).toBe(prof5.reinforceRampTurn);
+        expect(m.balance?.maxActiveSpored).toBe(prof5.maxActiveSpored);
+        expect(computeMissionCreaturePoolSpec(m).total).toBe(m.creaturePool!.total);
+      }
+
+      // Contrat #1 (PURGE_ROOM palier 1, 1 secteur) strictement inchangé
+      const m1 = buildProceduralMission(1);
+      const prof1 = computeDifficultyProfile(1);
+      expect(m1.winType).toBe('PURGE_ROOM');
+      expect(m1.infestedSectors).toHaveLength(1);
+      expect(m1.balance?.reinforcePerTurn).toBe(prof1.reinforcePerTurn);
+      expect(m1.balance?.reinforceRampTurn).toBe(prof1.reinforceRampTurn);
+      expect(m1.balance?.maxActiveSpored).toBe(prof1.maxActiveSpored);
+    }, 30_000);
+
+    it('ralentit la montée en puissance et plafonne le vivier proportionnellement aux secteurs et au palier', () => {
+      for (const level of [6, 15, 25, 47]) {
+        const profile = computeDifficultyProfile(level);
+        const r1 = resolveMissionReinforceBalance(profile, 'PURGE_ROOM', 1);
+        const r2 = resolveMissionReinforceBalance(profile, 'PURGE_ROOM', 2);
+        const r3 = resolveMissionReinforceBalance(profile, 'PURGE_ROOM', 3);
+
+        expect(r2.reinforcePerTurn).toBe(1);
+        expect(r3.reinforcePerTurn).toBe(1);
+        expect(r2.reinforceRampTurn).toBeGreaterThan(r1.reinforceRampTurn);
+        expect(r3.reinforceRampTurn).toBeGreaterThan(r2.reinforceRampTurn);
+        expect(r2.maxActiveSpored).toBeLessThanOrEqual(r1.maxActiveSpored);
+        expect(r3.maxActiveSpored).toBeLessThanOrEqual(r2.maxActiveSpored);
+        expect(r3.maxActiveSpored).toBeGreaterThanOrEqual(6);
+
+        const cap2 = resolvePurgeMultiSectorPoolCap(profile.tier, 2);
+        const cap3 = resolvePurgeMultiSectorPoolCap(profile.tier, 3);
+        if (profile.tier <= 2) {
+          expect(cap2).toBeNull();
+          expect(cap3).toBeNull();
+        } else {
+          expect(cap2).not.toBeNull();
+          expect(cap3).not.toBeNull();
+          expect(cap3!).toBeLessThan(cap2!);
+          expect(cap3!).toBeGreaterThanOrEqual(12);
+        }
+      }
+
+      // Vérifie les contrats cibles et témoins réels + fallback multi-secteurs
+      for (const seed of [6, 12, 15, 21, 30, 47, 52, 69, 74]) {
+        const m = buildProceduralMission(seed);
+        const prof = computeDifficultyProfile(seed);
+        const sectors = m.infestedSectors?.length ?? 1;
+        expect(m.winType).toBe('PURGE_ROOM');
+        expect(sectors).toBeGreaterThanOrEqual(2);
+        const expected = resolveMissionReinforceBalance(prof, 'PURGE_ROOM', sectors);
+        expect(m.balance?.reinforcePerTurn).toBe(expected.reinforcePerTurn);
+        expect(m.balance?.reinforceRampTurn).toBe(expected.reinforceRampTurn);
+        expect(m.balance?.maxActiveSpored).toBe(expected.maxActiveSpored);
+        expect(computeMissionCreaturePoolSpec(m).total).toBe(m.creaturePool!.total);
+        const cap = resolvePurgeMultiSectorPoolCap(prof.tier, sectors);
+        if (cap !== null) {
+          expect(m.creaturePool!.total).toBeLessThanOrEqual(cap);
+        }
+      }
+
+      const fb5 = buildGuaranteedFallbackMission(47, computeDifficultyProfile(47), 'PURGE_ROOM');
+      expect(fb5.infestedSectors).toHaveLength(2);
+      expect(fb5.balance?.reinforcePerTurn).toBe(1);
+      expect(fb5.balance?.reinforceRampTurn).toBe(11);
+      expect(fb5.creaturePool!.total).toBeLessThanOrEqual(24);
+    }, 30_000);
+
+    it('limite effectivement les renforts en phase REINFORCE sur PURGE_ROOM palier 5 sans freiner ASSASSINATION palier 5', () => {
+      const purge5 = buildProceduralMission(47); // PURGE_ROOM, palier 5, 2 secteurs
+      const assas5 = buildProceduralMission(48); // ASSASSINATION, palier 5
+      expect(purge5.winType).toBe('PURGE_ROOM');
+      expect(assas5.winType).toBe('ASSASSINATION');
+
+      const prepareTurn1 = (mission: MissionDef): GameState => {
+        const started = startMission(
+          createInitialState(0, mission, 123),
+          0,
+          false,
+          { rng: () => 0.5 },
+          mission,
+        ).state;
+        return {
+          ...started,
+          turn: 1,
+          noise: 55,
+          blips: [],
+          spored: [],
+          blipReserve: [],
+        };
+      };
+
+      const afterPurge = stepAiTurn(initAiTurn(prepareTurn1(purge5)), { rng: () => 0.01 }).state;
+      const afterAssas = stepAiTurn(initAiTurn(prepareTurn1(assas5)), { rng: () => 0.01 }).state;
+
+      expect(afterPurge.blipReserve).toHaveLength(1);
+      expect(afterAssas.blipReserve).toHaveLength(2);
     });
   });
 });
