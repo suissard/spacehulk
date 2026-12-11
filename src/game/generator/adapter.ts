@@ -37,7 +37,9 @@ export function adaptBlueprintToMissionDef(
   }
 
   const includeExtractionZone =
-    !bp.extraction.isExtractionAtEntry || bp.objective.winType === 'BOX_RETRIEVAL';
+    !bp.extraction.isExtractionAtEntry ||
+    bp.objective.winType === 'BOX_RETRIEVAL' ||
+    bp.objective.winType === 'DEFEND';
   const extractionZone =
     includeExtractionZone && bp.extraction.tiles.length > 0
       ? bp.extraction.tiles.map((p) => ({ x: p.x, y: p.y }))
@@ -79,6 +81,19 @@ export function adaptBlueprintToMissionDef(
       : {}),
     ...(bp.objective.bossRoomTiles?.length
       ? { bossRoomTiles: bp.objective.bossRoomTiles.map((p) => ({ x: p.x, y: p.y })) }
+      : {}),
+    ...(bp.objective.holdZoneTiles?.length
+      ? { holdZoneTiles: bp.objective.holdZoneTiles.map((p) => ({ x: p.x, y: p.y })) }
+      : {}),
+    ...(bp.objective.infestedSectors?.length
+      ? {
+          infestedSectors: bp.objective.infestedSectors.map((sec) => ({
+            id: sec.id,
+            label: sec.label,
+            center: { ...sec.center },
+            tiles: sec.tiles.map((p) => ({ x: p.x, y: p.y })),
+          })),
+        }
       : {}),
   };
 

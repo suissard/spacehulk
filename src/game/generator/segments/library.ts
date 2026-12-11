@@ -83,6 +83,20 @@ export const BOSS_ROOM_TEMPLATES: readonly RoomTemplate[] = [
   },
 ];
 
+/** Salle centrale à tenir (`HOLD_ZONE`, 3×3 à 4×4 cases praticables) pour les contrats `DEFEND`. */
+export const HOLD_ZONE_TEMPLATES: readonly RoomTemplate[] = [
+  {
+    id: 'carrefour-defensif',
+    name: 'Carrefour défensif',
+    pattern: ['...', '...', '...'],
+  },
+  {
+    id: 'bastion-central',
+    name: 'Bastion central',
+    pattern: ['....', '....', '....', '....'],
+  },
+];
+
 /**
  * Tronçons dessinés à la main (prises déduites des bords, orientés automatiquement).
  * Toutes les prises sont centrées : 1 case à l'offset 3, ou 2 cases aux offsets 2-3 / 3-4.

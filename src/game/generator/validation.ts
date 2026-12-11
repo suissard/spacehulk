@@ -1,8 +1,17 @@
 import { getActionCost } from '../actions';
-import { buildBoardFromMission, DIR_DX, DIR_DY, getEdgeKey, getWideDoorTwinEdge, setDoorState } from '../board';
+import {
+  buildBoardFromMission,
+  DIR_DX,
+  DIR_DY,
+  getDoorGroupPrimaryKey,
+  getEdgeKey,
+  getWideDoorTwinEdge,
+  setDoorState,
+} from '../board';
 import { computeOptimalApToTargets, type OptimalApPathResult } from '../movePreview';
 import { hasLineOfSight } from '../pathfinding';
 import { RULES } from '../rules';
+import { getEffectiveInfestedSectors } from '../victory/purgeRoom';
 import type { Door, GameState, MissionDef, Point } from '../types';
 import { GameLevelAdapter } from './adapter';
 import {
@@ -113,7 +122,9 @@ export function computeMissionOptimalAp(mission: MissionDef): {
       ? mission.isExtractionAtEntry === false
         ? Math.max(20, mission.winTarget + 14)
         : Math.max(1, mission.winTarget)
-      : 20);
+      : mission.winType === 'DEFEND'
+        ? Math.max(20, mission.winTarget + 12)
+        : 20);
   const paMaxMission = RULES.salvagerAp * effectiveMaxTurns;
 
   if (mission.salvagers.length === 0) {
@@ -163,34 +174,68 @@ export function computeMissionOptimalAp(mission: MissionDef): {
   }
 
   if (mission.winType === 'PURGE_ROOM') {
-    const reactorTiles: Point[] = [];
-    for (let y = 0; y < probeState.rows; y++) {
-      for (let x = 0; x < probeState.cols; x++) {
-        if (probeState.grid[y][x] === 3) reactorTiles.push({ x, y });
-      }
-    }
-    if (reactorTiles.length === 0) {
+    const sectors = getEffectiveInfestedSectors(probeState);
+    if (sectors.length === 0) {
       return { paOpt: Infinity, paMaxMission, ratio: Infinity, reachable: false };
     }
-    // Emplacement Zora (index 1 si présent) ou meilleur coureur.
+    // Emplacement Zora (index 1 si présent) ou meilleur coureur, visite gloutonne des 1..3 secteurs.
     const torchSpawn = mission.salvagers[1] ?? mission.salvagers[0];
-    const leg1 = computeOptimalApToTargets(probeState, torchSpawn, reactorTiles);
-    if (!leg1) return { paOpt: Infinity, paMaxMission, ratio: Infinity, reachable: false };
-    let paOpt = leg1.ap + getActionCost('TORCH');
+    const remaining = [...sectors];
+    let curDoors = probeState.doors;
+    let curPos: { x: number; y: number; dir: 0 | 1 | 2 | 3 } = {
+      x: torchSpawn.x,
+      y: torchSpawn.y,
+      dir: torchSpawn.dir,
+    };
+    let paOpt = 0;
+
+    while (remaining.length > 0) {
+      let bestLeg: OptimalApPathResult | null = null;
+      let bestIdx = -1;
+      const stateSnap = { ...probeState, doors: curDoors };
+      for (let i = 0; i < remaining.length; i++) {
+        const leg = computeOptimalApToTargets(stateSnap, curPos, remaining[i].tiles);
+        if (leg && (!bestLeg || leg.ap < bestLeg.ap)) {
+          bestLeg = leg;
+          bestIdx = i;
+        }
+      }
+      if (!bestLeg || bestIdx < 0) {
+        return { paOpt: Infinity, paMaxMission, ratio: Infinity, reachable: false };
+      }
+      paOpt += bestLeg.ap + getActionCost('TORCH');
+      for (const dk of bestLeg.openedDoorKeys) curDoors = setDoorState(curDoors, dk, { open: true });
+      curPos = { ...bestLeg.endPos, dir: bestLeg.endDir };
+      remaining.splice(bestIdx, 1);
+    }
+
     if (isDistantExt) {
       if (extTargets.length === 0) {
         return { paOpt: Infinity, paMaxMission, ratio: Infinity, reachable: false };
       }
-      let nextDoors = probeState.doors;
-      for (const dk of leg1.openedDoorKeys) nextDoors = setDoorState(nextDoors, dk, { open: true });
-      const leg2 = computeOptimalApToTargets(
-        { ...probeState, doors: nextDoors },
-        { ...leg1.endPos, dir: leg1.endDir },
-        extTargets,
-      );
+      const leg2 = computeOptimalApToTargets({ ...probeState, doors: curDoors }, curPos, extTargets);
       if (!leg2) return { paOpt: Infinity, paMaxMission, ratio: Infinity, reachable: false };
       paOpt += leg2.ap;
     }
+    return { paOpt, paMaxMission, ratio: paOpt / paMaxMission, reachable: true };
+  }
+
+  if (mission.winType === 'DEFEND') {
+    const holdTiles = mission.holdZoneTiles ?? [];
+    if (holdTiles.length === 0 || extTargets.length === 0) {
+      return { paOpt: Infinity, paMaxMission, ratio: Infinity, reachable: false };
+    }
+    const leg1 = bestFromSquad(holdTiles);
+    if (!leg1) return { paOpt: Infinity, paMaxMission, ratio: Infinity, reachable: false };
+    let nextDoors = probeState.doors;
+    for (const dk of leg1.openedDoorKeys) nextDoors = setDoorState(nextDoors, dk, { open: true });
+    const leg2 = computeOptimalApToTargets(
+      { ...probeState, doors: nextDoors },
+      { ...leg1.endPos, dir: leg1.endDir },
+      extTargets,
+    );
+    if (!leg2) return { paOpt: Infinity, paMaxMission, ratio: Infinity, reachable: false };
+    const paOpt = leg1.ap + leg2.ap;
     return { paOpt, paMaxMission, ratio: paOpt / paMaxMission, reachable: true };
   }
 
@@ -562,10 +607,106 @@ export function validateGeneratedMission(
 
   // 7. Cohérence de l'objectif
   if (mission.winType === 'PURGE_ROOM') {
-    if (controlRoomTiles.length < 4) {
-      violations.push('Baie des Réacteurs (tuiles 3) absente ou trop petite');
-    } else if (!controlRoomTiles.every((p) => bfs.has(`${p.x},${p.y}`))) {
-      violations.push('Baie des Réacteurs inaccessible');
+    if (mission.infestedSectors && mission.infestedSectors.length > 0) {
+      const sectors = mission.infestedSectors;
+      if (sectors.length < 1 || sectors.length > 3) {
+        violations.push(`nombre de secteurs infestés hors bornes [1..3] (${sectors.length})`);
+      }
+      if (mission.winTarget !== sectors.length) {
+        violations.push(`winTarget=${mission.winTarget} incohérent avec ${sectors.length} secteurs`);
+      }
+      const seenSectorTiles = new Set<string>();
+      for (const sec of sectors) {
+        if (sec.tiles.length < 4) {
+          violations.push(`secteur ${sec.id} trop petit (${sec.tiles.length} < 4 cases)`);
+        }
+        for (const p of sec.tiles) {
+          const k = `${p.x},${p.y}`;
+          if (seenSectorTiles.has(k)) {
+            violations.push(`case de secteur en double (${p.x},${p.y})`);
+          }
+          seenSectorTiles.add(k);
+          if (p.y < 0 || p.y >= rows || p.x < 0 || p.x >= cols || grid[p.y][p.x] !== 3) {
+            violations.push(`secteur ${sec.id} hors tuile 3 en (${p.x},${p.y})`);
+          } else if (!bfs.has(k)) {
+            violations.push(`secteur ${sec.id} inaccessible en (${p.x},${p.y})`);
+          }
+        }
+      }
+      if (sectors.length >= 2) {
+        for (let i = 0; i < sectors.length; i++) {
+          const secBfs = computeBfsDistances(grid, sectors[i].tiles);
+          for (let j = i + 1; j < sectors.length; j++) {
+            const minPairBfs = Math.min(
+              ...sectors[j].tiles.map((p) => secBfs.get(`${p.x},${p.y}`) ?? Infinity),
+            );
+            if (!Number.isFinite(minPairBfs) || minPairBfs < 5) {
+              violations.push(
+                `secteurs ${sectors[i].id} et ${sectors[j].id} trop proches ou adjacents (BFS=${minPairBfs})`,
+              );
+            }
+          }
+        }
+      }
+    } else {
+      if (controlRoomTiles.length < 4) {
+        violations.push('Baie des Réacteurs (tuiles 3) absente ou trop petite');
+      } else if (!controlRoomTiles.every((p) => bfs.has(`${p.x},${p.y}`))) {
+        violations.push('Baie des Réacteurs inaccessible');
+      }
+    }
+  }
+  if (mission.winType === 'DEFEND') {
+    const holdTiles = mission.holdZoneTiles ?? [];
+    if (holdTiles.length < 9 || holdTiles.length > 16) {
+      violations.push(`HOLD_ZONE hors bornes [9..16] (${holdTiles.length} cases)`);
+    } else {
+      const xs = holdTiles.map((p) => p.x);
+      const ys = holdTiles.map((p) => p.y);
+      const w = Math.max(...xs) - Math.min(...xs) + 1;
+      const h = Math.max(...ys) - Math.min(...ys) + 1;
+      if (w < 3 || w > 4 || h < 3 || h > 4) {
+        violations.push(`dimensions HOLD_ZONE hors bornes [3..4]×[3..4] (${w}×${h})`);
+      }
+      const holdSet = new Set<string>();
+      for (const p of holdTiles) {
+        const k = `${p.x},${p.y}`;
+        holdSet.add(k);
+        if (p.y < 0 || p.y >= rows || p.x < 0 || p.x >= cols || grid[p.y][p.x] === 0) {
+          violations.push(`HOLD_ZONE sur mur en (${p.x},${p.y})`);
+        } else if (grid[p.y][p.x] === 4 || grid[p.y][p.x] === 5) {
+          violations.push(`HOLD_ZONE superposée à ENTRY/SPAWN en (${p.x},${p.y})`);
+        } else if (!bfs.has(k)) {
+          violations.push(`HOLD_ZONE inaccessible en (${p.x},${p.y})`);
+        }
+      }
+      const boundaryGroups = new Set<string>();
+      for (const p of holdTiles) {
+        for (let d = 0; d < 4; d++) {
+          const nx = p.x + DIR_DX[d];
+          const ny = p.y + DIR_DY[d];
+          if (nx < 0 || nx >= cols || ny < 0 || ny >= rows || grid[ny][nx] === 0) continue;
+          if (holdSet.has(`${nx},${ny}`)) continue;
+          const ek = getEdgeKey(p.x, p.y, nx, ny);
+          if (!doorSet.has(ek)) {
+            violations.push(`accès HOLD_ZONE sans porte (${p.x},${p.y})-(${nx},${ny})`);
+          } else {
+            boundaryGroups.add(getDoorGroupPrimaryKey(doorMap, ek));
+          }
+        }
+      }
+      if (boundaryGroups.size < 2 || boundaryGroups.size > 4) {
+        violations.push(
+          `nombre d'accès à porte de HOLD_ZONE hors bornes [2..4] (${boundaryGroups.size})`,
+        );
+      }
+      const holdBfs = computeBfsDistances(grid, holdTiles);
+      const minEntryHold = Math.min(
+        ...entryPoints.map((ep) => holdBfs.get(`${ep.x},${ep.y}`) ?? Infinity),
+      );
+      if (!Number.isFinite(minEntryHold) || minEntryHold > 22) {
+        violations.push(`brèches trop éloignées de HOLD_ZONE (BFS=${minEntryHold})`);
+      }
     }
   }
   if (mission.winType === 'BOX_RETRIEVAL') {
@@ -694,6 +835,8 @@ export function validateGeneratedMission(
         controlRoomTiles,
         ...(mission.boss ? { boss: mission.boss } : {}),
         ...(mission.bossRoomTiles ? { bossRoomTiles: mission.bossRoomTiles } : {}),
+        ...(mission.holdZoneTiles ? { holdZoneTiles: mission.holdZoneTiles } : {}),
+        ...(mission.infestedSectors ? { infestedSectors: mission.infestedSectors } : {}),
       },
     });
     for (const rw of rewards) {
@@ -808,6 +951,19 @@ function cloneBlueprint(bp: LevelBlueprint): LevelBlueprint {
       ...(bp.objective.bossRoomTiles
         ? { bossRoomTiles: bp.objective.bossRoomTiles.map((p) => ({ ...p })) }
         : {}),
+      ...(bp.objective.holdZoneTiles
+        ? { holdZoneTiles: bp.objective.holdZoneTiles.map((p) => ({ ...p })) }
+        : {}),
+      ...(bp.objective.infestedSectors
+        ? {
+            infestedSectors: bp.objective.infestedSectors.map((sec) => ({
+              id: sec.id,
+              label: sec.label,
+              center: { ...sec.center },
+              tiles: sec.tiles.map((p) => ({ ...p })),
+            })),
+          }
+        : {}),
     },
     balance: { ...bp.balance },
     layout: bp.layout.map((c) => ({ ...c })),
@@ -844,6 +1000,10 @@ function applySingleLocalRepair(
     for (const esc of bp.objective.boss.escort ?? []) excluded.add(`${esc.x},${esc.y}`);
   }
   for (const p of bp.objective.bossRoomTiles ?? []) excluded.add(`${p.x},${p.y}`);
+  for (const p of bp.objective.holdZoneTiles ?? []) excluded.add(`${p.x},${p.y}`);
+  for (const sec of bp.objective.infestedSectors ?? []) {
+    for (const p of sec.tiles) excluded.add(`${p.x},${p.y}`);
+  }
 
   const isAdjacentToDeploy = (x: number, y: number): boolean => {
     for (let d = 0; d < 4; d++) {

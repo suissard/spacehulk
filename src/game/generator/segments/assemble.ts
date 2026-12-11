@@ -17,6 +17,7 @@ import { createRng, mixSeed, type SeededRng } from '../../rng';
 import { RULES } from '../../rules';
 import type {
   Direction,
+  InfestedSectorSpec,
   MissionBalanceConfig,
   MissionBossSpec,
   MissionDef,
@@ -56,6 +57,7 @@ import {
 import {
   BLACK_BOX_ROOM_TEMPLATES,
   BOSS_ROOM_TEMPLATES,
+  HOLD_ZONE_TEMPLATES,
   PURGE_ROOM_TEMPLATES,
   ROOM_TEMPLATES,
   SEGMENT_LIBRARY,
@@ -173,7 +175,7 @@ export function generateSegmentMap(options: SegmentMapOptions): SegmentMapResult
 
   for (let attempt = 0; attempt < MAX_GEN_ATTEMPTS; attempt++) {
     const rng = createRng(mixSeed(seed, attempt * 0x9e37 + 1));
-    const blueprint = buildCandidate(seed, level, profile, cells, winType, options, rng);
+    const blueprint = buildCandidate(seed, level, profile, cells, winType, options, rng, attempt);
     if (!blueprint) {
       lastViolations = ['topologie sans assez d’impasses pour les brèches'];
       continue;
@@ -260,6 +262,8 @@ function buildFallbackBlueprint(
       controlRoomTiles,
       ...(mission.boss ? { boss: mission.boss } : {}),
       ...(mission.bossRoomTiles ? { bossRoomTiles: mission.bossRoomTiles } : {}),
+      ...(mission.holdZoneTiles ? { holdZoneTiles: mission.holdZoneTiles } : {}),
+      ...(mission.infestedSectors ? { infestedSectors: mission.infestedSectors } : {}),
     },
     tier: profile.tier,
     difficultyBudget: profile.difficultyBudget,
@@ -285,6 +289,7 @@ function buildCandidate(
   winType: Exclude<WinType, 'REACH_EXIT'>,
   options: SegmentMapOptions,
   rng: SeededRng,
+  attempt = 0,
 ): LevelBlueprint | null {
   const { cols: CW, rows: CH } = cells;
   const total = CW * CH;
@@ -383,9 +388,61 @@ function buildCandidate(
     }
   }
   const leaves = [...Array(total).keys()].filter((i) => i !== deploy && degree(i) === 1);
-  const needsObjectiveRoom =
-    winType === 'PURGE_ROOM' || winType === 'BOX_RETRIEVAL' || winType === 'ASSASSINATION';
-  let breaches: Set<number>;
+  const macroBfsFrom = (src: number): Map<number, number> => {
+    const d = new Map<number, number>([[src, 0]]);
+    const q = [src];
+    while (q.length) {
+      const cur = q.shift()!;
+      for (const e of edges.values()) {
+        const j = e.a === cur ? e.b : e.b === cur ? e.a : -1;
+        if (j >= 0 && !d.has(j)) {
+          d.set(j, d.get(cur)! + 1);
+          q.push(j);
+        }
+      }
+    }
+    return d;
+  };
+  const hasMacroEdge = (a: number, b: number): boolean => edges.has(edgeKey(a, b));
+
+  // Arbre des branches depuis le premier carrefour (pour répartir PURGE sur des branches distinctes)
+  const treeChildren = new Map<number, number[]>();
+  const bfsVisited = new Set<number>([deploy]);
+  const bq = [deploy];
+  while (bq.length) {
+    const cur = bq.shift()!;
+    for (const e of edges.values()) {
+      const j = e.a === cur ? e.b : e.b === cur ? e.a : -1;
+      if (j >= 0 && !bfsVisited.has(j)) {
+        bfsVisited.add(j);
+        const list = treeChildren.get(cur) ?? [];
+        list.push(j);
+        treeChildren.set(cur, list);
+        bq.push(j);
+      }
+    }
+  }
+  let hub = start;
+  while ((treeChildren.get(hub)?.length ?? 0) === 1) {
+    hub = treeChildren.get(hub)![0];
+  }
+  const branchOf = new Map<number, number>();
+  for (const rootChild of treeChildren.get(hub) ?? []) {
+    const subQ = [rootChild];
+    branchOf.set(rootChild, rootChild);
+    while (subQ.length) {
+      const cur = subQ.shift()!;
+      for (const ch of treeChildren.get(cur) ?? []) {
+        branchOf.set(ch, rootChild);
+        subQ.push(ch);
+      }
+    }
+  }
+
+  let breaches: Set<number> = new Set();
+  let objective = -1;
+  const sectorCells: number[] = [];
+
   if (winType === 'SECURE') {
     const desiredBreaches = Math.max(3, Math.min(5, profile.entryPointCount));
     const leafCandidates = rng.shuffle(leaves.filter((i) => (macroDist.get(i) ?? 0) >= 2));
@@ -401,6 +458,126 @@ function buildCandidate(
     const secureCount = Math.min(desiredBreaches, maxAllowed);
     if (secureCount < 3) return null;
     breaches = new Set(orderedPool.slice(0, secureCount));
+  } else if (winType === 'DEFEND') {
+    // HOLD_ZONE : carrefour central (2 à 4 accès), jamais sur deploy, brèches proches.
+    const centerCx = (CW - 1) / 2;
+    const centerCy = (CH - 1) / 2;
+    const holdCandidates = [...Array(total).keys()].filter(
+      (i) => i !== deploy && degree(i) >= 2 && degree(i) <= 4,
+    );
+    if (holdCandidates.length === 0) return null;
+    const scoreHold = (i: number): number => {
+      const centerDist = Math.abs(cxOf(i) - centerCx) + Math.abs(cyOf(i) - centerCy);
+      return (i !== start ? 100 : 0) + degree(i) * 5 - centerDist * 2;
+    };
+    const bestHoldScore = Math.max(...holdCandidates.map(scoreHold));
+    objective = rng.pick(holdCandidates.filter((i) => scoreHold(i) === bestHoldScore));
+
+    const holdMacroDist = macroBfsFrom(objective);
+    const breachPool = rng.shuffle(
+      leaves.filter((i) => i !== objective && (macroDist.get(i) ?? 0) >= 2),
+    );
+    const breachCount = Math.min(profile.entryPointCount, breachPool.length);
+    if (breachCount < 2) return null;
+    breaches = new Set(
+      breachPool
+        .sort((x, y) => (holdMacroDist.get(x) ?? 99) - (holdMacroDist.get(y) ?? 99))
+        .slice(0, breachCount),
+    );
+  } else if (winType === 'PURGE_ROOM') {
+    const desiredSectors =
+      profile.tier <= 1 ? 1 : profile.tier === 2 ? 2 : rng.chance(0.45) ? 2 : 3;
+    const farLeaves = rng.shuffle(leaves.filter((i) => (macroDist.get(i) ?? 0) >= 2));
+    if (farLeaves.length < 2) return null;
+
+    if (desiredSectors === 1) {
+      const breachCount = Math.min(profile.entryPointCount, farLeaves.length);
+      breaches = new Set(
+        farLeaves
+          .sort((x, y) => (macroDist.get(y) ?? 0) - (macroDist.get(x) ?? 0))
+          .slice(0, breachCount),
+      );
+      const candidates = [...Array(total).keys()].filter(
+        (i) => i !== deploy && !breaches.has(i) && i !== start,
+      );
+      if (candidates.length === 0) return null;
+      const far = Math.max(...candidates.map((i) => macroDist.get(i) ?? 0));
+      objective = rng.pick(candidates.filter((i) => (macroDist.get(i) ?? 0) === far));
+      sectorCells.push(objective);
+    } else {
+      const candidates = [...Array(total).keys()].filter((i) => i !== deploy && i !== start);
+      const distMap = new Map<number, Map<number, number>>();
+      for (const c of candidates) distMap.set(c, macroBfsFrom(c));
+      const farLeafSet = new Set(farLeaves);
+
+      const pickTuples = (k: number): number[][] => {
+        const out: number[][] = [];
+        const walk = (startIdx: number, cur: number[]) => {
+          if (cur.length === k) {
+            const usedLeaves = cur.filter((c) => farLeafSet.has(c)).length;
+            if (farLeaves.length - usedLeaves < 2) return;
+            if (!isExtractionAtEntry) {
+              const remainingFree = total - 1 - k - 2;
+              if (remainingFree < 1) return;
+            }
+            out.push([...cur]);
+            return;
+          }
+          for (let idx = startIdx; idx < candidates.length; idx++) {
+            const c = candidates[idx];
+            if (cur.some((prev) => hasMacroEdge(prev, c))) continue;
+            cur.push(c);
+            walk(idx + 1, cur);
+            cur.pop();
+          }
+        };
+        walk(0, []);
+        return out;
+      };
+
+      let tuples = pickTuples(desiredSectors);
+      if (tuples.length === 0 && desiredSectors === 3 && attempt >= Math.floor(MAX_GEN_ATTEMPTS / 2)) {
+        tuples = pickTuples(2);
+      }
+      if (tuples.length === 0) return null;
+
+      const scoreTuple = (t: number[]): number => {
+        const branches = new Set(t.map((c) => branchOf.get(c) ?? -1).filter((b) => b >= 0));
+        let minPairMacro = Infinity;
+        let minMan = Infinity;
+        for (let a = 0; a < t.length; a++) {
+          for (let b = a + 1; b < t.length; b++) {
+            const md = distMap.get(t[a])?.get(t[b]) ?? 0;
+            if (md < minPairMacro) minPairMacro = md;
+            const man = Math.abs(cxOf(t[a]) - cxOf(t[b])) + Math.abs(cyOf(t[a]) - cyOf(t[b]));
+            if (man < minMan) minMan = man;
+          }
+        }
+        const avgDist = t.reduce((s, c) => s + (macroDist.get(c) ?? 0), 0) / t.length;
+        return branches.size * 1000 + minPairMacro * 100 + minMan * 20 + avgDist * 5;
+      };
+      const scored = tuples.map((t) => ({ t, score: scoreTuple(t) }));
+      const maxScore = Math.max(...scored.map((s) => s.score));
+      const best = scored.filter((s) => s.score >= maxScore - 10).map((s) => s.t);
+      const chosenTuple = rng.pick(best);
+      sectorCells.push(...chosenTuple);
+      objective = sectorCells[0];
+
+      const sectorSet = new Set(sectorCells);
+      const availLeaves = farLeaves.filter((i) => !sectorSet.has(i));
+      const reserveForExt = isExtractionAtEntry ? 0 : 1;
+      const nonSectorNonDeploy = [...Array(total).keys()].filter(
+        (i) => i !== deploy && !sectorSet.has(i),
+      ).length;
+      const maxBreachesAllowed = Math.max(2, nonSectorNonDeploy - reserveForExt);
+      const breachCount = Math.min(profile.entryPointCount, availLeaves.length, maxBreachesAllowed);
+      if (breachCount < 2) return null;
+      breaches = new Set(
+        availLeaves
+          .sort((x, y) => (macroDist.get(y) ?? 0) - (macroDist.get(x) ?? 0))
+          .slice(0, breachCount),
+      );
+    }
   } else {
     const breachPool = rng.shuffle(leaves.filter((i) => (macroDist.get(i) ?? 0) >= 2));
     // On réserve d'abord les brèches (au moins 2), l'objectif prend la cellule la plus lointaine restante.
@@ -411,21 +588,22 @@ function buildCandidate(
         .sort((x, y) => (macroDist.get(y) ?? 0) - (macroDist.get(x) ?? 0))
         .slice(0, breachCount),
     );
+    const needsObjectiveRoom = winType === 'BOX_RETRIEVAL' || winType === 'ASSASSINATION';
+    if (needsObjectiveRoom) {
+      const candidates = [...Array(total).keys()].filter(
+        (i) => i !== deploy && !breaches.has(i) && i !== start,
+      );
+      if (candidates.length === 0) return null;
+      const far = Math.max(...candidates.map((i) => macroDist.get(i) ?? 0));
+      objective = rng.pick(candidates.filter((i) => (macroDist.get(i) ?? 0) === far));
+    }
   }
-  let objective = -1;
-  if (needsObjectiveRoom) {
-    const candidates = [...Array(total).keys()].filter(
-      (i) => i !== deploy && !breaches.has(i) && i !== start,
-    );
-    if (candidates.length === 0) return null;
-    const far = Math.max(...candidates.map((i) => macroDist.get(i) ?? 0));
-    objective = rng.pick(candidates.filter((i) => (macroDist.get(i) ?? 0) === far));
-  }
+  const sectorSet = new Set(sectorCells);
 
   let extractionCell = -1;
   if (!isExtractionAtEntry) {
     let extCandidates = [...Array(total).keys()].filter(
-      (i) => i !== deploy && !breaches.has(i) && i !== objective,
+      (i) => i !== deploy && !breaches.has(i) && i !== objective && !sectorSet.has(i),
     );
     if (extCandidates.length === 0 && breaches.size > 2) {
       const removable = [...breaches].sort(
@@ -469,20 +647,25 @@ function buildCandidate(
   // 4. Instanciation des tronçons.
   const library = [...SEGMENT_LIBRARY, ...(options.customSegments ?? [])];
   const placed: PlacedSegment[] = [];
+  let holdTemplate: RoomTemplate | null = null;
   for (let i = 0; i < total; i++) {
     const sockets = socketsOf(i);
     let seg: PlacedSegment;
     if (i === deploy) {
       seg = buildDeploy(1, sockets[1] ?? [NARROW_LANE]);
-    } else if (i === objective) {
-      const tpl = rng.pick(
-        winType === 'PURGE_ROOM'
-          ? PURGE_ROOM_TEMPLATES
-          : winType === 'ASSASSINATION'
-            ? BOSS_ROOM_TEMPLATES
-            : BLACK_BOX_ROOM_TEMPLATES,
-      );
+    } else if (winType === 'PURGE_ROOM' && sectorSet.has(i)) {
+      const tpl = rng.pick(PURGE_ROOM_TEMPLATES);
       seg = buildRoom(tpl, sockets, 'objectif');
+    } else if (i === objective) {
+      if (winType === 'DEFEND') {
+        holdTemplate = rng.pick(HOLD_ZONE_TEMPLATES);
+        seg = buildRoom(holdTemplate, sockets, 'objectif');
+      } else {
+        const tpl = rng.pick(
+          winType === 'ASSASSINATION' ? BOSS_ROOM_TEMPLATES : BLACK_BOX_ROOM_TEMPLATES,
+        );
+        seg = buildRoom(tpl, sockets, 'objectif');
+      }
     } else if (i === extractionCell) {
       seg = buildRoom(EXTRACTION_ROOM_TEMPLATE, sockets, 'baie');
     } else if (breaches.has(i)) {
@@ -523,6 +706,8 @@ function buildCandidate(
   let purgeRoomCenter: Point | null = null;
   let bossLocal: MissionBossSpec | null = null;
   const bossRoomLocalTiles: Point[] = [];
+  const holdZoneLocalTiles: Point[] = [];
+  const sectorLocalTiles: Point[][] = [];
   const extractionLocalTiles: Point[] = [];
   placed.forEach((seg, i) => {
     const ox = cxOf(i) * S;
@@ -537,6 +722,41 @@ function buildCandidate(
       blackBoxPos = { x: ox + seg.blackBox.x, y: oy + seg.blackBox.y };
     if (i === objective && seg.purgeCenter)
       purgeRoomCenter = { x: ox + seg.purgeCenter.x, y: oy + seg.purgeCenter.y };
+    if (winType === 'PURGE_ROOM' && sectorSet.has(i)) {
+      const tilesInSec: Point[] = [];
+      for (let y = 0; y < S; y++) {
+        for (let x = 0; x < S; x++) {
+          if (seg.tiles[y][x] === 3) tilesInSec.push({ x: ox + x, y: oy + y });
+        }
+      }
+      if (tilesInSec.length > 0) sectorLocalTiles.push(tilesInSec);
+    }
+    if (i === objective && winType === 'DEFEND' && holdTemplate) {
+      const h = holdTemplate.pattern.length;
+      const w = holdTemplate.pattern[0].length;
+      const lx0 = Math.floor((S - w) / 2);
+      const ly0 = Math.floor((S - h) / 2);
+      const lx1 = lx0 + w - 1;
+      const ly1 = ly0 + h - 1;
+      for (let y = ly0; y <= ly1; y++) {
+        for (let x = lx0; x <= lx1; x++) {
+          if (seg.tiles[y][x] !== 0) holdZoneLocalTiles.push({ x: ox + x, y: oy + y });
+        }
+      }
+      // Portes obligatoires sur chaque accès (2 à 4) à la frontière exacte de HOLD_ZONE
+      const sockets = socketsOf(i);
+      for (const side of [0, 1, 2, 3] as const) {
+        const lanes = sockets[side];
+        if (!lanes || lanes.length === 0) continue;
+        let doorEdge: [number, number, number, number];
+        if (side === 0) doorEdge = [ox + lanes[0], oy + ly0 - 1, ox + lanes[0], oy + ly0];
+        else if (side === 1) doorEdge = [ox + lx1, oy + lanes[0], ox + lx1 + 1, oy + lanes[0]];
+        else if (side === 2) doorEdge = [ox + lanes[0], oy + ly1, ox + lanes[0], oy + ly1 + 1];
+        else doorEdge = [ox + lx0 - 1, oy + lanes[0], ox + lx0, oy + lanes[0]];
+        if (lanes.length === 2) wideList.push(doorEdge);
+        else doorList.push(doorEdge);
+      }
+    }
     if (i === objective && winType === 'ASSASSINATION') {
       for (let y = 1; y <= S - 2; y++) {
         for (let x = 1; x <= S - 2; x++) {
@@ -638,7 +858,14 @@ function buildCandidate(
   const chosen = new Set<number>();
   joints.forEach((j, k) => {
     if (j.edge.a === deploy || j.edge.b === deploy) return;
-    const touchesObjective = j.edge.a === objective || j.edge.b === objective;
+    const isHoldJoint =
+      winType === 'DEFEND' && (j.edge.a === objective || j.edge.b === objective);
+    if (isHoldJoint) return;
+    const touchesObjective =
+      j.edge.a === objective ||
+      j.edge.b === objective ||
+      sectorSet.has(j.edge.a) ||
+      sectorSet.has(j.edge.b);
     const touchesExtraction =
       extractionCell >= 0 && (j.edge.a === extractionCell || j.edge.b === extractionCell);
     if (touchesObjective || touchesExtraction || rng.chance(0.55)) chosen.add(k);
@@ -737,10 +964,12 @@ function buildCandidate(
   const dist = computeBfsDistances(map, spawns);
   const entries = board.entryPoints;
   const blipCandidates: { pt: Point; priority: number }[] = [];
+  const holdZoneLocalSet = new Set(holdZoneLocalTiles.map((p) => `${p.x},${p.y}`));
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const t = map[y][x];
       if (t !== 1 && t !== 5) continue;
+      if (holdZoneLocalSet.has(`${x},${y}`)) continue;
       const bb = blackBoxPos as Point | null;
       if (bb && bb.x === x && bb.y === y) continue;
       const bossSpec = bossLocal as MissionBossSpec | null;
@@ -818,27 +1047,64 @@ function buildCandidate(
     ? entryTiles.map((p) => ({ ...p }))
     : extractionLocalTiles.map(tp);
 
+  const orientedSalvagers = spawns.map((s) => ({ ...tp(s), dir: td(s.dir) }));
+  const orientedBlips = initialBlips.map(tp);
+  const orientedBlackBox = blackBoxPos ? tp(blackBoxPos) : null;
+  const orientedPurgeCenter = purgeRoomCenter ? tp(purgeRoomCenter) : null;
+  const orientedHoldZoneTiles = holdZoneLocalTiles.map(tp);
+
+  // Secteurs infestés orientés et triés du plus proche au plus lointain du déploiement
+  let infestedSectors: InfestedSectorSpec[] | undefined;
+  if (winType === 'PURGE_ROOM' && sectorLocalTiles.length > 0) {
+    const finalBfs = computeBfsDistances(finalMap, orientedSalvagers);
+    const groups = sectorLocalTiles
+      .map((grp) => {
+        const tiles = grp.map(tp);
+        const cx = Math.round(tiles.reduce((acc, p) => acc + p.x, 0) / tiles.length);
+        const cy = Math.round(tiles.reduce((acc, p) => acc + p.y, 0) / tiles.length);
+        const center = tiles.find((p) => p.x === cx && p.y === cy) ?? tiles[0];
+        const minDist = Math.min(
+          ...tiles.map((t) => finalBfs.get(`${t.x},${t.y}`) ?? Number.MAX_SAFE_INTEGER),
+        );
+        return { tiles, center, minDist };
+      })
+      .sort((a, b) => a.minDist - b.minDist || a.center.y - b.center.y || a.center.x - b.center.x);
+    infestedSectors = groups.map((g, k) => ({
+      id: `sector-${k + 1}`,
+      label: groups.length === 1 ? 'Baie des Réacteurs' : `Secteur S${k + 1}`,
+      center: g.center,
+      tiles: g.tiles,
+    }));
+  }
+
   const meta = makeMissionTitle(level, winType, finishRng);
+  const sectorCount = infestedSectors?.length ?? 1;
   const winTarget =
     winType === 'KILL_COUNT'
       ? profile.killTarget
       : winType === 'SURVIVE_TURNS'
         ? profile.surviveTarget
-        : winType === 'SECURE'
-          ? spawnTiles.length >= 4
-            ? spawnTiles.length - 1
-            : spawnTiles.length
-          : 1;
+        : winType === 'DEFEND'
+          ? profile.defendTarget
+          : winType === 'PURGE_ROOM'
+            ? sectorCount
+            : winType === 'SECURE'
+              ? spawnTiles.length >= 4
+                ? spawnTiles.length - 1
+                : spawnTiles.length
+              : 1;
   const maxTurns =
     winType === 'SURVIVE_TURNS'
       ? null
       : winType === 'KILL_COUNT'
         ? Math.min(28, winTarget + 10)
-        : winType === 'BOX_RETRIEVAL' || winType === 'SECURE'
-          ? Math.round(16 + total * 1.8)
-          : winType === 'ASSASSINATION'
-            ? Math.round(16 + total * 1.6)
-            : Math.round(14 + total * 1.5);
+        : winType === 'DEFEND'
+          ? Math.max(winTarget + 12, Math.round(16 + total * 1.5))
+          : winType === 'BOX_RETRIEVAL' || winType === 'SECURE'
+            ? Math.round(16 + total * 1.8)
+            : winType === 'ASSASSINATION'
+              ? Math.round(16 + total * 1.6)
+              : Math.round(14 + total * 1.5 + Math.max(0, sectorCount - 1) * 3);
   const balance: MissionBalanceConfig = {
     difficultyBudget: profile.difficultyBudget,
     tier: profile.tier,
@@ -873,27 +1139,32 @@ function buildCandidate(
       ? `Abattre ${winTarget} Sporulés`
       : winType === 'SURVIVE_TURNS'
         ? `Survivre ${winTarget} tours`
-        : winType === 'SECURE'
-          ? `Sceller ${winTarget}/${spawnTiles.length} brèches`
-          : winType === 'ASSASSINATION' && orientedBoss
-            ? `Éliminer ${orientedBoss.presetId === 'mycelium_mother' ? 'le Mycète-Mère' : 'la Souche Alpha'}`
-            : meta.shortObj;
+        : winType === 'DEFEND'
+          ? `Tenir la zone ${winTarget} tours`
+          : winType === 'PURGE_ROOM' && sectorCount > 1
+            ? `Purger ${sectorCount} secteurs`
+            : winType === 'SECURE'
+              ? `Sceller ${winTarget}/${spawnTiles.length} brèches`
+              : winType === 'ASSASSINATION' && orientedBoss
+                ? `Éliminer ${orientedBoss.presetId === 'mycelium_mother' ? 'le Mycète-Mère' : 'la Souche Alpha'}`
+                : meta.shortObj;
+  const baseDesc =
+    winType === 'PURGE_ROOM' && sectorCount > 1
+      ? `Secteur #${level} (${meta.title}) : escortez Zora (Chalumeau Purgeur) sur ${sectorCount} branches distinctes pour incinérer les ${sectorCount} secteurs infestés (${infestedSectors!.map((s) => s.label).join(', ')}).`
+      : meta.desc;
   const desc =
     !isExtractionAtEntry && winType === 'BOX_RETRIEVAL'
       ? `Secteur #${level} (${meta.title}) : récupérez la Boîte Noire B-09 (icône cyan), puis repliez-la vers la zone d'extraction distante.`
       : !isExtractionAtEntry
-        ? `${meta.desc} Une fois l'objectif rempli, repliez l'escouade dans la zone d'extraction distante.`
-        : meta.desc;
+        ? `${baseDesc} Une fois l'objectif rempli, repliez l'escouade dans la zone d'extraction distante.`
+        : baseDesc;
 
   const orientedDoors = doorList.map(te);
   const doorEdges: BlueprintDoorEdge[] = [
     ...orientedDoors.map((e) => makeBlueprintDoorEdge('SINGLE', e)),
     ...finalWide.map((e) => makeBlueprintDoorEdge('WIDE', e)),
   ];
-  const orientedSalvagers = spawns.map((s) => ({ ...tp(s), dir: td(s.dir) }));
-  const orientedBlips = initialBlips.map(tp);
-  const orientedBlackBox = blackBoxPos ? tp(blackBoxPos) : null;
-  const orientedPurgeCenter = purgeRoomCenter ? tp(purgeRoomCenter) : null;
+  const resolvedPurgeCenter = infestedSectors?.[0]?.center ?? orientedPurgeCenter;
   const layout = placed.map((seg, i) => ({
     cx: cxOf(i),
     cy: cyOf(i),
@@ -924,10 +1195,12 @@ function buildCandidate(
       winTarget,
       maxTurns,
       blackBoxPos: orientedBlackBox,
-      purgeRoomCenter: orientedPurgeCenter,
+      purgeRoomCenter: resolvedPurgeCenter,
       controlRoomTiles,
       ...(orientedBoss ? { boss: orientedBoss } : {}),
       ...(orientedBossRoomTiles.length > 0 ? { bossRoomTiles: orientedBossRoomTiles } : {}),
+      ...(orientedHoldZoneTiles.length > 0 ? { holdZoneTiles: orientedHoldZoneTiles } : {}),
+      ...(infestedSectors && infestedSectors.length > 0 ? { infestedSectors } : {}),
     },
     tier: profile.tier,
     difficultyBudget: profile.difficultyBudget,

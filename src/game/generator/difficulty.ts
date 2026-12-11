@@ -72,6 +72,7 @@ export interface DifficultyProfile extends MissionBalanceConfig {
   roomBudget: number;
   killTarget: number;
   surviveTarget: number;
+  defendTarget: number;
   tierLabel: string;
 }
 
@@ -230,6 +231,10 @@ export function computeDifficultyProfile(missionNumber: number): DifficultyProfi
     DIFFICULTY_BOUNDS.MAX_SURVIVE_TURNS,
     Math.round(5 + ((difficultyBudget - 18) / 82) * 4),
   );
+  const defendTarget = Math.min(
+    5,
+    Math.max(3, Math.round(3 + ((difficultyBudget - 18) / 82) * 2)),
+  );
 
   return {
     difficultyBudget,
@@ -250,5 +255,6 @@ export function computeDifficultyProfile(missionNumber: number): DifficultyProfi
     roomBudget,
     killTarget,
     surviveTarget,
+    defendTarget,
   };
 }

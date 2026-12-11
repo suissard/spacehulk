@@ -2,7 +2,7 @@ import type { SeededRng } from '../rng';
 import type { WinType } from '../types';
 import { computeDifficultyProfile } from './difficulty';
 
-export type ProceduralWinType = Exclude<WinType, 'REACH_EXIT'>;
+export type ProceduralWinType = Exclude<WinType, 'REACH_EXIT' | 'SURVIVE_TURNS'>;
 
 export const SECTOR_PREFIXES = [
   'Pont',
@@ -42,7 +42,7 @@ const INTRO_WIN_TYPES: readonly ProceduralWinType[] = [
   'PURGE_ROOM',
   'KILL_COUNT',
   'BOX_RETRIEVAL',
-  'SURVIVE_TURNS',
+  'DEFEND',
 ];
 
 export const ALL_PROCEDURAL_WIN_TYPES: readonly ProceduralWinType[] = [
@@ -54,19 +54,19 @@ export const ALL_PROCEDURAL_WIN_TYPES: readonly ProceduralWinType[] = [
 /**
  * Pondération des types de contrats par palier de difficulté (1..5).
  *
- * - Palier 1 (Initiation, contrats #1..#3) : `ASSASSINATION` et `SECURE` sont exclus (poids 0)
- *   afin de présenter les mécaniques fondamentales avant les contrats lourds.
- * - Paliers 2 à 4 : les deux types lourds montent progressivement en fréquence.
+ * - Palier 1 (Initiation, contrats #1..#3) : `DEFEND`, `ASSASSINATION` et `SECURE` sont exclus (poids 0)
+ *   afin de présenter les mécaniques fondamentales avant les contrats lourds ou à zone tenue.
+ * - Paliers 2 à 4 : les types lourds montent progressivement en fréquence.
  * - Palier 5 (Cauchemar, #35+) : tirage uniforme entre les 6 types.
  */
 export const WIN_TYPE_WEIGHTS_BY_TIER: Readonly<
   Record<number, Readonly<Record<ProceduralWinType, number>>>
 > = {
-  1: { PURGE_ROOM: 1, KILL_COUNT: 1, BOX_RETRIEVAL: 1, SURVIVE_TURNS: 1, ASSASSINATION: 0, SECURE: 0, DEFEND: 0 },
-  2: { PURGE_ROOM: 2, KILL_COUNT: 2, BOX_RETRIEVAL: 2, SURVIVE_TURNS: 2, ASSASSINATION: 1, SECURE: 1, DEFEND: 0 },
-  3: { PURGE_ROOM: 3, KILL_COUNT: 3, BOX_RETRIEVAL: 3, SURVIVE_TURNS: 3, ASSASSINATION: 2, SECURE: 2, DEFEND: 0 },
-  4: { PURGE_ROOM: 4, KILL_COUNT: 4, BOX_RETRIEVAL: 4, SURVIVE_TURNS: 4, ASSASSINATION: 3, SECURE: 3, DEFEND: 0 },
-  5: { PURGE_ROOM: 1, KILL_COUNT: 1, BOX_RETRIEVAL: 1, SURVIVE_TURNS: 1, ASSASSINATION: 1, SECURE: 1, DEFEND: 0 },
+  1: { PURGE_ROOM: 1, KILL_COUNT: 1, BOX_RETRIEVAL: 1, DEFEND: 0, ASSASSINATION: 0, SECURE: 0 },
+  2: { PURGE_ROOM: 2, KILL_COUNT: 2, BOX_RETRIEVAL: 2, DEFEND: 1, ASSASSINATION: 1, SECURE: 1 },
+  3: { PURGE_ROOM: 3, KILL_COUNT: 3, BOX_RETRIEVAL: 3, DEFEND: 2, ASSASSINATION: 2, SECURE: 2 },
+  4: { PURGE_ROOM: 4, KILL_COUNT: 4, BOX_RETRIEVAL: 4, DEFEND: 3, ASSASSINATION: 3, SECURE: 3 },
+  5: { PURGE_ROOM: 1, KILL_COUNT: 1, BOX_RETRIEVAL: 1, DEFEND: 1, ASSASSINATION: 1, SECURE: 1 },
 };
 
 /** Tire un type de contrat pondéré selon le palier de difficulté (`1..5`). */
@@ -122,6 +122,13 @@ export function makeMissionTitle(
       title,
       shortObj: 'Extraire la Boîte Noire',
       desc: `Secteur #${missionNumber} (${title}) : localisez et récupérez la Boîte Noire B-09 (icône cyan), puis ramenez-la dans votre sas d'extraction.`,
+    };
+  }
+  if (winType === 'DEFEND') {
+    return {
+      title,
+      shortObj: 'Tenir la zone fortifiée',
+      desc: `Secteur #${missionNumber} (${title}) : investissez la zone centrale, verrouillez ses sas et tenez la position sans relâche avant de vous replier vers l'extraction.`,
     };
   }
   if (winType === 'SURVIVE_TURNS') {

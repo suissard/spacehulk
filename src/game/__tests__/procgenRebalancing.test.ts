@@ -66,10 +66,9 @@ describe('Rééquilibrage procgen : distribution, pondération et bornes par typ
       PURGE_ROOM: 0,
       KILL_COUNT: 0,
       BOX_RETRIEVAL: 0,
-      SURVIVE_TURNS: 0,
+      DEFEND: 0,
       ASSASSINATION: 0,
       SECURE: 0,
-      DEFEND: 0,
     };
     const first50 = new Set<ProceduralWinType>();
 

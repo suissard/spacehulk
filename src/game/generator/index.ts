@@ -8,13 +8,13 @@
  * - `fallback` : contrat de secours garanti.
  */
 import { createRng, mixSeed } from '../rng';
-import type { LoadoutId, MissionDef, WinType } from '../types';
+import type { LoadoutId, MissionDef } from '../types';
 import { computeDifficultyProfile, type GenerationOverrides } from './difficulty';
-import { chooseWinType } from './naming';
+import { chooseWinType, type ProceduralWinType } from './naming';
 import { generateSegmentMap } from './segments';
 
 /** Type de contrat du numéro `n` (4 types de découverte sur 1..4, puis tirage pondéré par palier sur les 6 types). */
-export function proceduralWinType(missionNumber: number): Exclude<WinType, 'REACH_EXIT'> {
+export function proceduralWinType(missionNumber: number): ProceduralWinType {
   const n = Math.max(1, Math.floor(missionNumber));
   return chooseWinType(n, createRng(mixSeed(n, 0x77a1)));
 }

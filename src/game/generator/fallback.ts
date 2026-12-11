@@ -1,6 +1,13 @@
 import { computeMissionCreaturePoolSpec } from '../noise';
 import { createRng, deriveSeed } from '../rng';
-import type { MissionBossSpec, MissionDef, MissionSalvagerSpawn, Point, TileType } from '../types';
+import type {
+  InfestedSectorSpec,
+  MissionBossSpec,
+  MissionDef,
+  MissionSalvagerSpawn,
+  Point,
+  TileType,
+} from '../types';
 import type { DifficultyProfile } from './difficulty';
 import { chooseWinType, makeMissionTitle } from './naming';
 
@@ -57,6 +64,8 @@ export function buildGuaranteedFallbackMission(
   let blackBoxPos: Point | null = null;
   let boss: MissionBossSpec | null = null;
   let bossRoomTiles: Point[] | undefined;
+  let holdZoneTiles: Point[] | undefined;
+  let infestedSectors: InfestedSectorSpec[] | undefined;
   const doors: [number, number, number, number][] = [
     [2, yMid, 3, yMid],
     [x1, yMid, x1 + 1, yMid],
@@ -66,9 +75,11 @@ export function buildGuaranteedFallbackMission(
   ];
 
   if (winType === 'PURGE_ROOM') {
+    const sector1Tiles: Point[] = [];
     for (let y = 1; y <= 3; y++) {
       for (let x = cols - 4; x <= cols - 2; x++) {
         grid[y][x] = 3;
+        sector1Tiles.push({ x, y });
       }
     }
     // Isoler les parois et ne laisser qu'une porte en bas de la salle de contrôle
@@ -80,6 +91,21 @@ export function buildGuaranteedFallbackMission(
     for (let y = 4; y <= yMid; y++) grid[y][cols - 3] = 1;
     doors.push([cols - 3, 3, cols - 3, 4]);
     purgeRoomCenter = { x: cols - 3, y: 2 };
+    infestedSectors = [
+      { id: 'sector-1', label: 'Baie des Réacteurs', center: purgeRoomCenter, tiles: sector1Tiles },
+    ];
+  } else if (winType === 'DEFEND') {
+    holdZoneTiles = [];
+    for (let y = yMid - 1; y <= yMid + 1; y++) {
+      for (let x = x2 - 1; x <= x2 + 1; x++) {
+        grid[y][x] = 1;
+        holdZoneTiles.push({ x, y });
+      }
+    }
+    doors.push([x2 - 2, yMid, x2 - 1, yMid]);
+    doors.push([x2 + 1, yMid, x2 + 2, yMid]);
+    doors.push([x2, yMid - 2, x2, yMid - 1]);
+    doors.push([x2, yMid + 1, x2, yMid + 2]);
   } else if (winType === 'BOX_RETRIEVAL') {
     blackBoxPos = { x: x3, y: yTop };
   } else if (winType === 'ASSASSINATION') {
@@ -124,23 +150,25 @@ export function buildGuaranteedFallbackMission(
   const winTarget =
     winType === 'KILL_COUNT'
       ? profile.killTarget
-      : winType === 'SURVIVE_TURNS'
-        ? profile.surviveTarget
-        : winType === 'SECURE'
-          ? entries.length
-          : 1;
-  const maxTurns = winType === 'SURVIVE_TURNS' ? null : 18;
+      : winType === 'DEFEND'
+        ? profile.defendTarget
+        : winType === 'PURGE_ROOM'
+          ? infestedSectors?.length ?? 1
+          : winType === 'SECURE'
+            ? entries.length
+            : 1;
+  const maxTurns = 18;
   const shortObj =
     winType === 'KILL_COUNT'
       ? `Abattre ${winTarget} Sporulés`
-      : winType === 'SURVIVE_TURNS'
-        ? `Survivre ${winTarget} tours`
+      : winType === 'DEFEND'
+        ? `Tenir la zone ${winTarget} tours`
         : winType === 'SECURE'
           ? `Sceller ${winTarget}/${entries.length} brèches`
           : textMeta.shortObj;
 
   const extractionZone: Point[] | undefined =
-    winType === 'BOX_RETRIEVAL'
+    winType === 'BOX_RETRIEVAL' || winType === 'DEFEND'
       ? (() => {
           const pts: Point[] = [];
           for (let y = 0; y < rows; y++) {
@@ -183,6 +211,8 @@ export function buildGuaranteedFallbackMission(
     },
     purgeRoomCenter,
     ...(boss ? { boss, bossRoomTiles } : {}),
+    ...(holdZoneTiles ? { holdZoneTiles } : {}),
+    ...(infestedSectors ? { infestedSectors } : {}),
     myceliumMother: profile.tier >= 3,
   };
   return {

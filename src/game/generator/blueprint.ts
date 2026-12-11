@@ -2,6 +2,7 @@ import { getEdgeKey, getWideDoorTwinEdge } from '../board';
 import { LOOT_CATALOG, LOOT_KINDS } from '../lootCatalog';
 import { hashString, type SeededRng } from '../rng';
 import type {
+  InfestedSectorSpec,
   LootKind,
   MissionBalanceConfig,
   MissionBossSpec,
@@ -92,6 +93,8 @@ export interface LevelBlueprint {
     controlRoomTiles: Point[];
     boss?: MissionBossSpec | null;
     bossRoomTiles?: Point[];
+    holdZoneTiles?: Point[];
+    infestedSectors?: InfestedSectorSpec[];
   };
   tier: number;
   difficultyBudget: number;
@@ -151,6 +154,8 @@ function resolveCriticalAnchors(bp: {
     controlRoomTiles: Point[];
     boss?: MissionBossSpec | null;
     bossRoomTiles?: Point[];
+    holdZoneTiles?: Point[];
+    infestedSectors?: InfestedSectorSpec[];
   };
 }): { entrySources: Point[]; primaryTarget: Point | null; extractionTargets: Point[] } {
   const entrySources =
@@ -166,7 +171,26 @@ function resolveCriticalAnchors(bp: {
   if (bp.objective.winType === 'BOX_RETRIEVAL' && bp.objective.blackBoxPos) {
     primaryTarget = bp.objective.blackBoxPos;
   } else if (bp.objective.winType === 'PURGE_ROOM') {
-    primaryTarget = bp.objective.purgeRoomCenter ?? bp.objective.controlRoomTiles[0] ?? null;
+    if (bp.objective.infestedSectors && bp.objective.infestedSectors.length > 1) {
+      const dEntry = computeBfsDistances(bp.tiles, entrySources);
+      let farCenter = bp.objective.infestedSectors[0].center;
+      let bestDist = -1;
+      for (const sec of bp.objective.infestedSectors) {
+        const d = dEntry.get(`${sec.center.x},${sec.center.y}`);
+        if (d !== undefined && d > bestDist) {
+          bestDist = d;
+          farCenter = sec.center;
+        }
+      }
+      primaryTarget = farCenter;
+    } else {
+      primaryTarget = bp.objective.purgeRoomCenter ?? bp.objective.controlRoomTiles[0] ?? null;
+    }
+  } else if (bp.objective.winType === 'DEFEND' && bp.objective.holdZoneTiles?.length) {
+    const hz = bp.objective.holdZoneTiles;
+    const cx = Math.round(hz.reduce((s, p) => s + p.x, 0) / hz.length);
+    const cy = Math.round(hz.reduce((s, p) => s + p.y, 0) / hz.length);
+    primaryTarget = hz.find((p) => p.x === cx && p.y === cy) ?? hz[0];
   } else if (bp.objective.winType === 'ASSASSINATION') {
     primaryTarget = bp.objective.boss
       ? { x: bp.objective.boss.x, y: bp.objective.boss.y }
@@ -228,6 +252,8 @@ export function computeCriticalPathDetours(bp: {
     controlRoomTiles: Point[];
     boss?: MissionBossSpec | null;
     bossRoomTiles?: Point[];
+    holdZoneTiles?: Point[];
+    infestedSectors?: InfestedSectorSpec[];
   };
 }): Map<string, number> {
   const detours = new Map<string, number>();
@@ -316,6 +342,10 @@ export function selectBlueprintRewards(
     for (const esc of bp.objective.boss.escort ?? []) excluded.add(`${esc.x},${esc.y}`);
   }
   for (const p of bp.objective.bossRoomTiles ?? []) excluded.add(`${p.x},${p.y}`);
+  for (const p of bp.objective.holdZoneTiles ?? []) excluded.add(`${p.x},${p.y}`);
+  for (const sec of bp.objective.infestedSectors ?? []) {
+    for (const p of sec.tiles) excluded.add(`${p.x},${p.y}`);
+  }
 
   const rows = bp.tiles.length;
   const cols = bp.tiles[0]?.length ?? 0;
