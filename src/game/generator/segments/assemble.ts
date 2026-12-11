@@ -41,7 +41,7 @@ import {
 import { buildGuaranteedFallbackMission } from '../fallback';
 import { computeBfsDistances, findLongestUnbrokenRun, getDoorBounds } from '../gridAnalysis';
 import { makeMissionTitle } from '../naming';
-import { validateGeneratedMission } from '../validation';
+import { repairBlueprint } from '../validation';
 import {
   buildBreach,
   buildCorridor,
@@ -185,25 +185,25 @@ export function generateSegmentMap(options: SegmentMapOptions): SegmentMapResult
       lastViolations = ['topologie sans assez d’impasses pour les brèches'];
       continue;
     }
-    const mission = GameLevelAdapter.toMissionDef(blueprint);
-    const W = mission.map[0].length;
-    const H = mission.map.length;
-    const check = validateGeneratedMission(
-      mission,
+    const W = blueprint.cols;
+    const H = blueprint.rows;
+    const repaired = repairBlueprint(
+      blueprint,
       { ...profile, colsRange: [W, W], rowsRange: [H, H] },
       { mapBounds: SEGMENT_MAP_BOUNDS },
     );
-    if (check.valid) {
+    if (repaired.valid) {
+      const mission = GameLevelAdapter.toMissionDef(repaired.blueprint);
       return {
         mission,
-        blueprint,
-        layout: blueprint.layout,
+        blueprint: repaired.blueprint,
+        layout: repaired.blueprint.layout,
         attempts: attempt + 1,
         fallback: false,
         lastViolations,
       };
     }
-    lastViolations = check.violations;
+    lastViolations = repaired.violations;
   }
 
   const fallback = buildGuaranteedFallbackMission(level, profile);

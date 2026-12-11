@@ -84,6 +84,8 @@ export interface MissionValidationResult {
     elbowCount: number;
     tJunctionCount: number;
     crossroadCount: number;
+    paOpt?: number;
+    paMaxMission?: number;
   };
 }
 

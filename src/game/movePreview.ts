@@ -203,8 +203,13 @@ function exploreSalvagerGraph(
   state: GameState,
   salvager: Salvager,
   maxCost: number,
-  target?: Point,
+  target?: Point | ReadonlySet<string>,
 ): ExploreResult {
+  const targetSet: ReadonlySet<string> | null = target
+    ? 'x' in target
+      ? new Set([`${target.x},${target.y}`])
+      : target
+    : null;
   const cols = state.cols;
   const rows = state.rows;
   const totalStates = cols * rows * 4;
@@ -242,7 +247,7 @@ function exploreSalvagerGraph(
       const cx = cell % cols;
       const cy = (cell - cx) / cols;
 
-      if (target && cx === target.x && cy === target.y) {
+      if (targetSet && targetSet.has(`${cx},${cy}`)) {
         if (
           bestTargetIdx === -1 ||
           isBetterNode(
@@ -684,6 +689,78 @@ export function planSalvagerMove(
     reason: possible ? null : formatInsufficientApReason(state, salvager, totalCost, budget),
     crossesFire,
     isImmediateAdjacentStep: false,
+  };
+}
+
+export interface OptimalApPathResult {
+  ap: number;
+  endPos: Point;
+  endDir: Direction;
+  openedDoorKeys: string[];
+}
+
+/**
+ * Calcule le coût minimal exact en PA (déplacements, rotations et ouvertures de sas)
+ * pour amener un Ferrailleur depuis `(start.x, start.y, start.dir)` sur l'une des cases
+ * de `targets`, en réutilisant le graphe exact `exploreSalvagerGraph`.
+ */
+export function computeOptimalApToTargets(
+  state: GameState,
+  start: { x: number; y: number; dir: Direction },
+  targets: readonly Point[],
+  maxCost = 200,
+): OptimalApPathResult | null {
+  if (targets.length === 0) return null;
+  const targetSet = new Set(targets.map((p) => `${p.x},${p.y}`));
+  const probe: Salvager = {
+    id: '__probe__',
+    code: 'P',
+    name: 'Probe',
+    role: 'SALVAGER',
+    weapon: 'Rivetier Lourd',
+    isTorch: false,
+    meleeBonus: 0,
+    armor: 'MEDIUM',
+    x: start.x,
+    y: start.y,
+    dir: start.dir,
+    ap: maxCost,
+    alive: true,
+    overwatch: false,
+    jammed: false,
+    guard: false,
+    hasBlackBox: false,
+    ammo: 99,
+    sustainedTarget: null,
+  };
+  const { nodes, startIdx, bestTargetIdx, cols } = exploreSalvagerGraph(
+    state,
+    probe,
+    maxCost,
+    targetSet,
+  );
+  if (bestTargetIdx === -1) return null;
+  const bestNode = nodes[bestTargetIdx]!;
+  const d = (bestTargetIdx % 4) as Direction;
+  const cell = (bestTargetIdx - d) / 4;
+  const x = cell % cols;
+  const y = (cell - x) / cols;
+
+  const openedDoorKeys: string[] = [];
+  let cursor = bestTargetIdx;
+  while (cursor !== -1 && cursor !== startIdx) {
+    const node = nodes[cursor];
+    if (!node) break;
+    if (node.openDoors.length > 0) {
+      openedDoorKeys.push(...node.openDoors);
+    }
+    cursor = node.prevIdx;
+  }
+  return {
+    ap: bestNode.ap,
+    endPos: { x, y },
+    endDir: d,
+    openedDoorKeys,
   };
 }
 

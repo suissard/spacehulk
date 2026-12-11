@@ -107,5 +107,14 @@ export {
   type AdaptBlueprintOptions,
 } from './adapter';
 export { computeBfsDistances, findLongestUnbrokenRun, getDoorBounds } from './gridAnalysis';
-export { validateGeneratedMission, type MissionValidationOptions } from './validation';
+export {
+  MAX_LOCAL_REPAIRS,
+  PA_OPT_MAX_RATIO,
+  computeMissionOptimalAp,
+  repairBlueprint,
+  validateBlueprint,
+  validateGeneratedMission,
+  type BlueprintRepairResult,
+  type MissionValidationOptions,
+} from './validation';
 export * from './segments';

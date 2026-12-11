@@ -1,7 +1,17 @@
-import { DIR_DX, DIR_DY, getEdgeKey, getWideDoorTwinEdge } from '../board';
+import { getActionCost } from '../actions';
+import { buildBoardFromMission, DIR_DX, DIR_DY, getEdgeKey, getWideDoorTwinEdge, setDoorState } from '../board';
+import { computeOptimalApToTargets } from '../movePreview';
 import { hasLineOfSight } from '../pathfinding';
 import { RULES } from '../rules';
-import type { Door, MissionDef, Point } from '../types';
+import type { Door, GameState, MissionDef, Point } from '../types';
+import { GameLevelAdapter } from './adapter';
+import {
+  computeCriticalPathDetours,
+  makeBlueprintDoorEdge,
+  REWARD_DETOUR_BOUNDS,
+  type BlueprintReward,
+  type LevelBlueprint,
+} from './blueprint';
 import {
   computeDifficultyProfile,
   CORRIDOR_BOUNDS,
@@ -17,14 +27,177 @@ import {
   isRoomTile,
 } from './gridAnalysis';
 
-/**
- * Valide rigoureusement toutes les invariants post-génération d'une mission :
- * bornes de taille, zone de déploiement sûre, connectivité BFS totale, distance
- * minimale BFS des spawns/blips initiaux, géométrie des couloirs et portes, objectif.
- */
+/** Part maximale du budget de PA d'un coureur consommée par le trajet optimal (`<= 65 %`). */
+export const PA_OPT_MAX_RATIO = 0.65;
+
+/** Nombre maximal de réparations locales déterministes avant rejet d'un blueprint. */
+export const MAX_LOCAL_REPAIRS = 3;
+
 export interface MissionValidationOptions {
   /** Bornes de taille (défaut `MAP_BOUNDS`, plafond des contrats de campagne). */
   mapBounds?: { MIN_COLS: number; MAX_COLS: number; MIN_ROWS: number; MAX_ROWS: number };
+  /** Récompenses du blueprint à contrôler contre le détour `[4..12]` cases. */
+  rewards?: readonly BlueprintReward[];
+  /** Exige au moins une récompense en détour valide (activé sur la validation de blueprint). */
+  requireRewards?: boolean;
+}
+
+function makeProbeGameState(mission: MissionDef): GameState {
+  const board = buildBoardFromMission(mission);
+  return {
+    started: true,
+    missionIndex: 0,
+    mission,
+    phase: 'SALVAGERS',
+    turn: 1,
+    cp: 0,
+    timerEnabled: false,
+    turnTimeLimit: 90,
+    timeLeft: 90,
+    kills: 0,
+    isAnimating: false,
+    targetMode: null,
+    selectedSalvagerId: 'probe',
+    cols: board.cols,
+    rows: board.rows,
+    grid: board.grid,
+    doors: board.doors,
+    entryPoints: board.entryPoints,
+    sections: board.sections,
+    ladders: board.ladders,
+    fireTiles: {},
+    barrierTiles: {},
+    blackBoxPos: board.blackBoxPos,
+    salvagers: [],
+    spored: [],
+    blips: [],
+    blipDeck: [],
+    blipReserve: [],
+    noise: 0,
+    creaturePool: { total: 0, remaining: 0, counts: {} },
+    commandPhase: false,
+    cpRerollAvailable: false,
+    cpDrawn: 0,
+    cpSpent: 0,
+    cemUsed: false,
+    motherDeployed: false,
+    reactionsEnabled: false,
+    reaction: null,
+    placement: null,
+    showEnemyRange: false,
+    fx: [],
+    logs: [],
+    nextEntityId: 1,
+    nextLogId: 1,
+    rngState: 1,
+    gameOver: null,
+    ai: null,
+  };
+}
+
+/**
+ * Calcule `PA_opt` avec les coûts réels du moteur (`movePreview.ts` / `actions.ts` :
+ * déplacements, rotations, ouvertures de sas et action d'objectif) et le compare à
+ * `PA_max_mission` (budget d'un coureur standard sur la durée du contrat).
+ */
+export function computeMissionOptimalAp(mission: MissionDef): {
+  paOpt: number;
+  paMaxMission: number;
+  ratio: number;
+  reachable: boolean;
+} {
+  const effectiveMaxTurns =
+    mission.maxTurns ?? (mission.winType === 'SURVIVE_TURNS' ? Math.max(1, mission.winTarget) : 20);
+  const paMaxMission = RULES.salvagerAp * effectiveMaxTurns;
+
+  if (mission.salvagers.length === 0) {
+    return { paOpt: Infinity, paMaxMission, ratio: Infinity, reachable: false };
+  }
+
+  const probeState = makeProbeGameState(mission);
+  const isDistantExt = mission.isExtractionAtEntry === false;
+  const extTargets: Point[] =
+    mission.extractionZone && mission.extractionZone.length > 0
+      ? mission.extractionZone
+      : (() => {
+          const pts: Point[] = [];
+          for (let y = 0; y < probeState.rows; y++) {
+            for (let x = 0; x < probeState.cols; x++) {
+              if (probeState.grid[y][x] === 4) pts.push({ x, y });
+            }
+          }
+          return pts;
+        })();
+
+  const bestFromSquad = (targets: readonly Point[]) => {
+    let best = computeOptimalApToTargets(probeState, mission.salvagers[0], targets);
+    for (let i = 1; i < mission.salvagers.length; i++) {
+      const r = computeOptimalApToTargets(probeState, mission.salvagers[i], targets);
+      if (r && (!best || r.ap < best.ap)) best = r;
+    }
+    return best;
+  };
+
+  if (mission.winType === 'BOX_RETRIEVAL') {
+    if (!mission.blackBoxPos || extTargets.length === 0) {
+      return { paOpt: Infinity, paMaxMission, ratio: Infinity, reachable: false };
+    }
+    const leg1 = bestFromSquad([mission.blackBoxPos]);
+    if (!leg1) return { paOpt: Infinity, paMaxMission, ratio: Infinity, reachable: false };
+    let nextDoors = probeState.doors;
+    for (const dk of leg1.openedDoorKeys) nextDoors = setDoorState(nextDoors, dk, { open: true });
+    const leg2 = computeOptimalApToTargets(
+      { ...probeState, doors: nextDoors },
+      { ...leg1.endPos, dir: leg1.endDir },
+      extTargets,
+    );
+    if (!leg2) return { paOpt: Infinity, paMaxMission, ratio: Infinity, reachable: false };
+    const paOpt = leg1.ap + leg2.ap;
+    return { paOpt, paMaxMission, ratio: paOpt / paMaxMission, reachable: true };
+  }
+
+  if (mission.winType === 'PURGE_ROOM') {
+    const reactorTiles: Point[] = [];
+    for (let y = 0; y < probeState.rows; y++) {
+      for (let x = 0; x < probeState.cols; x++) {
+        if (probeState.grid[y][x] === 3) reactorTiles.push({ x, y });
+      }
+    }
+    if (reactorTiles.length === 0) {
+      return { paOpt: Infinity, paMaxMission, ratio: Infinity, reachable: false };
+    }
+    // Emplacement Zora (index 1 si présent) ou meilleur coureur.
+    const torchSpawn = mission.salvagers[1] ?? mission.salvagers[0];
+    const leg1 = computeOptimalApToTargets(probeState, torchSpawn, reactorTiles);
+    if (!leg1) return { paOpt: Infinity, paMaxMission, ratio: Infinity, reachable: false };
+    let paOpt = leg1.ap + getActionCost('TORCH');
+    if (isDistantExt) {
+      if (extTargets.length === 0) {
+        return { paOpt: Infinity, paMaxMission, ratio: Infinity, reachable: false };
+      }
+      let nextDoors = probeState.doors;
+      for (const dk of leg1.openedDoorKeys) nextDoors = setDoorState(nextDoors, dk, { open: true });
+      const leg2 = computeOptimalApToTargets(
+        { ...probeState, doors: nextDoors },
+        { ...leg1.endPos, dir: leg1.endDir },
+        extTargets,
+      );
+      if (!leg2) return { paOpt: Infinity, paMaxMission, ratio: Infinity, reachable: false };
+      paOpt += leg2.ap;
+    }
+    return { paOpt, paMaxMission, ratio: paOpt / paMaxMission, reachable: true };
+  }
+
+  if (isDistantExt) {
+    if (extTargets.length === 0) {
+      return { paOpt: Infinity, paMaxMission, ratio: Infinity, reachable: false };
+    }
+    const leg1 = bestFromSquad(extTargets);
+    if (!leg1) return { paOpt: Infinity, paMaxMission, ratio: Infinity, reachable: false };
+    return { paOpt: leg1.ap, paMaxMission, ratio: leg1.ap / paMaxMission, reachable: true };
+  }
+
+  return { paOpt: 0, paMaxMission, ratio: 0, reachable: true };
 }
 
 export function validateGeneratedMission(
@@ -327,6 +500,84 @@ export function validateGeneratedMission(
     }
   }
 
+  // 8. Zone d'extraction distante (`isExtractionAtEntry === false`)
+  if (mission.isExtractionAtEntry === false) {
+    if (!mission.extractionZone || mission.extractionZone.length === 0) {
+      violations.push("zone d'extraction distante manquante");
+    } else {
+      for (const p of mission.extractionZone) {
+        if (p.y < 0 || p.y >= rows || p.x < 0 || p.x >= cols || grid[p.y][p.x] === 0) {
+          violations.push(`case d'extraction distante invalide en (${p.x},${p.y})`);
+        } else if (grid[p.y][p.x] === 4) {
+          violations.push(`zone d'extraction distante confondue avec ENTRY en (${p.x},${p.y})`);
+        } else if (!bfs.has(`${p.x},${p.y}`)) {
+          violations.push(`zone d'extraction distante inaccessible en (${p.x},${p.y})`);
+        }
+      }
+    }
+  }
+
+  // 9. Budget PA_opt <= 0.65 × PA_max_mission (avec coûts réels movePreview / actions)
+  let paOpt: number | undefined;
+  let paMaxMission: number | undefined;
+  if (mission.salvagers.length > 0 && walkableTiles > 0) {
+    const budget = computeMissionOptimalAp(mission);
+    paOpt = Number.isFinite(budget.paOpt) ? budget.paOpt : undefined;
+    paMaxMission = budget.paMaxMission;
+    if (!budget.reachable) {
+      violations.push('trajet optimal PA_opt impossible vers objectif ou extraction');
+    } else if (budget.paOpt > PA_OPT_MAX_RATIO * budget.paMaxMission) {
+      violations.push(
+        `budget PA_opt=${budget.paOpt} > ${(PA_OPT_MAX_RATIO * budget.paMaxMission).toFixed(1)} (0.65 × ${budget.paMaxMission})`,
+      );
+    }
+  }
+
+  // 10. Détour des récompenses optionnelles (`REWARD` : 4..12 cases)
+  if (options.rewards !== undefined) {
+    const rewards = options.rewards;
+    if (options.requireRewards && rewards.length < REWARD_DETOUR_BOUNDS.MIN_COUNT) {
+      violations.push('aucune récompense optionnelle (REWARD) en détour valide');
+    }
+    const detours = computeCriticalPathDetours({
+      tiles: grid,
+      entry: { tiles: deployTiles, salvagers: mission.salvagers },
+      extraction: {
+        isExtractionAtEntry: mission.isExtractionAtEntry !== false,
+        tiles: mission.extractionZone ?? deployTiles,
+      },
+      objective: {
+        winType: mission.winType as Exclude<typeof mission.winType, 'REACH_EXIT'>,
+        blackBoxPos: mission.blackBoxPos,
+        purgeRoomCenter: mission.purgeRoomCenter ?? null,
+        controlRoomTiles,
+      },
+    });
+    for (const rw of rewards) {
+      if (
+        rw.y < 0 ||
+        rw.y >= rows ||
+        rw.x < 0 ||
+        rw.x >= cols ||
+        grid[rw.y][rw.x] === 0 ||
+        !bfs.has(`${rw.x},${rw.y}`)
+      ) {
+        violations.push(`récompense ${rw.id} inaccessible en (${rw.x},${rw.y})`);
+        continue;
+      }
+      const detour = detours.get(`${rw.x},${rw.y}`);
+      if (
+        detour === undefined ||
+        detour < REWARD_DETOUR_BOUNDS.MIN_TILES ||
+        detour > REWARD_DETOUR_BOUNDS.MAX_TILES
+      ) {
+        violations.push(
+          `détour récompense ${rw.id} (${rw.x},${rw.y}) hors bornes [${REWARD_DETOUR_BOUNDS.MIN_TILES}..${REWARD_DETOUR_BOUNDS.MAX_TILES}] (mesuré=${detour ?? '∞'})`,
+        );
+      }
+    }
+  }
+
   return {
     valid: violations.length === 0,
     violations,
@@ -344,6 +595,384 @@ export function validateGeneratedMission(
       elbowCount,
       tJunctionCount,
       crossroadCount,
+      paOpt,
+      paMaxMission,
     },
+  };
+}
+
+/** Valide directement un `LevelBlueprint` (invariants grille/arêtes, `PA_opt`, détours `REWARD`). */
+export function validateBlueprint(
+  blueprint: LevelBlueprint,
+  profile: DifficultyProfile = computeDifficultyProfile(blueprint.level),
+  options: Omit<MissionValidationOptions, 'rewards'> = {},
+): MissionValidationResult {
+  const mission = GameLevelAdapter.toMissionDef(blueprint);
+  return validateGeneratedMission(mission, profile, {
+    ...options,
+    rewards: blueprint.rewards,
+    requireRewards: true,
+  });
+}
+
+export interface BlueprintRepairResult {
+  blueprint: LevelBlueprint;
+  valid: boolean;
+  repairs: string[];
+  violations: string[];
+}
+
+function cloneBlueprint(bp: LevelBlueprint): LevelBlueprint {
+  return {
+    ...bp,
+    tiles: bp.tiles.map((r) => [...r]),
+    doorEdges: bp.doorEdges.map((d) => ({
+      ...d,
+      edge: [...d.edge] as [number, number, number, number],
+      ...(d.twinEdge ? { twinEdge: [...d.twinEdge] as [number, number, number, number] } : {}),
+    })),
+    entry: {
+      tiles: bp.entry.tiles.map((p) => ({ ...p })),
+      salvagers: bp.entry.salvagers.map((s) => ({ ...s })),
+    },
+    extraction: {
+      isExtractionAtEntry: bp.extraction.isExtractionAtEntry,
+      tiles: bp.extraction.tiles.map((p) => ({ ...p })),
+    },
+    spawns: bp.spawns.map((p) => ({ ...p })),
+    initialBlips: bp.initialBlips.map((p) => ({ ...p })),
+    rewards: bp.rewards.map((r) => ({ ...r })),
+    objective: {
+      ...bp.objective,
+      blackBoxPos: bp.objective.blackBoxPos ? { ...bp.objective.blackBoxPos } : null,
+      purgeRoomCenter: bp.objective.purgeRoomCenter ? { ...bp.objective.purgeRoomCenter } : null,
+      controlRoomTiles: bp.objective.controlRoomTiles.map((p) => ({ ...p })),
+    },
+    balance: { ...bp.balance },
+    layout: bp.layout.map((c) => ({ ...c })),
+  };
+}
+
+function doorSetFromBlueprint(bp: LevelBlueprint): Set<string> {
+  const set = new Set<string>();
+  for (const d of bp.doorEdges) {
+    set.add(d.key);
+    if (d.twinKey) set.add(d.twinKey);
+  }
+  return set;
+}
+
+function applySingleLocalRepair(
+  bp: LevelBlueprint,
+  profile: DifficultyProfile,
+): string | null {
+  const rows = bp.rows;
+  const cols = bp.cols;
+  const sources = bp.entry.salvagers.map((s) => ({ x: s.x, y: s.y }));
+  const bfs = computeBfsDistances(bp.tiles, sources);
+  const doorSet = doorSetFromBlueprint(bp);
+  const excluded = new Set<string>();
+  for (const p of bp.entry.tiles) excluded.add(`${p.x},${p.y}`);
+  for (const p of bp.extraction.tiles) excluded.add(`${p.x},${p.y}`);
+  if (bp.objective.blackBoxPos) {
+    excluded.add(`${bp.objective.blackBoxPos.x},${bp.objective.blackBoxPos.y}`);
+  }
+  for (const p of bp.objective.controlRoomTiles) excluded.add(`${p.x},${p.y}`);
+
+  const isAdjacentToDeploy = (x: number, y: number): boolean => {
+    for (let d = 0; d < 4; d++) {
+      const nx = x + DIR_DX[d];
+      const ny = y + DIR_DY[d];
+      if (ny >= 0 && ny < rows && nx >= 0 && nx < cols && bp.tiles[ny][nx] === 4) return true;
+    }
+    return false;
+  };
+
+  // 1. Sortie de déploiement sans sas -> ajouter un sas sur la frontière (4 -> non-4)
+  for (const dt of bp.entry.tiles) {
+    for (let d = 0; d < 4; d++) {
+      const nx = dt.x + DIR_DX[d];
+      const ny = dt.y + DIR_DY[d];
+      if (nx < 0 || nx >= cols || ny < 0 || ny >= rows) continue;
+      const nt = bp.tiles[ny][nx];
+      if (nt !== 0 && nt !== 4) {
+        const edge: [number, number, number, number] = [dt.x, dt.y, nx, ny];
+        const key = getEdgeKey(...edge);
+        if (!doorSet.has(key)) {
+          bp.doorEdges.push(makeBlueprintDoorEdge('SINGLE', edge));
+          return `ajout sas sur sortie déploiement (${dt.x},${dt.y})-(${nx},${ny})`;
+        }
+      }
+    }
+  }
+
+  // 2. Couloir droit sans porte trop long -> ajouter un sas au milieu du segment
+  const longestRun = findLongestUnbrokenRun(bp.tiles, doorSet);
+  if (longestRun.length > CORRIDOR_BOUNDS.MAX_UNBROKEN_STRAIGHT && longestRun.cells.length >= 2) {
+    const mid = Math.floor(longestRun.cells.length / 2);
+    const a = longestRun.cells[mid - 1];
+    const b = longestRun.cells[mid];
+    const edge: [number, number, number, number] = [a.x, a.y, b.x, b.y];
+    const key = getEdgeKey(...edge);
+    if (!doorSet.has(key)) {
+      bp.doorEdges.push(makeBlueprintDoorEdge('SINGLE', edge));
+      return `ajout sas coupe-ligne (${a.x},${a.y})-(${b.x},${b.y})`;
+    }
+  }
+
+  // 3. Brèche (SPAWN = 5) trop proche de ENTRY ou adjacente au déploiement
+  const badSpawn = bp.spawns.find((sp) => {
+    const d = bfs.get(`${sp.x},${sp.y}`);
+    return isAdjacentToDeploy(sp.x, sp.y) || d === undefined || d < profile.minSpawnDistance;
+  });
+  if (badSpawn) {
+    let bestCandidate: { x: number; y: number; dist: number; carveFromWall: boolean } | null = null;
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        if (excluded.has(`${x},${y}`) || isAdjacentToDeploy(x, y)) continue;
+        const t = bp.tiles[y][x];
+        if (t === 1) {
+          const d = bfs.get(`${x},${y}`);
+          if (d === undefined || d < profile.minSpawnDistance) continue;
+          const nbs = getWalkableNeighbors(bp.tiles, x, y);
+          // Préférer les impasses (nbs.length === 1) pour éviter de couper un passage
+          if (nbs.length !== 1) continue;
+          if (!bestCandidate || d > bestCandidate.dist) {
+            bestCandidate = { x, y, dist: d, carveFromWall: false };
+          }
+        } else if (t === 0) {
+          const nbs = getWalkableNeighbors(bp.tiles, x, y);
+          if (nbs.length !== 1) continue;
+          const nb = nbs[0];
+          if (bp.tiles[nb.y][nb.x] !== 1) continue;
+          const d = bfs.get(`${nb.x},${nb.y}`);
+          if (d === undefined || d + 1 < profile.minSpawnDistance) continue;
+          if (!bestCandidate || d + 1 > bestCandidate.dist) {
+            bestCandidate = { x, y, dist: d + 1, carveFromWall: true };
+          }
+        }
+      }
+    }
+    if (bestCandidate) {
+      const oldNbs = getWalkableNeighbors(bp.tiles, badSpawn.x, badSpawn.y);
+      // Si l'ancienne brèche était une impasse terminale, la refermer en cloison évite un moignon de 1 case
+      bp.tiles[badSpawn.y][badSpawn.x] = oldNbs.length <= 1 ? 0 : 1;
+      bp.tiles[bestCandidate.y][bestCandidate.x] = 5;
+      bp.spawns = [];
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          if (bp.tiles[y][x] === 5) bp.spawns.push({ x, y });
+        }
+      }
+      bp.initialBlips = bp.initialBlips.map((b) =>
+        b.x === badSpawn.x && b.y === badSpawn.y
+          ? { x: bestCandidate!.x, y: bestCandidate!.y }
+          : b,
+      );
+      return `déplacement brèche (${badSpawn.x},${badSpawn.y}) → (${bestCandidate.x},${bestCandidate.y})`;
+    }
+  }
+
+  // 4. Écho initial trop proche ou visible au tour 1 -> relocalisation déterministe
+  const doorMap: Record<string, Door> = {};
+  for (const d of bp.doorEdges) {
+    if (d.kind === 'WIDE' && d.twinEdge && d.twinKey) {
+      doorMap[d.key] = {
+        x1: d.edge[0],
+        y1: d.edge[1],
+        x2: d.edge[2],
+        y2: d.edge[3],
+        open: false,
+        pair: d.twinKey,
+      };
+      doorMap[d.twinKey] = {
+        x1: d.twinEdge[0],
+        y1: d.twinEdge[1],
+        x2: d.twinEdge[2],
+        y2: d.twinEdge[3],
+        open: false,
+        pair: d.key,
+      };
+    } else {
+      doorMap[d.key] = {
+        x1: d.edge[0],
+        y1: d.edge[1],
+        x2: d.edge[2],
+        y2: d.edge[3],
+        open: false,
+      };
+    }
+  }
+  const losState = {
+    cols,
+    rows,
+    grid: bp.tiles,
+    fireTiles: {},
+    doors: doorMap,
+    salvagers: bp.entry.salvagers.map((m, idx) => ({
+      id: `m${idx + 1}`,
+      code: 'M',
+      name: 'M',
+      role: 'SALVAGER' as const,
+      weapon: 'Rivetier Lourd',
+      isTorch: false,
+      meleeBonus: 0,
+      x: m.x,
+      y: m.y,
+      dir: m.dir,
+      ap: RULES.salvagerAp,
+      alive: true,
+      overwatch: false,
+      jammed: false,
+      guard: false,
+      hasBlackBox: false,
+      ammo: 99,
+      sustainedTarget: null,
+    })),
+    spored: [],
+    blips: [],
+  };
+
+  const badBlipIdx = bp.initialBlips.findIndex((b) => {
+    const d = bfs.get(`${b.x},${b.y}`);
+    if (d === undefined || d < profile.minSpawnDistance) return true;
+    return losState.salvagers.some((m) =>
+      hasLineOfSight(losState, m.x, m.y, m.dir, b.x, b.y, RULES.riveterRange),
+    );
+  });
+  if (badBlipIdx >= 0) {
+    const occupiedBlips = new Set(
+      bp.initialBlips.filter((_, i) => i !== badBlipIdx).map((b) => `${b.x},${b.y}`),
+    );
+    let bestBlip: { x: number; y: number; score: number } | null = null;
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const t = bp.tiles[y][x];
+        if (t !== 1 && t !== 5) continue;
+        if (occupiedBlips.has(`${x},${y}`)) continue;
+        if (
+          bp.objective.blackBoxPos &&
+          bp.objective.blackBoxPos.x === x &&
+          bp.objective.blackBoxPos.y === y
+        ) {
+          continue;
+        }
+        const d = bfs.get(`${x},${y}`);
+        if (d === undefined || d < profile.minSpawnDistance) continue;
+        const spotted = losState.salvagers.some((m) =>
+          hasLineOfSight(losState, m.x, m.y, m.dir, x, y, RULES.riveterRange),
+        );
+        if (spotted) continue;
+        const score = (t === 5 ? 1000 : 0) + d;
+        if (!bestBlip || score > bestBlip.score) {
+          bestBlip = { x, y, score };
+        }
+      }
+    }
+    if (bestBlip) {
+      const old = bp.initialBlips[badBlipIdx];
+      bp.initialBlips[badBlipIdx] = { x: bestBlip.x, y: bestBlip.y };
+      return `relocalisation Écho (${old.x},${old.y}) → (${bestBlip.x},${bestBlip.y})`;
+    }
+  }
+
+  // 5. Récompense (REWARD) hors détour [4..12] -> replacer sur la meilleure case en détour valide
+  const detours = computeCriticalPathDetours(bp);
+  const badRewardIdx = bp.rewards.findIndex((rw) => {
+    const d = detours.get(`${rw.x},${rw.y}`);
+    return (
+      !bfs.has(`${rw.x},${rw.y}`) ||
+      d === undefined ||
+      d < REWARD_DETOUR_BOUNDS.MIN_TILES ||
+      d > REWARD_DETOUR_BOUNDS.MAX_TILES
+    );
+  });
+  if (badRewardIdx >= 0 || bp.rewards.length === 0) {
+    const usedRewards = new Set(
+      bp.rewards
+        .filter((_, i) => i !== badRewardIdx)
+        .map((r) => `${r.x},${r.y}`),
+    );
+    let bestRw: { x: number; y: number; detour: number } | null = null;
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        if (bp.tiles[y][x] !== 1) continue;
+        const k = `${x},${y}`;
+        if (excluded.has(k) || usedRewards.has(k)) continue;
+        if (bp.initialBlips.some((b) => b.x === x && b.y === y)) continue;
+        const distEntry = bfs.get(k);
+        if (distEntry === undefined || distEntry < 3) continue;
+        const det = detours.get(k);
+        if (
+          det !== undefined &&
+          det >= REWARD_DETOUR_BOUNDS.MIN_TILES &&
+          det <= REWARD_DETOUR_BOUNDS.MAX_TILES
+        ) {
+          if (!bestRw || det > bestRw.detour) {
+            bestRw = { x, y, detour: det };
+          }
+        }
+      }
+    }
+    if (bestRw) {
+      if (badRewardIdx >= 0) {
+        const old = bp.rewards[badRewardIdx];
+        bp.rewards[badRewardIdx] = {
+          ...old,
+          x: bestRw.x,
+          y: bestRw.y,
+          detourTiles: bestRw.detour,
+        };
+        return `relocalisation récompense ${old.id} → (${bestRw.x},${bestRw.y}) [détour=${bestRw.detour}]`;
+      }
+      bp.rewards.push({
+        id: `reward-${bp.rewards.length + 1}`,
+        kind: 'SAMPLE',
+        x: bestRw.x,
+        y: bestRw.y,
+        detourTiles: bestRw.detour,
+      });
+      return `ajout récompense (${bestRw.x},${bestRw.y}) [détour=${bestRw.detour}]`;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Tente jusqu'à `MAX_LOCAL_REPAIRS` (3) corrections locales déterministes sur un
+ * `LevelBlueprint` (sas manquant, spawn trop proche, Écho visible/proche, détour `REWARD`)
+ * avant de conclure au rejet.
+ */
+export function repairBlueprint(
+  blueprint: LevelBlueprint,
+  profile: DifficultyProfile = computeDifficultyProfile(blueprint.level),
+  options: Omit<MissionValidationOptions, 'rewards'> = {},
+  maxRepairs: number = MAX_LOCAL_REPAIRS,
+): BlueprintRepairResult {
+  const current = cloneBlueprint(blueprint);
+  const repairs: string[] = [];
+
+  for (let step = 0; step <= maxRepairs; step++) {
+    const check = validateBlueprint(current, profile, options);
+    if (check.valid) {
+      return { blueprint: current, valid: true, repairs, violations: [] };
+    }
+    if (step === maxRepairs) {
+      return { blueprint: current, valid: false, repairs, violations: check.violations };
+    }
+    const repairMsg = applySingleLocalRepair(current, profile);
+    if (!repairMsg) {
+      return { blueprint: current, valid: false, repairs, violations: check.violations };
+    }
+    repairs.push(repairMsg);
+  }
+
+  const finalCheck = validateBlueprint(current, profile, options);
+  return {
+    blueprint: current,
+    valid: finalCheck.valid,
+    repairs,
+    violations: finalCheck.violations,
   };
 }
