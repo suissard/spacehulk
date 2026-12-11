@@ -116,7 +116,7 @@ describe('EncyclopediaPage — rendu, complétude des catalogues et fiches', () 
       createElement(EncyclopediaDetailModal, { entry: colosse, onClose: () => {} }),
     );
     expect(colosseHtml).toContain('Châssis de Démantèlement « Colosse »');
-    expect(colosseHtml).toContain('3 PA/tour');
+    expect(colosseHtml).toContain('4 PA/tour');
     expect(colosseHtml).toContain('40 ¤');
     expect(colosseHtml).toContain('Blindage &amp; Énergie d100');
 

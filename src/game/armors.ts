@@ -122,7 +122,7 @@ export const ARMOR_CATALOG: Readonly<Record<ArmorId, ArmorDef>> = {
     icon: '🛡️',
     accentClass: 'border-cyan-400/70 text-cyan-200',
     servoTier: 3,
-    ap: 3,
+    ap: 4,
     meleeBonus: 1,
     defenseDiceMod: -1,
     price: 40,
@@ -132,7 +132,7 @@ export const ARMOR_CATALOG: Readonly<Record<ArmorId, ArmorDef>> = {
     mechanics: [
       'Servos haute puissance : seul châssis compatible avec Frelon, Aiguillon Magnétique et Lance à Singularité.',
       'Blindage massif : bonus de mêlée de face et réduction renforcée des chocs frontaux.',
-      'Masse importante : 3 PA par tour — consommable (perdu si le Ferrailleur tombe).',
+      'Masse importante : 4 PA par tour — consommable (perdu si le Ferrailleur tombe).',
     ],
   },
 };

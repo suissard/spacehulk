@@ -74,7 +74,7 @@ describe('encyclopediaModel — transformation pure des catalogues', () => {
     const colosse = entries.find((e) => e.id === 'armor:SUPER_HEAVY');
     expect(colosse?.name).toBe(ARMOR_CATALOG.SUPER_HEAVY.name);
     expect(colosse?.priceCredits).toBe(ARMOR_CATALOG.SUPER_HEAVY.price);
-    expect(colosse?.primaryStats.some((s) => s.label === 'Points d’Action' && s.value === '3')).toBe(
+    expect(colosse?.primaryStats.some((s) => s.label === 'Points d’Action' && s.value === '4')).toBe(
       true,
     );
 

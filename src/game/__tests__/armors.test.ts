@@ -27,7 +27,7 @@ describe('armor categories, servomotor compatibility, gameplay stats & consumabl
     expect(ARMOR_CATALOG.MEDIUM.price).toBe(0);
     expect(ARMOR_CATALOG.HEAVY.ap).toBe(4);
     expect(ARMOR_CATALOG.HEAVY.meleeBonus).toBe(1);
-    expect(ARMOR_CATALOG.SUPER_HEAVY.ap).toBe(3);
+    expect(ARMOR_CATALOG.SUPER_HEAVY.ap).toBe(4);
     expect(ARMOR_CATALOG.SUPER_HEAVY.meleeBonus).toBe(1);
     expect(ARMOR_CATALOG.SUPER_HEAVY.defenseDiceMod).toBe(-1);
   });
@@ -98,7 +98,7 @@ describe('armor categories, servomotor compatibility, gameplay stats & consumabl
     );
 
     expect(started.salvagers[3].armor).toBe('SUPER_HEAVY');
-    expect(started.salvagers[3].ap).toBe(3);
+    expect(started.salvagers[3].ap).toBe(4);
     expect(buildSalvagerSnapshot(started.salvagers[3]).armor.fixedReduction).toBe(
       D100_ARMORS.SUPER_HEAVY.fixedReduction,
     );
