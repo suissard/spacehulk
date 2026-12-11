@@ -5,7 +5,7 @@
  * Voir `docs/bruit-et-vivier.md` pour la justification mathématique et les paramètres.
  */
 import { DEFAULT_ENEMY_PRESET_ID, MOTHER_ENEMY_PRESET_ID } from './enemyProfile';
-import { ENEMY_ROSTER_WEIGHTS } from './generator/difficulty';
+import { ENEMY_ROSTER_WEIGHTS, resolvePurgeMultiSectorPoolCap } from './generator/difficulty';
 import type {
   ArmorId,
   CreaturePoolSpec,
@@ -239,6 +239,10 @@ export function computeMissionCreaturePoolSpec(
   if (mission.winType === 'PURGE_ROOM') {
     const sectorCount = Math.max(1, mission.infestedSectors?.length ?? 1);
     total += 4 + (sectorCount - 1) * 2;
+    const poolCap = resolvePurgeMultiSectorPoolCap(clampedTier, sectorCount);
+    if (poolCap !== null) {
+      total = Math.min(total, poolCap);
+    }
   } else if (mission.winType === 'BOX_RETRIEVAL') {
     total += 4;
   } else if (mission.winType === 'ASSASSINATION') {

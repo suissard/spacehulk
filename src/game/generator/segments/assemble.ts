@@ -37,6 +37,7 @@ import {
   computeDifficultyProfile,
   CORRIDOR_BOUNDS,
   MAX_GEN_ATTEMPTS,
+  resolveMissionReinforceBalance,
   SEGMENT_MAP_BOUNDS,
   type DifficultyProfile,
   type GenerationOverrides,
@@ -1108,15 +1109,16 @@ function buildCandidate(
               : winType === 'ASSASSINATION'
               ? Math.round(16 + total * 1.6)
               : Math.round(14 + total * 1.5 + Math.max(0, sectorCount - 1) * 3);
+  const reinforce = resolveMissionReinforceBalance(profile, winType, sectorCount);
   const balance: MissionBalanceConfig = {
     difficultyBudget: profile.difficultyBudget,
     tier: profile.tier,
     maxTurns,
     cpBonus: profile.cpBonus,
-    reinforcePerTurn: profile.reinforcePerTurn,
-    reinforceRampTurn: profile.reinforceRampTurn,
+    reinforcePerTurn: reinforce.reinforcePerTurn,
+    reinforceRampTurn: reinforce.reinforceRampTurn,
     maxBlipSize: profile.maxBlipSize,
-    maxActiveSpored: profile.maxActiveSpored,
+    maxActiveSpored: reinforce.maxActiveSpored,
     minSpawnDistance: profile.minSpawnDistance,
   };
   const bossSpecRaw = bossLocal as MissionBossSpec | null;

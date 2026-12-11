@@ -8,7 +8,7 @@ import type {
   Point,
   TileType,
 } from '../types';
-import type { DifficultyProfile } from './difficulty';
+import { resolveMissionReinforceBalance, type DifficultyProfile } from './difficulty';
 import { chooseWinType, makeMissionTitle, type ProceduralWinType } from './naming';
 
 /**
@@ -260,6 +260,11 @@ export function buildGuaranteedFallbackMission(
     }
   }
 
+  const reinforce = resolveMissionReinforceBalance(
+    profile,
+    winType,
+    infestedSectors?.length ?? 1,
+  );
   const fallbackMission: MissionDef = {
     id: `proc-${missionNumber}`,
     code: `CONTRAT #${missionNumber}`,
@@ -284,10 +289,10 @@ export function buildGuaranteedFallbackMission(
       tier: profile.tier,
       maxTurns,
       cpBonus: profile.cpBonus,
-      reinforcePerTurn: profile.reinforcePerTurn,
-      reinforceRampTurn: profile.reinforceRampTurn,
+      reinforcePerTurn: reinforce.reinforcePerTurn,
+      reinforceRampTurn: reinforce.reinforceRampTurn,
       maxBlipSize: profile.maxBlipSize,
-      maxActiveSpored: profile.maxActiveSpored,
+      maxActiveSpored: reinforce.maxActiveSpored,
       minSpawnDistance: profile.minSpawnDistance,
     },
     purgeRoomCenter,

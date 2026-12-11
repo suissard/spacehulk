@@ -1,4 +1,4 @@
-import type { MissionBalanceConfig } from '../types';
+import type { MissionBalanceConfig, WinType } from '../types';
 
 /** Bornes documentées de la taille de carte (plafond mobile lisible). */
 export const MAP_BOUNDS = {
@@ -129,6 +129,97 @@ export function applyGenerationOverrides(
 /** Vrai si au moins une surcharge de génération est renseignée. */
 export function hasGenerationOverrides(o?: GenerationOverrides): o is GenerationOverrides {
   return !!o && Object.values(o).some((v) => v !== undefined && Number.isFinite(v));
+}
+
+/**
+ * Paramètres d'échelonnement des renforts `PURGE_ROOM` multi-secteurs par palier (`2..5`).
+ *
+ * Justifié par le budget de trajet : chaque secteur supplémentaire sur une branche distincte
+ * (`BFS >= 5`) rallonge la marche de `Zora` (`+18..30 PA` soit `+3..5` tours), réduisant le
+ * nombre de vagues encaissables simultanément par l'escouade avant l'extraction.
+ *
+ * - `rampBase` / `rampPerExtraSector` : lorsque `rampBase !== null`, fixe
+ *   `reinforceRampTurn = rampBase + rampPerExtraSector * extraSectors` ; sinon allonge
+ *   `profile.reinforceRampTurn + rampPerExtraSector * extraSectors`.
+ * - `maxActiveBase` : si défini, plafonne `maxActiveSpored` à `max(6, maxActiveBase - extraSectors)`.
+ * - `poolCap2` / `poolCapStep` : si défini, plafonne `creaturePool.total` à
+ *   `max(12, poolCap2 - poolCapStep * (extraSectors - 1))` dans `computeMissionCreaturePoolSpec`.
+ */
+export interface PurgeMultiSectorPacingTier {
+  readonly rampBase: number | null;
+  readonly rampPerExtraSector: number;
+  readonly maxActiveBase: number | null;
+  readonly poolCap2: number | null;
+  readonly poolCapStep: number;
+}
+
+export const PURGE_MULTI_SECTOR_PACING: Readonly<Record<number, PurgeMultiSectorPacingTier>> = {
+  1: { rampBase: null, rampPerExtraSector: 1, maxActiveBase: null, poolCap2: null, poolCapStep: 0 },
+  2: { rampBase: null, rampPerExtraSector: 1, maxActiveBase: null, poolCap2: null, poolCapStep: 0 },
+  3: { rampBase: null, rampPerExtraSector: 1, maxActiveBase: 12, poolCap2: 40, poolCapStep: 4 },
+  4: { rampBase: 6, rampPerExtraSector: 2, maxActiveBase: 11, poolCap2: 30, poolCapStep: 3 },
+  5: { rampBase: 8, rampPerExtraSector: 3, maxActiveBase: 9, poolCap2: 24, poolCapStep: 2 },
+};
+
+export interface ResolvedReinforceBalance {
+  readonly reinforcePerTurn: number;
+  readonly reinforceRampTurn: number;
+  readonly maxActiveSpored: number;
+}
+
+/**
+ * Résout les paramètres de pression des renforts (`reinforcePerTurn`, `reinforceRampTurn`,
+ * `maxActiveSpored`) pour un contrat. Seuls les contrats `PURGE_ROOM` à `>= 2` secteurs sont
+ * adoucis ; les `PURGE_ROOM` à 1 secteur et tous les autres types de mission conservent
+ * strictement les valeurs de `profile`.
+ */
+export function resolveMissionReinforceBalance(
+  profile: Pick<
+    DifficultyProfile,
+    'tier' | 'reinforcePerTurn' | 'reinforceRampTurn' | 'maxActiveSpored'
+  >,
+  winType: WinType,
+  sectorCount = 1,
+): ResolvedReinforceBalance {
+  const extraSectors = Math.max(0, Math.floor(sectorCount) - 1);
+  if (winType !== 'PURGE_ROOM' || extraSectors === 0) {
+    return {
+      reinforcePerTurn: profile.reinforcePerTurn,
+      reinforceRampTurn: profile.reinforceRampTurn,
+      maxActiveSpored: profile.maxActiveSpored,
+    };
+  }
+
+  const clampedTier = Math.min(5, Math.max(1, Math.round(profile.tier)));
+  const pacing = PURGE_MULTI_SECTOR_PACING[clampedTier] ?? PURGE_MULTI_SECTOR_PACING[5];
+  const reinforcePerTurn = Math.min(1, profile.reinforcePerTurn);
+  const reinforceRampTurn =
+    pacing.rampBase !== null
+      ? pacing.rampBase + pacing.rampPerExtraSector * extraSectors
+      : profile.reinforceRampTurn + pacing.rampPerExtraSector * extraSectors;
+  const maxActiveSpored =
+    pacing.maxActiveBase !== null
+      ? Math.max(6, Math.min(profile.maxActiveSpored, pacing.maxActiveBase - extraSectors))
+      : profile.maxActiveSpored;
+
+  return {
+    reinforcePerTurn,
+    reinforceRampTurn,
+    maxActiveSpored,
+  };
+}
+
+/**
+ * Plafond de vivier (`creaturePool.total`) pour `PURGE_ROOM` multi-secteurs, ou `null`
+ * lorsqu'aucun écrêtage spécifique ne s'applique (1 secteur, palier 1–2, ou autre type).
+ */
+export function resolvePurgeMultiSectorPoolCap(tier: number, sectorCount: number): number | null {
+  const extraSectors = Math.max(0, Math.floor(sectorCount) - 1);
+  if (extraSectors === 0) return null;
+  const clampedTier = Math.min(5, Math.max(1, Math.round(tier)));
+  const pacing = PURGE_MULTI_SECTOR_PACING[clampedTier] ?? PURGE_MULTI_SECTOR_PACING[5];
+  if (pacing.poolCap2 === null) return null;
+  return Math.max(12, pacing.poolCap2 - pacing.poolCapStep * (extraSectors - 1));
 }
 
 /**
