@@ -1,0 +1,540 @@
+{
+  "corpusVersion": "corpus-v2",
+  "date": "2026-12-12",
+  "balanceHash": "f41e1e776205f530",
+  "model": "d100",
+  "policyId": "prudent",
+  "reason": "Re-baselining sur l'IA actuelle (purge multi-secteurs jalon 3b + repli post-objectif), règles de combat inchangées.",
+  "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31,
+    32,
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    39,
+    40
+  ],
+  "turnLimit": 40,
+  "reactions": true,
+  "global": {
+    "key": "global",
+    "label": "Global",
+    "games": 320,
+    "victories": 292,
+    "defeats": 27,
+    "aborted": 1,
+    "win": {
+      "n": 320,
+      "successes": 292,
+      "rate": 0.9125,
+      "low": 0.8764442331897573,
+      "high": 0.9387691303805807
+    },
+    "defeatRate": 0.084375,
+    "avgTurns": 6.86,
+    "avgTurnsVictory": 6.76,
+    "avgTurnsDefeat": 7.89,
+    "avgLosses": 0.96,
+    "avgKills": 8.34,
+    "lossCauses": [
+      {
+        "cause": "submergé au CàC",
+        "count": 232
+      },
+      {
+        "cause": "calciné par le jet thermique de son équipier",
+        "count": 53
+      },
+      {
+        "cause": "succombé aux brûlures",
+        "count": 20
+      },
+      {
+        "cause": "succombé à une hémorragie",
+        "count": 3
+      }
+    ],
+    "defeatReasons": [
+      {
+        "reason": "Toute l'équipe de salvage a été submergée par la Verdure dans les entrailles de l'épave",
+        "count": 21
+      },
+      {
+        "reason": "Limite de tours atteinte",
+        "count": 6
+      }
+    ]
+  },
+  "byContract": [
+    {
+      "key": "proc-1",
+      "label": "Procédural #1 (PURGE_ROOM)",
+      "games": 40,
+      "victories": 40,
+      "defeats": 0,
+      "aborted": 0,
+      "win": {
+        "n": 40,
+        "successes": 40,
+        "rate": 1,
+        "low": 0.9123754607496077,
+        "high": 1
+      },
+      "defeatRate": 0,
+      "avgTurns": 7.35,
+      "avgTurnsVictory": 7.35,
+      "avgTurnsDefeat": 0,
+      "avgLosses": 0.53,
+      "avgKills": 7.8,
+      "lossCauses": [
+        {
+          "cause": "calciné par le jet thermique de son équipier",
+          "count": 21
+        }
+      ],
+      "defeatReasons": [],
+      "winType": "PURGE_ROOM",
+      "tier": 1,
+      "hasMother": false
+    },
+    {
+      "key": "proc-2",
+      "label": "Procédural #2 (KILL_COUNT)",
+      "games": 40,
+      "victories": 34,
+      "defeats": 6,
+      "aborted": 0,
+      "win": {
+        "n": 40,
+        "successes": 34,
+        "rate": 0.85,
+        "low": 0.7092737396097997,
+        "high": 0.9293890829149256
+      },
+      "defeatRate": 0.15,
+      "avgTurns": 9.05,
+      "avgTurnsVictory": 7.47,
+      "avgTurnsDefeat": 18,
+      "avgLosses": 0.15,
+      "avgKills": 7.13,
+      "lossCauses": [
+        {
+          "cause": "submergé au CàC",
+          "count": 6
+        }
+      ],
+      "defeatReasons": [
+        {
+          "reason": "Limite de tours atteinte",
+          "count": 6
+        }
+      ],
+      "winType": "KILL_COUNT",
+      "tier": 1,
+      "hasMother": false
+    },
+    {
+      "key": "proc-3",
+      "label": "Procédural #3 (BOX_RETRIEVAL)",
+      "games": 40,
+      "victories": 40,
+      "defeats": 0,
+      "aborted": 0,
+      "win": {
+        "n": 40,
+        "successes": 40,
+        "rate": 1,
+        "low": 0.9123754607496077,
+        "high": 1
+      },
+      "defeatRate": 0,
+      "avgTurns": 5.48,
+      "avgTurnsVictory": 5.48,
+      "avgTurnsDefeat": 0,
+      "avgLosses": 0.38,
+      "avgKills": 6.93,
+      "lossCauses": [
+        {
+          "cause": "submergé au CàC",
+          "count": 15
+        }
+      ],
+      "defeatReasons": [],
+      "winType": "BOX_RETRIEVAL",
+      "tier": 1,
+      "hasMother": false
+    },
+    {
+      "key": "proc-4",
+      "label": "Procédural #4 (DEFEND)",
+      "games": 40,
+      "victories": 39,
+      "defeats": 1,
+      "aborted": 0,
+      "win": {
+        "n": 40,
+        "successes": 39,
+        "rate": 0.975,
+        "low": 0.8711834051199223,
+        "high": 0.9955732825922052
+      },
+      "defeatRate": 0.025,
+      "avgTurns": 5.73,
+      "avgTurnsVictory": 5.69,
+      "avgTurnsDefeat": 7,
+      "avgLosses": 0.48,
+      "avgKills": 6.63,
+      "lossCauses": [
+        {
+          "cause": "submergé au CàC",
+          "count": 19
+        }
+      ],
+      "defeatReasons": [
+        {
+          "reason": "Toute l'équipe de salvage a été submergée par la Verdure dans les entrailles de l'épave",
+          "count": 1
+        }
+      ],
+      "winType": "DEFEND",
+      "tier": 2,
+      "hasMother": false
+    },
+    {
+      "key": "proc-5",
+      "label": "Procédural #5 (ASSASSINATION)",
+      "games": 40,
+      "victories": 32,
+      "defeats": 8,
+      "aborted": 0,
+      "win": {
+        "n": 40,
+        "successes": 32,
+        "rate": 0.8,
+        "low": 0.6524239261814333,
+        "high": 0.8950013502683314
+      },
+      "defeatRate": 0.2,
+      "avgTurns": 4.38,
+      "avgTurnsVictory": 4.31,
+      "avgTurnsDefeat": 4.63,
+      "avgLosses": 1.63,
+      "avgKills": 6.05,
+      "lossCauses": [
+        {
+          "cause": "submergé au CàC",
+          "count": 64
+        },
+        {
+          "cause": "succombé à une hémorragie",
+          "count": 1
+        }
+      ],
+      "defeatReasons": [
+        {
+          "reason": "Toute l'équipe de salvage a été submergée par la Verdure dans les entrailles de l'épave",
+          "count": 8
+        }
+      ],
+      "winType": "ASSASSINATION",
+      "tier": 2,
+      "hasMother": false
+    },
+    {
+      "key": "proc-6",
+      "label": "Procédural #6 (PURGE_ROOM)",
+      "games": 40,
+      "victories": 40,
+      "defeats": 0,
+      "aborted": 0,
+      "win": {
+        "n": 40,
+        "successes": 40,
+        "rate": 1,
+        "low": 0.9123754607496077,
+        "high": 1
+      },
+      "defeatRate": 0,
+      "avgTurns": 10.4,
+      "avgTurnsVictory": 10.4,
+      "avgTurnsDefeat": 0,
+      "avgLosses": 1.73,
+      "avgKills": 15.25,
+      "lossCauses": [
+        {
+          "cause": "calciné par le jet thermique de son équipier",
+          "count": 32
+        },
+        {
+          "cause": "succombé aux brûlures",
+          "count": 20
+        },
+        {
+          "cause": "submergé au CàC",
+          "count": 17
+        }
+      ],
+      "defeatReasons": [],
+      "winType": "PURGE_ROOM",
+      "tier": 2,
+      "hasMother": false
+    },
+    {
+      "key": "mission2",
+      "label": "CONTRAT II · Nettoyage de Coursive",
+      "games": 40,
+      "victories": 39,
+      "defeats": 0,
+      "aborted": 1,
+      "win": {
+        "n": 40,
+        "successes": 39,
+        "rate": 0.975,
+        "low": 0.8711834051199223,
+        "high": 0.9955732825922052
+      },
+      "defeatRate": 0,
+      "avgTurns": 6.05,
+      "avgTurnsVictory": 6.05,
+      "avgTurnsDefeat": 0,
+      "avgLosses": 0.45,
+      "avgKills": 10.4,
+      "lossCauses": [
+        {
+          "cause": "submergé au CàC",
+          "count": 16
+        },
+        {
+          "cause": "succombé à une hémorragie",
+          "count": 2
+        }
+      ],
+      "defeatReasons": [],
+      "winType": "KILL_COUNT",
+      "tier": null,
+      "hasMother": false
+    },
+    {
+      "key": "mission4",
+      "label": "CONTRAT IV · Sas Verrouillé (Défense)",
+      "games": 40,
+      "victories": 28,
+      "defeats": 12,
+      "aborted": 0,
+      "win": {
+        "n": 40,
+        "successes": 28,
+        "rate": 0.7,
+        "low": 0.545696893456796,
+        "high": 0.8192532908430471
+      },
+      "defeatRate": 0.3,
+      "avgTurns": 6.43,
+      "avgTurnsVictory": 7,
+      "avgTurnsDefeat": 5.08,
+      "avgLosses": 2.38,
+      "avgKills": 6.55,
+      "lossCauses": [
+        {
+          "cause": "submergé au CàC",
+          "count": 95
+        }
+      ],
+      "defeatReasons": [
+        {
+          "reason": "Toute l'équipe de salvage a été submergée par la Verdure dans les entrailles de l'épave",
+          "count": 12
+        }
+      ],
+      "winType": "SURVIVE_TURNS",
+      "tier": null,
+      "hasMother": true
+    }
+  ],
+  "diagnostics": {
+    "weapons": [
+      {
+        "id": "HEAVY_RIVETER",
+        "label": "Rivetier Lourd",
+        "carriers": 720,
+        "shots": 3834,
+        "hits": 4021,
+        "kills": 1481,
+        "killsPerShot": 0.38628064684402713,
+        "jams": 134,
+        "jamRate": 0.03495044340114763,
+        "overwatchShots": 1311,
+        "overwatchKills": 502,
+        "killsPerCarrier": 2.0569444444444445,
+        "friendlyKills": 0
+      },
+      {
+        "id": "TORCH_PURGER",
+        "label": "Chalumeau Purgeur",
+        "carriers": 320,
+        "shots": 335,
+        "hits": 0,
+        "kills": 356,
+        "killsPerShot": 1.0626865671641792,
+        "jams": 0,
+        "jamRate": 0,
+        "overwatchShots": 0,
+        "overwatchKills": 0,
+        "killsPerCarrier": 1.1125,
+        "friendlyKills": 53
+      },
+      {
+        "id": "ROTARY_AUTOCANNON",
+        "label": "Autocanon Rotatif",
+        "carriers": 280,
+        "shots": 974,
+        "hits": 1668,
+        "kills": 714,
+        "killsPerShot": 0.7330595482546202,
+        "jams": 0,
+        "jamRate": 0,
+        "overwatchShots": 494,
+        "overwatchKills": 388,
+        "killsPerCarrier": 2.55,
+        "friendlyKills": 0
+      }
+    ],
+    "melee": [
+      {
+        "id": "HYDRAULIC_CLAW",
+        "label": "Pince hydraulique",
+        "fights": 643,
+        "wins": 0,
+        "losses": 95,
+        "winRate": 0
+      },
+      {
+        "id": "PLASMA_CUTTER",
+        "label": "Découpeur plasma",
+        "fights": 567,
+        "wins": 76,
+        "losses": 63,
+        "winRate": 0.13403880070546736
+      },
+      {
+        "id": "PNEUMATIC_RAM",
+        "label": "Bélier pneumatique",
+        "fights": 291,
+        "wins": 10,
+        "losses": 33,
+        "winRate": 0.03436426116838488
+      },
+      {
+        "id": "CEM_PIKE",
+        "label": "Pique CEM",
+        "fights": 183,
+        "wins": 11,
+        "losses": 23,
+        "winRate": 0.060109289617486336
+      },
+      {
+        "id": "DUAL_SHEARS",
+        "label": "Cisailles doubles",
+        "fights": 121,
+        "wins": 13,
+        "losses": 14,
+        "winRate": 0.10743801652892562
+      },
+      {
+        "id": "BREACH_SAW",
+        "label": "Scie de brèche",
+        "fights": 39,
+        "wins": 0,
+        "losses": 4,
+        "winRate": 0
+      }
+    ],
+    "enemies": [
+      {
+        "id": "spored",
+        "label": "Sporulé Infesté",
+        "spawned": 2487,
+        "perGame": 7.771875,
+        "killed": 2299,
+        "meleeFights": 1537,
+        "salvagersKilled": 99,
+        "meleeLethality": 0.06441119063109954
+      },
+      {
+        "id": "spored_creeper",
+        "label": "Rampant Filandreux",
+        "spawned": 116,
+        "perGame": 0.3625,
+        "killed": 103,
+        "meleeFights": 114,
+        "salvagersKilled": 27,
+        "meleeLethality": 0.23684210526315788
+      },
+      {
+        "id": "spored_grappler",
+        "label": "Sporulé Agrippeur",
+        "spawned": 104,
+        "perGame": 0.325,
+        "killed": 93,
+        "meleeFights": 58,
+        "salvagersKilled": 4,
+        "meleeLethality": 0.06896551724137931
+      },
+      {
+        "id": "spored_brute",
+        "label": "Souche Noueuse",
+        "spawned": 40,
+        "perGame": 0.125,
+        "killed": 34,
+        "meleeFights": 34,
+        "salvagersKilled": 19,
+        "meleeLethality": 0.5588235294117647
+      },
+      {
+        "id": "mycelium_mother",
+        "label": "Mycète-Mère",
+        "spawned": 37,
+        "perGame": 0.115625,
+        "killed": 23,
+        "meleeFights": 101,
+        "salvagersKilled": 83,
+        "meleeLethality": 0.8217821782178217
+      }
+    ],
+    "refusals": 0,
+    "forcedEnds": 0
+  }
+}

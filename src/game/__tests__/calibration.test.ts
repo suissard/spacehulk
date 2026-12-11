@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import frozenReference from '../../../docs/calibrage/corpus-v1-d6.json';
+import frozenV1Reference from '../../../docs/calibrage/corpus-v1-d6.json';
+import frozenReference from '../../../docs/calibrage/corpus-v2-d100.json';
+import { computeBalanceHash } from '../sim/aggregate';
 import {
+  CALIBRATION_CORPUS_V1_VERSION,
   CALIBRATION_CORPUS_VERSION,
+  CALIBRATION_POLICY_ID,
   CALIBRATION_SEEDS,
   compareCalibrationReports,
   formatCalibrationMarkdown,
@@ -26,7 +30,8 @@ describe('banc de calibrage d100 et référence figée', () => {
       'proc-6',
     ]);
     expect(corpus.some((c) => c.source === 'reference')).toBe(true);
-    expect(CALIBRATION_CORPUS_VERSION).toBe('corpus-v1');
+    expect(CALIBRATION_CORPUS_VERSION).toBe('corpus-v2');
+    expect(CALIBRATION_CORPUS_V1_VERSION).toBe('corpus-v1');
     expect(CALIBRATION_SEEDS).toHaveLength(40);
   });
 
@@ -55,16 +60,37 @@ describe('banc de calibrage d100 et référence figée', () => {
     expect(formatCalibrationMarkdown(a)).toContain('Global');
   }, 30000);
 
-  it('évalue correctement les critères d’équivalence contre la référence figée', () => {
+  it('évalue correctement les critères d’équivalence contre la référence figée corpus-v2', () => {
     const ref = frozenReference as unknown as CalibrationReport;
+    expect(ref.corpusVersion).toBe('corpus-v2');
+    expect(ref.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(ref.balanceHash).toBe(computeBalanceHash());
+    expect(ref.policyId).toBe(CALIBRATION_POLICY_ID);
     expect(ref.global.games).toBe(320);
     expect(ref.byContract).toHaveLength(8);
-    expect(ref.global.win.rate).toBeGreaterThan(0.6);
+    expect(ref.global.win.rate).toBeGreaterThan(0.85);
 
     const cmpSelf = compareCalibrationReports(ref, { ...structuredClone(ref), model: 'd100' });
     expect(cmpSelf.criteria.allPassed).toBe(true);
     expect(cmpSelf.globalDeltaPts).toBe(0);
     expect(formatComparisonMarkdown(cmpSelf)).toContain('ÉQUIVALENCE DÉMONTRÉE');
+  });
+
+  it('conserve corpus-v1 lisible et comparable comme archive historique', () => {
+    const v1 = frozenV1Reference as unknown as CalibrationReport;
+    const v2 = frozenReference as unknown as CalibrationReport;
+    expect(v1.corpusVersion).toBe('corpus-v1');
+    expect(v1.model).toBe('d6');
+    expect(v1.policyId).toBe('prudent');
+    expect(v1.global.games).toBe(320);
+    expect(v1.byContract).toHaveLength(8);
+    expect(v1.byContract.map((c) => c.key)).toEqual(v2.byContract.map((c) => c.key));
+
+    const cmpV1VsV2 = compareCalibrationReports(v1, v2);
+    expect(cmpV1VsV2.corpusVersion).toBe('corpus-v1');
+    expect(cmpV1VsV2.byContract).toHaveLength(8);
+    expect(cmpV1VsV2.globalDeltaPts).toBeGreaterThan(20);
+    expect(formatComparisonMarkdown(cmpV1VsV2)).toContain('NON ATTEINT');
   });
 
   it('normalise les causes de défaite', () => {

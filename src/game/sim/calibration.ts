@@ -1,5 +1,6 @@
 /**
- * Banc de mesure reproductible du modèle de combat d100 et comparaison à la référence figée (`docs/calibrage/corpus-v1-d6.json`).
+ * Banc de mesure reproductible du modèle de combat d100 et comparaison à la référence figée
+ * (`docs/calibrage/corpus-v2-d100.json` par défaut, ou `--ref=v1` pour l'archive `corpus-v1-d6.json`).
  *
  * Pur TypeScript (zéro dépendance Node, DOM ou localStorage). Exécuté en local
  * via `scripts/calibrate-d100.mjs` ou depuis Vitest.
@@ -10,6 +11,7 @@ import { SALVAGER_AI_PROFILES } from '../salvagerAi';
 import type { MissionDef, WinType } from '../types';
 import {
   aggregateResults,
+  computeBalanceHash,
   wilson,
   type EnemyTypeStats,
   type MeleeStats,
@@ -18,7 +20,8 @@ import {
 } from './aggregate';
 import { runMatch, type MatchResult } from './runMatch';
 
-export const CALIBRATION_CORPUS_VERSION = 'corpus-v1';
+export const CALIBRATION_CORPUS_VERSION = 'corpus-v2';
+export const CALIBRATION_CORPUS_V1_VERSION = 'corpus-v1';
 export const CALIBRATION_POLICY_ID = 'prudent' as const;
 export const CALIBRATION_TURN_LIMIT = 40;
 export const CALIBRATION_REACTIONS = true;
@@ -67,8 +70,11 @@ export interface CalibrationContractStats extends CalibrationBucketStats {
 
 export interface CalibrationReport {
   readonly corpusVersion: string;
+  readonly date?: string;
+  readonly balanceHash?: string;
   readonly model: string;
   readonly policyId: string;
+  readonly reason?: string;
   readonly seeds: readonly number[];
   readonly turnLimit: number;
   readonly reactions: boolean;
@@ -122,6 +128,8 @@ export interface CalibrationComparison {
 export interface RunCalibrationOptions {
   readonly seeds?: readonly number[];
   readonly contracts?: readonly CalibrationContractSpec[];
+  readonly date?: string;
+  readonly reason?: string;
   readonly now?: () => number;
   readonly onContractDone?: (contractStats: CalibrationContractStats, index: number, total: number) => void;
 }
@@ -298,8 +306,11 @@ export function runCalibrationBenchmark(options: RunCalibrationOptions = {}): Ca
 
   return {
     corpusVersion: CALIBRATION_CORPUS_VERSION,
+    ...(options.date ? { date: options.date } : {}),
+    balanceHash: computeBalanceHash(),
     model: 'd100',
     policyId: CALIBRATION_POLICY_ID,
+    ...(options.reason ? { reason: options.reason } : {}),
     seeds: [...seeds],
     turnLimit: CALIBRATION_TURN_LIMIT,
     reactions: CALIBRATION_REACTIONS,
