@@ -271,7 +271,16 @@ export type WinType =
   | 'SURVIVE_TURNS'
   | 'REACH_EXIT'
   | 'ASSASSINATION'
-  | 'SECURE';
+  | 'SECURE'
+  | 'DEFEND';
+
+/** Secteur infesté distinct à purger (`PURGE_ROOM`, 1 à 3 par carte). */
+export interface InfestedSectorSpec {
+  id: string;
+  label: string;
+  center: Point;
+  tiles: Point[];
+}
 
 /** Spécification déterministe du Boss pré-placé dans un contrat `ASSASSINATION`. */
 export interface MissionBossSpec {
@@ -385,6 +394,10 @@ export interface MissionDef {
   boss?: MissionBossSpec | null;
   /** Cases praticables composant la salle du Boss (`BOSS_ROOM`, >= 4×4). */
   bossRoomTiles?: Point[];
+  /** Cases praticables composant la zone centrale à tenir (`HOLD_ZONE`, 3×3 à 4×4) pour `DEFEND`. */
+  holdZoneTiles?: Point[];
+  /** Secteurs infestés distincts à purger (`PURGE_ROOM`, 1 à 3). Absent : rétrocompatibilité 1 baie. */
+  infestedSectors?: InfestedSectorSpec[];
 }
 
 export type GamePhase = 'MENU' | 'SALVAGERS' | 'SPORED' | 'GAMEOVER';
@@ -768,6 +781,10 @@ export interface GameState {
   bossId?: string | null;
   /** Coordonnées des brèches fongiques définitivement scellées (`SEAL_SPAWN`). */
   sealedEntries?: Point[];
+  /** Tours consécutifs validés dans `HOLD_ZONE` (`DEFEND`). Remis à 0 si la zone se vide. */
+  holdTurns?: number;
+  /** Identifiants des secteurs infestés déjà purgés (`PURGE_ROOM`). */
+  purgedSectors?: string[];
 }
 
 export interface EngineDeps {

@@ -37,6 +37,7 @@ import {
   isInFrontArc,
 } from '../game/pathfinding';
 import { RULES } from '../game/rules';
+import { isHoldZoneOccupied } from '../game/victory/defendZone';
 import type { GameState, LoadoutId, Point, Salvager, WinType } from '../game/types';
 
 export type SalvagerStatusTone = 'ready' | 'jammed' | 'overwatch' | 'guard' | 'box' | 'spent';
@@ -231,15 +232,40 @@ export function getObjectiveIcon(winType: WinType): string {
       return '🎯';
     case 'SECURE':
       return '🔒';
+    case 'DEFEND':
+      return '🏰';
   }
 }
 
 export function getObjectiveSummary(
   state: Pick<GameState, 'mission' | 'kills' | 'turn' | 'salvagers' | 'objectiveComplete'> &
-    Partial<Pick<GameState, 'bossId' | 'spored' | 'sealedEntries'>>,
+    Partial<Pick<GameState, 'bossId' | 'spored' | 'sealedEntries' | 'holdTurns' | 'purgedSectors'>>,
 ): string {
-  if (state.mission.isExtractionAtEntry === false && state.objectiveComplete) {
+  if (
+    state.objectiveComplete &&
+    (state.mission.isExtractionAtEntry === false || state.mission.winType === 'DEFEND')
+  ) {
     return "Objectif accompli — Rejoindre la zone d'extraction";
+  }
+  if (state.mission.winType === 'PURGE_ROOM') {
+    const sectors = state.mission.infestedSectors;
+    if (sectors && sectors.length > 1) {
+      const purged = state.purgedSectors?.length ?? 0;
+      return `Secteurs purgés : ${purged}/${sectors.length}`;
+    }
+    return state.mission.shortObj;
+  }
+  if (state.mission.winType === 'DEFEND') {
+    const held = state.holdTurns ?? 0;
+    const target = state.mission.winTarget;
+    const occupied = isHoldZoneOccupied(state);
+    if (held > 0 && !occupied) {
+      return `⚠️ Zone vide (${held}/${target}) — RAZ en fin de tour !`;
+    }
+    if (occupied) {
+      return `🏰 Zone tenue : ${held}/${target} tours`;
+    }
+    return `🏰 Tenir la zone : ${held}/${target} tours`;
   }
   if (state.mission.winType === 'KILL_COUNT') {
     return `Sporulés : ${state.kills}/${state.mission.winTarget}`;

@@ -134,6 +134,7 @@ export const WIN_TYPE_LABELS: Readonly<Record<WinType, string>> = {
   REACH_EXIT: 'Sortie',
   ASSASSINATION: 'Assassinat',
   SECURE: 'Sécurisation',
+  DEFEND: 'Défense de zone',
 };
 
 const ORIGIN_LABELS: Readonly<Record<string, string>> = {

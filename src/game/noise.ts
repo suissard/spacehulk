@@ -206,7 +206,15 @@ function distributeByLargestRemainder(
 export function computeMissionCreaturePoolSpec(
   mission: Pick<
     MissionDef,
-    'id' | 'map' | 'winType' | 'winTarget' | 'balance' | 'myceliumMother' | 'isTutorial' | 'boss'
+    | 'id'
+    | 'map'
+    | 'winType'
+    | 'winTarget'
+    | 'balance'
+    | 'myceliumMother'
+    | 'isTutorial'
+    | 'boss'
+    | 'infestedSectors'
   >,
 ): CreaturePoolSpec {
   if (mission.id.startsWith('duel_')) return { total: 0, counts: {} };
@@ -228,12 +236,17 @@ export function computeMissionCreaturePoolSpec(
   const clampedTier = Math.min(5, Math.max(1, Math.round(tier)));
   let total = Math.round(walkableTiles * 0.24) + (clampedTier - 1) * 2;
 
-  if (mission.winType === 'PURGE_ROOM' || mission.winType === 'BOX_RETRIEVAL') {
+  if (mission.winType === 'PURGE_ROOM') {
+    const sectorCount = Math.max(1, mission.infestedSectors?.length ?? 1);
+    total += 4 + (sectorCount - 1) * 2;
+  } else if (mission.winType === 'BOX_RETRIEVAL') {
     total += 4;
   } else if (mission.winType === 'ASSASSINATION') {
     total += 2;
   } else if (mission.winType === 'SECURE') {
     total += 4;
+  } else if (mission.winType === 'DEFEND') {
+    total += Math.round(mission.winTarget * 1.2) + 2;
   } else if (mission.winType === 'SURVIVE_TURNS') {
     total += Math.round(mission.winTarget * 0.8);
   } else if (mission.winType === 'KILL_COUNT') {

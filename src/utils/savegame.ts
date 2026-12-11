@@ -171,10 +171,56 @@ export function parseSavedSession(raw: string | null): SavedSession | null {
           )
           .map((p) => ({ x: Math.floor(p.x), y: Math.floor(p.y) }))
       : undefined;
+    const rawHoldZone = game.mission.holdZoneTiles;
+    const validHoldZone = Array.isArray(rawHoldZone)
+      ? rawHoldZone
+          .filter(
+            (p): p is { x: number; y: number } =>
+              isObject(p) &&
+              typeof p.x === 'number' &&
+              typeof p.y === 'number' &&
+              Number.isFinite(p.x) &&
+              Number.isFinite(p.y),
+          )
+          .map((p) => ({ x: Math.floor(p.x), y: Math.floor(p.y) }))
+      : undefined;
+    const rawSectors = game.mission.infestedSectors;
+    const validSectors = Array.isArray(rawSectors)
+      ? rawSectors
+          .filter(
+            (s): s is NonNullable<GameState['mission']['infestedSectors']>[number] =>
+              isObject(s) &&
+              typeof s.id === 'string' &&
+              s.id.length > 0 &&
+              typeof s.label === 'string' &&
+              isObject(s.center) &&
+              typeof s.center.x === 'number' &&
+              typeof s.center.y === 'number' &&
+              Array.isArray(s.tiles),
+          )
+          .map((s) => ({
+            id: s.id,
+            label: s.label,
+            center: { x: Math.floor(s.center.x), y: Math.floor(s.center.y) },
+            tiles: s.tiles
+              .filter(
+                (p): p is { x: number; y: number } =>
+                  isObject(p) &&
+                  typeof p.x === 'number' &&
+                  typeof p.y === 'number' &&
+                  Number.isFinite(p.x) &&
+                  Number.isFinite(p.y),
+              )
+              .map((p) => ({ x: Math.floor(p.x), y: Math.floor(p.y) })),
+          }))
+          .filter((s) => s.tiles.length > 0)
+      : undefined;
     if (
       validZone === undefined &&
       isExtractionAtEntry === undefined &&
-      validBossRoom === undefined
+      validBossRoom === undefined &&
+      validHoldZone === undefined &&
+      validSectors === undefined
     ) {
       return game.mission;
     }
@@ -183,6 +229,8 @@ export function parseSavedSession(raw: string | null): SavedSession | null {
       ...(validZone !== undefined ? { extractionZone: validZone } : {}),
       ...(isExtractionAtEntry !== undefined ? { isExtractionAtEntry } : {}),
       ...(validBossRoom !== undefined ? { bossRoomTiles: validBossRoom } : {}),
+      ...(validHoldZone !== undefined ? { holdZoneTiles: validHoldZone } : {}),
+      ...(validSectors !== undefined ? { infestedSectors: validSectors } : {}),
     };
   })();
 
@@ -199,6 +247,13 @@ export function parseSavedSession(raw: string | null): SavedSession | null {
         .map((p) => ({ x: Math.floor(p.x), y: Math.floor(p.y) }))
     : undefined;
   const hydratedBossId = typeof game.bossId === 'string' ? game.bossId : undefined;
+  const hydratedHoldTurns =
+    typeof game.holdTurns === 'number' && Number.isFinite(game.holdTurns) && game.holdTurns >= 0
+      ? Math.floor(game.holdTurns)
+      : undefined;
+  const hydratedPurgedSectors = Array.isArray(game.purgedSectors)
+    ? normalizeCodeList(game.purgedSectors)
+    : undefined;
 
   // Sauvegardes antérieures : normalisation des compositions, portes et hydratation d100.
   const hydratedGame: GameState = {
@@ -207,6 +262,8 @@ export function parseSavedSession(raw: string | null): SavedSession | null {
     ...(game.objectiveComplete === true ? { objectiveComplete: true } : {}),
     ...(hydratedBossId !== undefined ? { bossId: hydratedBossId } : {}),
     ...(hydratedSealedEntries !== undefined ? { sealedEntries: hydratedSealedEntries } : {}),
+    ...(hydratedHoldTurns !== undefined ? { holdTurns: hydratedHoldTurns } : {}),
+    ...(hydratedPurgedSectors !== undefined ? { purgedSectors: hydratedPurgedSectors } : {}),
     doors: hydratedDoors,
     noise: typeof game.noise === 'number' ? clampNoise(game.noise) : 0,
     creaturePool: normalizeCreaturePoolState(game.creaturePool, game.mission),

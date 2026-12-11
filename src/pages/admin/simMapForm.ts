@@ -48,6 +48,7 @@ export const WIN_TYPE_OPTIONS: readonly { value: SegWinType; label: string }[] =
   { value: 'SURVIVE_TURNS', label: 'Survie' },
   { value: 'ASSASSINATION', label: 'Assassinat' },
   { value: 'SECURE', label: 'Sécurisation' },
+  { value: 'DEFEND', label: 'Défense de zone' },
 ];
 
 export function buildMaps(

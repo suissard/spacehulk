@@ -8,9 +8,16 @@
 import type { GameState } from '../types';
 import { assassination, isBossDefeated } from './assassination';
 import { boxRetrieval, getEffectiveExtractionZone, isInExtractionZone } from './boxRetrieval';
+import { getEffectiveHoldZone, isHoldZoneOccupied, isInHoldZone, updateDefendHoldState } from './defendZone';
 import { extractAfterObjective } from './extractAfterObjective';
 import { killCount } from './killCount';
-import { purgeRoom } from './purgeRoom';
+import {
+  areAllSectorsPurged,
+  getEffectiveInfestedSectors,
+  getRemainingInfestedSectors,
+  purgeRoom,
+  updatePurgeSectorsState,
+} from './purgeRoom';
 import { reachZone } from './reachZone';
 import { secureSpawns } from './secureSpawns';
 import { squadWiped } from './squadWiped';
@@ -20,7 +27,17 @@ import { turnLimit } from './turnLimit';
 import type { EndEvent, EndRule } from './types';
 
 export type { EndEvent, EndEventType, EndRule } from './types';
-export { getEffectiveExtractionZone, isBossDefeated, isInExtractionZone };
+export {
+  areAllSectorsPurged,
+  getEffectiveExtractionZone,
+  getEffectiveHoldZone,
+  getEffectiveInfestedSectors,
+  getRemainingInfestedSectors,
+  isBossDefeated,
+  isHoldZoneOccupied,
+  isInExtractionZone,
+  isInHoldZone,
+};
 
 export const END_RULES: readonly EndRule[] = [
   squadWiped,
@@ -37,8 +54,10 @@ export const END_RULES: readonly EndRule[] = [
 ];
 
 function markObjectiveComplete(state: GameState, event: EndEvent): GameState {
+  const requiresExtraction =
+    state.mission.winType === 'DEFEND' || state.mission.isExtractionAtEntry === false;
   if (
-    state.mission.isExtractionAtEntry !== false ||
+    !requiresExtraction ||
     state.objectiveComplete ||
     state.mission.winType === 'BOX_RETRIEVAL'
   ) {
@@ -47,12 +66,14 @@ function markObjectiveComplete(state: GameState, event: EndEvent): GameState {
   const winType = state.mission.winType;
   let completed = false;
   if (winType === 'PURGE_ROOM') {
-    completed =
-      event.type === 'TORCH' && event.tiles.some((t) => state.grid[t.y]?.[t.x] === 3);
+    completed = event.type === 'TORCH' && areAllSectorsPurged(state);
   } else if (winType === 'KILL_COUNT') {
     completed = state.kills >= state.mission.winTarget;
   } else if (winType === 'SURVIVE_TURNS') {
     completed = event.type === 'TURN_END' && state.turn > state.mission.winTarget;
+  } else if (winType === 'DEFEND') {
+    completed =
+      event.type === 'TURN_END' && (state.holdTurns ?? 0) >= Math.max(1, state.mission.winTarget);
   } else if (winType === 'ASSASSINATION') {
     completed = isBossDefeated(state);
   } else if (winType === 'SECURE') {
@@ -94,7 +115,13 @@ export function evaluateEndConditions(
   rules: readonly EndRule[] = END_RULES,
 ): GameState {
   if (state.phase === 'GAMEOVER') return state;
-  const next = markObjectiveComplete(state, event);
+  let progressed = state;
+  if (event.type === 'TURN_END') {
+    progressed = updateDefendHoldState(progressed);
+  } else if (event.type === 'TORCH') {
+    progressed = updatePurgeSectorsState(progressed, event);
+  }
+  const next = markObjectiveComplete(progressed, event);
   for (const rule of rules) {
     if (!rule.on.includes(event.type) || !rule.applies(next.mission)) continue;
     const outcome = rule.evaluate(next, event);

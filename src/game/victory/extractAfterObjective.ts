@@ -10,7 +10,8 @@ export const extractAfterObjective: EndRule = {
   id: 'EXTRACT_AFTER_OBJECTIVE',
   on: ['MOVE', 'KILL', 'TORCH', 'TURN_END', 'SEAL_SPAWN'],
   applies: (mission) =>
-    mission.isExtractionAtEntry === false && mission.winType !== 'BOX_RETRIEVAL',
+    (mission.isExtractionAtEntry === false && mission.winType !== 'BOX_RETRIEVAL') ||
+    mission.winType === 'DEFEND',
   evaluate: (state) => {
     if (!state.objectiveComplete) return null;
     const extracted = state.salvagers.find(

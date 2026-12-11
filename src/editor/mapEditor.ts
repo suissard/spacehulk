@@ -252,7 +252,7 @@ export function toMission(m: EditorMap, id = 'editeur'): MissionDef {
     winType: m.winType,
     winTarget: Math.max(1, Math.round(m.winTarget)),
     blackBoxPos: m.winType === 'BOX_RETRIEVAL' ? m.blackBoxPos : null,
-    ...(m.winType === 'BOX_RETRIEVAL' ? { extractionZone } : {}),
+    ...(m.winType === 'BOX_RETRIEVAL' || m.winType === 'DEFEND' ? { extractionZone } : {}),
     map: m.map.map((row) => [...row]),
     doors: m.doors.map((d) => [...d] as [number, number, number, number]),
     wideDoors: m.wideDoors.map((d) => [...d] as [number, number, number, number]),
