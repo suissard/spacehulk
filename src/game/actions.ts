@@ -1,12 +1,16 @@
 import {
   DIR_DX,
   DIR_DY,
+  chebyshev,
   getBestWeldDoorForSalvager,
   getEdgeKey,
+  getEntryPointAt,
   getFrontDoorForSalvager,
   getSpendableAp,
   isDoorAdjacentToSalvager,
   isDoorGroupAdjacentToFire,
+  isEntryInSealRange,
+  isEntrySealed,
 } from './board';
 import { getRangedWeapon } from './combat';
 import {
@@ -30,7 +34,7 @@ import { RULES } from './rules';
 import { getEnemyProfile } from './enemyProfile';
 import { ENERGY_RECHARGE_AP_COST, canRechargeEnergy } from './d100';
 import { isLootInRangeForSalvager } from './loot';
-import type { Door, GameState, MoveType, Salvager } from './types';
+import type { Door, GameState, MoveType, Point, Salvager } from './types';
 
 /**
  * Source unique des conditions des actions d'un Ferrailleur.
@@ -56,6 +60,7 @@ export type SalvagerActionKind =
   | 'RECHARGE_ENERGY'
   | 'GIVE'
   | 'PICKUP_LOOT'
+  | 'SEAL_SPAWN'
   | 'ATTACK_DOOR'
   | 'SPEND_CP';
 
@@ -106,6 +111,8 @@ export function getActionCost(kind: SalvagerActionKind): number {
       return c.give;
     case 'PICKUP_LOOT':
       return c.pickupLoot;
+    case 'SEAL_SPAWN':
+      return c.sealSpawn;
     case 'SPEND_CP':
       return 0;
   }
@@ -162,6 +169,8 @@ export interface ActionContext {
   doorKey?: string | null;
   /** Objet de butin visé explicitement (clic sur pastille) ; sinon le plus proche à portée. */
   lootId?: string | null;
+  /** Brèche d'accès visée explicitement ; sinon la brèche active la plus proche à portée. */
+  entryPos?: Point | null;
 }
 
 /**
@@ -385,6 +394,46 @@ export function checkSalvagerAction(
         return refuse(cost, 'Aucun butin à portée de ce Ferrailleur.');
       }
       return needAp(state, salvager, cost, 'ramasser le butin');
+    }
+
+    case 'SEAL_SPAWN': {
+      if (state.entryPoints.length === 0) {
+        return refuse(cost, 'Aucune brèche fongique sur ce secteur.');
+      }
+      const hasEnemyOnTile = (p: Point) =>
+        state.spored.some((s) => s.alive && s.x === p.x && s.y === p.y) ||
+        state.blips.some((b) => b.alive && b.x === p.x && b.y === p.y);
+      if (ctx.entryPos) {
+        const target = getEntryPointAt(state, ctx.entryPos.x, ctx.entryPos.y);
+        if (!target) {
+          return refuse(cost, 'Aucune brèche fongique sur cette case.');
+        }
+        if (isEntrySealed(state, target.x, target.y)) {
+          return refuse(cost, 'Cette brèche est déjà scellée.');
+        }
+        if (!isEntryInSealRange(state, salvager, target)) {
+          if (chebyshev(salvager.x, salvager.y, target.x, target.y) <= 1) {
+            return refuse(cost, 'Ouvrez ou contournez le sas pour accéder à cette brèche.');
+          }
+          return refuse(cost, 'Approchez-vous d’une brèche active (case ou case adjacente) pour la sceller.');
+        }
+        if (hasEnemyOnTile(target)) {
+          return refuse(cost, 'Dégagez la brèche avant de la sceller (ennemi présent).');
+        }
+        return needAp(state, salvager, cost, 'sceller la brèche');
+      }
+      const inRange = state.entryPoints.filter((ep) => isEntryInSealRange(state, salvager, ep));
+      if (inRange.length === 0) {
+        return refuse(cost, 'Aucune brèche active adjacente à ce Ferrailleur.');
+      }
+      const unsealed = inRange.filter((ep) => !isEntrySealed(state, ep.x, ep.y));
+      if (unsealed.length === 0) {
+        return refuse(cost, 'Cette brèche est déjà scellée.');
+      }
+      if (!unsealed.some((ep) => !hasEnemyOnTile(ep))) {
+        return refuse(cost, 'Dégagez la brèche avant de la sceller (ennemi présent).');
+      }
+      return needAp(state, salvager, cost, 'sceller la brèche');
     }
 
     case 'SPEND_CP':

@@ -20,6 +20,8 @@ const WIN_TYPE_LABELS: Readonly<Record<WinType, string>> = {
   KILL_COUNT: 'Abattages',
   SURVIVE_TURNS: 'Survie',
   REACH_EXIT: 'Sortie',
+  ASSASSINATION: 'Assassinat',
+  SECURE: 'Sécurisation',
 };
 
 /** Panneau d'analyse statistique d'un plan d'expérience. */

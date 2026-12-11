@@ -28,8 +28,10 @@ import {
   getDoorBetween,
   getBestWeldDoorForSalvager,
   getEdgeKey,
+  getEntryPointAt,
   getFrontDoorForSalvager,
   getLadderPartner,
+  getSealableEntriesForSalvager,
   getSelectedSalvager,
   getSpendableAp,
   inBounds,
@@ -41,6 +43,7 @@ import {
 } from './board';
 import {
   appendEffect,
+  appendEvent,
   appendFloatingText,
   appendLog,
   attackDoor,
@@ -67,6 +70,7 @@ import { getSalvagerMaxAp, getStepSound, type SquadArmorMap } from './armors';
 import {
   applyEnergyRecharge,
   createInitialSalvagerD100State,
+  createInitialSporedD100State,
   getD100TorchHitChance,
 } from './d100';
 import { resolveSquadTemplates } from './squad';
@@ -91,7 +95,13 @@ import {
   getStepNoise,
 } from './noise';
 import { collectLootAction, generateMissionLoot } from './loot';
-import { targetRangeAgainst } from './enemyProfile';
+import {
+  MOTHER_ENEMY_PRESET_ID,
+  enemyCompositionOf,
+  enemyStatId,
+  getEnemyProfile,
+  targetRangeAgainst,
+} from './enemyProfile';
 import { evaluateEndConditions, triggerGameOver } from './victory';
 import type {
   ActionResult,
@@ -105,8 +115,10 @@ import type {
   LoadoutId,
   MissionDef,
   MoveType,
+  Point,
   Salvager,
   SoundId,
+  Spored,
   ToastTone,
 } from './types';
 
@@ -195,6 +207,8 @@ export function createInitialState(
     sections: board.sections,
     ladders: board.ladders,
     fireTiles: {},
+    sealedEntries: [],
+    bossId: null,
     blackBoxPos: board.blackBoxPos,
     loot: [],
     salvagers: [],
@@ -343,6 +357,8 @@ export function startMission(
     sections: board.sections,
     ladders: board.ladders,
     fireTiles: {},
+    sealedEntries: [],
+    bossId: null,
     blackBoxPos: board.blackBoxPos,
     loot: generateMissionLoot(mission, state.rngState),
     salvagers,
@@ -359,6 +375,57 @@ export function startMission(
     gameOver: null,
     ai: null,
   };
+
+  if (mission.boss && inBounds(next, mission.boss.x, mission.boss.y) && !isOccupied(next, mission.boss.x, mission.boss.y)) {
+    const bossComp = enemyCompositionOf(mission.boss.presetId);
+    const bossProfile = getEnemyProfile({ composition: bossComp });
+    const bossId = 's' + next.nextEntityId;
+    const bossUnit: Spored = {
+      id: bossId,
+      x: mission.boss.x,
+      y: mission.boss.y,
+      spawnOrigin: { x: mission.boss.x, y: mission.boss.y },
+      dir: mission.boss.dir,
+      ap: bossProfile.ap,
+      actedThisTurn: false,
+      alive: true,
+      composition: bossComp,
+      d100: createInitialSporedD100State({ composition: bossComp }),
+    };
+    next = {
+      ...next,
+      spored: [...next.spored, bossUnit],
+      nextEntityId: next.nextEntityId + 1,
+      bossId,
+      motherDeployed:
+        next.motherDeployed || mission.boss.presetId === MOTHER_ENEMY_PRESET_ID,
+    };
+    next = appendEvent(next, { kind: 'ENEMY_SPAWN', enemy: enemyStatId(bossUnit) });
+
+    for (const esc of mission.boss.escort ?? []) {
+      if (!inBounds(next, esc.x, esc.y) || isOccupied(next, esc.x, esc.y)) continue;
+      const escComp = enemyCompositionOf(esc.presetId);
+      const escProfile = getEnemyProfile({ composition: escComp });
+      const escUnit: Spored = {
+        id: 's' + next.nextEntityId,
+        x: esc.x,
+        y: esc.y,
+        spawnOrigin: { x: esc.x, y: esc.y },
+        dir: esc.dir,
+        ap: escProfile.ap,
+        actedThisTurn: false,
+        alive: true,
+        composition: escComp,
+        d100: createInitialSporedD100State({ composition: escComp }),
+      };
+      next = {
+        ...next,
+        spored: [...next.spored, escUnit],
+        nextEntityId: next.nextEntityId + 1,
+      };
+      next = appendEvent(next, { kind: 'ENEMY_SPAWN', enemy: enemyStatId(escUnit) });
+    }
+  }
 
   for (const bp of mission.initialBlips) {
     if (inBounds(next, bp.x, bp.y) && !isOccupied(next, bp.x, bp.y)) {
@@ -937,6 +1004,56 @@ export function salvagerPickupLoot(state: GameState, lootId?: string | null): Ac
   const paid = payAction({ ...state, targetMode: null }, m.id, 'PICKUP_LOOT', check.cost);
   const pickup = collectLootAction(paid, m.id, lootId);
   return finishAction(state, pickup.state, pickup.sounds, pickup.toast, pickup.toastTone);
+}
+
+export function salvagerSealSpawn(state: GameState, entryPos?: Point | null): ActionResult {
+  const blocked = phaseBlock(state);
+  if (blocked) return blocked;
+  const m = getSelectedSalvager(state);
+  if (!m) return ok(state);
+  const check = checkSalvagerAction(state, m, 'SEAL_SPAWN', { entryPos });
+  if (!check.ok) return ok(state, [], check.reason);
+
+  const target = entryPos
+    ? getEntryPointAt(state, entryPos.x, entryPos.y)
+    : getSealableEntriesForSalvager(state, m)[0] ?? null;
+  if (!target) return ok(state, [], 'Aucune brèche active exploitable à portée.');
+
+  const paid = payAction({ ...state, targetMode: null }, m.id, 'SEAL_SPAWN', check.cost);
+  const sealedIdx = paid.entryPoints.findIndex((p) => p.x === target.x && p.y === target.y);
+  let next: GameState = addNoise(
+    {
+      ...paid,
+      sealedEntries: [...(paid.sealedEntries ?? []), { x: target.x, y: target.y }],
+      blipReserve:
+        sealedIdx >= 0
+          ? paid.blipReserve.filter((r) => r.entryIndex !== sealedIdx)
+          : paid.blipReserve,
+    },
+    NOISE_EMISSIONS.sealSpawn,
+  );
+  const sealedCount = next.sealedEntries?.length ?? 0;
+  next = appendEffect(
+    next,
+    { type: 'RADAR_PING', x: target.x, y: target.y, color: '#22d3ee' },
+    550,
+  );
+  next = appendFloatingText(next, target.x, target.y, '🔒 SCELLÉE', '#22d3ee');
+  next = appendLog(
+    next,
+    `🔒 ${m.name} scelle la brèche en (${target.x},${target.y})${
+      next.mission.winType === 'SECURE' ? ` (${sealedCount}/${next.mission.winTarget})` : ''
+    }.`,
+    'objective',
+  );
+  next = evaluateEndConditions(next, { type: 'SEAL_SPAWN' });
+  const sealToast =
+    next.phase === 'GAMEOVER'
+      ? null
+      : next.mission.winType === 'SECURE'
+        ? `🔒 Brèche scellée (${sealedCount}/${next.mission.winTarget}).`
+        : '🔒 Brèche fongique scellée.';
+  return finishAction(state, next, ['DOOR'], sealToast, 'success');
 }
 
 export function spendCommandPoint(state: GameState): ActionResult {
@@ -1520,6 +1637,8 @@ export function dispatchGameAction(
       return salvagerGiveItem(state);
     case 'PICKUP_LOOT':
       return salvagerPickupLoot(state, action.lootId);
+    case 'SEAL_SPAWN':
+      return salvagerSealSpawn(state, action.entryPos);
     case 'SPEND_CP':
       return spendCommandPoint(state);
     case 'FIRE_BUTTON':

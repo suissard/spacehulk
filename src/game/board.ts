@@ -689,6 +689,122 @@ export const NEIGHBOR_OFFSETS: readonly [number, number][] = [
   [-1, -1],
 ];
 
+/** Vrai si la brèche `(x, y)` figure dans `state.sealedEntries`. */
+export function isEntrySealed(
+  state: Partial<Pick<GameState, 'sealedEntries'>>,
+  x: number,
+  y: number,
+): boolean {
+  return Boolean(state.sealedEntries?.some((p) => p.x === x && p.y === y));
+}
+
+/** Ensemble des clés `"x,y"` des brèches scellées. */
+export function getSealedEntryKeySet(
+  state: Partial<Pick<GameState, 'sealedEntries'>>,
+): Set<string> {
+  const out = new Set<string>();
+  for (const p of state.sealedEntries ?? []) {
+    out.add(`${p.x},${p.y}`);
+  }
+  return out;
+}
+
+/** Retourne la brèche d'entrée à `(x, y)` si elle existe dans `state.entryPoints`. */
+export function getEntryPointAt(
+  state: Pick<GameState, 'entryPoints'>,
+  x: number,
+  y: number,
+): Point | null {
+  return state.entryPoints.find((ep) => ep.x === x && ep.y === y) ?? null;
+}
+
+/** Vrai si `salvager` peut atteindre la brèche `ep` (sur la case ou orthogonalement/diagonalement adjacent sans cloison ni sas fermé). */
+export function isEntryInSealRange(
+  state: Pick<GameState, 'cols' | 'rows' | 'grid' | 'doors'>,
+  salvager: Pick<Salvager, 'x' | 'y' | 'alive'>,
+  ep: Point,
+): boolean {
+  if (!salvager.alive) return false;
+  if (salvager.x === ep.x && salvager.y === ep.y) return true;
+  if (chebyshev(salvager.x, salvager.y, ep.x, ep.y) > 1) return false;
+  if (Math.abs(salvager.x - ep.x) + Math.abs(salvager.y - ep.y) === 1) {
+    const d = state.doors[getEdgeKey(salvager.x, salvager.y, ep.x, ep.y)];
+    return !d || d.open || Boolean(d.destroyed);
+  }
+  // Diagonale : au moins un côté orthogonal praticable sans cloison ni sas fermé.
+  const c1Open =
+    inBounds(state, ep.x, salvager.y) &&
+    state.grid[salvager.y][ep.x] !== 0 &&
+    (() => {
+      const d1 = state.doors[getEdgeKey(salvager.x, salvager.y, ep.x, salvager.y)];
+      const d2 = state.doors[getEdgeKey(ep.x, salvager.y, ep.x, ep.y)];
+      return (!d1 || d1.open || Boolean(d1.destroyed)) && (!d2 || d2.open || Boolean(d2.destroyed));
+    })();
+  const c2Open =
+    inBounds(state, salvager.x, ep.y) &&
+    state.grid[ep.y][salvager.x] !== 0 &&
+    (() => {
+      const d1 = state.doors[getEdgeKey(salvager.x, salvager.y, salvager.x, ep.y)];
+      const d2 = state.doors[getEdgeKey(salvager.x, ep.y, ep.x, ep.y)];
+      return (!d1 || d1.open || Boolean(d1.destroyed)) && (!d2 || d2.open || Boolean(d2.destroyed));
+    })();
+  return c1Open || c2Open;
+}
+
+/** Brèches actives à portée et non occupées par un ennemi, triées par proximité de `salvager`. */
+export function getSealableEntriesForSalvager(
+  state: Pick<GameState, 'cols' | 'rows' | 'grid' | 'doors' | 'entryPoints' | 'cp' | 'spored' | 'blips'> &
+    Partial<Pick<GameState, 'sealedEntries' | 'reaction'>>,
+  salvager: Salvager | null,
+): Point[] {
+  if (!salvager || !salvager.alive) return [];
+  if (getSpendableAp(state, salvager) < RULES.salvagerCosts.sealSpawn) return [];
+  return state.entryPoints
+    .filter((ep) => {
+      if (isEntrySealed(state, ep.x, ep.y)) return false;
+      if (!isEntryInSealRange(state, salvager, ep)) return false;
+      const enemyOnTile =
+        state.spored.some((s) => s.alive && s.x === ep.x && s.y === ep.y) ||
+        state.blips.some((b) => b.alive && b.x === ep.x && b.y === ep.y);
+      return !enemyOnTile;
+    })
+    .sort((a, b) => {
+      const da = Math.abs(a.x - salvager.x) + Math.abs(a.y - salvager.y);
+      const db = Math.abs(b.x - salvager.x) + Math.abs(b.y - salvager.y);
+      return da - db || a.y - b.y || a.x - b.x;
+    });
+}
+
+/** Position (en unités de case) de la pastille cliquable « Sceller » sur une brèche. */
+export function getEntryPillPosition(
+  state: Pick<GameState, 'salvagers' | 'spored' | 'blips'>,
+  ep: Point,
+): Point {
+  const occupied = getUnitAt(state, ep.x, ep.y) !== null;
+  return {
+    x: ep.x + 0.5,
+    y: occupied ? ep.y + 0.84 : ep.y + 0.2,
+  };
+}
+
+/** Hit-test sur les pastilles « Sceller » des brèches à portée (coordonnées flottantes en cases). */
+export function findHitActionableEntries(
+  tileFloatX: number,
+  tileFloatY: number,
+  state: Pick<GameState, 'salvagers' | 'spored' | 'blips'>,
+  entries: readonly Point[],
+  hitRadiusTiles = 0.3,
+): Point[] {
+  const hits: { entry: Point; dist: number }[] = [];
+  for (const entry of entries) {
+    const pos = getEntryPillPosition(state, entry);
+    const dist = Math.hypot(tileFloatX - pos.x, tileFloatY - pos.y);
+    if (dist <= hitRadiusTiles) hits.push({ entry, dist });
+  }
+  hits.sort((a, b) => a.dist - b.dist);
+  return hits.map((h) => h.entry);
+}
+
 export function getSelectedSalvager(
   state: Pick<GameState, 'salvagers' | 'selectedSalvagerId'>,
 ): Salvager | null {

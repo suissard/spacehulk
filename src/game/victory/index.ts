@@ -6,11 +6,13 @@
  * les défaites universelles (équipe anéantie) passent avant les règles de contrat.
  */
 import type { GameState } from '../types';
+import { assassination, isBossDefeated } from './assassination';
 import { boxRetrieval, getEffectiveExtractionZone, isInExtractionZone } from './boxRetrieval';
 import { extractAfterObjective } from './extractAfterObjective';
 import { killCount } from './killCount';
 import { purgeRoom } from './purgeRoom';
 import { reachZone } from './reachZone';
+import { secureSpawns } from './secureSpawns';
 import { squadWiped } from './squadWiped';
 import { surviveTurns } from './surviveTurns';
 import { torchLost } from './torchLost';
@@ -18,7 +20,7 @@ import { turnLimit } from './turnLimit';
 import type { EndEvent, EndRule } from './types';
 
 export type { EndEvent, EndEventType, EndRule } from './types';
-export { getEffectiveExtractionZone, isInExtractionZone };
+export { getEffectiveExtractionZone, isBossDefeated, isInExtractionZone };
 
 export const END_RULES: readonly EndRule[] = [
   squadWiped,
@@ -28,6 +30,8 @@ export const END_RULES: readonly EndRule[] = [
   killCount,
   boxRetrieval,
   surviveTurns,
+  assassination,
+  secureSpawns,
   extractAfterObjective,
   turnLimit,
 ];
@@ -49,6 +53,10 @@ function markObjectiveComplete(state: GameState, event: EndEvent): GameState {
     completed = state.kills >= state.mission.winTarget;
   } else if (winType === 'SURVIVE_TURNS') {
     completed = event.type === 'TURN_END' && state.turn > state.mission.winTarget;
+  } else if (winType === 'ASSASSINATION') {
+    completed = isBossDefeated(state);
+  } else if (winType === 'SECURE') {
+    completed = (state.sealedEntries?.length ?? 0) >= state.mission.winTarget;
   }
   if (!completed) return state;
   const entry = {

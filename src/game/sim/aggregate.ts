@@ -132,6 +132,8 @@ const WIN_TYPE_LABELS: Readonly<Record<WinType, string>> = {
   BOX_RETRIEVAL: 'Boîte Noire',
   SURVIVE_TURNS: 'Survie',
   REACH_EXIT: 'Sortie',
+  ASSASSINATION: 'Assassinat',
+  SECURE: 'Sécurisation',
 };
 
 const ORIGIN_LABELS: Readonly<Record<string, string>> = {

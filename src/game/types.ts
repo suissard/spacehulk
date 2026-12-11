@@ -269,7 +269,22 @@ export type WinType =
   | 'KILL_COUNT'
   | 'BOX_RETRIEVAL'
   | 'SURVIVE_TURNS'
-  | 'REACH_EXIT';
+  | 'REACH_EXIT'
+  | 'ASSASSINATION'
+  | 'SECURE';
+
+/** Spécification déterministe du Boss pré-placé dans un contrat `ASSASSINATION`. */
+export interface MissionBossSpec {
+  /** Archétype lourd existant du Boss (`mycelium_mother` ou `spored_brute`). */
+  presetId: 'mycelium_mother' | 'spored_brute';
+  /** Coordonnée X de départ du Boss dans `BOSS_ROOM`. */
+  x: number;
+  y: number;
+  /** Orientation initiale du Boss. */
+  dir: Direction;
+  /** Escorte éventuelle pré-placée dans la salle du Boss. */
+  escort?: { presetId: string; x: number; y: number; dir: Direction }[];
+}
 
 export interface MissionSalvagerSpawn {
   x: number;
@@ -366,6 +381,10 @@ export interface MissionDef {
   loot?: readonly LootItem[];
   /** Désactive le placement automatique de butin sur cette carte. */
   noLoot?: boolean;
+  /** Boss pré-placé et son escorte éventuelle (`ASSASSINATION`). */
+  boss?: MissionBossSpec | null;
+  /** Cases praticables composant la salle du Boss (`BOSS_ROOM`, >= 4×4). */
+  bossRoomTiles?: Point[];
 }
 
 export type GamePhase = 'MENU' | 'SALVAGERS' | 'SPORED' | 'GAMEOVER';
@@ -745,6 +764,10 @@ export interface GameState {
   ai: AiTurnState | null;
   /** Vrai une fois l'objectif principal rempli lorsque `mission.isExtractionAtEntry === false`. */
   objectiveComplete?: boolean;
+  /** Identifiant de l'entité Boss dans `spored` pour les contrats `ASSASSINATION`. */
+  bossId?: string | null;
+  /** Coordonnées des brèches fongiques définitivement scellées (`SEAL_SPAWN`). */
+  sealedEntries?: Point[];
 }
 
 export interface EngineDeps {
@@ -851,6 +874,7 @@ export type GameAction =
   | { type: 'ATTACK_DOOR' }
   | { type: 'GIVE_ITEM' }
   | { type: 'PICKUP_LOOT'; lootId?: string | null }
+  | { type: 'SEAL_SPAWN'; entryPos?: Point | null }
   | { type: 'CEM_ANALYZE' }
   | { type: 'CEM_TARGET'; mode: 'CEM_BARRIER' | 'CEM_SURGE' | 'CEM_SURGE_SECTION' }
   | { type: 'REACTION_PASS' }

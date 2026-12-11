@@ -42,6 +42,7 @@ export const NOISE_EMISSIONS = {
   sprintMinSteps: 3,
   doorToggle: 2,
   doorWeld: 10,
+  sealSpawn: 10,
   doorBashHit: 6,
   doorBreach: 14,
   doorBreachSaw: 10,
@@ -205,7 +206,7 @@ function distributeByLargestRemainder(
 export function computeMissionCreaturePoolSpec(
   mission: Pick<
     MissionDef,
-    'id' | 'map' | 'winType' | 'winTarget' | 'balance' | 'myceliumMother' | 'isTutorial'
+    'id' | 'map' | 'winType' | 'winTarget' | 'balance' | 'myceliumMother' | 'isTutorial' | 'boss'
   >,
 ): CreaturePoolSpec {
   if (mission.id.startsWith('duel_')) return { total: 0, counts: {} };
@@ -229,6 +230,10 @@ export function computeMissionCreaturePoolSpec(
 
   if (mission.winType === 'PURGE_ROOM' || mission.winType === 'BOX_RETRIEVAL') {
     total += 4;
+  } else if (mission.winType === 'ASSASSINATION') {
+    total += 2;
+  } else if (mission.winType === 'SECURE') {
+    total += 4;
   } else if (mission.winType === 'SURVIVE_TURNS') {
     total += Math.round(mission.winTarget * 0.8);
   } else if (mission.winType === 'KILL_COUNT') {
@@ -238,7 +243,9 @@ export function computeMissionCreaturePoolSpec(
   const floor = mission.isTutorial ? 6 : 12;
   total = Math.max(floor, total);
 
-  const motherSlot = mission.myceliumMother && total >= 2 ? 1 : 0;
+  const bossIsMother =
+    mission.winType === 'ASSASSINATION' && mission.boss?.presetId === MOTHER_ENEMY_PRESET_ID;
+  const motherSlot = mission.myceliumMother && !bossIsMother && total >= 2 ? 1 : 0;
   const weights = mission.isTutorial
     ? { [DEFAULT_ENEMY_PRESET_ID]: 1 }
     : ENEMY_ROSTER_WEIGHTS[clampedTier] ?? { [DEFAULT_ENEMY_PRESET_ID]: 1 };

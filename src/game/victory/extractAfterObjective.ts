@@ -8,7 +8,7 @@ import type { EndRule } from './types';
  */
 export const extractAfterObjective: EndRule = {
   id: 'EXTRACT_AFTER_OBJECTIVE',
-  on: ['MOVE', 'KILL', 'TORCH', 'TURN_END'],
+  on: ['MOVE', 'KILL', 'TORCH', 'TURN_END', 'SEAL_SPAWN'],
   applies: (mission) =>
     mission.isExtractionAtEntry === false && mission.winType !== 'BOX_RETRIEVAL',
   evaluate: (state) => {

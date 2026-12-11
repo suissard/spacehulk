@@ -47,6 +47,10 @@ function getObjectiveIcon(winType: WinType): string {
       return '🛡';
     case 'REACH_EXIT':
       return '🚩';
+    case 'ASSASSINATION':
+      return '🎯';
+    case 'SECURE':
+      return '🔒';
   }
 }
 

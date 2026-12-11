@@ -423,6 +423,8 @@ function goalFor(ctx: Ctx, m: Salvager): Goal | null {
       return tiles.size ? { tiles, wins: false } : null;
     }
     case 'SURVIVE_TURNS':
+    case 'ASSASSINATION':
+    case 'SECURE':
       return null;
   }
 }

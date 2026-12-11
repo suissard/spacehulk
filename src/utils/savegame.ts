@@ -158,19 +158,55 @@ export function parseSavedSession(raw: string | null): SavedSession | null {
       typeof game.mission.isExtractionAtEntry === 'boolean'
         ? game.mission.isExtractionAtEntry
         : undefined;
-    if (validZone === undefined && isExtractionAtEntry === undefined) return game.mission;
+    const rawBossRoom = game.mission.bossRoomTiles;
+    const validBossRoom = Array.isArray(rawBossRoom)
+      ? rawBossRoom
+          .filter(
+            (p): p is { x: number; y: number } =>
+              isObject(p) &&
+              typeof p.x === 'number' &&
+              typeof p.y === 'number' &&
+              Number.isFinite(p.x) &&
+              Number.isFinite(p.y),
+          )
+          .map((p) => ({ x: Math.floor(p.x), y: Math.floor(p.y) }))
+      : undefined;
+    if (
+      validZone === undefined &&
+      isExtractionAtEntry === undefined &&
+      validBossRoom === undefined
+    ) {
+      return game.mission;
+    }
     return {
       ...game.mission,
       ...(validZone !== undefined ? { extractionZone: validZone } : {}),
       ...(isExtractionAtEntry !== undefined ? { isExtractionAtEntry } : {}),
+      ...(validBossRoom !== undefined ? { bossRoomTiles: validBossRoom } : {}),
     };
   })();
+
+  const hydratedSealedEntries = Array.isArray(game.sealedEntries)
+    ? game.sealedEntries
+        .filter(
+          (p): p is { x: number; y: number } =>
+            isObject(p) &&
+            typeof p.x === 'number' &&
+            typeof p.y === 'number' &&
+            Number.isFinite(p.x) &&
+            Number.isFinite(p.y),
+        )
+        .map((p) => ({ x: Math.floor(p.x), y: Math.floor(p.y) }))
+    : undefined;
+  const hydratedBossId = typeof game.bossId === 'string' ? game.bossId : undefined;
 
   // Sauvegardes antérieures : normalisation des compositions, portes et hydratation d100.
   const hydratedGame: GameState = {
     ...game,
     mission: hydratedMission,
     ...(game.objectiveComplete === true ? { objectiveComplete: true } : {}),
+    ...(hydratedBossId !== undefined ? { bossId: hydratedBossId } : {}),
+    ...(hydratedSealedEntries !== undefined ? { sealedEntries: hydratedSealedEntries } : {}),
     doors: hydratedDoors,
     noise: typeof game.noise === 'number' ? clampNoise(game.noise) : 0,
     creaturePool: normalizeCreaturePoolState(game.creaturePool, game.mission),

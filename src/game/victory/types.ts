@@ -13,6 +13,8 @@ export type EndEvent =
   | { type: 'TORCH'; salvager: Salvager; tiles: readonly Point[] }
   /** Un Ferrailleur vient de tomber (`state` le marque déjà hors combat). */
   | { type: 'SALVAGER_DEATH'; salvager: Salvager }
+  /** Un Ferrailleur vient de sceller une brèche fongique (`SEAL_SPAWN`). */
+  | { type: 'SEAL_SPAWN' }
   /** Fin de la phase Sporulée, compteur de tours déjà incrémenté. */
   | { type: 'TURN_END' };
 
