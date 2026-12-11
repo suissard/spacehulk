@@ -91,7 +91,9 @@ describe('procedural mission generator (PRNG, invariants 1..200, difficulty curv
     // Les 4 types d'objectifs sont représentés et les 200 cartes sont toutes uniques
     expect(seenWinTypes.size).toBe(4);
     expect(seenHashes.size).toBe(200);
-  });
+    // 200 générations complètes : la validation PA_opt mesure les vrais coûts de
+    // déplacement, ce qui dépasse largement les 5 s par défaut de Vitest.
+  }, 120_000);
 
   it('enforces a safe starting deployment where no enemy can reach or see Salvagers on turn 1', () => {
     for (const seed of [1, 2, 3, 5, 10, 20, 50, 100]) {

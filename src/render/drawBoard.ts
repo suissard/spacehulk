@@ -252,7 +252,10 @@ function drawStaticBoardTiles(
       } else if (t === 4) {
         ctx.fillStyle = '#0f1f26'; // Sas de déploiement
       } else if (isDistantExt) {
-        ctx.fillStyle = '#0b2c2a'; // Zone d'extraction distante distincte
+        // Zone d'extraction distante : doit se lire comme un SOL, pas comme du vide.
+        // La teinte précédente (#0b2c2a) était plus sombre que le sol ordinaire et
+        // se confondait avec le fond noir du plateau.
+        ctx.fillStyle = '#1c5a48'; // Zone d'extraction distante distincte
       } else if (t === 5) {
         ctx.fillStyle = '#14210c'; // Brèche fongique
       } else {
