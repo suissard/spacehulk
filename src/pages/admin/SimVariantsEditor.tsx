@@ -19,11 +19,11 @@ import {
 } from '../../game/sim/variants';
 import { RANGED_WEAPONS } from '../../game/weapons';
 import type { ArmorId, LoadoutId, RangedWeaponId } from '../../game/types';
-import { adminInputClass } from './adminUi';
+import { AdminTableScroll, adminInputClass } from './adminUi';
 import { MAX_SERIES, SERIES_COLORS } from './simChartColors';
 
 const cellInput =
-  'w-14 min-h-[28px] rounded-md border bg-slate-950/70 px-1.5 text-right text-xs text-[var(--text-primary)] sh-tabular focus:outline-none focus:ring-2 focus:ring-[var(--amber-500)]';
+  'w-16 min-h-[40px] rounded-md border bg-slate-950/70 px-1.5 text-right text-xs text-[var(--text-primary)] sh-tabular focus:outline-none focus:ring-2 focus:ring-[var(--amber-500)]';
 
 const WEAPON_IDS = Object.keys(RANGED_WEAPONS) as RangedWeaponId[];
 
@@ -91,87 +91,133 @@ export function CompositionTable({
     else delete squadArmors[code];
     onChange({ ...variant, squad, squadArmors });
   };
+
+  const rows = SQUAD_SLOTS.map((slot) => {
+    const loadout = (variant.squad?.[slot.code] ?? '') as LoadoutId | '';
+    const armor = (variant.squadArmors?.[slot.code] ?? '') as ArmorId | '';
+    const effLoadout = (loadout || DEFAULT_SQUAD_LOADOUT[slot.code]) as LoadoutId;
+    const effArmor = (armor || resolveDefaultArmorForLoadout(effLoadout)) as ArmorId;
+    return {
+      slot,
+      loadout,
+      armor,
+      warning: armor ? getArmorIncompatibilityReason(effLoadout, armor) : null,
+      a: ARMOR_CATALOG[effArmor],
+      w: LOADOUT_CATALOG[effLoadout],
+    };
+  });
+
+  const loadoutSelect = (r: (typeof rows)[number]) => (
+    <select
+      className={`${adminInputClass} w-full`}
+      value={r.loadout}
+      onChange={(e) => setSlot(r.slot.code, e.target.value as LoadoutId | '', r.armor)}
+      aria-label={`Dotation ${r.slot.name}`}
+    >
+      <option value="">— du contrat —</option>
+      {LOADOUT_ORDER.map((id) => (
+        <option key={id} value={id}>
+          {LOADOUT_CATALOG[id].icon} {LOADOUT_CATALOG[id].roleLabel} ·{' '}
+          {LOADOUT_CATALOG[id].shortLabel}
+        </option>
+      ))}
+    </select>
+  );
+
+  const armorSelect = (r: (typeof rows)[number]) => (
+    <select
+      className={`${adminInputClass} w-full`}
+      value={r.armor}
+      onChange={(e) => setSlot(r.slot.code, r.loadout, e.target.value as ArmorId | '')}
+      aria-label={`Armure ${r.slot.name}`}
+    >
+      <option value="">— automatique —</option>
+      {ARMOR_ORDER.map((id) => (
+        <option key={id} value={id}>
+          {ARMOR_CATALOG[id].icon} {ARMOR_CATALOG[id].shortName}
+        </option>
+      ))}
+    </select>
+  );
+
+  const profile = (r: (typeof rows)[number]) => (
+    <>
+      {r.loadout || r.armor ? (
+        <>
+          {r.loadout ? `${r.w.icon} ${r.w.shortLabel}` : 'dotation du contrat'}
+          {' · '}
+          {r.a.icon} {r.a.ap} PA
+          {r.a.meleeBonus ? ` · CàC +${r.a.meleeBonus}` : ''}
+          {r.a.defenseDiceMod ? ` · déf. ${r.a.defenseDiceMod}` : ''}
+        </>
+      ) : (
+        <span className="text-[var(--text-muted)]">selon le contrat</span>
+      )}
+      {r.warning && (
+        <div className="text-[var(--rust-400)]" title={r.warning}>
+          ⚠ hors règlement (simulé quand même)
+        </div>
+      )}
+    </>
+  );
+
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-xs">
-        <thead>
-          <tr className="text-left text-[var(--text-muted)]">
-            <th className="py-1 pr-2 font-semibold">Emplacement</th>
-            <th className="py-1 pr-2 font-semibold">Dotation</th>
-            <th className="py-1 pr-2 font-semibold">Armure</th>
-            <th className="py-1 font-semibold">Profil effectif</th>
-          </tr>
-        </thead>
-        <tbody>
-          {SQUAD_SLOTS.map((slot) => {
-            const loadout = variant.squad?.[slot.code] ?? '';
-            const armor = variant.squadArmors?.[slot.code] ?? '';
-            const effLoadout = (loadout || DEFAULT_SQUAD_LOADOUT[slot.code]) as LoadoutId;
-            const effArmor = (armor || resolveDefaultArmorForLoadout(effLoadout)) as ArmorId;
-            const warning = armor ? getArmorIncompatibilityReason(effLoadout, armor) : null;
-            const a = ARMOR_CATALOG[effArmor];
-            const w = LOADOUT_CATALOG[effLoadout];
-            return (
-              <tr key={slot.code} className="border-t border-[var(--border-subtle)]/50">
+    <>
+      {/* Mobile : une carte par emplacement, libellés des selects lisibles en entier.
+          Le tableau 4 colonnes tronquait « — du contrat — » en « — du cont ». */}
+      <div className="space-y-2 sm:hidden">
+        {rows.map((r) => (
+          <div
+            key={r.slot.code}
+            className="rounded-xl border border-[var(--border-subtle)] bg-slate-950/40 p-3 space-y-2"
+          >
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="font-semibold text-[var(--text-primary)]">
+                <span className="font-orbitron text-[var(--amber-300)]">{r.slot.code}</span>{' '}
+                {r.slot.name}
+              </span>
+              <span className="text-xs text-[var(--text-secondary)]">{profile(r)}</span>
+            </div>
+            <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-2">
+              <label className="flex flex-col gap-1 text-xs text-[var(--text-secondary)]">
+                <span className="font-semibold text-[var(--text-primary)]">Dotation</span>
+                {loadoutSelect(r)}
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-[var(--text-secondary)]">
+                <span className="font-semibold text-[var(--text-primary)]">Armure</span>
+                {armorSelect(r)}
+              </label>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="hidden overflow-x-auto sm:block">
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="text-left text-[var(--text-muted)]">
+              <th className="py-1 pr-2 font-semibold">Emplacement</th>
+              <th className="py-1 pr-2 font-semibold">Dotation</th>
+              <th className="py-1 pr-2 font-semibold">Armure</th>
+              <th className="py-1 font-semibold">Profil effectif</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.slot.code} className="border-t border-[var(--border-subtle)]/50">
                 <td className="py-1 pr-2 whitespace-nowrap text-[var(--text-primary)]">
-                  <span className="font-orbitron text-[var(--amber-300)]">{slot.code}</span>{' '}
-                  {slot.name}
+                  <span className="font-orbitron text-[var(--amber-300)]">{r.slot.code}</span>{' '}
+                  {r.slot.name}
                 </td>
-                <td className="py-1 pr-2">
-                  <select
-                    className={`${adminInputClass} min-h-[30px] w-full text-xs`}
-                    value={loadout}
-                    onChange={(e) => setSlot(slot.code, e.target.value as LoadoutId | '', armor)}
-                    aria-label={`Dotation ${slot.name}`}
-                  >
-                    <option value="">— du contrat —</option>
-                    {LOADOUT_ORDER.map((id) => (
-                      <option key={id} value={id}>
-                        {LOADOUT_CATALOG[id].icon} {LOADOUT_CATALOG[id].roleLabel} ·{' '}
-                        {LOADOUT_CATALOG[id].shortLabel}
-                      </option>
-                    ))}
-                  </select>
-                </td>
-                <td className="py-1 pr-2">
-                  <select
-                    className={`${adminInputClass} min-h-[30px] w-full text-xs`}
-                    value={armor}
-                    onChange={(e) => setSlot(slot.code, loadout, e.target.value as ArmorId | '')}
-                    aria-label={`Armure ${slot.name}`}
-                  >
-                    <option value="">— automatique —</option>
-                    {ARMOR_ORDER.map((id) => (
-                      <option key={id} value={id}>
-                        {ARMOR_CATALOG[id].icon} {ARMOR_CATALOG[id].shortName}
-                      </option>
-                    ))}
-                  </select>
-                </td>
-                <td className="py-1 text-[11px] text-[var(--text-secondary)]">
-                  {loadout || armor ? (
-                    <>
-                      {loadout ? `${w.icon} ${w.shortLabel}` : 'dotation du contrat'}
-                      {' · '}
-                      {a.icon} {a.ap} PA
-                      {a.meleeBonus ? ` · CàC +${a.meleeBonus}` : ''}
-                      {a.defenseDiceMod ? ` · déf. ${a.defenseDiceMod}` : ''}
-                    </>
-                  ) : (
-                    <span className="text-[var(--text-muted)]">selon le contrat</span>
-                  )}
-                  {warning && (
-                    <div className="text-[var(--rust-400)]" title={warning}>
-                      ⚠ hors règlement (simulé quand même)
-                    </div>
-                  )}
-                </td>
+                <td className="py-1 pr-2">{loadoutSelect(r)}</td>
+                <td className="py-1 pr-2">{armorSelect(r)}</td>
+                <td className="py-1 text-[11px] text-[var(--text-secondary)]">{profile(r)}</td>
               </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
 
@@ -184,92 +230,100 @@ function StatsTables({
 }) {
   return (
     <div className="grid gap-4 xl:grid-cols-[auto_1fr]">
-      <div className="overflow-x-auto">
+      <div className="min-w-0">
         <div className="mb-1 text-xs font-semibold text-[var(--text-primary)]">Armures</div>
-        <table className="text-xs">
-          <thead>
-            <tr className="text-[var(--text-muted)]">
-              <th className="py-1 pr-2 text-left font-semibold">Châssis</th>
-              {ARMOR_STAT_KEYS.map((k) => (
-                <th key={k} className="py-1 px-1 text-right font-semibold">
-                  {ARMOR_STAT_LABELS[k]}
+        <AdminTableScroll>
+          <table className="text-xs">
+            <thead>
+              <tr className="text-[var(--text-muted)]">
+                <th className="sticky left-0 z-10 bg-[var(--surface-panel)] py-1 pr-2 text-left font-semibold shadow-[8px_0_8px_-8px_rgba(0,0,0,0.9)]">
+                  Châssis
                 </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {ARMOR_ORDER.map((id) => (
-              <tr key={id}>
-                <td className="py-0.5 pr-2 whitespace-nowrap text-[var(--text-primary)]">
-                  {ARMOR_CATALOG[id].icon} {ARMOR_CATALOG[id].shortName}
-                </td>
                 {ARMOR_STAT_KEYS.map((k) => (
-                  <td key={k} className="py-0.5 px-1 text-right">
-                    <StatCell
-                      label={`${ARMOR_CATALOG[id].shortName} ${ARMOR_STAT_LABELS[k]}`}
-                      base={ARMOR_CATALOG[id][k]}
-                      value={stats?.armors?.[id]?.[k]}
-                      onChange={(v) => onChange(setStat(stats, 'armors', id, k, v))}
-                    />
-                  </td>
+                  <th key={k} className="py-1 px-1 text-right font-semibold">
+                    {ARMOR_STAT_LABELS[k]}
+                  </th>
                 ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <div className="overflow-x-auto">
-        <div className="mb-1 text-xs font-semibold text-[var(--text-primary)]">Armes de tir</div>
-        <table className="text-xs">
-          <thead>
-            <tr className="text-[var(--text-muted)]">
-              <th className="py-1 pr-2 text-left font-semibold">Arme</th>
-              {WEAPON_STAT_KEYS.map((k) => (
-                <th key={k} className="py-1 px-1 text-right font-semibold">
-                  {WEAPON_STAT_LABELS[k]}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {WEAPON_IDS.map((id) => {
-              const def = RANGED_WEAPONS[id];
-              return (
+            </thead>
+            <tbody>
+              {ARMOR_ORDER.map((id) => (
                 <tr key={id}>
-                  <td
-                    className="py-0.5 pr-2 whitespace-nowrap text-[var(--text-primary)]"
-                    title={def.name}
-                  >
-                    {def.shortName}
-                    <span className="ml-1 text-[10px] text-[var(--text-muted)]">
-                      {def.mode === 'AREA' ? 'zone' : ''}
-                    </span>
+                  <td className="sticky left-0 z-10 bg-[var(--surface-panel)] py-0.5 pr-2 whitespace-nowrap text-[var(--text-primary)] shadow-[8px_0_8px_-8px_rgba(0,0,0,0.9)]">
+                    {ARMOR_CATALOG[id].icon} {ARMOR_CATALOG[id].shortName}
                   </td>
-                  {WEAPON_STAT_KEYS.map((k) => {
-                    const base = def[k];
-                    const applicable = !(def.mode === 'AREA'
-                      ? k === 'dice' || k === 'hit' || k === 'sustainedHit'
-                      : k === 'areaKill');
-                    return (
-                      <td key={k} className="py-0.5 px-1 text-right">
-                        {applicable ? (
-                          <StatCell
-                            label={`${def.shortName} ${WEAPON_STAT_LABELS[k]}`}
-                            base={base}
-                            value={stats?.weapons?.[id]?.[k]}
-                            onChange={(v) => onChange(setStat(stats, 'weapons', id, k, v))}
-                          />
-                        ) : (
-                          <span className="text-[var(--text-muted)]">—</span>
-                        )}
-                      </td>
-                    );
-                  })}
+                  {ARMOR_STAT_KEYS.map((k) => (
+                    <td key={k} className="py-0.5 px-1 text-right">
+                      <StatCell
+                        label={`${ARMOR_CATALOG[id].shortName} ${ARMOR_STAT_LABELS[k]}`}
+                        base={ARMOR_CATALOG[id][k]}
+                        value={stats?.armors?.[id]?.[k]}
+                        onChange={(v) => onChange(setStat(stats, 'armors', id, k, v))}
+                      />
+                    </td>
+                  ))}
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
+              ))}
+            </tbody>
+          </table>
+        </AdminTableScroll>
+      </div>
+      <div className="min-w-0">
+        <div className="mb-1 text-xs font-semibold text-[var(--text-primary)]">Armes de tir</div>
+        <AdminTableScroll>
+          <table className="text-xs">
+            <thead>
+              <tr className="text-[var(--text-muted)]">
+                <th className="sticky left-0 z-10 bg-[var(--surface-panel)] py-1 pr-2 text-left font-semibold shadow-[8px_0_8px_-8px_rgba(0,0,0,0.9)]">
+                  Arme
+                </th>
+                {WEAPON_STAT_KEYS.map((k) => (
+                  <th key={k} className="py-1 px-1 text-right font-semibold">
+                    {WEAPON_STAT_LABELS[k]}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {WEAPON_IDS.map((id) => {
+                const def = RANGED_WEAPONS[id];
+                return (
+                  <tr key={id}>
+                    <td
+                      className="sticky left-0 z-10 bg-[var(--surface-panel)] py-0.5 pr-2 whitespace-nowrap text-[var(--text-primary)] shadow-[8px_0_8px_-8px_rgba(0,0,0,0.9)]"
+                      title={def.name}
+                    >
+                      {def.shortName}
+                      <span className="ml-1 text-[10px] text-[var(--text-muted)]">
+                        {def.mode === 'AREA' ? 'zone' : ''}
+                      </span>
+                    </td>
+                    {WEAPON_STAT_KEYS.map((k) => {
+                      const base = def[k];
+                      const applicable = !(def.mode === 'AREA'
+                        ? k === 'dice' || k === 'hit' || k === 'sustainedHit'
+                        : k === 'areaKill');
+                      return (
+                        <td key={k} className="py-0.5 px-1 text-right">
+                          {applicable ? (
+                            <StatCell
+                              label={`${def.shortName} ${WEAPON_STAT_LABELS[k]}`}
+                              base={base}
+                              value={stats?.weapons?.[id]?.[k]}
+                              onChange={(v) => onChange(setStat(stats, 'weapons', id, k, v))}
+                            />
+                          ) : (
+                            <span className="text-[var(--text-muted)]">—</span>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </AdminTableScroll>
       </div>
     </div>
   );
@@ -315,7 +369,7 @@ export function SimVariantsEditor({
             role="tab"
             aria-selected={i === index}
             onClick={() => setActive(i)}
-            className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border px-2.5 text-xs transition-colors ${
+            className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border px-3 text-xs transition-colors sm:min-h-[32px] sm:px-2.5 ${
               i === index
                 ? 'border-[var(--amber-500)] bg-[var(--amber-500)]/10 text-[var(--text-primary)]'
                 : 'border-[var(--border-default)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
@@ -367,7 +421,7 @@ export function SimVariantsEditor({
         className="rounded-xl border border-[var(--border-subtle)] bg-slate-950/30 p-3"
         open={overrides > 0}
       >
-        <summary className="cursor-pointer select-none text-xs font-semibold text-[var(--text-primary)]">
+        <summary className="flex min-h-[44px] cursor-pointer select-none items-center text-sm font-semibold text-[var(--text-primary)]">
           Statistiques des armures et armes{' '}
           {overrides > 0 && (
             <span className="text-[var(--amber-300)]">({overrides} modifiée(s))</span>

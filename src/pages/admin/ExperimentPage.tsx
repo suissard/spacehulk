@@ -29,6 +29,7 @@ import { downloadText, num, parseIntIn, pct } from './adminFormat';
 import {
   AdminCheck,
   AdminField,
+  AdminNav,
   AdminPanel,
   DataTable,
   adminInputClass,
@@ -207,6 +208,7 @@ export function ExperimentPage() {
 
   return (
     <div className="space-y-3">
+      <AdminNav />
       {message && (
         <p
           role="status"
