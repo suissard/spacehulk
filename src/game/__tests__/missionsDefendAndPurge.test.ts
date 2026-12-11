@@ -259,18 +259,42 @@ describe('Jalon 3b — Missions DEFEND et PURGE multi-secteurs', () => {
       expect(onExt.gameOver?.victory).toBe(true);
     });
 
-    it('laisse SURVIVE_TURNS strictement inchangé (tutoriels et cartes historiques)', () => {
+    it('conserve SURVIVE_TURNS en tutoriel et impose le cycle extraction hors tutoriel', () => {
       const refSurvive = REFERENCE_MISSIONS.find((m) => m.winType === 'SURVIVE_TURNS')!;
       let state = startCustomMission(refSurvive);
-      // Hors de toute zone particulière, avancer les tours jusqu'à > winTarget gagne toujours
+      // Hors de la zone d'extraction (4), dépasser winTarget marque objectiveComplete sans clore
       state = {
         ...state,
         turn: refSurvive.winTarget + 1,
         salvagers: state.salvagers.map((s) => ({ ...s, x: 4, y: 2 })),
       };
-      const after = evaluateEndConditions(state, { type: 'TURN_END' });
-      expect(after.phase).toBe('GAMEOVER');
-      expect(after.gameOver?.victory).toBe(true);
+      const mid = evaluateEndConditions(state, { type: 'TURN_END' });
+      expect(mid.objectiveComplete).toBe(true);
+      expect(mid.phase).toBe('SALVAGERS');
+
+      // Rejoindre la zone d'extraction (8,5) conclut la victoire
+      const won = evaluateEndConditions(
+        {
+          ...mid,
+          salvagers: mid.salvagers.map((s, idx) => (idx === 0 ? { ...s, x: 8, y: 5 } : s)),
+        },
+        { type: 'MOVE' },
+      );
+      expect(won.phase).toBe('GAMEOVER');
+      expect(won.gameOver?.victory).toBe(true);
+
+      // En mode tutoriel, victoire immédiate conservée sans extraction
+      const tutoSurvive = { ...refSurvive, id: 'tuto-survive', isTutorial: true };
+      const tutoWon = evaluateEndConditions(
+        {
+          ...startCustomMission(tutoSurvive),
+          turn: tutoSurvive.winTarget + 1,
+          salvagers: state.salvagers.map((s) => ({ ...s, x: 4, y: 2 })),
+        },
+        { type: 'TURN_END' },
+      );
+      expect(tutoWon.phase).toBe('GAMEOVER');
+      expect(tutoWon.gameOver?.victory).toBe(true);
     });
   });
 
@@ -346,25 +370,55 @@ describe('Jalon 3b — Missions DEFEND et PURGE multi-secteurs', () => {
       expect(extracted.gameOver?.victory).toBe(true);
     });
 
-    it('conserve strictement la rétrocompatibilité sur les cartes à 1 seul secteur (tuto4, mission1)', () => {
-      for (const legacy of [REFERENCE_MISSIONS[0], TUTORIAL_MISSIONS[3]]) {
-        const state = startCustomMission(legacy);
-        const torch = state.salvagers.find((s) => s.isTorch)!;
-        let reactorTile = { x: 0, y: 0 };
-        for (let y = 0; y < state.rows; y++) {
-          for (let x = 0; x < state.cols; x++) {
-            if (state.grid[y][x] === 3) reactorTile = { x, y };
-          }
+    it('conserve la victoire immédiate en tutoriel (tuto4) et la rétrocompatibilité 1 secteur sur mission1', () => {
+      // tuto4 : victoire immédiate conservée
+      const tutoState = startCustomMission(TUTORIAL_MISSIONS[3]);
+      const tutoTorch = tutoState.salvagers.find((s) => s.isTorch)!;
+      let tutoReactor = { x: 0, y: 0 };
+      for (let y = 0; y < tutoState.rows; y++) {
+        for (let x = 0; x < tutoState.cols; x++) {
+          if (tutoState.grid[y][x] === 3) tutoReactor = { x, y };
         }
-        const won = evaluateEndConditions(state, {
-          type: 'TORCH',
-          salvager: torch,
-          tiles: [reactorTile],
-        });
-        expect(won.phase).toBe('GAMEOVER');
-        expect(won.gameOver?.victory).toBe(true);
-        expect(won.gameOver?.message).toContain('Baie des Réacteurs');
       }
+      const tutoWon = evaluateEndConditions(tutoState, {
+        type: 'TORCH',
+        salvager: tutoTorch,
+        tiles: [tutoReactor],
+      });
+      expect(tutoWon.phase).toBe('GAMEOVER');
+      expect(tutoWon.gameOver?.victory).toBe(true);
+      expect(tutoWon.gameOver?.message).toContain('Baie des Réacteurs');
+
+      // mission1 (non-tutoriel) : 1 seul secteur synthétisé depuis les tuiles 3, suivi d'extraction
+      const m1Base = startCustomMission(REFERENCE_MISSIONS[0]);
+      const m1Out = {
+        ...m1Base,
+        salvagers: m1Base.salvagers.map((s) => ({ ...s, x: 6, y: 8 })),
+      };
+      const m1Torch = m1Out.salvagers.find((s) => s.isTorch)!;
+      let m1Reactor = { x: 0, y: 0 };
+      for (let y = 0; y < m1Out.rows; y++) {
+        for (let x = 0; x < m1Out.cols; x++) {
+          if (m1Out.grid[y][x] === 3) m1Reactor = { x, y };
+        }
+      }
+      const m1Mid = evaluateEndConditions(m1Out, {
+        type: 'TORCH',
+        salvager: m1Torch,
+        tiles: [m1Reactor],
+      });
+      expect(m1Mid.objectiveComplete).toBe(true);
+      expect(m1Mid.phase).toBe('SALVAGERS');
+
+      const m1Won = evaluateEndConditions(
+        {
+          ...m1Mid,
+          salvagers: m1Mid.salvagers.map((s, idx) => (idx === 0 ? { ...s, x: 4, y: 8 } : s)),
+        },
+        { type: 'MOVE' },
+      );
+      expect(m1Won.phase).toBe('GAMEOVER');
+      expect(m1Won.gameOver?.victory).toBe(true);
     });
   });
 

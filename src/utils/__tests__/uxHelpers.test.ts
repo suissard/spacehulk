@@ -203,7 +203,7 @@ describe('toggleControlAccordion', () => {
 });
 
 describe('BOX_RETRIEVAL extraction zone and focus transitions', () => {
-  it('defines extractionZone on missions requiring extraction (BOX_RETRIEVAL, DEFEND, or distant extraction)', () => {
+  it('defines extractionZone on all procedural missions (entry and distant extraction)', () => {
     for (const m of REFERENCE_MISSIONS) {
       if (m.winType === 'BOX_RETRIEVAL') {
         expect(m.extractionZone).toBeDefined();
@@ -216,27 +216,26 @@ describe('BOX_RETRIEVAL extraction zone and focus transitions', () => {
       }
     }
 
-    let seenBoxProcedural = 0;
-    let seenDefendProcedural = 0;
-    let seenOtherProcedural = 0;
+    let seenEntryExtraction = 0;
+    let seenDistantExtraction = 0;
     for (let n = 1; n <= 30; n++) {
       const pm = getProceduralMission(n);
-      if (pm.winType === 'BOX_RETRIEVAL' || pm.winType === 'DEFEND' || pm.isExtractionAtEntry === false) {
-        if (pm.winType === 'BOX_RETRIEVAL') seenBoxProcedural++;
-        if (pm.winType === 'DEFEND') seenDefendProcedural++;
-        expect(pm.extractionZone).toBeDefined();
-        expect(pm.extractionZone!.length).toBeGreaterThan(0);
+      expect(pm.extractionZone).toBeDefined();
+      expect(pm.extractionZone!.length).toBeGreaterThan(0);
+      if (pm.isExtractionAtEntry === false) {
+        seenDistantExtraction++;
+        for (const p of pm.extractionZone!) {
+          expect(pm.map[p.y][p.x]).not.toBe(4);
+        }
+      } else {
+        seenEntryExtraction++;
         for (const p of pm.extractionZone!) {
           expect(pm.map[p.y][p.x]).toBe(4);
         }
-      } else {
-        seenOtherProcedural++;
-        expect(pm.extractionZone).toBeUndefined();
       }
     }
-    expect(seenBoxProcedural).toBeGreaterThan(0);
-    expect(seenDefendProcedural).toBeGreaterThan(0);
-    expect(seenOtherProcedural).toBeGreaterThan(0);
+    expect(seenEntryExtraction).toBeGreaterThan(0);
+    expect(seenDistantExtraction).toBeGreaterThan(0);
   });
 
   it('switches visual focus from Black Box pickup to extraction zone delivery when carried', () => {

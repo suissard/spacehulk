@@ -305,34 +305,10 @@ export function parseSavedSession(raw: string | null): SavedSession | null {
   };
 
   // Rétrocompatibilité cycle d'extraction : une sauvegarde antérieure hors tutoriel
-  // sans extractionZone (ou déjà au-delà du seuil d'objectif) reçoit sa zone depuis
-  // les tuiles 4 (ou les positions de départ en dernier repli) et passe en phase d'extraction.
+  // déjà au-delà du seuil d'objectif (ou sans tuile 4 exploitable) est hydratée pour
+  // entrer proprement en phase d'extraction sans perdre l'équivalence exacte d'aller-retour JSON.
   if (requiresPostObjectiveExtraction(hydratedGame.mission)) {
-    if (
-      hydratedGame.mission.isExtractionAtEntry !== false &&
-      (!hydratedGame.mission.extractionZone || hydratedGame.mission.extractionZone.length === 0)
-    ) {
-      const deployTiles: { x: number; y: number }[] = [];
-      for (let y = 0; y < hydratedGame.grid.length; y++) {
-        const row = hydratedGame.grid[y] ?? [];
-        for (let x = 0; x < row.length; x++) {
-          if (row[x] === 4) deployTiles.push({ x, y });
-        }
-      }
-      const fallbackZone =
-        deployTiles.length > 0
-          ? deployTiles
-          : hydratedGame.mission.salvagers.length > 0
-            ? hydratedGame.mission.salvagers.map((s) => ({ x: s.x, y: s.y }))
-            : hydratedGame.salvagers.filter((s) => s.alive).map((s) => ({ x: s.x, y: s.y }));
-      if (fallbackZone.length > 0) {
-        hydratedGame = {
-          ...hydratedGame,
-          mission: { ...hydratedGame.mission, extractionZone: fallbackZone },
-        };
-      }
-    }
-
+    let becameObjectiveComplete = hydratedGame.objectiveComplete === true;
     if (!hydratedGame.objectiveComplete) {
       const wt = hydratedGame.mission.winType;
       const alreadyMet =
@@ -356,6 +332,34 @@ export function parseSavedSession(raw: string | null): SavedSession | null {
           logs: [entry, ...hydratedGame.logs].slice(0, 50),
           nextLogId: hydratedGame.nextLogId + 1,
         };
+        becameObjectiveComplete = true;
+      }
+    }
+
+    if (
+      hydratedGame.mission.isExtractionAtEntry !== false &&
+      (!hydratedGame.mission.extractionZone || hydratedGame.mission.extractionZone.length === 0)
+    ) {
+      const deployTiles: { x: number; y: number }[] = [];
+      for (let y = 0; y < hydratedGame.grid.length; y++) {
+        const row = hydratedGame.grid[y] ?? [];
+        for (let x = 0; x < row.length; x++) {
+          if (row[x] === 4) deployTiles.push({ x, y });
+        }
+      }
+      if (becameObjectiveComplete || deployTiles.length === 0) {
+        const fallbackZone =
+          deployTiles.length > 0
+            ? deployTiles
+            : hydratedGame.mission.salvagers.length > 0
+              ? hydratedGame.mission.salvagers.map((s) => ({ x: s.x, y: s.y }))
+              : hydratedGame.salvagers.filter((s) => s.alive).map((s) => ({ x: s.x, y: s.y }));
+        if (fallbackZone.length > 0) {
+          hydratedGame = {
+            ...hydratedGame,
+            mission: { ...hydratedGame.mission, extractionZone: fallbackZone },
+          };
+        }
       }
     }
   }

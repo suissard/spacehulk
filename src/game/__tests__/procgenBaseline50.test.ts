@@ -23,6 +23,8 @@ describe('Protection anti-régression des contrats procéduraux 1..50 (post-ré�
   });
 
   it('chaque graine 1..50 produit exactement la même MissionDef et le même LevelBlueprint que la référence figée', () => {
+    let atEntryCount = 0;
+    let distantCount = 0;
     for (const ref of PROCGEN_BASELINE_50) {
       const built = buildProceduralMission(ref.seed);
       const cached = getProceduralMission(ref.seed);
@@ -40,8 +42,12 @@ describe('Protection anti-régression des contrats procéduraux 1..50 (post-ré�
       expect(hashBlueprint(segA.blueprint), `seed ${ref.seed} hashBlueprint`).toBe(
         ref.hashBlueprint,
       );
-      expect(segA.blueprint.extraction.isExtractionAtEntry).toBe(true);
+      expect(typeof segA.blueprint.extraction.isExtractionAtEntry).toBe('boolean');
+      if (segA.blueprint.extraction.isExtractionAtEntry) atEntryCount++;
+      else distantCount++;
     }
+    expect(atEntryCount).toBeGreaterThan(0);
+    expect(distantCount).toBeGreaterThan(0);
   }, 60_000);
 
   it('détecte immédiatement toute altération accidentelle du générateur ou du blueprint sur une graine 1..50', () => {

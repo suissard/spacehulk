@@ -134,9 +134,14 @@ describe('Jalon 2 — Extraction duale (isExtractionAtEntry vrai et faux)', () =
   });
 
   it('BOX_RETRIEVAL avec isExtractionAtEntry=true conserve exactement le comportement historique sur tuile 4', () => {
-    const mission = getProceduralMission(3);
+    const mission = generateSegmentMap({
+      seed: 3,
+      level: 3,
+      winType: 'BOX_RETRIEVAL',
+      isExtractionAtEntry: true,
+    }).mission;
     expect(mission.winType).toBe('BOX_RETRIEVAL');
-    expect(mission.isExtractionAtEntry).toBeUndefined();
+    expect(mission.isExtractionAtEntry).toBe(true);
     const base = startWithMission(mission);
     const entryTile = mission.extractionZone![0];
     expect(base.grid[entryTile.y][entryTile.x]).toBe(4);

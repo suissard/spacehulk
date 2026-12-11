@@ -472,8 +472,22 @@ describe('Jalon 3a : missions ASSASSINATION et SECURE', () => {
       }).state;
       const r2 = applyGameAction(selected2, { type: 'SEAL_SPAWN', entryPos: { x: 4, y: 4 } });
       expect(r2.state.sealedEntries).toHaveLength(2);
-      expect(r2.state.phase).toBe('GAMEOVER');
-      expect(r2.state.gameOver?.victory).toBe(true);
+      expect(r2.state.objectiveComplete).toBe(true);
+      expect(r2.state.phase).toBe('SALVAGERS');
+      expect(r2.state.gameOver).toBeNull();
+
+      // Repli d'un Ferrailleur vers la zone d'extraction -> victoire
+      const extracted = evaluateEndConditions(
+        {
+          ...r2.state,
+          salvagers: r2.state.salvagers.map((s, idx) =>
+            idx === 0 ? { ...s, x: 1, y: 1 } : s,
+          ),
+        },
+        { type: 'MOVE' },
+      );
+      expect(extracted.phase).toBe('GAMEOVER');
+      expect(extracted.gameOver?.victory).toBe(true);
     });
   });
 

@@ -1674,7 +1674,10 @@ function drawExtractionZone(
   const label = customLabel ?? (active ? 'DÉPOSER LA BALISE' : "ZONE D'EXTRACTION");
   const fontSize = Math.max(8, Math.min(12, Math.floor(tileSize * 0.28)));
   ctx.font = `bold ${fontSize}px Orbitron`;
-  const textWidth = ctx.measureText(label).width;
+  const textWidth =
+    typeof ctx.measureText === 'function'
+      ? ctx.measureText(label).width
+      : label.length * fontSize * 0.62;
   const padX = 6;
   const pillW = textWidth + padX * 2;
   const pillH = fontSize + 6;
