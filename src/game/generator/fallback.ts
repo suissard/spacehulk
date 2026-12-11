@@ -9,7 +9,7 @@ import type {
   TileType,
 } from '../types';
 import type { DifficultyProfile } from './difficulty';
-import { chooseWinType, makeMissionTitle } from './naming';
+import { chooseWinType, makeMissionTitle, type ProceduralWinType } from './naming';
 
 /**
  * Gabarit paramétrique déterministe garanti valide, utilisé uniquement si toutes
@@ -18,11 +18,12 @@ import { chooseWinType, makeMissionTitle } from './naming';
 export function buildGuaranteedFallbackMission(
   missionNumber: number,
   profile: DifficultyProfile,
+  forcedWinType?: ProceduralWinType,
 ): MissionDef {
   const rng = createRng(deriveSeed(missionNumber, 9999));
   const cols = Math.max(profile.colsRange[0], Math.min(profile.colsRange[1], 15));
   const rows = Math.max(profile.rowsRange[0], Math.min(profile.rowsRange[1], 11));
-  const winType = chooseWinType(missionNumber, rng);
+  const winType = forcedWinType ?? chooseWinType(missionNumber, rng);
 
   const grid: TileType[][] = Array.from({ length: rows }, () =>
     Array.from({ length: cols }, (): TileType => 0),
@@ -70,8 +71,17 @@ export function buildGuaranteedFallbackMission(
     [2, yMid, 3, yMid],
     [x1, yMid, x1 + 1, yMid],
     [x2, yMid, x2 + 1, yMid],
-    [x2, yTop, x2 + 1, yTop],
-    [x2, yBot, x2 + 1, yBot],
+    ...(winType === 'PURGE_ROOM' && profile.tier >= 2
+      ? ([
+          [x1, yMid - 1, x1, yMid],
+          [x1, yMid, x1, yMid + 1],
+          [x2, yMid - 1, x2, yMid],
+          [x2, yMid, x2, yMid + 1],
+        ] as [number, number, number, number][])
+      : ([
+          [x2, yTop, x2 + 1, yTop],
+          [x2, yBot, x2 + 1, yBot],
+        ] as [number, number, number, number][])),
   ];
 
   if (winType === 'PURGE_ROOM') {
@@ -82,18 +92,62 @@ export function buildGuaranteedFallbackMission(
         sector1Tiles.push({ x, y });
       }
     }
-    // Isoler les parois et ne laisser qu'une porte en bas de la salle de contrôle
+    // Isoler les parois de la salle nord-est
     grid[1][cols - 5] = 0;
     grid[2][cols - 5] = 0;
     grid[3][cols - 5] = 0;
     grid[4][cols - 4] = 0;
     grid[4][cols - 2] = 0;
-    for (let y = 4; y <= yMid; y++) grid[y][cols - 3] = 1;
-    doors.push([cols - 3, 3, cols - 3, 4]);
     purgeRoomCenter = { x: cols - 3, y: 2 };
-    infestedSectors = [
-      { id: 'sector-1', label: 'Baie des Réacteurs', center: purgeRoomCenter, tiles: sector1Tiles },
-    ];
+
+    if (profile.tier >= 2) {
+      // Hors palier 1 : sector-1 à l'Est-Nord (entrée par l'Ouest), sector-2 à l'Est-Sud (entrée par le Nord)
+      for (let x = x2 + 1; x <= cols - 5; x++) {
+        grid[yTop][x] = 0;
+        grid[yBot][x] = 0;
+      }
+      for (let y = 1; y <= rows - 2; y++) {
+        if (y !== yMid) grid[y][x3] = 0;
+      }
+      // Re-creuser sector-1 et l'isoler (accès uniquement depuis x2 via y=2)
+      for (let y = 1; y <= 3; y++) {
+        for (let x = cols - 4; x <= cols - 2; x++) {
+          grid[y][x] = 3;
+        }
+      }
+      grid[1][cols - 5] = 0;
+      grid[3][cols - 5] = 0;
+      grid[4][cols - 4] = 0;
+      grid[4][cols - 3] = 0;
+      grid[4][cols - 2] = 0;
+      for (let x = x2; x <= cols - 5; x++) grid[2][x] = 1;
+      doors.push([cols - 5, 2, cols - 4, 2]);
+      if (cols - 5 - x2 > 6) doors.push([x2, 2, x2 + 1, 2]);
+
+      const sector2Tiles: Point[] = [];
+      for (let y = rows - 4; y <= rows - 2; y++) {
+        for (let x = cols - 4; x <= cols - 2; x++) {
+          grid[y][x] = 3;
+          sector2Tiles.push({ x, y });
+        }
+      }
+      for (let y = rows - 4; y <= rows - 2; y++) grid[y][cols - 5] = 0;
+      grid[rows - 5][cols - 4] = 0;
+      grid[rows - 5][cols - 2] = 0;
+      for (let y = yMid; y <= rows - 5; y++) grid[y][cols - 3] = 1;
+      doors.push([cols - 3, rows - 5, cols - 3, rows - 4]);
+      const sector2Center = { x: cols - 3, y: rows - 3 };
+      infestedSectors = [
+        { id: 'sector-1', label: 'Secteur S1', center: purgeRoomCenter, tiles: sector1Tiles },
+        { id: 'sector-2', label: 'Secteur S2', center: sector2Center, tiles: sector2Tiles },
+      ];
+    } else {
+      for (let y = 4; y <= yMid; y++) grid[y][cols - 3] = 1;
+      doors.push([cols - 3, 3, cols - 3, 4]);
+      infestedSectors = [
+        { id: 'sector-1', label: 'Baie des Réacteurs', center: purgeRoomCenter, tiles: sector1Tiles },
+      ];
+    }
   } else if (winType === 'DEFEND') {
     holdZoneTiles = [];
     for (let y = yMid - 1; y <= yMid + 1; y++) {
@@ -124,12 +178,16 @@ export function buildGuaranteedFallbackMission(
     };
   }
 
-  // Entrées périphériques éloignées
+  // Entrées périphériques éloignées (hors salles PURGE_ROOM et adjacentes à un couloir)
   const candidateEntries: Point[] = [
     { x: x2, y: 0 },
     { x: x2, y: rows - 1 },
-    { x: x3, y: rows - 1 },
     { x: cols - 1, y: yMid },
+    { x: x2 - 1, y: 0 },
+    { x: x2 - 1, y: rows - 1 },
+    { x: x2 - 2, y: 0 },
+    { x: x2 - 2, y: rows - 1 },
+    { x: x3, y: rows - 1 },
     { x: cols - 1, y: yBot },
   ];
   const entries: Point[] = [];
@@ -137,9 +195,35 @@ export function buildGuaranteedFallbackMission(
     winType === 'SECURE'
       ? Math.min(Math.max(3, profile.entryPointCount), candidateEntries.length)
       : Math.min(profile.entryPointCount, candidateEntries.length);
+  const touchesSpecialRoom = (p: Point): boolean => {
+    for (const [dx, dy] of [
+      [0, 1],
+      [0, -1],
+      [1, 0],
+      [-1, 0],
+    ]) {
+      const nx = p.x + dx;
+      const ny = p.y + dy;
+      if (nx >= 0 && nx < cols && ny >= 0 && ny < rows && grid[ny][nx] === 3) return true;
+    }
+    return false;
+  };
+  const touchesCorridor = (p: Point): boolean => {
+    for (const [dx, dy] of [
+      [0, 1],
+      [0, -1],
+      [1, 0],
+      [-1, 0],
+    ]) {
+      const nx = p.x + dx;
+      const ny = p.y + dy;
+      if (nx >= 0 && nx < cols && ny >= 0 && ny < rows && grid[ny][nx] === 1) return true;
+    }
+    return false;
+  };
   for (const ep of candidateEntries) {
     if (entries.length >= targetEntries) break;
-    if (grid[ep.y][ep.x] === 0) {
+    if (grid[ep.y][ep.x] === 0 && !touchesSpecialRoom(ep) && touchesCorridor(ep)) {
       grid[ep.y][ep.x] = 5;
       entries.push(ep);
     }
@@ -157,15 +241,17 @@ export function buildGuaranteedFallbackMission(
           : winType === 'SECURE'
             ? entries.length
             : 1;
-  const maxTurns = 18;
+  const maxTurns = winType === 'PURGE_ROOM' && (infestedSectors?.length ?? 1) > 1 ? 28 : 18;
   const shortObj =
     winType === 'KILL_COUNT'
       ? `Abattre ${winTarget} Sporulés`
       : winType === 'DEFEND'
         ? `Tenir la zone ${winTarget} tours`
-        : winType === 'SECURE'
-          ? `Sceller ${winTarget}/${entries.length} brèches`
-          : textMeta.shortObj;
+        : winType === 'PURGE_ROOM' && (infestedSectors?.length ?? 1) > 1
+          ? `Purger ${winTarget} secteurs`
+          : winType === 'SECURE'
+            ? `Sceller ${winTarget}/${entries.length} brèches`
+            : textMeta.shortObj;
 
   const extractionZone: Point[] = [];
   for (let y = 0; y < rows; y++) {

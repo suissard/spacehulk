@@ -608,10 +608,15 @@ export function validateGeneratedMission(
 
   // 7. Cohérence de l'objectif
   if (mission.winType === 'PURGE_ROOM') {
+    const isProceduralOrSegment =
+      mission.isProcedural === true || mission.generator === 'segments';
+    const minSectors = profile.tier >= 2 && isProceduralOrSegment ? 2 : 1;
     if (mission.infestedSectors && mission.infestedSectors.length > 0) {
       const sectors = mission.infestedSectors;
-      if (sectors.length < 1 || sectors.length > 3) {
-        violations.push(`nombre de secteurs infestés hors bornes [1..3] (${sectors.length})`);
+      if (sectors.length < minSectors || sectors.length > 3) {
+        violations.push(
+          `nombre de secteurs infestés hors bornes [${minSectors}..3] (${sectors.length})`,
+        );
       }
       if (mission.winTarget !== sectors.length) {
         violations.push(`winTarget=${mission.winTarget} incohérent avec ${sectors.length} secteurs`);
@@ -650,7 +655,11 @@ export function validateGeneratedMission(
         }
       }
     } else {
-      if (controlRoomTiles.length < 4) {
+      if (minSectors > 1) {
+        violations.push(
+          `plancher PURGE_ROOM hors palier 1 non respecté (infestedSectors absent, min=${minSectors})`,
+        );
+      } else if (controlRoomTiles.length < 4) {
         violations.push('Baie des Réacteurs (tuiles 3) absente ou trop petite');
       } else if (!controlRoomTiles.every((p) => bfs.has(`${p.x},${p.y}`))) {
         violations.push('Baie des Réacteurs inaccessible');

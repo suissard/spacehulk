@@ -101,14 +101,20 @@ describe('Rééquilibrage procgen : distribution, pondération et bornes par typ
 
       const W = m.map[0]?.length ?? 0;
       const H = m.map.length;
+      const profile = computeDifficultyProfile(n);
       const check = validateGeneratedMission(
         m,
-        { ...computeDifficultyProfile(n), colsRange: [W, W], rowsRange: [H, H] },
+        { ...profile, colsRange: [W, W], rowsRange: [H, H] },
         { mapBounds: SEGMENT_MAP_BOUNDS },
       );
       expect(check.violations, `graine ${n} (${m.winType}): ${check.violations.join('; ')}`).toEqual(
         [],
       );
+      if (m.winType === 'PURGE_ROOM') {
+        const sectors = m.infestedSectors ?? [];
+        if (profile.tier <= 1) expect(sectors).toHaveLength(1);
+        else expect(sectors.length, `graine ${n} tier=${profile.tier}`).toBeGreaterThanOrEqual(2);
+      }
       expect(check.metrics.paOpt).toBeDefined();
       expect(check.metrics.paMaxMission).toBeDefined();
       expect(check.metrics.paOpt!).toBeLessThanOrEqual(
