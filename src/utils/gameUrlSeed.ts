@@ -26,6 +26,10 @@ const WIN_TYPE_ALIASES: Readonly<
   KILL_COUNT: { winType: 'KILL_COUNT', defaultAtEntry: true },
   DEFEND: { winType: 'SURVIVE_TURNS', defaultAtEntry: false },
   SURVIVE_TURNS: { winType: 'SURVIVE_TURNS', defaultAtEntry: true },
+  ASSASSINATION: { winType: 'ASSASSINATION', defaultAtEntry: true },
+  ASSASSINAT: { winType: 'ASSASSINATION', defaultAtEntry: true },
+  SECURE: { winType: 'SECURE', defaultAtEntry: true },
+  SECURISATION: { winType: 'SECURE', defaultAtEntry: true },
 };
 
 function parsePositiveInt(raw: string | null): number | null {

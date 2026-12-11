@@ -62,6 +62,8 @@ const WIN_TYPES: readonly { value: EditorWinType; label: string }[] = [
   { value: 'PURGE_ROOM', label: 'Purge de la Baie' },
   { value: 'BOX_RETRIEVAL', label: 'Boîte Noire' },
   { value: 'SURVIVE_TURNS', label: 'Survie' },
+  { value: 'ASSASSINATION', label: 'Assassinat' },
+  { value: 'SECURE', label: 'Sécurisation' },
 ];
 
 type ToolId = 'tile' | 'door' | 'wideDoor' | 'spawn' | 'blip' | 'blackBox';

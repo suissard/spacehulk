@@ -3,7 +3,11 @@ import {
   getFireMode,
   type SalvagerActionKind,
 } from '../game/actions';
-import { getActionableDoorsForSalvager, getSelectedSalvager } from '../game/board';
+import {
+  getActionableDoorsForSalvager,
+  getSealableEntriesForSalvager,
+  getSelectedSalvager,
+} from '../game/board';
 import { getRangedWeapon } from '../game/combat';
 import { getActionableLootForSalvager } from '../game/loot';
 import { LOOT_CATALOG } from '../game/lootCatalog';
@@ -349,6 +353,19 @@ export function MobileControls() {
         ? `Ramasser ${lootDef.name} (+${lootDef.value} ¤ à l'extraction) (${pa('PICKUP_LOOT')}) [L]`
         : `Ramasser le butin à portée (${pa('PICKUP_LOOT')}) [L]`,
       onClick: () => dispatch({ type: 'PICKUP_LOOT', lootId: nearestLoot?.id ?? null }),
+    });
+  }
+
+  if (visible.has('seal-spawn') && m) {
+    const nearestEntry = getSealableEntriesForSalvager(state, m)[0] ?? null;
+    contextualActions.push({
+      key: 'seal-spawn',
+      label: '🔒 Sceller',
+      sublabel: pa('SEAL_SPAWN'),
+      ariaLabel: `Sceller la brèche, ${pa('SEAL_SPAWN')}, raccourci K`,
+      variant: getActionVariant('seal-spawn'),
+      tooltip: `Sceller une brèche d'invasion à portée : bloque définitivement tout renfort (${pa('SEAL_SPAWN')}) [K]`,
+      onClick: () => dispatch({ type: 'SEAL_SPAWN', entryPos: nearestEntry }),
     });
   }
 

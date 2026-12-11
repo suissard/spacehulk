@@ -68,6 +68,7 @@ export type TacticalActionKind =
   | 'RELOAD'
   | 'GIVE'
   | 'PICKUP_LOOT'
+  | 'SEAL_SPAWN'
   | 'ATTACK_DOOR'
   | 'TURN_L'
   | 'TURN_R'
@@ -215,7 +216,8 @@ export function getBoxRetrievalFocus(
 }
 
 export function getObjectiveSummary(
-  state: Pick<GameState, 'mission' | 'kills' | 'turn' | 'salvagers' | 'objectiveComplete'>,
+  state: Pick<GameState, 'mission' | 'kills' | 'turn' | 'salvagers' | 'objectiveComplete'> &
+    Partial<Pick<GameState, 'bossId' | 'spored' | 'sealedEntries'>>,
 ): string {
   if (state.mission.isExtractionAtEntry === false && state.objectiveComplete) {
     return "Objectif accompli — Rejoindre la zone d'extraction";
@@ -225,6 +227,27 @@ export function getObjectiveSummary(
   }
   if (state.mission.winType === 'SURVIVE_TURNS') {
     return `Survivre : Tour ${state.turn}/${state.mission.winTarget}`;
+  }
+  if (state.mission.winType === 'ASSASSINATION') {
+    const boss = state.bossId
+      ? state.spored?.find((s) => s.id === state.bossId)
+      : undefined;
+    if (boss) {
+      if (!boss.alive) {
+        return state.mission.isExtractionAtEntry === false
+          ? "Cible éliminée — Rejoindre la zone d'extraction"
+          : 'Cible Alpha éliminée';
+      }
+      if (boss.d100) {
+        return `Cible Alpha : ${Math.max(0, boss.d100.hp)}/${boss.d100.maxHp} PV`;
+      }
+      return 'Cible Alpha : active';
+    }
+    return state.mission.shortObj;
+  }
+  if (state.mission.winType === 'SECURE') {
+    const sealed = state.sealedEntries?.length ?? 0;
+    return `Brèches scellées : ${sealed}/${state.mission.winTarget}`;
   }
   if (state.mission.winType === 'BOX_RETRIEVAL') {
     const carrier = state.salvagers.find((m) => m.alive && m.hasBlackBox);
@@ -456,6 +479,7 @@ const TACTICAL_TO_ACTION: Partial<Record<TacticalActionKind, SalvagerActionKind>
   RELOAD: 'RELOAD',
   GIVE: 'GIVE',
   PICKUP_LOOT: 'PICKUP_LOOT',
+  SEAL_SPAWN: 'SEAL_SPAWN',
   ATTACK_DOOR: 'ATTACK_DOOR',
   TURN_L: 'TURN',
   TURN_R: 'TURN',
@@ -555,6 +579,7 @@ export type VisibleControlId =
   | 'attack-door'
   | 'give'
   | 'pickup-loot'
+  | 'seal-spawn'
   | 'cem-analyze'
   | 'cem-barrier'
   | 'cem-surge'
@@ -668,6 +693,9 @@ export function getVisibleControlIds(
     }
     if (checkSalvagerAction(state, m, 'PICKUP_LOOT').ok) {
       visible.add('pickup-loot');
+    }
+    if (checkSalvagerAction(state, m, 'SEAL_SPAWN').ok) {
+      visible.add('seal-spawn');
     }
 
     if (m.role === 'CEM_OP' && state.phase === 'SALVAGERS') {

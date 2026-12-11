@@ -156,6 +156,8 @@ export interface RenderUiOverlay {
   hoveredDoorKey?: string | null;
   /** Identifiant du butin survolé (surbrillance de la pastille butin). */
   hoveredLootId?: string | null;
+  /** Clé `x,y` de la brèche survolée (surbrillance de la pastille scellement). */
+  hoveredEntryKey?: string | null;
   /** Aperçu du trajet de déplacement (survol ou destination armée). */
   movePreview?: RenderMovePreview | null;
   /** Effets visuels à dessiner (absents = aucun). */

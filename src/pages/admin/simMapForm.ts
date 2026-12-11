@@ -46,6 +46,8 @@ export const WIN_TYPE_OPTIONS: readonly { value: SegWinType; label: string }[] =
   { value: 'BOX_RETRIEVAL', label: 'Boîte Noire' },
   { value: 'KILL_COUNT', label: 'Abattages' },
   { value: 'SURVIVE_TURNS', label: 'Survie' },
+  { value: 'ASSASSINATION', label: 'Assassinat' },
+  { value: 'SECURE', label: 'Sécurisation' },
 ];
 
 export function buildMaps(

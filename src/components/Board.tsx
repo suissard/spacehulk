@@ -3,9 +3,13 @@ import { canSalvagerAct, checkSalvagerAction } from '../game/actions';
 import {
   actionableDoorTouchesTile,
   findHitActionableDoors,
+  findHitActionableEntries,
   findHitDoors,
   getActionableDoorsForSalvager,
+  getEntryPointAt,
+  getSealableEntriesForSalvager,
   getSelectedSalvager,
+  isEntrySealed,
 } from '../game/board';
 import {
   findHitActionableLoot,
@@ -120,6 +124,7 @@ export function Board() {
   const [hoveredEnemyId, setHoveredEnemyId] = useState<string | null>(null);
   const [hoveredDoorKey, setHoveredDoorKey] = useState<string | null>(null);
   const [hoveredLootId, setHoveredLootId] = useState<string | null>(null);
+  const [hoveredEntryKey, setHoveredEntryKey] = useState<string | null>(null);
   const [movePreviewBanner, setMovePreviewBanner] = useState<ActiveMovePreview | null>(null);
   const inspectedEnemyId = hoveredEnemyId ?? tappedEnemyId;
   const hoveredEnemy = inspectedEnemyId
@@ -128,6 +133,9 @@ export function Board() {
   const hoveredDoor = hoveredDoorKey ? state.doors[hoveredDoorKey] ?? null : null;
   const hoveredLoot = hoveredLootId
     ? state.loot?.find((item) => item.id === hoveredLootId) ?? null
+    : null;
+  const hoveredEntry = hoveredEntryKey
+    ? state.entryPoints.find((ep) => `${ep.x},${ep.y}` === hoveredEntryKey) ?? null
     : null;
 
   const autoCleanMode = resolveCleanMode(
@@ -162,6 +170,7 @@ export function Board() {
   const hoverTileRef = useRef<Point | null>(null);
   const hoveredDoorKeyRef = useRef<string | null>(null);
   const hoveredLootIdRef = useRef<string | null>(null);
+  const hoveredEntryKeyRef = useRef<string | null>(null);
   const movePreviewUiRef = useRef(createMovePreviewUiState('mouse'));
   const activeMovePreviewRef = useRef<ActiveMovePreview | null>(null);
   const clickFeedbackRef = useRef<ClickFeedback | null>(null);
@@ -511,6 +520,7 @@ export function Board() {
     overlay.hoverTile = hoverTileRef.current;
     overlay.hoveredDoorKey = hoveredDoorKeyRef.current;
     overlay.hoveredLootId = hoveredLootIdRef.current;
+    overlay.hoveredEntryKey = hoveredEntryKeyRef.current;
     overlay.movePreview = activeMovePreviewRef.current;
     overlay.clickFeedback = clickFeedbackRef.current;
     overlay.reducedMotion = rm;
@@ -712,8 +722,20 @@ export function Board() {
       hoveredLootIdRef.current = nextLootId;
       setHoveredLootId((prev) => (prev === nextLootId ? prev : nextLootId));
 
+      const sealableEntries = canAct ? getSealableEntriesForSalvager(current, sel) : [];
+      const entryPillHit =
+        !lootPillHit && floatPt && sealableEntries.length > 0
+          ? findHitActionableEntries(floatPt.x, floatPt.y, current, sealableEntries, 0.3)[0] ?? null
+          : null;
+      const tileEntryHit =
+        !entryPillHit && !lootPillHit && pt ? getEntryPointAt(current, pt.x, pt.y) : null;
+      const nextEntry = entryPillHit ?? tileEntryHit;
+      const nextEntryKey = nextEntry ? `${nextEntry.x},${nextEntry.y}` : null;
+      hoveredEntryKeyRef.current = nextEntryKey;
+      setHoveredEntryKey((prev) => (prev === nextEntryKey ? prev : nextEntryKey));
+
       const doorHit =
-        !lootPillHit && floatPt
+        !lootPillHit && !entryPillHit && floatPt
           ? findHitDoors(floatPt.x, floatPt.y, current.doors, 0.32)[0]?.key ?? null
           : null;
       hoveredDoorKeyRef.current = doorHit;
@@ -721,8 +743,10 @@ export function Board() {
     } else {
       hoveredDoorKeyRef.current = null;
       hoveredLootIdRef.current = null;
+      hoveredEntryKeyRef.current = null;
       setHoveredDoorKey(null);
       setHoveredLootId(null);
+      setHoveredEntryKey(null);
     }
   };
 
@@ -740,10 +764,12 @@ export function Board() {
     hoverTileRef.current = null;
     hoveredDoorKeyRef.current = null;
     hoveredLootIdRef.current = null;
+    hoveredEntryKeyRef.current = null;
     syncMovePreview(updateHoverTile(movePreviewUiRef.current, null, movePreviewUiRef.current.inputMode));
     setHoveredEnemyId(null);
     setHoveredDoorKey(null);
     setHoveredLootId(null);
+    setHoveredEntryKey(null);
   };
 
   const handleClick = (e: MouseEvent<HTMLCanvasElement>) => {
@@ -802,6 +828,23 @@ export function Board() {
             expires: now + 380,
           };
           dispatch({ type: 'PICKUP_LOOT', lootId: lootHits[0].id });
+          return;
+        }
+      }
+
+      const sealableEntries = getSealableEntriesForSalvager(current, sel);
+      if (sealableEntries.length > 0) {
+        const entryHits = findHitActionableEntries(floatPt.x, floatPt.y, current, sealableEntries, 0.3);
+        if (entryHits.length >= 1) {
+          syncMovePreview(clearArmedMoveTarget(movePreviewUiRef.current));
+          clickFeedbackRef.current = {
+            x: entryHits[0].x,
+            y: entryHits[0].y,
+            accepted: true,
+            start: now,
+            expires: now + 380,
+          };
+          dispatch({ type: 'SEAL_SPAWN', entryPos: entryHits[0] });
           return;
         }
       }
@@ -1054,6 +1097,7 @@ export function Board() {
       {hoveredEnemy && (
         <EnemyInfoCard
           spored={hoveredEnemy}
+          isBoss={Boolean(state.bossId && hoveredEnemy.id === state.bossId)}
           onClose={tappedEnemyId === hoveredEnemy.id && !hoveredEnemyId ? () => setTappedEnemyId(null) : undefined}
         />
       )}
@@ -1107,6 +1151,42 @@ export function Board() {
           </div>
           <div className="mt-0.5 text-[11px] text-slate-400">
             Ramassage à portée ({RULES.salvagerCosts.pickupLoot} PA) via la pastille ou [L].
+          </div>
+        </div>
+      )}
+
+      {hoveredEntry && !hoveredEnemy && !hoveredDoor && !hoveredLoot && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`pointer-events-none absolute top-12 right-2 z-20 max-w-[260px] px-3 py-2 rounded-xl bg-slate-950/95 border ${
+            isEntrySealed(state, hoveredEntry.x, hoveredEntry.y)
+              ? 'border-sky-400/70'
+              : 'border-lime-500/60'
+          } text-slate-100 shadow-2xl text-xs`}
+        >
+          <div
+            className={`font-orbitron font-bold ${
+              isEntrySealed(state, hoveredEntry.x, hoveredEntry.y) ? 'text-sky-300' : 'text-lime-300'
+            }`}
+          >
+            {isEntrySealed(state, hoveredEntry.x, hoveredEntry.y)
+              ? '🔒 Brèche scellée'
+              : "🕳 Brèche d'invasion"}
+          </div>
+          <div className="mt-0.5 text-[11px] text-slate-300">
+            {isEntrySealed(state, hoveredEntry.x, hoveredEntry.y)
+              ? 'Obturée définitivement : aucun renfort ne peut plus en sortir.'
+              : (() => {
+                  const sel = getSelectedSalvager(state);
+                  if (!sel) return 'Sélectionnez un Ferrailleur à proximité pour sceller.';
+                  const chk = checkSalvagerAction(state, sel, 'SEAL_SPAWN', {
+                    entryPos: hoveredEntry,
+                  });
+                  return chk.ok
+                    ? `Scellable à portée (${RULES.salvagerCosts.sealSpawn} PA) via la pastille ou [K].`
+                    : chk.reason ?? 'Brèche active : engendre des renforts ennemis.';
+                })()}
           </div>
         </div>
       )}

@@ -120,6 +120,7 @@ export function drawSpored(
   sprites: UnitSpriteStore = getUnitSpriteStore(),
   composedAngleKey?: string | null,
   spriteKind: EnemySpriteKind = 'spored',
+  scaleBoost = 1,
 ): void {
   const frame =
     (composedAngleKey ? sprites.getComposedFrame?.(composedAngleKey) : null) ??
@@ -127,13 +128,20 @@ export function drawSpored(
     (spriteKind !== 'spored' ? sprites.getFrame('spored', dir) : null);
   if (frame) {
     const rect = computeSpriteDrawRect(rx, ry, tileSize);
-    ctx.drawImage(frame, rect.x, rect.y, rect.size, rect.size);
+    const drawSize = rect.size * scaleBoost;
+    ctx.drawImage(
+      frame,
+      rect.centerX - drawSize / 2,
+      rect.centerY - drawSize / 2,
+      drawSize,
+      drawSize,
+    );
     return;
   }
 
   const cx = (rx + 0.5) * tileSize;
   const cy = (ry + 0.5) * tileSize;
-  const r = tileSize * 0.34;
+  const r = tileSize * 0.34 * scaleBoost;
 
   ctx.save();
   ctx.translate(cx, cy);
@@ -177,6 +185,69 @@ export const ROLE_GLYPHS: Partial<Record<SalvagerRole, string>> = {
   RAM: 'T',
   CEM_OP: '⚡',
 };
+
+/** Halo carmin, réticule de visée d'angle et écusson « BOSS » pour la cible d'ASSASSINATION. */
+export function drawBossIndicator(
+  ctx: CanvasRenderingContext2D,
+  rx: number,
+  ry: number,
+  tileSize: number,
+  now: number,
+  reducedMotion = false,
+  cleanMode = false,
+): void {
+  const cx = (rx + 0.5) * tileSize;
+  const cy = (ry + 0.5) * tileSize;
+  const pulse = reducedMotion ? 0.85 : 0.65 + 0.35 * Math.sin(now / 260);
+  const half = tileSize * 0.48;
+  const corner = tileSize * 0.16;
+
+  ctx.save();
+  // Halo basal rouge-orangé distinct de l'aura verte de la Mycète-Mère
+  ctx.fillStyle = `rgba(239, 68, 68, ${0.18 * pulse})`;
+  ctx.beginPath();
+  ctx.arc(cx, cy, tileSize * 0.52, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = `rgba(248, 113, 113, ${0.88 * pulse})`;
+  ctx.lineWidth = Math.max(1.8, tileSize * 0.055);
+  ctx.beginPath();
+  ctx.arc(cx, cy, tileSize * 0.49, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Quatre crochets de ciblage aux coins
+  ctx.strokeStyle = '#fbbf24';
+  ctx.lineWidth = Math.max(1.6, tileSize * 0.05);
+  ctx.beginPath();
+  for (const sx of [-1, 1] as const) {
+    for (const sy of [-1, 1] as const) {
+      const x0 = cx + sx * half;
+      const y0 = cy + sy * half;
+      ctx.moveTo(x0, y0 - sy * corner);
+      ctx.lineTo(x0, y0);
+      ctx.lineTo(x0 - sx * corner, y0);
+    }
+  }
+  ctx.stroke();
+
+  // Pastille cible en haut à gauche de la case (toujours visible pour identifier le boss)
+  const br = Math.max(5.5, tileSize * (cleanMode ? 0.14 : 0.16));
+  const bx = cx - tileSize * 0.32;
+  const by = cy - tileSize * 0.32;
+  ctx.fillStyle = '#b91c1c';
+  ctx.strokeStyle = '#fde68a';
+  ctx.lineWidth = Math.max(1.2, tileSize * 0.035);
+  ctx.beginPath();
+  ctx.arc(bx, by, br, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#fef3c7';
+  ctx.font = `bold ${Math.max(7, Math.floor(br * 1.25))}px sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('✦', bx, by + 0.5);
+  ctx.restore();
+}
 
 /** Aura bioluminescente et pastille « M » de la Mycète-Mère. */
 export function drawMotherAura(
@@ -643,11 +714,13 @@ export function renderGameCanvas(
   // 6. Échos spores (Blips)
   drawBlips(ctx, state, anim, tileSize, now, reducedMotion);
 
-  // 7. Sporulés : sprite composé (corps + appendices) ; aura bioluminescente du Mycète-Mère
+  // 7. Sporulés : sprite composé (corps + appendices) ; aura bioluminescente du Mycète-Mère ; marqueur Boss
   for (const s of state.spored) {
     if (!s.alive) continue;
     const pos = anim.positions[s.id] ?? { x: s.x, y: s.y };
+    const isBoss = Boolean(state.bossId && s.id === state.bossId);
     if (getEnemyProfile(s).alpha) drawMotherAura(ctx, pos.x, pos.y, tileSize, now, reducedMotion);
+    if (isBoss) drawBossIndicator(ctx, pos.x, pos.y, tileSize, now, reducedMotion, cleanMode);
     drawSpored(
       ctx,
       pos.x,
@@ -657,6 +730,7 @@ export function renderGameCanvas(
       sprites,
       getSporedSpriteKey(s),
       getSporedSpriteKind(s),
+      isBoss ? 1.18 : 1,
     );
     drawUnitWounds(ctx, {
       unitId: s.id,

@@ -559,3 +559,65 @@ export function drawEntryTileVisual(
 
   ctx.restore();
 }
+
+/**
+ * Dessine une brèche scellée (barricade d'acier soudée en croix + loquet cyan/acier) :
+ * visuellement distincte d'une brèche active verte et lisible même en mode épuré.
+ */
+export function drawSealedEntryVisual(
+  ctx: CanvasRenderingContext2D,
+  entry: Pick<EntryPointVisual, 'x' | 'y'>,
+  tileSize: number,
+  cleanMode = false,
+): void {
+  const cx = (entry.x + 0.5) * tileSize;
+  const cy = (entry.y + 0.5) * tileSize;
+  const half = tileSize * 0.42;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+
+  // Plaque d'obturation métallique sombre
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = Math.max(1.4, tileSize * 0.045);
+  ctx.fillRect(-half, -half, half * 2, half * 2);
+  ctx.strokeRect(-half, -half, half * 2, half * 2);
+
+  // Deux poutrelles soudées en X
+  ctx.strokeStyle = '#64748b';
+  ctx.lineWidth = Math.max(2.2, tileSize * 0.11);
+  ctx.lineCap = 'butt';
+  ctx.beginPath();
+  ctx.moveTo(-half * 0.82, -half * 0.82);
+  ctx.lineTo(half * 0.82, half * 0.82);
+  ctx.moveTo(half * 0.82, -half * 0.82);
+  ctx.lineTo(-half * 0.82, half * 0.82);
+  ctx.stroke();
+
+  // Cordon de soudure cyan/acier sur les poutrelles
+  ctx.strokeStyle = '#bae6fd';
+  ctx.lineWidth = Math.max(1, tileSize * 0.03);
+  ctx.beginPath();
+  ctx.moveTo(-half * 0.78, -half * 0.78);
+  ctx.lineTo(half * 0.78, half * 0.78);
+  ctx.moveTo(half * 0.78, -half * 0.78);
+  ctx.lineTo(-half * 0.78, half * 0.78);
+  ctx.stroke();
+
+  // Verrou central (reste net même en mode épuré)
+  const lockR = Math.max(4, tileSize * (cleanMode ? 0.17 : 0.19));
+  ctx.fillStyle = '#0369a1';
+  ctx.strokeStyle = '#e0f2fe';
+  ctx.lineWidth = Math.max(1.2, tileSize * 0.038);
+  ctx.beginPath();
+  ctx.arc(0, 0, lockR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Barre horizontale de verrouillage « scellé »
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(-lockR * 0.5, -lockR * 0.2, lockR, lockR * 0.42);
+
+  ctx.restore();
+}

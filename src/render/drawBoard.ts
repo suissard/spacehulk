@@ -5,6 +5,9 @@ import {
   DIR_DY,
   chebyshev,
   getActionableDoorsForSalvager,
+  getEntryPillPosition,
+  getSealableEntriesForSalvager,
+  getSealedEntryKeySet,
   groupDoorsForRender,
   getSectionTiles,
   getSelectedSalvager,
@@ -38,6 +41,7 @@ import {
 import {
   drawEntryInfestationAround,
   drawEntryTileVisual,
+  drawSealedEntryVisual,
   generateEntryInfestation,
   type EntryInfestationData,
 } from './entryInfestation';
@@ -172,6 +176,7 @@ interface StaticBoardCacheEntry {
   missionId: string;
   isExtractionAtEntry: boolean;
   extractionCount: number;
+  bossRoomCount: number;
   cols: number;
   rows: number;
   tileSize: number;
@@ -236,6 +241,10 @@ function drawStaticBoardTiles(
     state.mission.isExtractionAtEntry === false && state.mission.extractionZone?.length
       ? new Set(state.mission.extractionZone.map((p) => `${p.x},${p.y}`))
       : null;
+  const bossRoomSet =
+    state.mission.winType === 'ASSASSINATION' && state.mission.bossRoomTiles?.length
+      ? new Set(state.mission.bossRoomTiles.map((p) => `${p.x},${p.y}`))
+      : null;
 
   const wallT = Math.max(2, Math.floor(tileSize * 0.1));
   for (let y = 0; y < state.rows; y++) {
@@ -245,7 +254,9 @@ function drawStaticBoardTiles(
 
       const px = x * tileSize;
       const py = y * tileSize;
-      const isDistantExt = distantExtractionSet?.has(`${x},${y}`) ?? false;
+      const tileKey = `${x},${y}`;
+      const isDistantExt = distantExtractionSet?.has(tileKey) ?? false;
+      const isBossRoom = bossRoomSet?.has(tileKey) ?? false;
 
       if (t === 3) {
         ctx.fillStyle = '#2b1c10'; // Compartiment objectif / purge
@@ -258,6 +269,8 @@ function drawStaticBoardTiles(
         ctx.fillStyle = '#1c5a48'; // Zone d'extraction distante distincte
       } else if (t === 5) {
         ctx.fillStyle = '#14210c'; // Brèche fongique
+      } else if (isBossRoom) {
+        ctx.fillStyle = (x + y) % 2 === 0 ? '#241118' : '#1d0d13'; // Antre de la cible
       } else {
         ctx.fillStyle = (x + y) % 2 === 0 ? '#14181e' : '#101419';
       }
@@ -283,9 +296,12 @@ function drawStaticBoardTiles(
         ctx.fillRect(px + tileSize - wallT, py, wallT, tileSize);
       }
 
-      // Marqueurs spéciaux (Salle de contrôle / Zone d'extraction distante)
+      // Marqueurs spéciaux (Salle de contrôle / Antre cible / Zone d'extraction distante)
       if (t === 3) {
         ctx.strokeStyle = 'rgba(245, 158, 11, 0.52)';
+        ctx.strokeRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
+      } else if (isBossRoom && t !== 4 && t !== 5) {
+        ctx.strokeStyle = 'rgba(248, 113, 113, 0.34)';
         ctx.strokeRect(px + 2, py + 2, tileSize - 4, tileSize - 4);
       } else if (isDistantExt) {
         const cx = px + tileSize / 2;
@@ -361,12 +377,14 @@ function getCachedStaticBoard(
 ): StaticBoardSurface | null {
   const isExtractionAtEntry = state.mission.isExtractionAtEntry !== false;
   const extractionCount = state.mission.extractionZone?.length ?? 0;
+  const bossRoomCount = state.mission.bossRoomTiles?.length ?? 0;
   if (
     staticBoardCache &&
     staticBoardCache.grid === state.grid &&
     staticBoardCache.missionId === state.mission.id &&
     staticBoardCache.isExtractionAtEntry === isExtractionAtEntry &&
     staticBoardCache.extractionCount === extractionCount &&
+    staticBoardCache.bossRoomCount === bossRoomCount &&
     staticBoardCache.cols === state.cols &&
     staticBoardCache.rows === state.rows &&
     staticBoardCache.tileSize === tileSize &&
@@ -395,6 +413,7 @@ function getCachedStaticBoard(
     missionId: state.mission.id,
     isExtractionAtEntry,
     extractionCount,
+    bossRoomCount,
     cols: state.cols,
     rows: state.rows,
     tileSize,
@@ -663,17 +682,24 @@ export function drawBoardLayers(
       ? selectSquadVisibleTiles(state)
       : null;
   const activeEntryKeys = new Set(state.entryPoints.map((ep) => `${ep.x},${ep.y}`));
+  const sealedEntryKeys = getSealedEntryKeySet(state);
 
   const entryInfestation = getCachedEntryInfestation(state);
   drawEntryInfestationAround(ctx, entryInfestation, tileSize, state.fireTiles, state.blackBoxPos);
   const disabledEntries: { entry: (typeof entryInfestation.entries)[number]; salvagerOnEntry: boolean }[] = [];
+  const sealedEntries: { entry: (typeof entryInfestation.entries)[number]; salvagerOnEntry: boolean }[] = [];
   for (const entry of entryInfestation.entries) {
     const key = `${entry.x},${entry.y}`;
     if (state.fireTiles[key]) continue;
+    const salvagerOnEntry = state.salvagers.some((m) => m.alive && m.x === entry.x && m.y === entry.y);
+    if (sealedEntryKeys.has(key)) {
+      drawSealedEntryVisual(ctx, entry, tileSize, cleanMode);
+      sealedEntries.push({ entry, salvagerOnEntry });
+      continue;
+    }
     const isDisabled =
       !activeEntryKeys.has(key) || (visibleTiles !== null && visibleTiles.has(key));
     if (isDisabled) {
-      const salvagerOnEntry = state.salvagers.some((m) => m.alive && m.x === entry.x && m.y === entry.y);
       disabledEntries.push({ entry, salvagerOnEntry });
     } else {
       drawEntryTileVisual(ctx, entry, tileSize, now, reducedMotion, false);
@@ -736,10 +762,16 @@ export function drawBoardLayers(
   // 1a-2. Bordure périmétrique franche et contrastée (au-dessus du brouillard, sous portes et unités)
   drawBoardPerimeter(ctx, state, tileSize);
 
-  // Dessiner les yeux brillants dans le noir par-dessus l'assombrissement pour les brèches désactivées
+  // Dessiner les yeux brillants dans le noir par-dessus l'assombrissement pour les brèches désactivées,
+  // et ré-afficher les barricades des brèches scellées pour les garder lisibles même hors LoS ou en mode épuré
   for (const { entry, salvagerOnEntry } of disabledEntries) {
     if (!salvagerOnEntry) {
       drawEntryTileVisual(ctx, entry, tileSize, now, reducedMotion, true);
+    }
+  }
+  for (const { entry, salvagerOnEntry } of sealedEntries) {
+    if (!salvagerOnEntry) {
+      drawSealedEntryVisual(ctx, entry, tileSize, cleanMode);
     }
   }
 
@@ -973,6 +1005,20 @@ export function drawBoardLayers(
     ctx.textBaseline = 'middle';
     const roomLabel = state.mission.winType === 'REACH_EXIT' ? 'OBJECTIF' : 'PURGE';
     ctx.fillText(roomLabel, (labelX + 0.5) * tileSize, (labelY + 0.5) * tileSize);
+  } else if (state.mission.winType === 'ASSASSINATION' && state.mission.bossRoomTiles?.length) {
+    let sumX = 0;
+    let sumY = 0;
+    for (const pt of state.mission.bossRoomTiles) {
+      sumX += pt.x;
+      sumY += pt.y;
+    }
+    const cx = (sumX / state.mission.bossRoomTiles.length + 0.5) * tileSize;
+    const cy = (sumY / state.mission.bossRoomTiles.length + 0.5) * tileSize;
+    ctx.fillStyle = 'rgba(248, 113, 113, 0.72)';
+    ctx.font = `bold ${Math.max(8, Math.floor(tileSize * 0.26))}px Orbitron`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('ANTRE ALPHA', cx, cy);
   }
 
   // 4. Zone d'extraction (Boîte Noire ou extraction distante) + balise au sol
@@ -1381,6 +1427,40 @@ export function drawActionPills(
     ctx.shadowBlur = 0;
 
     ctx.fillStyle = isHovered ? '#fef08a' : '#ecfdf5';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, cx, cy + 0.5);
+    ctx.restore();
+  }
+
+  // Pastilles cliquables sur les brèches scellables à portée (mission SECURE ou toute brèche à portée)
+  const sealableEntries = getSealableEntriesForSalvager(state, selSalvager);
+  for (const ep of sealableEntries) {
+    const pos = getEntryPillPosition(state, ep);
+    const cx = pos.x * tileSize;
+    const cy = pos.y * tileSize;
+    const key = `${ep.x},${ep.y}`;
+    const isHovered = overlay?.hoveredEntryKey === key;
+    const fontSize = Math.max(7, Math.floor(tileSize * 0.21));
+    const showCost = tileSize >= 26;
+    const label = showCost ? `🔒 ${RULES.salvagerCosts.sealSpawn} PA` : '🔒';
+
+    ctx.save();
+    ctx.font = `bold ${fontSize}px Orbitron`;
+    const pillW = showCost ? Math.max(28, ctx.measureText(label).width + 9) : Math.max(14, tileSize * 0.34);
+    const pillH = Math.max(12, fontSize + 5);
+    ctx.shadowColor = isHovered ? '#fde047' : '#38bdf8';
+    ctx.shadowBlur = isHovered ? 10 : 5 * pulse;
+    ctx.fillStyle = isHovered ? '#0369a1' : 'rgba(7, 89, 133, 0.94)';
+    ctx.strokeStyle = isHovered ? '#fde047' : '#38bdf8';
+    ctx.lineWidth = isHovered ? 2 : 1.5;
+    ctx.beginPath();
+    roundRectPath(ctx, cx - pillW / 2, cy - pillH / 2, pillW, pillH, pillH / 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    ctx.fillStyle = isHovered ? '#fef08a' : '#e0f2fe';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(label, cx, cy + 0.5);
