@@ -37,6 +37,7 @@ import { getSalvagerLoadoutId } from '../paint/salvagerSvg';
 import type { VisualTimeline } from '../render/effects';
 import type { KillDecal } from '../render/killDecals';
 import { makeSalvagerLoadoutVariantKey } from '../render/sprites';
+import { parseGameSeedParams, resolveUrlSeedMission } from '../utils/gameUrlSeed';
 import { getMissionProgressKey } from '../utils/progression';
 import { clearSavedGame, saveGame } from '../utils/savegame';
 import {
@@ -125,6 +126,7 @@ export function GameSessionProvider({
   const navigate = useNavigate();
   const {
     cleanPathname,
+    locationSearch,
     inGameRoute,
     paused,
     pausedRef,
@@ -334,11 +336,24 @@ export function GameSessionProvider({
     ],
   );
 
-  // Auto-déploiement en cas d'accès direct sur /jeu (ou sous-route /jeu/*) sans partie démarrée
+  const search = locationSearch ?? '';
+  const urlSeedParams = useMemo(() => parseGameSeedParams(search), [search]);
+
+  // Auto-déploiement en cas d'accès direct sur /jeu (ou /jeu?seed=...&type=...)
   const autoStartTriggeredRef = useRef(false);
+  const urlSeedLaunchedRef = useRef<string | null>(null);
   useEffect(() => {
     if (!inGameRoute) {
       autoStartTriggeredRef.current = false;
+      urlSeedLaunchedRef.current = null;
+      return;
+    }
+    if (urlSeedParams) {
+      if (urlSeedLaunchedRef.current === search) return;
+      urlSeedLaunchedRef.current = search;
+      autoStartTriggeredRef.current = true;
+      const { missionIndex, mission } = resolveUrlSeedMission(urlSeedParams);
+      launchMission(missionIndex, timerEnabled, mission, timerSeconds);
       return;
     }
     if (store.game.started || store.game.phase !== 'MENU') return;
@@ -347,6 +362,8 @@ export function GameSessionProvider({
     launchMission(store.game.missionIndex, timerEnabled, undefined, timerSeconds);
   }, [
     inGameRoute,
+    search,
+    urlSeedParams,
     store.game.started,
     store.game.phase,
     store.game.missionIndex,
@@ -402,10 +419,10 @@ export function GameSessionProvider({
   }, [store.game.selectedSalvagerId, store.game.started, store.game.phase, pingSalvagerLocator]);
 
   useEffect(() => {
-    if (initialSave) {
+    if (initialSave && !urlSeedParams) {
       notify(`💾 Partie reprise : ${initialSave.mission.code}, tour ${initialSave.turn}.`, 'success');
     }
-  }, [initialSave, notify]);
+  }, [initialSave, urlSeedParams, notify]);
 
   useEffect(() => {
     if (store.eventSeq === 0) return;

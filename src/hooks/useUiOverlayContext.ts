@@ -44,6 +44,7 @@ export type MissionsTab = 'tutorial' | 'procedural';
 
 export interface UiOverlayContextValue {
   cleanPathname: string;
+  locationSearch?: string;
   inGameRoute: boolean;
   activeScreen: AppScreen;
   workshopCategory: WorkshopCategory;
@@ -123,6 +124,7 @@ export function UiOverlayProvider({
 
   const cleanPathname =
     location.pathname.length > 1 ? location.pathname.replace(/\/+$/, '') : location.pathname || '/';
+  const locationSearch = location.search;
   const inGameRoute = isGameRoutePath(cleanPathname);
   const activeScreen: AppScreen = inGameRoute ? 'game' : 'home';
 
@@ -319,6 +321,7 @@ export function UiOverlayProvider({
   const value = useMemo<UiOverlayContextValue>(
     () => ({
       cleanPathname,
+      locationSearch,
       inGameRoute,
       activeScreen,
       workshopCategory,
@@ -376,6 +379,7 @@ export function UiOverlayProvider({
     }),
     [
       cleanPathname,
+      locationSearch,
       inGameRoute,
       activeScreen,
       workshopCategory,
