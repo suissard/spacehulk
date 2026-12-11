@@ -87,8 +87,10 @@ export {
 export {
   CORRIDOR_BOUNDS,
   DIFFICULTY_BOUNDS,
+  ENEMY_ROSTER_WEIGHTS,
   MAP_BOUNDS,
   MAX_GEN_ATTEMPTS,
+  SEGMENT_MAP_BOUNDS,
   GENERATION_OVERRIDE_BOUNDS,
   applyGenerationOverrides,
   computeDifficultyProfile,

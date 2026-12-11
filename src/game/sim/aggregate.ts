@@ -2,11 +2,41 @@
  * Agrégation des résultats de simulation : taux de victoire (avec intervalle de confiance),
  * durée, pertes, efficacité des armes, survie par dotation, causes de perte.
  */
-import { getUnitPreset } from '../catalog/units';
+import { ARMOR_CATALOG, LOADOUT_REQUIRED_ARMOR } from '../armors';
+import { BODY_CATALOG } from '../catalog/bodies';
+import { EQUIPMENT_CATALOG } from '../catalog/equipment';
+import { UNIT_PRESETS, getUnitPreset } from '../catalog/units';
+import {
+  D100_AMMUNITIONS,
+  D100_ARMORS,
+  D100_BODIES,
+  D100_ENEMY_ARMORS,
+  D100_ENEMY_MELEE_WEAPONS,
+  D100_LAUNCHERS,
+  D100_MELEE_WEAPONS,
+} from '../d100/catalogs';
+import { COVER_PENALTIES } from '../d100/cover';
+import { adaptBlueprintToMissionDef, type AdaptBlueprintOptions } from '../generator/adapter';
+import type { LevelBlueprint } from '../generator/blueprint';
+import {
+  CORRIDOR_BOUNDS,
+  DIFFICULTY_BOUNDS,
+  ENEMY_ROSTER_WEIGHTS,
+  MAP_BOUNDS,
+  SEGMENT_MAP_BOUNDS,
+} from '../generator/difficulty';
+import { WIN_TYPE_WEIGHTS_BY_TIER } from '../generator/naming';
+import { LOOT_CATALOG } from '../lootCatalog';
+import { LOADOUTS } from '../missions';
+import { NOISE_DECAY_PER_TURN, NOISE_EMISSIONS, NOISE_SPAWN_PARAMS } from '../noise';
+import { createRng, deriveSubSeed, hashString } from '../rng';
+import { RULES } from '../rules';
+import { SALVAGER_AI_PROFILES, type SalvagerAiPolicy } from '../salvagerAi';
 import { LOADOUT_CATALOG } from '../squad';
-import { RANGED_WEAPONS } from '../weapons';
-import type { RangedWeaponId, WinType } from '../types';
-import type { MatchResult } from './runMatch';
+import { MELEE_WEAPONS_CATALOG, RANGED_WEAPONS } from '../weapons';
+import type { ArmorId, LoadoutId, MissionDef, RangedWeaponId, WinType } from '../types';
+import { runMatch, type MatchResult } from './runMatch';
+import { withStatOverrides, type StatOverrides } from './variants';
 
 export interface RateWithCi {
   n: number;
@@ -376,6 +406,8 @@ export function resultsToCsv(results: readonly MatchResult[]): string {
     'abattages',
     'pertes',
     'refus',
+    'butin',
+    'butin_valeur',
   ];
   const esc = (v: unknown) => {
     const s = String(v ?? '');
@@ -395,9 +427,573 @@ export function resultsToCsv(results: readonly MatchResult[]): string {
       r.kills,
       r.salvagersLost,
       r.refusals,
+      r.lootTaken ?? 0,
+      r.lootValue ?? 0,
     ]
       .map(esc)
       .join(','),
   );
   return [header.join(','), ...rows].join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// Empreinte d'équilibrage (balanceHash)
+// ---------------------------------------------------------------------------
+
+/** Tables qui déterminent l'équilibrage du jeu (hors libellés, commentaires et actifs visuels). */
+export interface BalanceHashTables {
+  rules: unknown;
+  armors: unknown;
+  loadoutRequiredArmor: unknown;
+  rangedWeapons: unknown;
+  meleeWeapons: unknown;
+  loadouts: unknown;
+  d100Bodies: unknown;
+  d100Armors: unknown;
+  d100EnemyArmors: unknown;
+  d100Launchers: unknown;
+  d100Ammunitions: unknown;
+  d100MeleeWeapons: unknown;
+  d100EnemyMeleeWeapons: unknown;
+  coverPenalties: unknown;
+  bodyStats: unknown;
+  equipmentStats: unknown;
+  unitPresets: unknown;
+  enemyRosterWeights: unknown;
+  difficultyBounds: unknown;
+  mapBounds: unknown;
+  segmentMapBounds: unknown;
+  corridorBounds: unknown;
+  winTypeWeightsByTier: unknown;
+  noiseParams: unknown;
+  noiseEmissions: unknown;
+  noiseDecayPerTurn: number;
+  lootCatalog: unknown;
+}
+
+function canonicalizeForHash(value: unknown): unknown {
+  if (value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map(canonicalizeForHash);
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(value as Record<string, unknown>).sort()) {
+    const v = (value as Record<string, unknown>)[k];
+    if (v !== undefined && typeof v !== 'function') {
+      out[k] = canonicalizeForHash(v);
+    }
+  }
+  return out;
+}
+
+function stripNameField<T extends { name?: string }>(record: Readonly<Record<string, T>>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(record)) {
+    const { name: _name, ...rest } = v;
+    void _name;
+    out[k] = rest;
+  }
+  return out;
+}
+
+function buildDefaultBalanceTables(): BalanceHashTables {
+  const armors: Record<string, unknown> = {};
+  for (const [id, a] of Object.entries(ARMOR_CATALOG)) {
+    armors[id] = {
+      id: a.id,
+      bodyId: a.bodyId,
+      servoTier: a.servoTier,
+      ap: a.ap,
+      meleeBonus: a.meleeBonus,
+      defenseDiceMod: a.defenseDiceMod,
+      price: a.price,
+      requiredLevels: a.requiredLevels,
+    };
+  }
+  const rangedWeapons: Record<string, unknown> = {};
+  for (const [id, w] of Object.entries(RANGED_WEAPONS)) {
+    rangedWeapons[id] = {
+      id: w.id,
+      mode: w.mode,
+      dice: w.dice,
+      hit: w.hit,
+      sustainedHit: w.sustainedHit,
+      range: w.range,
+      ammo: w.ammo,
+      reloadAmmo: w.reloadAmmo,
+      overwatch: w.overwatch,
+      jam: w.jam,
+      explodesOnReloadedTriple: w.explodesOnReloadedTriple,
+      special: w.special,
+      specialHit: w.specialHit ?? null,
+      areaKill: w.areaKill ?? null,
+      persistentFire: w.persistentFire ?? null,
+    };
+  }
+  const meleeWeapons = MELEE_WEAPONS_CATALOG.map((m) => ({
+    id: m.id,
+    loadoutId: m.loadoutId,
+    dice: m.dice,
+    frontBonus: m.frontBonus,
+    parry: m.parry,
+    doorBonus: m.doorBonus,
+    shieldFrontDefense: m.shieldFrontDefense,
+    cemMax: m.cemMax ?? null,
+  }));
+  const loadouts: Record<string, unknown> = {};
+  for (const [id, l] of Object.entries(LOADOUTS)) {
+    loadouts[id] = {
+      role: l.role,
+      ranged: l.ranged,
+      melee: l.melee,
+      meleeBonus: l.meleeBonus,
+      cemMax: l.cemMax ?? null,
+    };
+  }
+  const bodyStats: Record<string, unknown> = {};
+  for (const [id, b] of Object.entries(BODY_CATALOG)) {
+    bodyStats[id] = {
+      id: b.id,
+      faction: b.faction,
+      playable: b.playable,
+      baseStats: b.baseStats,
+      allowedSlots: b.allowedSlots,
+      compatibilityTags: b.compatibilityTags,
+    };
+  }
+  const equipmentStats: Record<string, unknown> = {};
+  for (const [id, e] of Object.entries(EQUIPMENT_CATALOG)) {
+    equipmentStats[id] = {
+      id: e.id,
+      faction: e.faction,
+      compatibleSlots: e.compatibleSlots,
+      requiredBodyTags: e.requiredBodyTags,
+      prerequisite: e.prerequisite ?? null,
+      stats: e.stats,
+    };
+  }
+  const unitPresets: Record<string, unknown> = {};
+  for (const [id, p] of Object.entries(UNIT_PRESETS)) {
+    unitPresets[id] = {
+      id: p.id,
+      faction: p.faction,
+      loadoutId: p.loadoutId ?? null,
+      salvagerRole: p.salvagerRole ?? null,
+      bodyId: p.bodyId,
+      roleId: p.roleId,
+      equipment: p.equipment,
+      isMyceliumMother: Boolean(p.isMyceliumMother),
+    };
+  }
+  const lootCatalog: Record<string, unknown> = {};
+  for (const [id, l] of Object.entries(LOOT_CATALOG)) {
+    lootCatalog[id] = {
+      kind: l.kind,
+      value: l.value,
+      weight: l.weight,
+      energyBoost: l.energyBoost,
+    };
+  }
+
+  return {
+    rules: RULES,
+    armors,
+    loadoutRequiredArmor: LOADOUT_REQUIRED_ARMOR,
+    rangedWeapons,
+    meleeWeapons,
+    loadouts,
+    d100Bodies: stripNameField(D100_BODIES),
+    d100Armors: stripNameField(D100_ARMORS),
+    d100EnemyArmors: stripNameField(D100_ENEMY_ARMORS),
+    d100Launchers: stripNameField(D100_LAUNCHERS),
+    d100Ammunitions: stripNameField(D100_AMMUNITIONS),
+    d100MeleeWeapons: stripNameField(D100_MELEE_WEAPONS),
+    d100EnemyMeleeWeapons: stripNameField(D100_ENEMY_MELEE_WEAPONS),
+    coverPenalties: COVER_PENALTIES,
+    bodyStats,
+    equipmentStats,
+    unitPresets,
+    enemyRosterWeights: ENEMY_ROSTER_WEIGHTS,
+    difficultyBounds: DIFFICULTY_BOUNDS,
+    mapBounds: MAP_BOUNDS,
+    segmentMapBounds: SEGMENT_MAP_BOUNDS,
+    corridorBounds: CORRIDOR_BOUNDS,
+    winTypeWeightsByTier: WIN_TYPE_WEIGHTS_BY_TIER,
+    noiseParams: NOISE_SPAWN_PARAMS,
+    noiseEmissions: NOISE_EMISSIONS,
+    noiseDecayPerTurn: NOISE_DECAY_PER_TURN,
+    lootCatalog,
+  };
+}
+
+/**
+ * Calcule une empreinte hexadécimale stable (64 bits FNV-1a) des tables d'équilibrage du jeu.
+ * Change si et seulement si une valeur de règle/statistique/poids/borne change ; ignore les
+ * commentaires, libellés cosmétiques, actifs SVG et tests.
+ */
+export function computeBalanceHash(overrides?: Partial<BalanceHashTables>): string {
+  const base = buildDefaultBalanceTables();
+  const payload = JSON.stringify(canonicalizeForHash({ ...base, ...overrides }));
+  const h1 = hashString(payload).toString(16).padStart(8, '0');
+  const h2 = hashString(`bal:${payload.length}:${payload}`).toString(16).padStart(8, '0');
+  return `${h1}${h2}`;
+}
+
+// ---------------------------------------------------------------------------
+// Évaluateur de dangerosité D & filtrage de faisabilité
+// ---------------------------------------------------------------------------
+
+/** Pondérations de la formule de dangerosité D. */
+export interface DangerWeights {
+  /** Poids de l'échec `(1 - W)`. Défaut : `0.45`. */
+  readonly defeat: number;
+  /** Poids des pertes moyennes `L`. Défaut : `0.30`. */
+  readonly losses: number;
+  /** Poids du ratio de durée `T_ratio`. Défaut : `0.15`. */
+  readonly turnRatio: number;
+  /** Poids de l'intensité de combat normalisée `P_combat`. Défaut : `0.10`. */
+  readonly combatIntensity: number;
+}
+
+export const DEFAULT_DANGER_WEIGHTS: Readonly<DangerWeights> = {
+  defeat: 0.45,
+  losses: 0.3,
+  turnRatio: 0.15,
+  combatIntensity: 0.1,
+};
+
+/** Seuils du filtrage de faisabilité. */
+export interface FeasibilityThresholds {
+  /** Taux de victoire minimal exigé (`W < minWinRate` → rejet). Défaut : `0.15`. */
+  readonly minWinRate: number;
+  /** Taux de victoire au-delà duquel la carte est triviale si les pertes sont négligeables. Défaut : `0.98`. */
+  readonly maxWinRate: number;
+  /** Taux de pertes minimal requis lorsque `W > maxWinRate` (`L < minLossRateWhenTrivial` → rejet). Défaut : `0.05`. */
+  readonly minLossRateWhenTrivial: number;
+}
+
+export const DEFAULT_FEASIBILITY_THRESHOLDS: Readonly<FeasibilityThresholds> = {
+  minWinRate: 0.15,
+  maxWinRate: 0.98,
+  minLossRateWhenTrivial: 0.05,
+};
+
+export const DEFAULT_EVALUATION_SIMULATIONS = 30;
+export const DEFAULT_LOOT_ATTEMPT_RATIO = 0.5;
+/** Référence de normalisation pour `P_combat` : 8 échanges de combat (tirs/CàC/CEM) par tour. */
+export const DEFAULT_COMBAT_INTENSITY_REF = 8;
+
+export type DangerRejectCode = 'TOO_PUNITIVE' | 'TOO_TRIVIAL' | 'NO_SIMULATIONS' | null;
+
+export interface DangerSummaryOptions {
+  weights?: Partial<DangerWeights>;
+  thresholds?: Partial<FeasibilityThresholds>;
+  /** Limite de tours autorisée pour `T_ratio` si `MatchResult.turnLimit` est absent (défaut `40`). */
+  authorizedTurnLimit?: number;
+  /** Plafond d'échanges par tour correspondant à `P_combat = 1` (défaut `8`). */
+  combatIntensityRef?: number;
+  /** Empreinte d'équilibrage pré-calculée. */
+  balanceHash?: string;
+}
+
+export interface EvaluateMissionDangerOptions extends DangerSummaryOptions {
+  /** Graine de base dont dérivent les sous-flux `SIM` et `LOOT`. */
+  seed?: number;
+  /** Nombre K de simulations à exécuter (défaut `30`). */
+  simulations?: number;
+  /** Politique d'IA escouade (défaut `SALVAGER_AI_PROFILES.prudent`). */
+  policy?: SalvagerAiPolicy;
+  /** Fenêtres de réaction actives pendant la phase Verdure (défaut `true`). */
+  reactions?: boolean;
+  /** Garde-fou max de tours par partie (si omis, ≥ 40 et > `mission.maxTurns`). */
+  turnLimit?: number;
+  /** Probabilité de tentative de récupération de butin par simulation (défaut `0.5`). */
+  lootAttemptRatio?: number;
+  squad?: Partial<Record<string, LoadoutId>>;
+  squadArmors?: Partial<Record<string, ArmorId>>;
+  stats?: StatOverrides;
+  adaptOptions?: AdaptBlueprintOptions;
+}
+
+export interface MissionDangerEvaluation {
+  /** Score de dangerosité D ∈ [0, 100]. Toujours calculé, même en cas de rejet. */
+  dangerScore: number;
+  /** Taux de victoire W ∈ [0, 1]. */
+  winRate: number;
+  /** Intervalle de confiance de Wilson (95 %) sur W (rappel indispensable pour petit N). */
+  winRateCi: RateWithCi;
+  /** Taux moyen de pertes L ∈ [0, 1] (`salvagersLost / salvagersTotal`). */
+  lossRate: number;
+  /** Ratio moyen de tours consommés sur la limite autorisée T_ratio ∈ [0, 1]. */
+  turnRatio: number;
+  /** Intensité moyenne de combat par tour normalisée P_combat ∈ [0, 1]. */
+  combatIntensity: number;
+  /** Durée moyenne estimée (en tours). */
+  estimatedTurns: number;
+  /** Nombre total d'objets de butin optionnel ramassés sur l'ensemble des simulations. */
+  lootTaken: number;
+  /** Valeur totale (en Crédits) du butin optionnel ramassé sur l'ensemble des simulations. */
+  lootValue: number;
+  /** Nombre de simulations ayant tenté le ramassage du butin. */
+  lootAttempts: number;
+  /** Part effective des simulations ayant tenté le ramassage du butin ∈ [0, 1]. */
+  lootAttemptRate: number;
+  /** Nombre N de simulations réellement exécutées. */
+  simulations: number;
+  /** Taille d'échantillon N (identique à `simulations`). */
+  N: number;
+  /** Parties interrompues au garde-fou (`ABORTED`). */
+  aborted: number;
+  /** Vrai si la carte échoue au filtrage de faisabilité. */
+  rejected: boolean;
+  /** Raison explicite du rejet, ou `null` si acceptée. */
+  rejectReason: string | null;
+  /** Code normalisé du rejet, ou `null` si acceptée. */
+  rejectCode: DangerRejectCode;
+  /** Empreinte stable des tables d'équilibrage en vigueur. */
+  balanceHash: string;
+  /** Pondérations effectivement appliquées. */
+  weights: DangerWeights;
+}
+
+const clamp01 = (v: number): number => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0);
+
+function resolveWeights(partial?: Partial<DangerWeights>): DangerWeights {
+  return {
+    defeat: partial?.defeat ?? DEFAULT_DANGER_WEIGHTS.defeat,
+    losses: partial?.losses ?? DEFAULT_DANGER_WEIGHTS.losses,
+    turnRatio: partial?.turnRatio ?? DEFAULT_DANGER_WEIGHTS.turnRatio,
+    combatIntensity: partial?.combatIntensity ?? DEFAULT_DANGER_WEIGHTS.combatIntensity,
+  };
+}
+
+function resolveThresholds(partial?: Partial<FeasibilityThresholds>): FeasibilityThresholds {
+  return {
+    minWinRate: partial?.minWinRate ?? DEFAULT_FEASIBILITY_THRESHOLDS.minWinRate,
+    maxWinRate: partial?.maxWinRate ?? DEFAULT_FEASIBILITY_THRESHOLDS.maxWinRate,
+    minLossRateWhenTrivial:
+      partial?.minLossRateWhenTrivial ?? DEFAULT_FEASIBILITY_THRESHOLDS.minLossRateWhenTrivial,
+  };
+}
+
+/**
+ * Calcule le score de dangerosité `D ∈ [0, 100]` à partir des 4 métriques normalisées :
+ * `D = 100 × ( w_defeat·(1−W) + w_losses·L + w_turnRatio·T_ratio + w_combat·P_combat )`.
+ */
+export function computeDangerScore(
+  metrics: {
+    winRate: number;
+    lossRate: number;
+    turnRatio: number;
+    combatIntensity: number;
+  },
+  weights?: Partial<DangerWeights>,
+): number {
+  const w = resolveWeights(weights);
+  const winRate = clamp01(metrics.winRate);
+  const lossRate = clamp01(metrics.lossRate);
+  const turnRatio = clamp01(metrics.turnRatio);
+  const combatIntensity = clamp01(metrics.combatIntensity);
+  const raw =
+    100 *
+    (w.defeat * (1 - winRate) +
+      w.losses * lossRate +
+      w.turnRatio * turnRatio +
+      w.combatIntensity * combatIntensity);
+  return Number.isFinite(raw) ? Math.max(0, Math.min(100, raw)) : 0;
+}
+
+/** Évalue les règles de faisabilité (`W < 0.15` ou `W > 0.98 && L < 0.05`). */
+export function evaluateFeasibility(
+  winRate: number,
+  lossRate: number,
+  simulations: number,
+  thresholds?: Partial<FeasibilityThresholds>,
+): { rejected: boolean; rejectReason: string | null; rejectCode: DangerRejectCode } {
+  if (simulations <= 0) {
+    return {
+      rejected: true,
+      rejectCode: 'NO_SIMULATIONS',
+      rejectReason: 'Aucune simulation exécutée (N = 0).',
+    };
+  }
+  const t = resolveThresholds(thresholds);
+  if (winRate < t.minWinRate) {
+    return {
+      rejected: true,
+      rejectCode: 'TOO_PUNITIVE',
+      rejectReason: `Carte trop punitive ou cassée (W = ${(winRate * 100).toFixed(1)} % < ${(t.minWinRate * 100).toFixed(1)} %).`,
+    };
+  }
+  if (winRate > t.maxWinRate && lossRate < t.minLossRateWhenTrivial) {
+    return {
+      rejected: true,
+      rejectCode: 'TOO_TRIVIAL',
+      rejectReason: `Carte triviale sans tension (W = ${(winRate * 100).toFixed(1)} % > ${(t.maxWinRate * 100).toFixed(1)} % et L = ${(lossRate * 100).toFixed(1)} % < ${(t.minLossRateWhenTrivial * 100).toFixed(1)} %).`,
+    };
+  }
+  return { rejected: false, rejectCode: null, rejectReason: null };
+}
+
+/**
+ * Agrège un ensemble de `MatchResult` en métriques de dangerosité et verdict de faisabilité.
+ * Utilisable aussi bien avec des résultats réels de `runMatch` qu'avec des résultats synthétiques.
+ */
+export function summarizeDangerResults(
+  results: readonly MatchResult[],
+  options: DangerSummaryOptions = {},
+): MissionDangerEvaluation {
+  const n = results.length;
+  const weights = resolveWeights(options.weights);
+  const combatRef =
+    options.combatIntensityRef && options.combatIntensityRef > 0
+      ? options.combatIntensityRef
+      : DEFAULT_COMBAT_INTENSITY_REF;
+  const defaultTurnLimit =
+    options.authorizedTurnLimit && options.authorizedTurnLimit > 0 ? options.authorizedTurnLimit : 40;
+  const balanceHash = options.balanceHash ?? computeBalanceHash();
+
+  const victories = results.filter((r) => r.outcome === 'VICTORY').length;
+  const finished = results.filter((r) => r.outcome !== 'ABORTED');
+  const winRateCi = wilson(victories, n);
+  const winRate = winRateCi.rate;
+
+  const lossRate = n
+    ? clamp01(
+        avg(
+          results.map((r) =>
+            r.salvagersTotal > 0 ? Math.min(1, r.salvagersLost / r.salvagersTotal) : 0,
+          ),
+        ),
+      )
+    : 0;
+
+  const turnRatio = n
+    ? clamp01(
+        avg(
+          results.map((r) => {
+            const limit = r.turnLimit && r.turnLimit > 0 ? r.turnLimit : defaultTurnLimit;
+            return r.turns / limit;
+          }),
+        ),
+      )
+    : 0;
+
+  const combatIntensity = n
+    ? clamp01(
+        avg(
+          results.map((r) => {
+            if (r.turns <= 0 || r.salvagers.length === 0) return 0;
+            const exchanges = r.salvagers.reduce(
+              (sum, s) => sum + s.shots + s.areaShots + s.meleeFights + s.cemSurges,
+              0,
+            );
+            return exchanges / r.turns / combatRef;
+          }),
+        ),
+      )
+    : 0;
+
+  const estimatedTurns = finished.length
+    ? avg(finished.map((r) => r.turns))
+    : avg(results.map((r) => r.turns));
+
+  const lootTaken = results.reduce((sum, r) => sum + (r.lootTaken ?? 0), 0);
+  const lootValue = results.reduce((sum, r) => sum + (r.lootValue ?? 0), 0);
+  const lootAttempts = results.filter((r) => r.lootAttempted).length;
+  const lootAttemptRate = n > 0 ? lootAttempts / n : 0;
+
+  const dangerScore = computeDangerScore(
+    { winRate, lossRate, turnRatio, combatIntensity },
+    weights,
+  );
+  const feasibility = evaluateFeasibility(winRate, lossRate, n, options.thresholds);
+
+  return {
+    dangerScore,
+    winRate,
+    winRateCi,
+    lossRate,
+    turnRatio,
+    combatIntensity,
+    estimatedTurns,
+    lootTaken,
+    lootValue,
+    lootAttempts,
+    lootAttemptRate,
+    simulations: n,
+    N: n,
+    aborted: n - finished.length,
+    rejected: feasibility.rejected,
+    rejectReason: feasibility.rejectReason,
+    rejectCode: feasibility.rejectCode,
+    balanceHash,
+    weights,
+  };
+}
+
+function isLevelBlueprint(input: MissionDef | LevelBlueprint): input is LevelBlueprint {
+  return (
+    typeof input === 'object' &&
+    input !== null &&
+    'version' in input &&
+    'tiles' in input &&
+    'doorEdges' in input
+  );
+}
+
+/**
+ * Évalue la dangerosité d'une `MissionDef` ou d'un `LevelBlueprint` par `K` simulations
+ * *headless* déterministes (`K = 30` par défaut), avec sous-graines `SIM` et `LOOT` dérivées.
+ */
+export function evaluateMissionDanger(
+  missionOrBlueprint: MissionDef | LevelBlueprint,
+  options: EvaluateMissionDangerOptions = {},
+): MissionDangerEvaluation {
+  const mission = isLevelBlueprint(missionOrBlueprint)
+    ? adaptBlueprintToMissionDef(missionOrBlueprint, {
+        includeRewardsAsLoot: missionOrBlueprint.rewards.length > 0,
+        ...options.adaptOptions,
+      })
+    : missionOrBlueprint;
+
+  const simulations = Math.max(0, Math.floor(options.simulations ?? DEFAULT_EVALUATION_SIMULATIONS));
+  const baseSeed = options.seed ?? mission.seed ?? hashString(mission.id);
+  const lootAttemptRatio = clamp01(options.lootAttemptRatio ?? DEFAULT_LOOT_ATTEMPT_RATIO);
+  const policy = options.policy ?? SALVAGER_AI_PROFILES.prudent;
+  const reactions = options.reactions ?? true;
+
+  const authorizedTurnLimit =
+    options.authorizedTurnLimit ??
+    (typeof mission.maxTurns === 'number' && mission.maxTurns > 0 ? mission.maxTurns : 40);
+  const matchGuardTurnLimit =
+    options.turnLimit ??
+    Math.max(40, typeof mission.maxTurns === 'number' ? mission.maxTurns + 5 : 40);
+
+  const results: MatchResult[] = [];
+  for (let i = 0; i < simulations; i++) {
+    const simSeed = deriveSubSeed(baseSeed, 'SIM', i);
+    const lootSeed = deriveSubSeed(baseSeed, 'LOOT', i);
+    const attemptLoot = createRng(lootSeed).next() < lootAttemptRatio;
+    const res = runMatch({
+      mission,
+      seed: simSeed,
+      policy,
+      reactions,
+      turnLimit: matchGuardTurnLimit,
+      squad: options.squad,
+      squadArmors: options.squadArmors,
+      stats: options.stats,
+      attemptLoot,
+    });
+    results.push({ ...res, turnLimit: authorizedTurnLimit });
+  }
+
+  const balanceHash =
+    options.balanceHash ??
+    withStatOverrides(options.stats, () => computeBalanceHash());
+
+  return summarizeDangerResults(results, {
+    ...options,
+    authorizedTurnLimit,
+    balanceHash,
+  });
 }
