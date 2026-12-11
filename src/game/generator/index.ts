@@ -90,6 +90,22 @@ export {
   type GenerationOverrides,
   type MissionValidationResult,
 } from './difficulty';
+export {
+  REWARD_DETOUR_BOUNDS,
+  computeCriticalPathDetours,
+  hashBlueprint,
+  makeBlueprintDoorEdge,
+  selectBlueprintRewards,
+  type BlueprintDoorEdge,
+  type BlueprintDoorKind,
+  type BlueprintReward,
+  type LevelBlueprint,
+} from './blueprint';
+export {
+  GameLevelAdapter,
+  adaptBlueprintToMissionDef,
+  type AdaptBlueprintOptions,
+} from './adapter';
 export { computeBfsDistances, findLongestUnbrokenRun, getDoorBounds } from './gridAnalysis';
 export { validateGeneratedMission, type MissionValidationOptions } from './validation';
 export * from './segments';

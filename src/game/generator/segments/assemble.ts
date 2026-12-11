@@ -12,7 +12,6 @@
  *    tentatives sur graine dérivée.
  */
 import { buildBoardFromMission, getEdgeKey, getWideDoorTwinEdge } from '../../board';
-import { computeMissionCreaturePoolSpec } from '../../noise';
 import { hasLineOfSight } from '../../pathfinding';
 import { createRng, mixSeed, type SeededRng } from '../../rng';
 import { RULES } from '../../rules';
@@ -24,6 +23,13 @@ import type {
   TileType,
   WinType,
 } from '../../types';
+import { GameLevelAdapter } from '../adapter';
+import {
+  makeBlueprintDoorEdge,
+  selectBlueprintRewards,
+  type BlueprintDoorEdge,
+  type LevelBlueprint,
+} from '../blueprint';
 import {
   applyGenerationOverrides,
   computeDifficultyProfile,
@@ -54,6 +60,7 @@ import {
   NARROW_LANE,
   SEGMENT_SIZE,
   type PlacedSegment,
+  type RoomTemplate,
   type SegmentDef,
   type SegmentKind,
   type SegmentSockets,
@@ -91,6 +98,11 @@ export interface SegmentMapOptions {
   customSegments?: readonly SegmentDef[];
   /** Surcharges du profil de difficulté (distance d'apparition, Échos, brèches). */
   profileOverrides?: GenerationOverrides;
+  /**
+   * Extraction confondue avec la zone de déploiement (`true`, défaut pour rétrocompatibilité)
+   * ou placée dans une salle distante distincte (`false`).
+   */
+  isExtractionAtEntry?: boolean;
 }
 
 export interface SegmentLayoutCell {
@@ -102,6 +114,8 @@ export interface SegmentLayoutCell {
 
 export interface SegmentMapResult {
   mission: MissionDef;
+  /** Modèle intermédiaire `LevelBlueprint` ayant produit `mission` via `GameLevelAdapter`. */
+  blueprint: LevelBlueprint;
   /** Tronçon retenu par cellule (avant l'orientation finale de la carte). */
   layout: SegmentLayoutCell[];
   /** Tentatives effectuées (1 = carte valide du premier coup). */
@@ -142,7 +156,13 @@ function clampInt(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, Math.round(v)));
 }
 
-/** Génère une carte à tronçons (mission complète et validée, ou contrat de secours). */
+const EXTRACTION_ROOM_TEMPLATE: RoomTemplate = {
+  id: 'sas-extraction',
+  name: 'Zone d’extraction distante',
+  pattern: ['...', '...', '...'],
+};
+
+/** Génère une carte à tronçons (blueprint validé + adaptateur `MissionDef`, ou contrat de secours). */
 export function generateSegmentMap(options: SegmentMapOptions): SegmentMapResult {
   const seed = Math.trunc(options.seed) >>> 0;
   const level = Math.max(1, Math.floor(options.level ?? 6));
@@ -160,22 +180,24 @@ export function generateSegmentMap(options: SegmentMapOptions): SegmentMapResult
 
   for (let attempt = 0; attempt < MAX_GEN_ATTEMPTS; attempt++) {
     const rng = createRng(mixSeed(seed, attempt * 0x9e37 + 1));
-    const built = buildCandidate(seed, level, profile, cells, winType, options, rng);
-    if (!built) {
+    const blueprint = buildCandidate(seed, level, profile, cells, winType, options, rng);
+    if (!blueprint) {
       lastViolations = ['topologie sans assez d’impasses pour les brèches'];
       continue;
     }
-    const W = built.mission.map[0].length;
-    const H = built.mission.map.length;
+    const mission = GameLevelAdapter.toMissionDef(blueprint);
+    const W = mission.map[0].length;
+    const H = mission.map.length;
     const check = validateGeneratedMission(
-      built.mission,
+      mission,
       { ...profile, colsRange: [W, W], rowsRange: [H, H] },
       { mapBounds: SEGMENT_MAP_BOUNDS },
     );
     if (check.valid) {
       return {
-        mission: built.mission,
-        layout: built.layout,
+        mission,
+        blueprint,
+        layout: blueprint.layout,
         attempts: attempt + 1,
         fallback: false,
         lastViolations,
@@ -185,12 +207,73 @@ export function generateSegmentMap(options: SegmentMapOptions): SegmentMapResult
   }
 
   const fallback = buildGuaranteedFallbackMission(level, profile);
+  const fallbackMission: MissionDef = { ...fallback, id: `seg-${seed}-${level}`, seed, generator: 'segments' };
+  const fallbackBlueprint = buildFallbackBlueprint(fallbackMission, seed, level, profile);
   return {
-    mission: { ...fallback, id: `seg-${seed}-${level}`, seed, generator: 'segments' },
+    mission: fallbackMission,
+    blueprint: fallbackBlueprint,
     layout: [],
     attempts: MAX_GEN_ATTEMPTS,
     fallback: true,
     lastViolations,
+  };
+}
+
+function buildFallbackBlueprint(
+  mission: MissionDef,
+  seed: number,
+  level: number,
+  profile: DifficultyProfile,
+): LevelBlueprint {
+  const rows = mission.map.length;
+  const cols = mission.map[0]?.length ?? 0;
+  const entryTiles: Point[] = [];
+  const spawns: Point[] = [];
+  const controlRoomTiles: Point[] = [];
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const t = mission.map[y][x];
+      if (t === 4) entryTiles.push({ x, y });
+      else if (t === 5) spawns.push({ x, y });
+      else if (t === 3) controlRoomTiles.push({ x, y });
+    }
+  }
+  const doorEdges: BlueprintDoorEdge[] = [
+    ...mission.doors.map((e) => makeBlueprintDoorEdge('SINGLE', e)),
+    ...(mission.wideDoors ?? []).map((e) => makeBlueprintDoorEdge('WIDE', e)),
+  ];
+  return {
+    version: 1,
+    seed,
+    level,
+    cols,
+    rows,
+    tiles: mission.map.map((r) => [...r]),
+    doorEdges,
+    entry: { tiles: entryTiles, salvagers: mission.salvagers.map((s) => ({ ...s })) },
+    extraction: {
+      isExtractionAtEntry: mission.isExtractionAtEntry !== false,
+      tiles: mission.extractionZone ? mission.extractionZone.map((p) => ({ ...p })) : entryTiles,
+    },
+    spawns,
+    initialBlips: mission.initialBlips.map((p) => ({ ...p })),
+    rewards: [],
+    objective: {
+      winType: mission.winType as Exclude<WinType, 'REACH_EXIT'>,
+      winTarget: mission.winTarget,
+      maxTurns: mission.maxTurns ?? null,
+      blackBoxPos: mission.blackBoxPos ? { ...mission.blackBoxPos } : null,
+      purgeRoomCenter: mission.purgeRoomCenter ? { ...mission.purgeRoomCenter } : null,
+      controlRoomTiles,
+    },
+    tier: profile.tier,
+    difficultyBudget: profile.difficultyBudget,
+    balance: mission.balance!,
+    title: mission.title,
+    shortObj: mission.shortObj,
+    desc: mission.desc,
+    myceliumMother: Boolean(mission.myceliumMother),
+    layout: [],
   };
 }
 
@@ -207,7 +290,7 @@ function buildCandidate(
   winType: Exclude<WinType, 'REACH_EXIT'>,
   options: SegmentMapOptions,
   rng: SeededRng,
-): { mission: MissionDef; layout: SegmentLayoutCell[] } | null {
+): LevelBlueprint | null {
   const { cols: CW, rows: CH } = cells;
   const total = CW * CH;
   const idx = (cx: number, cy: number) => cy * CW + cx;
@@ -216,6 +299,7 @@ function buildCandidate(
   const wideChance = options.wideChance ?? 0.35;
   const roomChance = options.roomChance ?? 0.3;
   const customChance = options.customChance ?? 0.45;
+  const isExtractionAtEntry = options.isExtractionAtEntry ?? true;
 
   // 1. Déploiement à l'Ouest.
   const deployRow = rng.int(0, CH - 1);
@@ -324,6 +408,50 @@ function buildCandidate(
     objective = rng.pick(candidates.filter((i) => (macroDist.get(i) ?? 0) === far));
   }
 
+  let extractionCell = -1;
+  if (!isExtractionAtEntry) {
+    let extCandidates = [...Array(total).keys()].filter(
+      (i) => i !== deploy && !breaches.has(i) && i !== objective,
+    );
+    if (extCandidates.length === 0 && breaches.size > 2) {
+      const removable = [...breaches].sort(
+        (a, b) => (macroDist.get(a) ?? 0) - (macroDist.get(b) ?? 0),
+      )[0];
+      if (removable !== undefined) {
+        breaches.delete(removable);
+        extCandidates = [removable];
+      }
+    }
+    if (extCandidates.length === 0) return null;
+    const farCandidates = extCandidates.filter(
+      (i) => i !== start && (macroDist.get(i) ?? 0) >= 2,
+    );
+    const pool = farCandidates.length > 0 ? farCandidates : extCandidates;
+    if (objective >= 0) {
+      const objDist = new Map<number, number>([[objective, 0]]);
+      const q = [objective];
+      while (q.length) {
+        const cur = q.shift()!;
+        for (const e of edges.values()) {
+          const j = e.a === cur ? e.b : e.b === cur ? e.a : -1;
+          if (j >= 0 && !objDist.has(j)) {
+            objDist.set(j, objDist.get(cur)! + 1);
+            q.push(j);
+          }
+        }
+      }
+      const bestScore = Math.max(
+        ...pool.map((i) => Math.min(macroDist.get(i) ?? 0, objDist.get(i) ?? 0)),
+      );
+      extractionCell = rng.pick(
+        pool.filter((i) => Math.min(macroDist.get(i) ?? 0, objDist.get(i) ?? 0) === bestScore),
+      );
+    } else {
+      const far = Math.max(...pool.map((i) => macroDist.get(i) ?? 0));
+      extractionCell = rng.pick(pool.filter((i) => (macroDist.get(i) ?? 0) === far));
+    }
+  }
+
   // 4. Instanciation des tronçons.
   const library = [...SEGMENT_LIBRARY, ...(options.customSegments ?? [])];
   const placed: PlacedSegment[] = [];
@@ -337,6 +465,8 @@ function buildCandidate(
         winType === 'PURGE_ROOM' ? PURGE_ROOM_TEMPLATES : BLACK_BOX_ROOM_TEMPLATES,
       );
       seg = buildRoom(tpl, sockets, 'objectif');
+    } else if (i === extractionCell) {
+      seg = buildRoom(EXTRACTION_ROOM_TEMPLATE, sockets, 'baie');
     } else if (breaches.has(i)) {
       const drawn = rng.chance(customChance)
         ? fitFromLibrary(library, ['breche'], sockets, rng)
@@ -369,6 +499,7 @@ function buildCandidate(
   let spawns: { x: number; y: number; dir: Direction }[] = [];
   let blackBoxPos: Point | null = null;
   let purgeRoomCenter: Point | null = null;
+  const extractionLocalTiles: Point[] = [];
   placed.forEach((seg, i) => {
     const ox = cxOf(i) * S;
     const oy = cyOf(i) * S;
@@ -382,6 +513,13 @@ function buildCandidate(
       blackBoxPos = { x: ox + seg.blackBox.x, y: oy + seg.blackBox.y };
     if (i === objective && seg.purgeCenter)
       purgeRoomCenter = { x: ox + seg.purgeCenter.x, y: oy + seg.purgeCenter.y };
+    if (i === extractionCell) {
+      for (let y = 2; y <= 4; y++) {
+        for (let x = 2; x <= 4; x++) {
+          if (seg.tiles[y][x] !== 0) extractionLocalTiles.push({ x: ox + x, y: oy + y });
+        }
+      }
+    }
   });
   if (spawns.length !== 5) return null;
 
@@ -421,7 +559,9 @@ function buildCandidate(
   joints.forEach((j, k) => {
     if (j.edge.a === deploy || j.edge.b === deploy) return;
     const touchesObjective = j.edge.a === objective || j.edge.b === objective;
-    if (touchesObjective || rng.chance(0.55)) chosen.add(k);
+    const touchesExtraction =
+      extractionCell >= 0 && (j.edge.a === extractionCell || j.edge.b === extractionCell);
+    if (touchesObjective || touchesExtraction || rng.chance(0.55)) chosen.add(k);
   });
 
   const doorSetFor = (): Set<string> => {
@@ -513,6 +653,7 @@ function buildCandidate(
   // garde donc la même carte, au placement des Échos près (banc d'équilibrage).
   const blipRng = rng.fork(0xb11b);
   const finishRng = rng.fork(0xf1a5);
+  const rewardRng = rng.fork(0x52455744);
   const dist = computeBfsDistances(map, spawns);
   const entries = board.entryPoints;
   const blipCandidates: { pt: Point; priority: number }[] = [];
@@ -574,11 +715,20 @@ function buildCandidate(
     const rank = (e: number[]) => Math.min(e[0], e[2]) + Math.min(e[1], e[3]);
     return rank(a) <= rank(b) ? a : b;
   });
-  const extractionZone: Point[] = [];
-  if (winType === 'BOX_RETRIEVAL') {
-    for (let y = 0; y < H; y++)
-      for (let x = 0; x < W; x++) if (finalMap[y][x] === 4) extractionZone.push({ x, y });
+  const entryTiles: Point[] = [];
+  const spawnTiles: Point[] = [];
+  const controlRoomTiles: Point[] = [];
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const t = finalMap[y][x];
+      if (t === 4) entryTiles.push({ x, y });
+      else if (t === 5) spawnTiles.push({ x, y });
+      else if (t === 3) controlRoomTiles.push({ x, y });
+    }
   }
+  const extractionTiles: Point[] = isExtractionAtEntry
+    ? entryTiles.map((p) => ({ ...p }))
+    : extractionLocalTiles.map(tp);
 
   const meta = makeMissionTitle(level, winType, finishRng);
   const winTarget =
@@ -612,40 +762,69 @@ function buildCandidate(
       : winType === 'SURVIVE_TURNS'
         ? `Survivre ${winTarget} tours`
         : meta.shortObj;
+  const desc =
+    !isExtractionAtEntry && winType === 'BOX_RETRIEVAL'
+      ? `Secteur #${level} (${meta.title}) : récupérez la Boîte Noire B-09 (icône cyan), puis repliez-la vers la zone d'extraction distante.`
+      : !isExtractionAtEntry
+        ? `${meta.desc} Une fois l'objectif rempli, repliez l'escouade dans la zone d'extraction distante.`
+        : meta.desc;
 
-  const missionBase: MissionDef = {
-    id: `seg-${seed}-${level}`,
-    code: `ÉPAVE ${seed.toString(36).toUpperCase()}`,
-    title: meta.title,
-    shortObj,
-    desc: meta.desc,
-    winType,
-    winTarget,
-    blackBoxPos: blackBoxPos ? tp(blackBoxPos) : null,
-    ...(extractionZone.length ? { extractionZone } : {}),
-    map: finalMap,
-    doors: doorList.map(te),
-    wideDoors: finalWide,
-    salvagers: spawns.map((s) => ({ ...tp(s), dir: td(s.dir) })),
-    initialBlips: initialBlips.map(tp),
-    seed,
-    generator: 'segments',
-    maxTurns,
-    balance,
-    purgeRoomCenter: purgeRoomCenter ? tp(purgeRoomCenter) : null,
-    myceliumMother: profile.tier >= 3,
-  };
-  const mission: MissionDef = {
-    ...missionBase,
-    creaturePool: computeMissionCreaturePoolSpec(missionBase),
-  };
+  const orientedDoors = doorList.map(te);
+  const doorEdges: BlueprintDoorEdge[] = [
+    ...orientedDoors.map((e) => makeBlueprintDoorEdge('SINGLE', e)),
+    ...finalWide.map((e) => makeBlueprintDoorEdge('WIDE', e)),
+  ];
+  const orientedSalvagers = spawns.map((s) => ({ ...tp(s), dir: td(s.dir) }));
+  const orientedBlips = initialBlips.map(tp);
+  const orientedBlackBox = blackBoxPos ? tp(blackBoxPos) : null;
+  const orientedPurgeCenter = purgeRoomCenter ? tp(purgeRoomCenter) : null;
   const layout = placed.map((seg, i) => ({
     cx: cxOf(i),
     cy: cyOf(i),
     kind: seg.kind,
     sourceId: seg.sourceId,
   }));
-  return { mission, layout };
+
+  const blueprintBase = {
+    version: 1 as const,
+    seed,
+    level,
+    cols: W,
+    rows: H,
+    tiles: finalMap,
+    doorEdges,
+    entry: {
+      tiles: entryTiles,
+      salvagers: orientedSalvagers,
+    },
+    extraction: {
+      isExtractionAtEntry,
+      tiles: extractionTiles,
+    },
+    spawns: spawnTiles,
+    initialBlips: orientedBlips,
+    objective: {
+      winType,
+      winTarget,
+      maxTurns,
+      blackBoxPos: orientedBlackBox,
+      purgeRoomCenter: orientedPurgeCenter,
+      controlRoomTiles,
+    },
+    tier: profile.tier,
+    difficultyBudget: profile.difficultyBudget,
+    balance,
+    title: meta.title,
+    shortObj,
+    desc,
+    myceliumMother: profile.tier >= 3,
+    layout,
+  };
+
+  return {
+    ...blueprintBase,
+    rewards: selectBlueprintRewards(blueprintBase, rewardRng),
+  };
 }
 
 function fitFromLibrary(

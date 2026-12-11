@@ -323,8 +323,13 @@ export interface MissionDef {
   winType: WinType;
   winTarget: number;
   blackBoxPos: Point | null;
-  /** Cases de la zone d'extraction / sas de retour (contrats `BOX_RETRIEVAL` uniquement). */
+  /** Cases de la zone d'extraction / sas de retour (`BOX_RETRIEVAL` ou extraction distante). */
   extractionZone?: Point[];
+  /**
+   * Vrai (ou absent) si la zone d'extraction est confondue avec la zone de déploiement (`ENTRY`).
+   * Faux si la zone d'extraction est une salle distincte de la baie de déploiement.
+   */
+  isExtractionAtEntry?: boolean;
   map: TileType[][];
   doors: [number, number, number, number][];
   /**
@@ -738,6 +743,8 @@ export interface GameState {
   enemySeed?: number;
   gameOver: GameOverInfo | null;
   ai: AiTurnState | null;
+  /** Vrai une fois l'objectif principal rempli lorsque `mission.isExtractionAtEntry === false`. */
+  objectiveComplete?: boolean;
 }
 
 export interface EngineDeps {
