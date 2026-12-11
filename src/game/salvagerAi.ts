@@ -53,6 +53,8 @@ import {
 } from './pathfinding';
 import { RULES } from './rules';
 import { getEffectiveExtractionZone, isInExtractionZone } from './victory/boxRetrieval';
+import { getEffectiveHoldZone, isHoldZoneOccupied } from './victory/defendZone';
+import { getEffectiveInfestedSectors, getRemainingInfestedSectors } from './victory/purgeRoom';
 import type {
   AllEnemyThreats,
   Direction,
@@ -185,7 +187,9 @@ function buildCtx(state: GameState, policy: SalvagerAiPolicy): Ctx {
   const alive = state.salvagers.filter((m) => m.alive);
   const box = state.mission.winType === 'BOX_RETRIEVAL';
   const extracting =
-    box || (state.mission.isExtractionAtEntry === false && Boolean(state.objectiveComplete));
+    box ||
+    (Boolean(state.objectiveComplete) &&
+      (state.mission.isExtractionAtEntry === false || state.mission.winType === 'DEFEND'));
   const extDist = extracting ? distanceField(state, getEffectiveExtractionZone(state)) : null;
   const boxDist = box && state.blackBoxPos ? distanceField(state, [state.blackBoxPos]) : null;
   let objDist: Map<string, number> | null = null;
@@ -196,6 +200,9 @@ function buildCtx(state: GameState, policy: SalvagerAiPolicy): Ctx {
   } else if (state.mission.winType === 'SECURE') {
     const unsealed = state.entryPoints.filter((ep) => !isEntrySealed(state, ep.x, ep.y));
     if (unsealed.length > 0) objDist = distanceField(state, unsealed);
+  } else if (state.mission.winType === 'DEFEND' && !state.objectiveComplete) {
+    const holdTiles = getEffectiveHoldZone(state);
+    if (holdTiles.length > 0) objDist = distanceField(state, holdTiles);
   }
   return {
     state,
@@ -322,7 +329,11 @@ function pickPrimary(
   objDist?: Map<string, number> | null,
 ): string | null {
   const mission = state.mission;
-  if (mission.isExtractionAtEntry === false && state.objectiveComplete && mission.winType !== 'BOX_RETRIEVAL') {
+  if (
+    state.objectiveComplete &&
+    mission.winType !== 'BOX_RETRIEVAL' &&
+    (mission.isExtractionAtEntry === false || mission.winType === 'DEFEND')
+  ) {
     let best: Salvager | null = null;
     let bestLen = Infinity;
     for (const m of alive) {
@@ -335,8 +346,23 @@ function pickPrimary(
     return best?.id ?? alive[0]?.id ?? null;
   }
   if (mission.winType === 'PURGE_ROOM') {
-    const torch = alive.find((m) => m.isTorch && m.ammo > 0) ?? alive.find((m) => m.isTorch);
+    const isTorchCapable = (m: Salvager) => m.isTorch || isAreaWeapon(getRangedWeapon(m));
+    const torch =
+      alive.find((m) => isTorchCapable(m) && m.ammo > 0) ?? alive.find((m) => isTorchCapable(m));
     return torch?.id ?? null;
+  }
+  if (mission.winType === 'DEFEND') {
+    if (isHoldZoneOccupied(state)) return null;
+    let best: Salvager | null = null;
+    let bestLen = Infinity;
+    for (const m of alive) {
+      const len = distAt(objDist ?? null, m);
+      if (len < bestLen) {
+        bestLen = len;
+        best = m;
+      }
+    }
+    return best?.id ?? alive[0]?.id ?? null;
   }
   if (mission.winType === 'BOX_RETRIEVAL') {
     const carrier = alive.find((m) => m.hasBlackBox);
@@ -394,19 +420,63 @@ function goalFor(ctx: Ctx, m: Salvager): Goal | null {
   const { state, policy } = ctx;
   const mission = state.mission;
   if (
-    mission.isExtractionAtEntry === false &&
     state.objectiveComplete &&
-    mission.winType !== 'BOX_RETRIEVAL'
+    mission.winType !== 'BOX_RETRIEVAL' &&
+    (mission.isExtractionAtEntry === false || mission.winType === 'DEFEND')
   ) {
     const ext = getEffectiveExtractionZone(state);
     return ext.length ? { tiles: new Set(ext.map((p) => key(p.x, p.y))), wins: true } : null;
   }
   switch (mission.winType) {
     case 'PURGE_ROOM': {
-      const reactor = tilesOfType(state, REACTOR_TILE);
-      return reactor.length
-        ? { tiles: new Set(reactor.map((p) => key(p.x, p.y))), wins: false }
-        : null;
+      const remaining = getRemainingInfestedSectors(state);
+      if (remaining.length === 0) return null;
+      const runner = ctx.alive.find((u) => u.id === ctx.primaryId) ?? m;
+      const dRunner = distanceField(state, [runner]);
+      let targetSec = remaining[0];
+      let bestSecDist = Infinity;
+      for (const sec of remaining) {
+        const d = Math.min(...sec.tiles.map((t) => distAt(dRunner, t)));
+        if (d < bestSecDist) {
+          bestSecDist = d;
+          targetSec = sec;
+        }
+      }
+      const inTargetSection = targetSec.tiles.some((t) => sameSection(state, m.x, m.y, t.x, t.y));
+      if (m.id === ctx.primaryId) {
+        if (inTargetSection) {
+          const outside = new Set<string>();
+          for (const t of targetSec.tiles) {
+            for (const [dx, dy] of NEIGHBOR_OFFSETS) {
+              const nx = t.x + dx;
+              const ny = t.y + dy;
+              if (
+                isWalkableTile(state, nx, ny) &&
+                !targetSec.tiles.some((st) => sameSection(state, nx, ny, st.x, st.y))
+              ) {
+                outside.add(key(nx, ny));
+              }
+            }
+          }
+          return outside.size ? { tiles: outside, wins: false } : null;
+        }
+        return { tiles: new Set(targetSec.tiles.map((p) => key(p.x, p.y))), wins: false };
+      }
+      // Escorte : accompagner hors de la section cible pour ne pas gêner le tir de Chalumeau.
+      const near = new Set<string>();
+      for (const k of tilesWithinSteps(state, targetSec.center, 4)) {
+        const [tx, ty] = k.split(',').map(Number);
+        if (!targetSec.tiles.some((st) => sameSection(state, tx, ty, st.x, st.y))) {
+          near.add(k);
+        }
+      }
+      if (inTargetSection) return near.size ? { tiles: near, wins: false } : null;
+      if (near.has(key(m.x, m.y)) || chebyshev(m.x, m.y, runner.x, runner.y) <= policy.escortRadius) {
+        return null;
+      }
+      return near.size
+        ? { tiles: near, wins: false }
+        : { tiles: new Set(targetSec.tiles.map((p) => key(p.x, p.y))), wins: false };
     }
     case 'REACH_EXIT': {
       const room = tilesOfType(state, REACTOR_TILE);
@@ -451,8 +521,42 @@ function goalFor(ctx: Ctx, m: Salvager): Goal | null {
       return tiles.size ? { tiles, wins: false } : null;
     }
     case 'SURVIVE_TURNS':
-    case 'DEFEND':
       return null;
+    case 'DEFEND': {
+      const holdTiles = getEffectiveHoldZone(state);
+      if (holdTiles.length === 0) return null;
+      const holdSet = new Set(holdTiles.map((p) => key(p.x, p.y)));
+      const doorwayHold = new Set<string>();
+      const interiorHold = new Set<string>();
+      for (const p of holdTiles) {
+        let isDoorway = false;
+        for (const [dx, dy] of NEIGHBOR_OFFSETS) {
+          const nx = p.x + dx;
+          const ny = p.y + dy;
+          if (!holdSet.has(key(nx, ny)) && isWalkableTile(state, nx, ny)) {
+            isDoorway = true;
+            break;
+          }
+        }
+        if (isDoorway) doorwayHold.add(key(p.x, p.y));
+        else interiorHold.add(key(p.x, p.y));
+      }
+      const myKey = key(m.x, m.y);
+      if (!holdSet.has(myKey)) {
+        const dest = interiorHold.size > 0 ? interiorHold : holdSet;
+        return { tiles: dest, wins: false };
+      }
+      // Si un allié attend encore dehors et que `m` bloque un seuil de porte, avancer à l'intérieur.
+      if (doorwayHold.has(myKey) && ctx.alive.some((u) => !holdSet.has(key(u.x, u.y)))) {
+        const freeInterior = new Set<string>();
+        for (const k of interiorHold) {
+          const [ix, iy] = k.split(',').map(Number);
+          if (!isOccupied(state, ix, iy)) freeInterior.add(k);
+        }
+        if (freeInterior.size > 0) return { tiles: freeInterior, wins: false };
+      }
+      return null;
+    }
     case 'ASSASSINATION': {
       const boss = state.bossId
         ? state.spored.find((s) => s.id === state.bossId && s.alive)
@@ -851,6 +955,7 @@ interface TorchShot {
   y: number;
   score: number;
   wins: boolean;
+  objectiveHit: boolean;
 }
 
 /** Meilleure section à embraser pour un porteur d'arme de zone (orientation actuelle). */
@@ -861,6 +966,9 @@ function bestTorch(ctx: Ctx, m: Salvager): TorchShot | null {
   const range = weaponRange(weapon);
   const p = getD100TorchHitChance(m) / 100;
   const purge = state.mission.winType === 'PURGE_ROOM' && !state.objectiveComplete;
+  const totalSectors = purge ? getEffectiveInfestedSectors(state).length : 0;
+  const remainingSectors = purge ? getRemainingInfestedSectors(state) : [];
+  const purgedCount = state.purgedSectors?.length ?? 0;
   const seen = new Set<number>();
   let best: TorchShot | null = null;
 
@@ -873,7 +981,15 @@ function bestTorch(ctx: Ctx, m: Salvager): TorchShot | null {
     const target = tiles.find((t) => hasLineOfSight(state, m.x, m.y, m.dir, t.x, t.y, range));
     if (!target) return;
     const inSec = (x: number, y: number) => (state.sections[y]?.[x] ?? -1) === sec;
-    const wins = purge && tiles.some((t) => state.grid[t.y][t.x] === REACTOR_TILE);
+    const hitSectors = purge
+      ? remainingSectors.filter((inf) =>
+          inf.tiles.some((st) => tiles.some((t) => t.x === st.x && t.y === st.y)),
+        )
+      : [];
+    const objectiveHit = hitSectors.length > 0;
+    const completesObjective =
+      objectiveHit && totalSectors > 0 && purgedCount + hitSectors.length >= totalSectors;
+    const wins = completesObjective && state.mission.isExtractionAtEntry !== false;
     let enemies = 0;
     let score = 0;
     let close = false;
@@ -891,18 +1007,25 @@ function bestTorch(ctx: Ctx, m: Salvager): TorchShot | null {
     const allies = ctx.alive.filter((u) => u.id !== m.id && inSec(u.x, u.y)).length;
     score -= allies * p * policy.weights.death;
     if (wins) score += WIN_SCORE;
+    else if (objectiveHit) score += WIN_SCORE * 0.85;
     else {
       // Une menace au contact de l'équipe justifie une charge même pour une seule cible.
       if (enemies < (close ? 1 : policy.torchMinTargets)) return;
-      // En contrat de purge, la dernière charge est réservée à la Baie des Réacteurs.
-      if (purge && m.ammo <= 1) return;
+      // En contrat de purge, garder au moins 1 charge par secteur restant à purger.
+      if (purge && m.ammo <= remainingSectors.length) return;
     }
-    if (!best || score > best.score) best = { x: target.x, y: target.y, score, wins };
+    if (!best || score > best.score) {
+      best = { x: target.x, y: target.y, score, wins, objectiveHit };
+    }
   };
 
   for (const st of aliveSpored(state)) consider(st.x, st.y);
   for (const b of state.blips) if (b.alive) consider(b.x, b.y);
-  if (purge) for (const t of tilesOfType(state, REACTOR_TILE)) consider(t.x, t.y);
+  if (purge) {
+    for (const inf of remainingSectors) {
+      for (const t of inf.tiles) consider(t.x, t.y);
+    }
+  }
   return best;
 }
 
@@ -1100,7 +1223,7 @@ function bestCandidate(ctx: Ctx, m: Salvager, budget: number): Candidate | null 
       cost: getActionCost('TORCH'),
       score: torch.score,
       category: torch.wins ? 'WIN' : 'ATTACK',
-      decisive: torch.wins,
+      decisive: torch.wins || torch.objectiveHit,
     });
   }
 
@@ -1114,22 +1237,30 @@ function bestCandidate(ctx: Ctx, m: Salvager, budget: number): Candidate | null 
       const shotT = bestShot(ctx, turned);
       const meleeT = meleeScore(ctx, turned);
       const torchT = bestTorch(ctx, turned);
+      const torchScore = torchT
+        ? torchT.wins
+          ? WIN_SCORE
+          : torchT.objectiveHit
+            ? WIN_SCORE * 0.85
+            : torchT.score
+        : -Infinity;
       const value = Math.max(
         shotT?.score ?? -Infinity,
         meleeT?.score ?? -Infinity,
-        torchT ? (torchT.wins ? WIN_SCORE : torchT.score) : -Infinity,
+        torchScore,
       );
       const attackCost =
-        torchT && value === (torchT.wins ? WIN_SCORE : torchT.score) ? getActionCost('TORCH') : 1;
+        torchT && value === torchScore ? getActionCost('TORCH') : 1;
       if (value === -Infinity || budget < tCost + attackCost) continue;
       if (!ok(state, m, 'TURN', budget)) continue;
       const wins = Boolean(torchT?.wins) && value === WIN_SCORE;
+      const objectiveTurn = Boolean(torchT?.objectiveHit) && value === torchScore;
       cands.push({
         action: { type: 'TURN_SALVAGER', deltaDir: delta },
         cost: getActionCost('TURN'),
         score: wins ? WIN_SCORE - turns : value * 0.85 - turns,
         category: wins ? 'WIN' : 'ATTACK',
-        decisive: wins,
+        decisive: wins || objectiveTurn,
       });
     }
   }
@@ -1304,7 +1435,13 @@ function bestCandidate(ctx: Ctx, m: Salvager, budget: number): Candidate | null 
  */
 function isSprinter(ctx: Ctx, m: Salvager): boolean {
   const winType = ctx.state.mission.winType;
-  if (ctx.state.mission.isExtractionAtEntry === false && ctx.state.objectiveComplete) {
+  if (
+    ctx.state.objectiveComplete &&
+    (ctx.state.mission.isExtractionAtEntry === false || winType === 'DEFEND')
+  ) {
+    return m.id === ctx.primaryId;
+  }
+  if (winType === 'DEFEND' && !isHoldZoneOccupied(ctx.state)) {
     return m.id === ctx.primaryId;
   }
   return (
@@ -1323,9 +1460,12 @@ function isSprinter(ctx: Ctx, m: Salvager): boolean {
 export function getObjectiveRunnerId(state: GameState): string | null {
   const winType = state.mission.winType;
   const extracting =
-    state.mission.isExtractionAtEntry === false && Boolean(state.objectiveComplete);
+    Boolean(state.objectiveComplete) &&
+    (state.mission.isExtractionAtEntry === false || winType === 'DEFEND');
+  const enteringHoldZone = winType === 'DEFEND' && !state.objectiveComplete && !isHoldZoneOccupied(state);
   if (
     !extracting &&
+    !enteringHoldZone &&
     winType !== 'BOX_RETRIEVAL' &&
     winType !== 'PURGE_ROOM' &&
     winType !== 'ASSASSINATION' &&
@@ -1347,6 +1487,9 @@ export function getObjectiveRunnerId(state: GameState): string | null {
   } else if (winType === 'SECURE') {
     const unsealed = state.entryPoints.filter((ep) => !isEntrySealed(state, ep.x, ep.y));
     if (unsealed.length > 0) objDist = distanceField(state, unsealed);
+  } else if (enteringHoldZone) {
+    const holdTiles = getEffectiveHoldZone(state);
+    if (holdTiles.length > 0) objDist = distanceField(state, holdTiles);
   }
   return pickPrimary(state, alive, boxDist, extDist, objDist);
 }
