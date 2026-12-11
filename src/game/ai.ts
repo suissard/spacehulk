@@ -6,6 +6,7 @@ import {
   getEdgeKey,
   isDoorGroupAdjacentToFire,
   isDoorClosedBetween,
+  isEntrySealed,
   isOccupied,
   isWalkableTile,
   setDoorState,
@@ -908,7 +909,10 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
     const reserveCount = (i: number) => current.blipReserve.filter((r) => r.entryIndex === i).length;
     const openEntries = current.entryPoints
       .map((p, i) => ({ p, i }))
-      .filter(({ i }) => reserveCount(i) < RULES.entryReserveMax);
+      .filter(
+        ({ p, i }) =>
+          !isEntrySealed(current, p.x, p.y) && reserveCount(i) < RULES.entryReserveMax,
+      );
     let desiredReinforce: number;
     if (balance) {
       const activeEnemies =
@@ -1060,12 +1064,13 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
           const entry = current.entryPoints[reserve.entryIndex];
           if (
             !entry ||
+            isEntrySealed(current, entry.x, entry.y) ||
             isOccupied(current, entry.x, entry.y) ||
             !isWalkableTile(current, entry.x, entry.y) ||
             current.fireTiles[`${entry.x},${entry.y}`] ||
             isBlipForbiddenTile(current, entry.x, entry.y)
           ) {
-            continue; // La brèche est bloquée ou surveillée : l'Écho reste en réserve.
+            continue; // La brèche est scellée, bloquée ou surveillée : l'Écho reste en réserve.
           }
           const blip: Blip = {
             id: reserve.id,

@@ -13,12 +13,16 @@ import { checkSalvagerAction, getActionCost, getFrontAlly } from './actions';
 import {
   DIR_DX,
   DIR_DY,
+  NEIGHBOR_OFFSETS,
   chebyshev,
   getEdgeKey,
   getLadderPartner,
+  getSealableEntriesForSalvager,
   getSectionTiles,
   isDoorAdjacentToFire,
   isDoorClosedBetween,
+  isEntryInSealRange,
+  isEntrySealed,
   isFireTile,
   isOccupied,
   isWalkableTile,
@@ -184,12 +188,21 @@ function buildCtx(state: GameState, policy: SalvagerAiPolicy): Ctx {
     box || (state.mission.isExtractionAtEntry === false && Boolean(state.objectiveComplete));
   const extDist = extracting ? distanceField(state, getEffectiveExtractionZone(state)) : null;
   const boxDist = box && state.blackBoxPos ? distanceField(state, [state.blackBoxPos]) : null;
+  let objDist: Map<string, number> | null = null;
+  if (state.mission.winType === 'ASSASSINATION') {
+    const boss = state.bossId ? state.spored.find((s) => s.id === state.bossId && s.alive) : null;
+    const targets = boss ? [boss] : (state.mission.bossRoomTiles ?? []);
+    if (targets.length > 0) objDist = distanceField(state, targets);
+  } else if (state.mission.winType === 'SECURE') {
+    const unsealed = state.entryPoints.filter((ep) => !isEntrySealed(state, ep.x, ep.y));
+    if (unsealed.length > 0) objDist = distanceField(state, unsealed);
+  }
   return {
     state,
     policy,
     threats: computeThreats(state),
     alive,
-    primaryId: pickPrimary(state, alive, boxDist, extDist),
+    primaryId: pickPrimary(state, alive, boxDist, extDist, objDist),
     extDist,
     boxDist,
   };
@@ -255,7 +268,9 @@ function computeThreats(state: GameState): AllEnemyThreats {
   const sources: Point[] = state.blips.filter((b) => b.alive);
   for (const r of state.blipReserve) {
     const entry = state.entryPoints[r.entryIndex];
-    if (entry && r.availableTurn <= state.turn + 1) sources.push(entry);
+    if (entry && !isEntrySealed(state, entry.x, entry.y) && r.availableTurn <= state.turn + 1) {
+      sources.push(entry);
+    }
   }
   for (const src of sources) {
     const reach = computeEnemyReach(state, src.x, src.y, RULES.sporedAp + 1, false);
@@ -287,7 +302,7 @@ function enemiesExist(state: GameState): boolean {
     state.spored.some((s) => s.alive) ||
     state.blips.some((b) => b.alive) ||
     state.blipReserve.length > 0 ||
-    state.entryPoints.length > 0
+    state.entryPoints.some((ep) => !isEntrySealed(state, ep.x, ep.y))
   );
 }
 
@@ -304,6 +319,7 @@ function pickPrimary(
   alive: Salvager[],
   boxDist: Map<string, number> | null,
   extDist?: Map<string, number> | null,
+  objDist?: Map<string, number> | null,
 ): string | null {
   const mission = state.mission;
   if (mission.isExtractionAtEntry === false && state.objectiveComplete && mission.winType !== 'BOX_RETRIEVAL') {
@@ -336,6 +352,18 @@ function pickPrimary(
       }
     }
     return best?.id ?? null;
+  }
+  if (mission.winType === 'ASSASSINATION' || mission.winType === 'SECURE') {
+    let best: Salvager | null = null;
+    let bestLen = Infinity;
+    for (const m of alive) {
+      const len = distAt(objDist ?? null, m);
+      if (len < bestLen) {
+        bestLen = len;
+        best = m;
+      }
+    }
+    return best?.id ?? alive[0]?.id ?? null;
   }
   return null;
 }
@@ -423,9 +451,48 @@ function goalFor(ctx: Ctx, m: Salvager): Goal | null {
       return tiles.size ? { tiles, wins: false } : null;
     }
     case 'SURVIVE_TURNS':
-    case 'ASSASSINATION':
-    case 'SECURE':
       return null;
+    case 'ASSASSINATION': {
+      const boss = state.bossId
+        ? state.spored.find((s) => s.id === state.bossId && s.alive)
+        : undefined;
+      if (boss) {
+        const nearby = tilesWithinSteps(state, boss, 2);
+        if (nearby.has(key(m.x, m.y))) return null;
+        return nearby.size ? { tiles: nearby, wins: false } : null;
+      }
+      const roomTiles = mission.bossRoomTiles ?? [];
+      return roomTiles.length
+        ? { tiles: new Set(roomTiles.map((p) => key(p.x, p.y))), wins: false }
+        : null;
+    }
+    case 'SECURE': {
+      const unsealed = state.entryPoints.filter((ep) => !isEntrySealed(state, ep.x, ep.y));
+      if (unsealed.length === 0) return null;
+      const inRange = unsealed.some((ep) => {
+        if (!isEntryInSealRange(state, m, ep)) return false;
+        const occupiedByEnemy =
+          state.spored.some((s) => s.alive && s.x === ep.x && s.y === ep.y) ||
+          state.blips.some((b) => b.alive && b.x === ep.x && b.y === ep.y);
+        return !occupiedByEnemy;
+      });
+      if (inRange) return null;
+      const tiles = new Set<string>();
+      for (const ep of unsealed) {
+        tiles.add(key(ep.x, ep.y));
+        for (const [dx, dy] of NEIGHBOR_OFFSETS) {
+          const nx = ep.x + dx;
+          const ny = ep.y + dy;
+          if (
+            isWalkableTile(state, nx, ny) &&
+            isEntryInSealRange(state, { x: nx, y: ny, alive: true }, ep)
+          ) {
+            tiles.add(key(nx, ny));
+          }
+        }
+      }
+      return tiles.size ? { tiles, wins: false } : null;
+    }
   }
 }
 
@@ -695,7 +762,9 @@ function planFirstToAction(first: PlanFirst): GameAction {
 function sporedValue(ctx: Ctx, st: Spored): number {
   const d = nearestSalvagerDist(ctx, st.x, st.y);
   const urgency = d <= 1 ? 10 : d <= 3 ? 6 : d <= 6 ? 3 : 0;
-  return (ctx.policy.weights.kill + urgency) * (getEnemyProfile(st).alpha ? 1.5 : 1);
+  const isBoss = Boolean(ctx.state.bossId && st.id === ctx.state.bossId);
+  const mult = isBoss ? 2.5 : getEnemyProfile(st).alpha ? 1.5 : 1;
+  return (ctx.policy.weights.kill + urgency) * mult;
 }
 
 interface Shot {
@@ -843,10 +912,11 @@ function bestTorch(ctx: Ctx, m: Salvager): TorchShot | null {
 /** Direction à surveiller : vers la menace la plus proche (Sporulé, Écho, puis brèche). */
 function threatDirection(ctx: Ctx, m: Salvager): Direction | null {
   const { state } = ctx;
+  const openEntries = state.entryPoints.filter((ep) => !isEntrySealed(state, ep.x, ep.y));
   const sources: Point[][] = [
     aliveSpored(state),
     state.blips.filter((b) => b.alive),
-    state.entryPoints.length ? state.entryPoints : tilesOfType(state, ENTRY_TILE),
+    openEntries.length ? openEntries : tilesOfType(state, ENTRY_TILE),
   ];
   for (const pool of sources) {
     if (!pool.length) continue;
@@ -1086,6 +1156,29 @@ function bestCandidate(ctx: Ctx, m: Salvager, budget: number): Candidate | null 
     if (relay) cands.push(relay);
   }
 
+  // 7b. Scellement d'une brèche fongique (SECURE)
+  if (state.mission.winType === 'SECURE' && !state.objectiveComplete) {
+    const probe = { ...m, ap: budget };
+    const sealable = getSealableEntriesForSalvager(
+      { ...state, cp: budget >= m.ap ? state.cp : 0 },
+      probe,
+    );
+    if (sealable.length > 0 && ok(state, m, 'SEAL_SPAWN', budget)) {
+      const target = sealable[0];
+      const sealedAfter = (state.sealedEntries?.length ?? 0) + 1;
+      const wins =
+        state.mission.isExtractionAtEntry !== false && sealedAfter >= state.mission.winTarget;
+      cands.push({
+        action: { type: 'SEAL_SPAWN', entryPos: { x: target.x, y: target.y } },
+        cost: getActionCost('SEAL_SPAWN'),
+        score: wins ? WIN_SCORE : policy.weights.objective * 4,
+        category: wins ? 'WIN' : 'MOVE',
+        goalCost: 0,
+        decisive: true,
+      });
+    }
+  }
+
   // 8. Déplacement vers l'objectif
   const goal = goalFor(ctx, m);
   if (goal) {
@@ -1213,7 +1306,13 @@ function isSprinter(ctx: Ctx, m: Salvager): boolean {
   if (ctx.state.mission.isExtractionAtEntry === false && ctx.state.objectiveComplete) {
     return m.id === ctx.primaryId;
   }
-  return m.id === ctx.primaryId && (winType === 'BOX_RETRIEVAL' || winType === 'PURGE_ROOM');
+  return (
+    m.id === ctx.primaryId &&
+    (winType === 'BOX_RETRIEVAL' ||
+      winType === 'PURGE_ROOM' ||
+      winType === 'ASSASSINATION' ||
+      winType === 'SECURE')
+  );
 }
 
 /**
@@ -1224,14 +1323,31 @@ export function getObjectiveRunnerId(state: GameState): string | null {
   const winType = state.mission.winType;
   const extracting =
     state.mission.isExtractionAtEntry === false && Boolean(state.objectiveComplete);
-  if (!extracting && winType !== 'BOX_RETRIEVAL' && winType !== 'PURGE_ROOM') return null;
+  if (
+    !extracting &&
+    winType !== 'BOX_RETRIEVAL' &&
+    winType !== 'PURGE_ROOM' &&
+    winType !== 'ASSASSINATION' &&
+    winType !== 'SECURE'
+  ) {
+    return null;
+  }
   const alive = state.salvagers.filter((m) => m.alive);
   const boxDist =
     winType === 'BOX_RETRIEVAL' && state.blackBoxPos
       ? distanceField(state, [state.blackBoxPos])
       : null;
   const extDist = extracting ? distanceField(state, getEffectiveExtractionZone(state)) : null;
-  return pickPrimary(state, alive, boxDist, extDist);
+  let objDist: Map<string, number> | null = null;
+  if (winType === 'ASSASSINATION') {
+    const boss = state.bossId ? state.spored.find((s) => s.id === state.bossId && s.alive) : null;
+    const targets = boss ? [boss] : (state.mission.bossRoomTiles ?? []);
+    if (targets.length > 0) objDist = distanceField(state, targets);
+  } else if (winType === 'SECURE') {
+    const unsealed = state.entryPoints.filter((ep) => !isEntrySealed(state, ep.x, ep.y));
+    if (unsealed.length > 0) objDist = distanceField(state, unsealed);
+  }
+  return pickPrimary(state, alive, boxDist, extDist, objDist);
 }
 
 /**
