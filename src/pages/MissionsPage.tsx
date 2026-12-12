@@ -1,19 +1,21 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { ActionButton } from '../components/ActionButton';
-import { ROUTES } from '../domain/routes';
+import {
+  getMissionTypeShortLabel,
+  getSpikeVisual,
+  getTierVisual,
+} from '../components/CampaignDifficulty';
 import { RoleWeaponIcon } from '../components/RoleWeaponIcon';
+import { ROUTES } from '../domain/routes';
+import {
+  DEFAULT_CAMPAIGN_LENGTH,
+  generateCampaignSequence,
+  type CampaignCard,
+} from '../game/campaign';
 import { computeDifficultyProfile } from '../game/generator';
-import {
-  resolveTierFromProgression,
-  type MissionSelectionResult,
-} from '../game/missionSelector';
 import { getProceduralMission } from '../game/missions';
-import {
-  DIFFICULTY_TIER_BOUNDS,
-  getDifficultyTierLabel,
-  type DifficultyTier,
-} from '../game/seedCatalog';
+import { getDifficultyTierLabel, type SeedCatalog } from '../game/seedCatalog';
 import { estimateNextMissionReward } from '../game/shop';
 import { LOADOUT_CATALOG, resolveSquadTemplates } from '../game/squad';
 import { TUTORIAL_MISSIONS } from '../game/tutorial';
@@ -31,7 +33,7 @@ import {
 import { formatTextWithSalvagerNames } from '../paint/storage';
 import { formatCurrencyAmount, formatTabularCounter } from '../utils/layoutStability';
 import { formatTimerPreset } from '../utils/preferences';
-import { createBrowserMissionSelector, loadSeedCatalogCached } from '../utils/seedCatalogClient';
+import { loadSeedCatalogCached } from '../utils/seedCatalogClient';
 import {
   formatCompletionDate,
   getCompletedLevelsCount,
@@ -50,14 +52,28 @@ function clampMissionNumber(value: number): number {
   return Math.max(1, Math.min(MAX_MISSION_NUMBER, Math.floor(value)));
 }
 
-export interface MissionsPageProps {
-  inModal?: boolean;
+function clampCampaignIndex(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(MAX_MISSION_NUMBER - 1, Math.floor(value)));
 }
 
-export function MissionsPage({ inModal = false }: MissionsPageProps) {
+export interface MissionsPageProps {
+  inModal?: boolean;
+  /** Optionnel : injecte un catalogue déjà chargé (utile pour les tests SSR/unitaires). */
+  initialCatalog?: SeedCatalog | unknown | null;
+}
+
+export function MissionsPage({ inModal = false, initialCatalog }: MissionsPageProps) {
   const { state } = useGameState();
   const { progression, individualsState, paintConfig, squadLoadouts } = usePlayerProfile();
-  const { timerEnabled, timerSeconds, useSeedCatalog } = useUiPreferences();
+  const {
+    timerEnabled,
+    timerSeconds,
+    useSeedCatalog,
+    campaignCurveConfig,
+    campaignIndex,
+    setCampaignIndex,
+  } = useUiPreferences();
   const { purchasedLoadouts, unlockedLoadouts } = useEconomy();
   const {
     openOnboarding,
@@ -74,38 +90,13 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
     () => Math.floor((missionsProcNumber - 1) / PAGE_SIZE) * PAGE_SIZE + 1,
   );
 
-  const selectedProceduralMission = useMemo(
-    () => getProceduralMission(missionsProcNumber),
-    [missionsProcNumber],
+  const [catalogPayload, setCatalogPayload] = useState<unknown | null>(() =>
+    initialCatalog === undefined ? null : initialCatalog,
   );
-  const cur: MissionDef = selectedProceduralMission;
-  const curProfile = useMemo(
-    () => computeDifficultyProfile(missionsProcNumber),
-    [missionsProcNumber],
-  );
-
-  const curSquad = useMemo(
-    () => resolveSquadTemplates(cur, squadLoadouts, unlockedLoadouts),
-    [cur, squadLoadouts, unlockedLoadouts],
-  );
-
-  const curRecord: MissionCompletionRecord | undefined =
-    progression.completed[getProceduralProgressKey(missionsProcNumber)];
-
-  const levelsCompletedCount = getCompletedLevelsCount(progression);
-  const tutorialsCompletedCount = getCompletedTutorialsCount(progression);
-  const estReward = useMemo(() => estimateNextMissionReward(cur, progression), [cur, progression]);
-
-  const [catalogPayload, setCatalogPayload] = useState<unknown | null>(null);
-  const [catalogLoaded, setCatalogLoaded] = useState(false);
-  const [catalogTierChoice, setCatalogTierChoice] = useState<DifficultyTier | 'auto'>('auto');
-  const [lastCatalogSelection, setLastCatalogSelection] = useState<MissionSelectionResult | null>(
-    null,
-  );
-  const [playedSeedVersion, setPlayedSeedVersion] = useState(0);
+  const [catalogLoaded, setCatalogLoaded] = useState(() => initialCatalog !== undefined);
 
   useEffect(() => {
-    if (!useSeedCatalog) return;
+    if (initialCatalog !== undefined || !useSeedCatalog) return;
     let cancelled = false;
     void loadSeedCatalogCached().then((data) => {
       if (cancelled) return;
@@ -115,34 +106,108 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
     return () => {
       cancelled = true;
     };
-  }, [useSeedCatalog]);
+  }, [initialCatalog, useSeedCatalog]);
 
-  const missionSelector = useMemo(() => {
-    void playedSeedVersion;
-    return createBrowserMissionSelector(catalogPayload);
-  }, [catalogPayload, playedSeedVersion]);
-
-  const catalogStatus = useMemo(() => missionSelector.getStatus(), [missionSelector]);
-  const completedProceduralSeeds = useMemo(() => {
-    const out: number[] = [];
-    for (const [key, rec] of Object.entries(progression.completed)) {
-      if (!key.startsWith('proc:')) continue;
-      const n = rec.missionNumber ?? Number.parseInt(key.slice(5), 10);
-      if (Number.isFinite(n) && n >= 1) out.push(Math.floor(n));
-    }
-    return out;
-  }, [progression.completed]);
-  const autoCatalogTier = useMemo(
-    () => resolveTierFromProgression(levelsCompletedCount),
-    [levelsCompletedCount],
+  const [campaignPageStartIdx, setCampaignPageStartIdx] = useState(() =>
+    campaignIndex !== null ? Math.floor(campaignIndex / PAGE_SIZE) * PAGE_SIZE : 0,
   );
-  const effectiveCatalogTier =
-    catalogTierChoice === 'auto' ? autoCatalogTier : catalogTierChoice;
+  const [selectedCampaignIdx, setSelectedCampaignIdx] = useState<number>(() => campaignIndex ?? 0);
+  const [campaignJumpInput, setCampaignJumpInput] = useState(() =>
+    String((campaignIndex ?? 0) + 1),
+  );
+
+  const sequenceLength = useMemo(() => {
+    const needed = Math.max(
+      DEFAULT_CAMPAIGN_LENGTH,
+      campaignPageStartIdx + PAGE_SIZE * 2,
+      selectedCampaignIdx + PAGE_SIZE,
+      (campaignIndex ?? 0) + PAGE_SIZE,
+    );
+    return Math.ceil(needed / 40) * 40;
+  }, [campaignPageStartIdx, selectedCampaignIdx, campaignIndex]);
+
+  const campaignResult = useMemo(() => {
+    if (!useSeedCatalog || !catalogPayload) return null;
+    return generateCampaignSequence(catalogPayload, sequenceLength, {
+      curve: campaignCurveConfig,
+    });
+  }, [useSeedCatalog, catalogPayload, sequenceLength, campaignCurveConfig]);
+
+  const campaignActive = Boolean(
+    useSeedCatalog &&
+      campaignResult &&
+      campaignResult.source === 'catalog' &&
+      campaignResult.cards.length > 0,
+  );
+
+  const firstUncompletedCampaignIdx = useMemo(() => {
+    if (!campaignResult || campaignResult.cards.length === 0) return 0;
+    const found = campaignResult.cards.findIndex(
+      (card) => !progression.completed[getProceduralProgressKey(card.seed)],
+    );
+    return found >= 0 ? found : campaignResult.cards.length - 1;
+  }, [campaignResult, progression.completed]);
+
+  const syncedInitialCampaignRef = useRef(false);
+  useEffect(() => {
+    if (!campaignActive || !campaignResult || syncedInitialCampaignRef.current) return;
+    syncedInitialCampaignRef.current = true;
+    const targetIdx =
+      campaignIndex !== null
+        ? Math.min(campaignIndex, campaignResult.cards.length - 1)
+        : firstUncompletedCampaignIdx;
+    setSelectedCampaignIdx(targetIdx);
+    setCampaignPageStartIdx(Math.floor(targetIdx / PAGE_SIZE) * PAGE_SIZE);
+    setCampaignJumpInput(String(targetIdx + 1));
+    const card = campaignResult.cards[targetIdx];
+    if (card) {
+      setMissionsProcNumber(card.seed);
+      setSeedInput(String(card.seed));
+    }
+  }, [
+    campaignActive,
+    campaignResult,
+    campaignIndex,
+    firstUncompletedCampaignIdx,
+    setMissionsProcNumber,
+  ]);
+
+  const selectedCampaignCard: CampaignCard | null = useMemo(() => {
+    if (!campaignActive || !campaignResult) return null;
+    const idx = Math.max(0, Math.min(campaignResult.cards.length - 1, selectedCampaignIdx));
+    return campaignResult.cards[idx] ?? null;
+  }, [campaignActive, campaignResult, selectedCampaignIdx]);
+
+  const activeSeed = selectedCampaignCard ? selectedCampaignCard.seed : missionsProcNumber;
+
+  const selectedProceduralMission = useMemo(
+    () => getProceduralMission(activeSeed),
+    [activeSeed],
+  );
+  const cur: MissionDef = selectedProceduralMission;
+  const curProfile = useMemo(() => computeDifficultyProfile(activeSeed), [activeSeed]);
+
+  const curSquad = useMemo(
+    () => resolveSquadTemplates(cur, squadLoadouts, unlockedLoadouts),
+    [cur, squadLoadouts, unlockedLoadouts],
+  );
+
+  const curRecord: MissionCompletionRecord | undefined =
+    progression.completed[getProceduralProgressKey(activeSeed)];
+
+  const levelsCompletedCount = getCompletedLevelsCount(progression);
+  const tutorialsCompletedCount = getCompletedTutorialsCount(progression);
+  const estReward = useMemo(() => estimateNextMissionReward(cur, progression), [cur, progression]);
 
   const gridNumbers = useMemo(
     () => Array.from({ length: PAGE_SIZE }, (_, i) => pageStart + i),
     [pageStart],
   );
+
+  const campaignPageCards = useMemo(() => {
+    if (!campaignActive || !campaignResult) return [];
+    return campaignResult.cards.slice(campaignPageStartIdx, campaignPageStartIdx + PAGE_SIZE);
+  }, [campaignActive, campaignResult, campaignPageStartIdx]);
 
   const previewIfNotStarted = (missionIndex: number, mission?: MissionDef) => {
     if (!state.started) {
@@ -165,6 +230,23 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
     previewIfNotStarted(clamped - 1, mission);
   };
 
+  const handleSelectCampaignCard = (idx: number) => {
+    if (!campaignResult) return;
+    const clampedIdx = clampCampaignIndex(idx);
+    const card = campaignResult.cards[clampedIdx];
+    setMissionsTab('procedural');
+    setSelectedCampaignIdx(clampedIdx);
+    setCampaignIndex(clampedIdx);
+    setCampaignJumpInput(String(clampedIdx + 1));
+    setCampaignPageStartIdx(Math.floor(clampedIdx / PAGE_SIZE) * PAGE_SIZE);
+    if (card) {
+      setMissionsProcNumber(card.seed);
+      setSeedInput(String(card.seed));
+      const mission = getProceduralMission(card.seed);
+      previewIfNotStarted(card.seed - 1, mission);
+    }
+  };
+
   const handleSeedSubmit = (e: FormEvent) => {
     e.preventDefault();
     const parsed = Number.parseInt(seedInput, 10);
@@ -173,25 +255,32 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
     }
   };
 
-  const handlePickFromCatalog = () => {
-    const picked = missionSelector.selectMission({
-      targetTier: effectiveCatalogTier,
-      completedContractsCount: levelsCompletedCount,
-      extraExcludedSeeds: completedProceduralSeeds,
-      fallbackSeed: nextUncompleted,
-    });
-    setLastCatalogSelection(picked);
-    const pickedSeed = picked.mission.seed ?? nextUncompleted;
-    handleSelectProcedural(pickedSeed);
+  const handleCampaignJumpSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    const parsed = Number.parseInt(campaignJumpInput, 10);
+    if (!Number.isNaN(parsed) && parsed >= 1) {
+      handleSelectCampaignCard(parsed - 1);
+    }
   };
 
   const handleDeploy = () => {
-    if (useSeedCatalog) {
-      missionSelector.markSeedPlayed(missionsProcNumber);
-      setPlayedSeedVersion((v) => v + 1);
+    if (campaignActive && selectedCampaignCard) {
+      setCampaignIndex(selectedCampaignCard.index);
     }
-    startSelectedMission(missionsProcNumber - 1, timerEnabled, selectedProceduralMission, timerSeconds);
+    startSelectedMission(activeSeed - 1, timerEnabled, selectedProceduralMission, timerSeconds);
   };
+
+  const resumeCard =
+    campaignActive && campaignResult
+      ? campaignResult.cards[firstUncompletedCampaignIdx] ?? campaignResult.cards[0]
+      : null;
+
+  const headerCurve = selectedCampaignCard?.curve ?? resumeCard?.curve ?? null;
+  const headerBaseTierLabel = headerCurve ? getDifficultyTierLabel(headerCurve.baseTier) : 'Recrue';
+  const selectedTierVisual = selectedCampaignCard ? getTierVisual(selectedCampaignCard.tier) : null;
+  const selectedSpikeVisual = selectedCampaignCard
+    ? getSpikeVisual(selectedCampaignCard.spikeKind)
+    : null;
 
   return (
     <div
@@ -248,74 +337,244 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
         </div>
       )}
 
+      {campaignActive && campaignResult ? (
         <div className="space-y-2.5">
-          {useSeedCatalog && (
-            <div
-              role="region"
-              aria-label="Sélecteur calibré par catalogue"
-              className="p-2.5 rounded-lg bg-cyan-950/35 border border-cyan-600/60 space-y-2 text-xs"
+          {/* En-tête de campagne */}
+          {headerCurve && (
+            <section
+              aria-label="Progression de la campagne"
+              className="p-3 rounded-lg bg-slate-950/90 border border-[var(--rust-700)]/75 space-y-2 text-xs"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-orbitron font-bold text-cyan-200">
-                    🎯 Sélecteur calibré
+                  <span className="font-orbitron font-bold text-[var(--amber-200)] sh-tabular">
+                    {headerCurve.blockEndCard !== null
+                      ? `Cartes ${headerCurve.blockStartCard}-${headerCurve.blockEndCard} · ${headerBaseTierLabel}`
+                      : `Cartes ${headerCurve.blockStartCard}+ · ${headerBaseTierLabel}`}
                   </span>
-                  <span
-                    className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${
-                      catalogStatus.valid
-                        ? 'bg-cyan-950/90 border-cyan-500/70 text-cyan-200'
-                        : 'bg-amber-950/80 border-amber-500/60 text-amber-200'
-                    }`}
-                  >
-                    {!catalogLoaded
-                      ? 'Chargement…'
-                      : catalogStatus.valid
-                        ? `Catalogue actif (${missionSelector.listAvailableEntries({ extraExcludedSeeds: completedProceduralSeeds }).length} dispo)`
-                        : `Repli générateur (${catalogStatus.stale ? 'catalogue périmé' : 'catalogue absent'})`}
+                  <span className="px-2 py-0.5 rounded-full bg-slate-900 border border-[var(--border-default)] text-[11px] font-semibold text-cyan-200 sh-tabular">
+                    {headerCurve.nextRiseInMaps !== null
+                      ? `prochaine hausse dans ${headerCurve.nextRiseInMaps} carte${headerCurve.nextRiseInMaps > 1 ? 's' : ''}`
+                      : 'Palier maximal atteint'}
                   </span>
                 </div>
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <label htmlFor="catalog-tier-select" className="text-[11px] text-cyan-100">
-                    Palier :
-                  </label>
-                  <select
-                    id="catalog-tier-select"
-                    value={String(catalogTierChoice)}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setCatalogTierChoice(
-                        val === 'auto' ? 'auto' : (Number(val) as DifficultyTier),
-                      );
-                    }}
-                    className="min-h-[36px] px-2 rounded bg-slate-950 border border-cyan-700/70 text-xs text-[var(--text-primary)]"
-                  >
-                    <option value="auto">
-                      Auto ({autoCatalogTier} · {getDifficultyTierLabel(autoCatalogTier)})
-                    </option>
-                    {DIFFICULTY_TIER_BOUNDS.map((b) => (
-                      <option key={b.tier} value={String(b.tier)}>
-                        {b.tier} · {b.label} [{b.min},{b.max}
-                        {b.maxInclusive ? ']' : '['}
-                      </option>
-                    ))}
-                  </select>
-                  <ActionButton
-                    variant="valider"
-                    size="sm"
-                    onClick={handlePickFromCatalog}
-                    className="font-orbitron"
-                  >
-                    Proposer un contrat
-                  </ActionButton>
-                </div>
+                <Link
+                  to={inModal ? ROUTES.gameSettings : ROUTES.settings}
+                  className="text-[11px] font-semibold text-cyan-300 hover:text-cyan-200 underline-offset-2 hover:underline"
+                >
+                  Régler la courbe →
+                </Link>
               </div>
-              {lastCatalogSelection && (
-                <div className="text-[11px] text-cyan-100/90 sh-tabular">
-                  {lastCatalogSelection.source === 'catalog' && lastCatalogSelection.entry
-                    ? `Sélection catalogue #${lastCatalogSelection.entry.seed} — Palier ${lastCatalogSelection.entry.difficultyTier} (${getDifficultyTierLabel(lastCatalogSelection.entry.difficultyTier)}) · D=${lastCatalogSelection.entry.dangerScore.toFixed(1)} · W=${(lastCatalogSelection.entry.winRate * 100).toFixed(0)}%`
-                    : `Repli générateur sur #${lastCatalogSelection.mission.seed ?? missionsProcNumber} (palier cible ${lastCatalogSelection.targetTier}).`}
-                </div>
-              )}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)] sh-tabular">
+                <span>
+                  Hausses : +{1} / {campaignCurveConfig.tierStepMaps} cartes
+                  {campaignCurveConfig.spikeEveryMaps > 0 && campaignCurveConfig.spikeTierDelta > 0
+                    ? ` · Pic mineur +${campaignCurveConfig.spikeTierDelta} / ${campaignCurveConfig.spikeEveryMaps}`
+                    : ''}
+                  {campaignCurveConfig.bigSpikeEveryMaps > 0 &&
+                  campaignCurveConfig.bigSpikeTierDelta > 0
+                    ? ` · Pic majeur +${campaignCurveConfig.bigSpikeTierDelta} / ${campaignCurveConfig.bigSpikeEveryMaps}`
+                    : ''}
+                  {` · ${campaignCurveConfig.spikeCumulative ? 'Cumul actif' : 'Sans cumul'}`}
+                </span>
+                <span className="flex items-center gap-2">
+                  <span className="inline-flex items-center gap-1 text-amber-300">
+                    <span className="inline-block w-2 h-2 rounded-sm bg-amber-400" aria-hidden="true" />
+                    Pic mineur
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-orange-300">
+                    <span className="inline-block w-2 h-2 rounded-sm bg-orange-400" aria-hidden="true" />
+                    Pic majeur
+                  </span>
+                </span>
+              </div>
+            </section>
+          )}
+
+          {/* Reprise rapide & accès direct par numéro de carte */}
+          <div className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg bg-slate-900/85 border border-[var(--border-default)]">
+            {resumeCard && (
+              <button
+                type="button"
+                onClick={() => handleSelectCampaignCard(resumeCard.index)}
+                className={`min-h-[44px] px-2.5 py-1 rounded-lg border text-xs font-orbitron font-bold cursor-pointer transition ${
+                  selectedCampaignCard?.index === resumeCard.index
+                    ? 'bg-amber-950/90 border-amber-400 text-amber-200'
+                    : 'bg-slate-800 hover:bg-slate-700 border-amber-500/60 text-amber-300'
+                }`}
+              >
+                ★ Reprendre : Carte #{resumeCard.cardNumber}
+              </button>
+            )}
+
+            <form
+              onSubmit={handleCampaignJumpSubmit}
+              className="flex items-center gap-2"
+              aria-label="Accès direct par numéro de carte"
+            >
+              <label
+                htmlFor="campaign-card-input"
+                className="text-xs font-semibold text-[var(--text-secondary)] shrink-0"
+              >
+                Carte n°
+              </label>
+              <input
+                id="campaign-card-input"
+                type="number"
+                min={1}
+                max={MAX_MISSION_NUMBER}
+                inputMode="numeric"
+                value={campaignJumpInput}
+                onChange={(e) => {
+                  setCampaignJumpInput(e.target.value);
+                  const parsed = Number.parseInt(e.target.value, 10);
+                  if (!Number.isNaN(parsed) && parsed >= 1) {
+                    const idx = clampCampaignIndex(parsed - 1);
+                    setSelectedCampaignIdx(idx);
+                    setCampaignIndex(idx);
+                    setCampaignPageStartIdx(Math.floor(idx / PAGE_SIZE) * PAGE_SIZE);
+                  }
+                }}
+                className="w-24 min-h-[44px] px-2.5 rounded-lg bg-slate-950 border border-[var(--border-strong)] font-orbitron text-sm font-bold text-[var(--text-primary)]"
+              />
+              <button
+                type="submit"
+                className="min-h-[44px] px-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-[var(--border-default)] text-xs font-orbitron font-bold text-[var(--text-primary)] cursor-pointer"
+              >
+                Aller
+              </button>
+            </form>
+          </div>
+
+          {/* Pagination */}
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setCampaignPageStartIdx((p) => Math.max(0, p - PAGE_SIZE))}
+              disabled={campaignPageStartIdx <= 0}
+              className="min-h-[44px] px-3 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-[var(--border-default)] text-xs font-orbitron font-bold text-[var(--text-primary)] cursor-pointer disabled:cursor-not-allowed"
+            >
+              ← Préc.
+            </button>
+            <span className="font-orbitron text-xs font-bold text-[var(--text-secondary)] sh-tabular">
+              Cartes #{campaignPageStartIdx + 1} – #{campaignPageStartIdx + PAGE_SIZE}
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                setCampaignPageStartIdx((p) =>
+                  Math.min(MAX_MISSION_NUMBER - PAGE_SIZE, p + PAGE_SIZE),
+                )
+              }
+              className="min-h-[44px] px-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-[var(--border-default)] text-xs font-orbitron font-bold text-[var(--text-primary)] cursor-pointer"
+            >
+              Suiv. →
+            </button>
+          </div>
+
+          {/* Grille de campagne */}
+          <div
+            role="radiogroup"
+            aria-label="Contrats de la campagne"
+            className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-2"
+          >
+            {campaignPageCards.map((card) => {
+              const active = selectedCampaignCard?.index === card.index;
+              const isResume = card.index === firstUncompletedCampaignIdx;
+              const done = Boolean(progression.completed[getProceduralProgressKey(card.seed)]);
+              const tierVisual = getTierVisual(card.tier);
+              const spikeVisual = getSpikeVisual(card.spikeKind);
+              const typeShort = getMissionTypeShortLabel(card.missionType);
+              const dangerText = card.dangerScore.toFixed(1);
+
+              const ariaParts = [
+                `Carte ${card.cardNumber}`,
+                typeShort,
+                `palier ${tierVisual.label}`,
+                `dangerosité ${dangerText}`,
+                spikeVisual.srText || null,
+                isResume ? 'prochaine recommandée' : null,
+                done ? 'remplie' : null,
+              ].filter((x): x is string => Boolean(x));
+
+              return (
+                <button
+                  key={card.index}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  aria-label={ariaParts.join(', ')}
+                  data-campaign-card={card.cardNumber}
+                  data-spike-kind={card.spikeKind}
+                  onClick={() => handleSelectCampaignCard(card.index)}
+                  className={`relative min-h-[78px] px-2.5 py-2 rounded-lg border text-left transition cursor-pointer flex flex-col justify-between gap-1 ${
+                    active
+                      ? 'bg-amber-950/85 border-[var(--amber-400)] shadow-[var(--shadow-glow-amber)]'
+                      : done
+                        ? 'bg-cyan-950/45 border-cyan-600/70 hover:border-cyan-400'
+                        : spikeVisual.kind !== 'none'
+                          ? spikeVisual.cardClass
+                          : isResume
+                            ? 'bg-amber-950/30 border-amber-500/70 hover:border-amber-400'
+                            : spikeVisual.cardClass
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1 w-full">
+                    <span
+                      className={`font-orbitron text-xs font-bold sh-tabular ${
+                        active || isResume ? 'text-[var(--amber-300)]' : 'text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {isResume ? '★ ' : ''}#{card.cardNumber}
+                    </span>
+                    <span className="flex items-center gap-1 shrink-0">
+                      {spikeVisual.kind !== 'none' && (
+                        <span
+                          className={`px-1 py-0.5 rounded border text-[10px] font-orbitron font-bold leading-none ${spikeVisual.badgeClass}`}
+                        >
+                          {spikeVisual.shortLabel}
+                          <span className="sr-only"> — {spikeVisual.srText}</span>
+                        </span>
+                      )}
+                      <span className="text-xs" aria-hidden="true">
+                        {getObjectiveIcon(card.missionType)}
+                      </span>
+                    </span>
+                  </div>
+
+                  <div className="text-[11px] font-medium text-[var(--text-secondary)] truncate w-full">
+                    {typeShort}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-1 w-full">
+                    <span
+                      className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold leading-none ${tierVisual.badgeClass}`}
+                    >
+                      {tierVisual.label}
+                    </span>
+                    <span className="flex items-center gap-1 text-[11px] font-semibold text-[var(--text-muted)] sh-tabular">
+                      <span>D {dangerText}</span>
+                      {done && (
+                        <span className="text-xs font-black text-cyan-400" aria-hidden="true">
+                          ✓
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          {useSeedCatalog && catalogLoaded && campaignResult?.source === 'fallback' && (
+            <div
+              role="status"
+              className="px-3 py-2 rounded-lg bg-amber-950/45 border border-amber-500/60 text-xs text-amber-100"
+            >
+              Repli sur le générateur standard (
+              {campaignResult.validation.stale ? 'catalogue périmé' : 'catalogue absent'}).
             </div>
           )}
 
@@ -451,6 +710,7 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
             })}
           </div>
         </div>
+      )}
 
       {/* Fiche contrat détaillée (hauteur réservée anti-saut) */}
       <div className="min-h-[196px] p-3 rounded-lg bg-slate-950/90 border border-[var(--border-default)] flex flex-col justify-between gap-2">
@@ -458,18 +718,38 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="font-orbitron text-xs font-bold text-[var(--amber-300)]">
-                {cur.code}
+                {selectedCampaignCard
+                  ? `CARTE #${selectedCampaignCard.cardNumber} · ${cur.code}`
+                  : cur.code}
               </span>
               {cur.isTutorial && (
                 <span className="text-[11px] px-2 py-0.5 rounded bg-cyan-950 border border-cyan-600/70 text-cyan-200 font-semibold">
                   Formation guidée pas-à-pas
                 </span>
               )}
-              {curProfile && (
-                <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 border border-[var(--border-default)] text-[var(--text-secondary)] font-semibold sh-tabular">
-                  Palier {curProfile.tier} · {curProfile.tierLabel} · Budget{' '}
-                  {curProfile.difficultyBudget}/100
-                </span>
+              {selectedCampaignCard && selectedTierVisual ? (
+                <>
+                  <span
+                    className={`text-[11px] px-2 py-0.5 rounded border font-semibold sh-tabular ${selectedTierVisual.badgeClass}`}
+                  >
+                    Palier {selectedCampaignCard.tier} · {selectedTierVisual.label} · Danger{' '}
+                    {selectedCampaignCard.dangerScore.toFixed(1)}
+                  </span>
+                  {selectedSpikeVisual && selectedSpikeVisual.kind !== 'none' && (
+                    <span
+                      className={`text-[11px] px-2 py-0.5 rounded border font-orbitron font-bold ${selectedSpikeVisual.badgeClass}`}
+                    >
+                      {selectedSpikeVisual.shortLabel} · {selectedSpikeVisual.fullLabel}
+                    </span>
+                  )}
+                </>
+              ) : (
+                curProfile && (
+                  <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 border border-[var(--border-default)] text-[var(--text-secondary)] font-semibold sh-tabular">
+                    Palier {curProfile.tier} · {curProfile.tierLabel} · Budget{' '}
+                    {curProfile.difficultyBudget}/100
+                  </span>
+                )
               )}
             </div>
             <span className="text-xs px-2 py-0.5 rounded bg-amber-950 border border-amber-700 text-amber-100 font-semibold">
@@ -606,7 +886,9 @@ export function MissionsPage({ inModal = false }: MissionsPageProps) {
       >
         {cur.isTutorial
           ? `🎓 LANCER LA FORMATION (${cur.code})`
-          : `⚒️ DÉPLOYER L'ÉQUIPE (${cur.code})`}
+          : selectedCampaignCard
+            ? `⚒️ DÉPLOYER L'ÉQUIPE (CARTE #${selectedCampaignCard.cardNumber})`
+            : `⚒️ DÉPLOYER L'ÉQUIPE (${cur.code})`}
       </ActionButton>
     </div>
   );

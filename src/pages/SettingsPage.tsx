@@ -4,6 +4,10 @@ import { AdminToolsLinks } from '../components/AdminToolsLinks';
 import { ActionButton } from '../components/ActionButton';
 import { TurnTimerSetting } from '../components/TurnTimerSetting';
 import { handleRovingKeyDown } from '../components/ux/ariaRoving';
+import {
+  CAMPAIGN_CURVE_BOUNDS,
+  type CampaignCurveConfig,
+} from '../game/campaign';
 import { useUiOverlay, useUiPreferences } from '../hooks/useGame';
 import {
   formatAppBuildInfo,
@@ -61,6 +65,9 @@ export function SettingsPage({ inModal = false }: SettingsPageProps) {
     setUnlockAllUi,
     useSeedCatalog,
     setUseSeedCatalog,
+    campaignCurveConfig,
+    setCampaignCurveConfig,
+    resetCampaignCurveConfig,
   } = useUiPreferences();
   const {
     version,
@@ -192,7 +199,7 @@ export function SettingsPage({ inModal = false }: SettingsPageProps) {
             </div>
             <p className="text-xs text-[var(--text-muted)]">
               {useSeedCatalog
-                ? 'Active la sélection par palier de dangerosité depuis seed_catalog.json (avec repli automatique sur le générateur si absent ou périmé).'
+                ? 'Active la campagne dynamique par palier de dangerosité depuis seed_catalog.json (avec repli automatique sur le générateur si absent ou périmé).'
                 : 'Utilise uniquement l’accès séquentiel classique aux contrats procéduraux (#1, #2, …).'}
             </p>
           </div>
@@ -205,6 +212,136 @@ export function SettingsPage({ inModal = false }: SettingsPageProps) {
           >
             {useSeedCatalog ? '🎯 Catalogue actif' : '📋 Standard'}
           </ActionButton>
+        </div>
+
+        <div
+          role="region"
+          aria-labelledby="settings-campaign-curve-heading"
+          className="p-3 rounded-lg bg-slate-900/80 border border-[var(--border-subtle)] space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3
+                id="settings-campaign-curve-heading"
+                className="text-xs font-bold text-[var(--text-primary)]"
+              >
+                Courbe de difficulté de la campagne
+              </h3>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                Règle la progression des paliers et la cadence des pics sur la page Contrats.
+              </p>
+            </div>
+            <ActionButton
+              variant="neutre"
+              size="sm"
+              onClick={resetCampaignCurveConfig}
+              className="shrink-0"
+            >
+              Réinitialiser
+            </ActionButton>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+            {(
+              [
+                {
+                  id: 'curve-tier-step',
+                  key: 'tierStepMaps',
+                  label: 'Cartes avant hausse de palier',
+                  hint: `${CAMPAIGN_CURVE_BOUNDS.tierStepMaps.min} à ${CAMPAIGN_CURVE_BOUNDS.tierStepMaps.max} (défaut 40)`,
+                  bounds: CAMPAIGN_CURVE_BOUNDS.tierStepMaps,
+                },
+                {
+                  id: 'curve-spike-every',
+                  key: 'spikeEveryMaps',
+                  label: 'Fréquence des pics mineurs',
+                  hint: `0 = désactivé, max ${CAMPAIGN_CURVE_BOUNDS.spikeEveryMaps.max} (défaut 10)`,
+                  bounds: CAMPAIGN_CURVE_BOUNDS.spikeEveryMaps,
+                },
+                {
+                  id: 'curve-spike-delta',
+                  key: 'spikeTierDelta',
+                  label: 'Écart du pic mineur (paliers)',
+                  hint: `${CAMPAIGN_CURVE_BOUNDS.spikeTierDelta.min} à ${CAMPAIGN_CURVE_BOUNDS.spikeTierDelta.max} (défaut 1)`,
+                  bounds: CAMPAIGN_CURVE_BOUNDS.spikeTierDelta,
+                },
+                {
+                  id: 'curve-big-spike-every',
+                  key: 'bigSpikeEveryMaps',
+                  label: 'Fréquence des pics majeurs',
+                  hint: `0 = désactivé, max ${CAMPAIGN_CURVE_BOUNDS.bigSpikeEveryMaps.max} (défaut 20)`,
+                  bounds: CAMPAIGN_CURVE_BOUNDS.bigSpikeEveryMaps,
+                },
+                {
+                  id: 'curve-big-spike-delta',
+                  key: 'bigSpikeTierDelta',
+                  label: 'Écart du pic majeur (paliers)',
+                  hint: `${CAMPAIGN_CURVE_BOUNDS.bigSpikeTierDelta.min} à ${CAMPAIGN_CURVE_BOUNDS.bigSpikeTierDelta.max} (défaut 2)`,
+                  bounds: CAMPAIGN_CURVE_BOUNDS.bigSpikeTierDelta,
+                },
+              ] as readonly {
+                id: string;
+                key: Exclude<keyof CampaignCurveConfig, 'spikeCumulative'>;
+                label: string;
+                hint: string;
+                bounds: { min: number; max: number };
+              }[]
+            ).map((field) => (
+              <div
+                key={field.key}
+                className="p-2 rounded-lg bg-slate-950/80 border border-[var(--border-subtle)] flex items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <label
+                    htmlFor={field.id}
+                    className="block font-semibold text-[var(--text-primary)]"
+                  >
+                    {field.label}
+                  </label>
+                  <span className="text-[11px] text-[var(--text-muted)]">{field.hint}</span>
+                </div>
+                <input
+                  id={field.id}
+                  type="number"
+                  min={field.bounds.min}
+                  max={field.bounds.max}
+                  inputMode="numeric"
+                  value={campaignCurveConfig[field.key]}
+                  onChange={(e) => {
+                    const parsed = Number.parseInt(e.target.value, 10);
+                    if (!Number.isNaN(parsed)) {
+                      setCampaignCurveConfig({ [field.key]: parsed });
+                    }
+                  }}
+                  className="w-20 min-h-[44px] px-2 rounded-lg bg-slate-900 border border-[var(--border-strong)] font-orbitron text-xs font-bold text-[var(--text-primary)] text-right sh-tabular shrink-0"
+                />
+              </div>
+            ))}
+
+            <div className="p-2 rounded-lg bg-slate-950/80 border border-[var(--border-subtle)] flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-semibold text-[var(--text-primary)]">Cumul des pics</div>
+                <span className="text-[11px] text-[var(--text-muted)]">
+                  {campaignCurveConfig.spikeCumulative
+                    ? 'Additionne mineur + majeur si simultanés.'
+                    : 'Conserve uniquement le plus fort.'}
+                </span>
+              </div>
+              <ActionButton
+                variant={campaignCurveConfig.spikeCumulative ? 'valider' : 'neutre'}
+                size="sm"
+                aria-pressed={campaignCurveConfig.spikeCumulative}
+                onClick={() =>
+                  setCampaignCurveConfig({
+                    spikeCumulative: !campaignCurveConfig.spikeCumulative,
+                  })
+                }
+                className="shrink-0 font-orbitron"
+              >
+                {campaignCurveConfig.spikeCumulative ? 'Cumul : Oui' : 'Cumul : Non'}
+              </ActionButton>
+            </div>
+          </div>
         </div>
       </section>
 

@@ -1,11 +1,16 @@
-import { useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { ActionButton } from '../components/ActionButton';
+import { getSpikeVisual, getTierVisual } from '../components/CampaignDifficulty';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ResourceStockStrip } from '../components/ResourceStockStrip';
 import { UnlockTimelineRail } from '../components/UnlockTimelineRail';
 import { groupTimelineMilestones } from '../components/unlockTimelineRailLayout';
 import { buildUnlockTimeline } from '../economy/unlockTimeline';
+import {
+  DEFAULT_CAMPAIGN_LENGTH,
+  generateCampaignSequence,
+} from '../game/campaign';
 import { computeDifficultyProfile } from '../game/generator';
 import { getProceduralMission } from '../game/missions';
 import { estimateNextMissionReward, selectBuyableCount } from '../game/shop';
@@ -27,24 +32,68 @@ import {
   getCompletedLevelsCount,
   getCompletedTutorialsCount,
   getNextUncompletedMission,
+  getProceduralProgressKey,
 } from '../utils/progression';
+import { loadSeedCatalogCached } from '../utils/seedCatalogClient';
 
 export function HomePage() {
   const { state } = useGameState();
   const { progression, resourceState } = usePlayerProfile();
-  const { timerEnabled, timerSeconds } = useUiPreferences();
+  const {
+    timerEnabled,
+    timerSeconds,
+    useSeedCatalog,
+    campaignCurveConfig,
+    campaignIndex,
+    setCampaignIndex,
+  } = useUiPreferences();
   const { shopProgression, economy, economyMode, unlockedLoadouts } = useEconomy();
   const { startSelectedMission, startTutorialMission } = useGameDispatch();
   const { resumeGame } = useUiOverlay();
   const [confirmOverwriteOpen, setConfirmOverwriteOpen] = useState(false);
+  const [catalogPayload, setCatalogPayload] = useState<unknown | null>(null);
 
-  const nextMissionNum = useMemo(() => getNextUncompletedMission(progression), [progression]);
+  useEffect(() => {
+    if (!useSeedCatalog) return;
+    let cancelled = false;
+    void loadSeedCatalogCached().then((data) => {
+      if (!cancelled) setCatalogPayload(data);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [useSeedCatalog]);
+
+  const campaignCard = useMemo(() => {
+    if (!useSeedCatalog || !catalogPayload) return null;
+    const needed = Math.max(DEFAULT_CAMPAIGN_LENGTH, Math.ceil(((campaignIndex ?? 0) + 40) / 40) * 40);
+    const seq = generateCampaignSequence(catalogPayload, needed, { curve: campaignCurveConfig });
+    if (seq.source !== 'catalog' || seq.cards.length === 0) return null;
+    if (campaignIndex !== null) {
+      return seq.cards[Math.min(campaignIndex, seq.cards.length - 1)] ?? seq.cards[0];
+    }
+    const firstUncompleted = seq.cards.find(
+      (c) => !progression.completed[getProceduralProgressKey(c.seed)],
+    );
+    return firstUncompleted ?? seq.cards[0];
+  }, [useSeedCatalog, catalogPayload, campaignIndex, campaignCurveConfig, progression.completed]);
+
+  const nextMissionNum = useMemo(
+    () => (campaignCard ? campaignCard.seed : getNextUncompletedMission(progression)),
+    [campaignCard, progression],
+  );
   const nextMission = useMemo(() => getProceduralMission(nextMissionNum), [nextMissionNum]);
   const nextProfile = useMemo(() => computeDifficultyProfile(nextMissionNum), [nextMissionNum]);
   const estimatedReward = useMemo(
     () => estimateNextMissionReward(nextMission, progression),
     [nextMission, progression],
   );
+  const launchNextMission = () => {
+    if (campaignCard) {
+      setCampaignIndex(campaignCard.index);
+    }
+    startSelectedMission(nextMissionNum - 1, timerEnabled, nextMission, timerSeconds);
+  };
 
   const completedTutorials = getCompletedTutorialsCount(progression);
   const completedLevels = getCompletedLevelsCount(progression);
@@ -166,11 +215,33 @@ export function HomePage() {
           <div className="min-w-0 space-y-1">
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="px-2 py-0.5 rounded bg-amber-950/90 border border-amber-500/70 font-orbitron text-[11px] font-bold text-amber-200 uppercase">
-                Prochain contrat
+                {campaignCard ? `Carte #${campaignCard.cardNumber}` : 'Prochain contrat'}
               </span>
-              <span className="px-2 py-0.5 rounded bg-slate-900/90 border border-[var(--border-default)] text-[11px] font-semibold text-[var(--text-secondary)] sh-tabular">
-                Palier {nextProfile.tier} · {nextProfile.tierLabel}
-              </span>
+              {campaignCard ? (
+                <>
+                  <span
+                    className={`px-2 py-0.5 rounded border text-[11px] font-semibold sh-tabular ${getTierVisual(campaignCard.tier).badgeClass}`}
+                  >
+                    Palier {campaignCard.tier} · {getTierVisual(campaignCard.tier).label} · D{' '}
+                    {campaignCard.dangerScore.toFixed(1)}
+                  </span>
+                  {campaignCard.spikeKind !== 'none' && (
+                    <span
+                      className={`px-2 py-0.5 rounded border text-[11px] font-orbitron font-bold ${getSpikeVisual(campaignCard.spikeKind).badgeClass}`}
+                    >
+                      {getSpikeVisual(campaignCard.spikeKind).shortLabel}
+                      <span className="sr-only">
+                        {' '}
+                        — {getSpikeVisual(campaignCard.spikeKind).srText}
+                      </span>
+                    </span>
+                  )}
+                </>
+              ) : (
+                <span className="px-2 py-0.5 rounded bg-slate-900/90 border border-[var(--border-default)] text-[11px] font-semibold text-[var(--text-secondary)] sh-tabular">
+                  Palier {nextProfile.tier} · {nextProfile.tierLabel}
+                </span>
+              )}
             </div>
             <h1
               id="home-next-mission-title"
@@ -223,9 +294,7 @@ export function HomePage() {
               variant="neutre"
               size="md"
               fullWidth
-              onClick={() =>
-                startSelectedMission(nextMissionNum - 1, timerEnabled, nextMission, timerSeconds)
-              }
+              onClick={launchNextMission}
               data-tooltip={`Passer la formation et déployer directement sur ${nextMission.code}`}
               className="font-orbitron text-xs"
             >
@@ -241,7 +310,7 @@ export function HomePage() {
               if (hasActiveGame) {
                 setConfirmOverwriteOpen(true);
               } else {
-                startSelectedMission(nextMissionNum - 1, timerEnabled, nextMission, timerSeconds);
+                launchNextMission();
               }
             }}
             data-tooltip={
@@ -368,7 +437,7 @@ export function HomePage() {
         confirmVariant="combat"
         onConfirm={() => {
           setConfirmOverwriteOpen(false);
-          startSelectedMission(nextMissionNum - 1, timerEnabled, nextMission, timerSeconds);
+          launchNextMission();
         }}
         onCancel={() => setConfirmOverwriteOpen(false)}
       />

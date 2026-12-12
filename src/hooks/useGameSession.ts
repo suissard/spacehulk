@@ -18,6 +18,7 @@ import {
   survivingArmorsOf,
   survivingKitsOf,
 } from '../economy/deployment';
+import { DEFAULT_CAMPAIGN_LENGTH, generateCampaignSequence } from '../game/campaign';
 import { createInitialState } from '../game/engine';
 import { buildAffinitiesByCode } from '../game/individuals';
 import { getExtractedLoot } from '../game/loot';
@@ -40,6 +41,7 @@ import { makeSalvagerLoadoutVariantKey } from '../render/sprites';
 import { parseGameSeedParams, resolveUrlSeedMission } from '../utils/gameUrlSeed';
 import { getMissionProgressKey } from '../utils/progression';
 import { clearSavedGame, saveGame } from '../utils/savegame';
+import { loadSeedCatalogCached } from '../utils/seedCatalogClient';
 import {
   canUndo as storeCanUndo,
   createStore,
@@ -149,6 +151,10 @@ export function GameSessionProvider({
     aiSpeed,
     timerEnabled,
     timerSeconds,
+    useSeedCatalog,
+    campaignCurveConfig,
+    campaignIndex,
+    setCampaignIndex,
   } = useUiPreferences();
   const {
     paintConfig,
@@ -472,6 +478,18 @@ export function GameSessionProvider({
     updateAmbientTension(visibleSpored, reducedMotion);
   }, [visibleSpored, reducedMotion, updateAmbientTension]);
 
+  const [campaignCatalog, setCampaignCatalog] = useState<unknown | null>(null);
+  useEffect(() => {
+    if (!useSeedCatalog) return;
+    let cancelled = false;
+    void loadSeedCatalogCached().then((data) => {
+      if (!cancelled) setCampaignCatalog(data);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [useSeedCatalog]);
+
   // Enregistrement de victoire (progression + économie)
   useEffect(() => {
     if (store.game.phase !== 'GAMEOVER') {
@@ -493,6 +511,24 @@ export function GameSessionProvider({
     };
     if (victory) {
       recordVictory(params);
+      if (
+        useSeedCatalog &&
+        campaignCatalog &&
+        store.game.mission.isProcedural &&
+        typeof store.game.mission.missionNumber === 'number'
+      ) {
+        const curIdx = campaignIndex ?? 0;
+        const seqLen = Math.max(DEFAULT_CAMPAIGN_LENGTH, Math.ceil((curIdx + 40) / 40) * 40);
+        const seq = generateCampaignSequence(campaignCatalog, seqLen, {
+          curve: campaignCurveConfig,
+        });
+        if (seq.source === 'catalog') {
+          const card = seq.cards[curIdx];
+          if (card && card.seed === store.game.mission.missionNumber) {
+            setCampaignIndex(curIdx + 1);
+          }
+        }
+      }
       // Ressources durables : seuls les objets ramenés par des survivants comptent.
       recordExtractedResources?.(getExtractedLoot(store.game).items);
       const combatData = computeMissionCombatData(store.game);
@@ -502,7 +538,18 @@ export function GameSessionProvider({
     } else {
       recordDefeat(params);
     }
-  }, [store.game, recordVictory, recordDefeat, recordMissionCombatData, recordExtractedResources]);
+  }, [
+    store.game,
+    recordVictory,
+    recordDefeat,
+    recordMissionCombatData,
+    recordExtractedResources,
+    useSeedCatalog,
+    campaignCatalog,
+    campaignIndex,
+    campaignCurveConfig,
+    setCampaignIndex,
+  ]);
 
   const persistSession = useCallback(
     (game: GameState) => {
@@ -749,13 +796,46 @@ export function GameSessionProvider({
 
   const startNextProceduralMission = useCallback(() => {
     const game = gameRef.current;
+    if (useSeedCatalog && campaignCatalog) {
+      const baseIdx = campaignIndex ?? 0;
+      const seqLen = Math.max(DEFAULT_CAMPAIGN_LENGTH, Math.ceil((baseIdx + 40) / 40) * 40);
+      const seq = generateCampaignSequence(campaignCatalog, seqLen, {
+        curve: campaignCurveConfig,
+      });
+      if (seq.source === 'catalog' && seq.cards.length > 0) {
+        const curCard = seq.cards[baseIdx];
+        const nextIdx =
+          curCard && curCard.seed === game.mission.missionNumber
+            ? Math.min(seq.cards.length - 1, baseIdx + 1)
+            : Math.min(seq.cards.length - 1, baseIdx);
+        const nextCard = seq.cards[nextIdx];
+        if (nextCard) {
+          setCampaignIndex(nextCard.index);
+          const nextMission = getProceduralMission(nextCard.seed);
+          startSelectedMission(
+            nextCard.seed - 1,
+            game.timerEnabled,
+            nextMission,
+            game.turnTimeLimit,
+          );
+          return;
+        }
+      }
+    }
     const nextNumber =
       game.mission.isProcedural && typeof game.mission.missionNumber === 'number'
         ? game.mission.missionNumber + 1
         : 1;
     const nextMission = getProceduralMission(nextNumber);
     startSelectedMission(nextNumber - 1, game.timerEnabled, nextMission, game.turnTimeLimit);
-  }, [startSelectedMission]);
+  }, [
+    startSelectedMission,
+    useSeedCatalog,
+    campaignCatalog,
+    campaignIndex,
+    campaignCurveConfig,
+    setCampaignIndex,
+  ]);
 
   const showEndModal = isGameOverState && !endDismissed;
   const canReopenEndModal = isGameOverState && endDismissed;
