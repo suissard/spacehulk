@@ -1,4 +1,5 @@
 import type { CampaignSpikeKind } from '../game/campaign';
+import { DEFAULT_DIFFICULTY_LADDER, type DifficultyLadder } from '../game/difficultyLadder';
 import type { ProceduralWinType } from '../game/generator/naming';
 import { getDifficultyTierLabel, type DifficultyTier } from '../game/seedCatalog';
 
@@ -8,33 +9,17 @@ export interface TierVisualSpec {
   readonly badgeClass: string;
 }
 
-const TIER_VISUALS: Readonly<Record<DifficultyTier, TierVisualSpec>> = {
-  1: {
-    tier: 1,
-    label: 'Recrue',
-    badgeClass: 'bg-slate-900/90 border-slate-500/70 text-slate-200',
-  },
-  2: {
-    tier: 2,
-    label: 'Standard',
-    badgeClass: 'bg-cyan-950/75 border-cyan-500/70 text-cyan-200',
-  },
-  3: {
-    tier: 3,
-    label: 'Vétéran',
-    badgeClass: 'bg-amber-950/75 border-amber-500/75 text-amber-200',
-  },
-  4: {
-    tier: 4,
-    label: 'Critique',
-    badgeClass: 'bg-orange-950/80 border-orange-500/80 text-orange-200',
-  },
-  5: {
-    tier: 5,
-    label: 'Suicidaire',
-    badgeClass: 'bg-red-950/85 border-red-500/85 text-red-200',
-  },
-};
+const TIER_BADGE_CLASSES: readonly string[] = [
+  'bg-slate-900/90 border-slate-500/70 text-slate-200',
+  'bg-cyan-950/75 border-cyan-500/70 text-cyan-200',
+  'bg-amber-950/75 border-amber-500/75 text-amber-200',
+  'bg-orange-950/80 border-orange-500/80 text-orange-200',
+  'bg-red-950/85 border-red-500/85 text-red-200',
+  'bg-rose-950/85 border-rose-500/85 text-rose-200',
+  'bg-fuchsia-950/85 border-fuchsia-500/85 text-fuchsia-200',
+  'bg-purple-950/85 border-purple-500/85 text-purple-200',
+  'bg-violet-950/85 border-violet-400/90 text-violet-200',
+];
 
 export interface SpikeVisualSpec {
   readonly kind: CampaignSpikeKind;
@@ -92,11 +77,15 @@ const MISSION_TYPE_SHORT_LABELS: Readonly<Record<ProceduralWinType, string>> = {
   SECURE: 'Sécurisation',
 };
 
-export function getTierVisual(tier: DifficultyTier): TierVisualSpec {
-  return TIER_VISUALS[tier] ?? {
+export function getTierVisual(
+  tier: DifficultyTier,
+  ladder: DifficultyLadder = DEFAULT_DIFFICULTY_LADDER,
+): TierVisualSpec {
+  const index = Math.max(0, Math.min(TIER_BADGE_CLASSES.length - 1, Math.round(tier) - 1));
+  return {
     tier,
-    label: getDifficultyTierLabel(tier),
-    badgeClass: TIER_VISUALS[1].badgeClass,
+    label: getDifficultyTierLabel(tier, ladder),
+    badgeClass: TIER_BADGE_CLASSES[index] ?? TIER_BADGE_CLASSES[0],
   };
 }
 

@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react';
 import { AccountSection } from '../components/AccountSection';
 import { AdminToolsLinks } from '../components/AdminToolsLinks';
 import { ActionButton } from '../components/ActionButton';
+import { DifficultyLadderEditor } from '../components/DifficultyLadderEditor';
 import { TurnTimerSetting } from '../components/TurnTimerSetting';
 import { handleRovingKeyDown } from '../components/ux/ariaRoving';
 import {
   CAMPAIGN_CURVE_BOUNDS,
   type CampaignCurveConfig,
 } from '../game/campaign';
+import type { SeedCatalog } from '../game/seedCatalog';
 import { useUiOverlay, useUiPreferences } from '../hooks/useGame';
 import {
   formatAppBuildInfo,
@@ -16,6 +18,7 @@ import {
 } from '../pwa/pwaHelpers';
 import { usePwa } from '../pwa/usePwa';
 import type { CleanModePref } from '../utils/preferences';
+import { loadSeedCatalogCached } from '../utils/seedCatalogClient';
 
 const CLEAN_MODE_OPTIONS: readonly { value: CleanModePref; label: string; desc: string }[] = [
   {
@@ -52,9 +55,11 @@ function swBadgeClass(status: ServiceWorkerStatus): string {
 
 export interface SettingsPageProps {
   inModal?: boolean;
+  /** Optionnel : injecte un catalogue déjà chargé (utile pour les tests SSR/unitaires). */
+  initialCatalog?: SeedCatalog | unknown | null;
 }
 
-export function SettingsPage({ inModal = false }: SettingsPageProps) {
+export function SettingsPage({ inModal = false, initialCatalog }: SettingsPageProps) {
   const { notify } = useUiOverlay();
   const {
     cleanModePref,
@@ -68,6 +73,9 @@ export function SettingsPage({ inModal = false }: SettingsPageProps) {
     campaignCurveConfig,
     setCampaignCurveConfig,
     resetCampaignCurveConfig,
+    difficultyLadder,
+    setDifficultyLadder,
+    resetDifficultyLadder,
   } = useUiPreferences();
   const {
     version,
@@ -88,10 +96,27 @@ export function SettingsPage({ inModal = false }: SettingsPageProps) {
   } = usePwa();
 
   const [confirmForceReload, setConfirmForceReload] = useState(false);
+  const [catalogPayload, setCatalogPayload] = useState<unknown | null>(() =>
+    initialCatalog === undefined ? null : initialCatalog,
+  );
+  const [catalogLoaded, setCatalogLoaded] = useState(() => initialCatalog !== undefined);
 
   useEffect(() => {
     clearServerReloadError();
   }, [clearServerReloadError]);
+
+  useEffect(() => {
+    if (initialCatalog !== undefined) return;
+    let cancelled = false;
+    void loadSeedCatalogCached().then((data) => {
+      if (cancelled) return;
+      setCatalogPayload(data);
+      setCatalogLoaded(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [initialCatalog]);
 
   const buildInfo = formatAppBuildInfo(version, buildDate);
 
@@ -343,6 +368,15 @@ export function SettingsPage({ inModal = false }: SettingsPageProps) {
             </div>
           </div>
         </div>
+
+        <DifficultyLadderEditor
+          ladder={difficultyLadder}
+          tierStepMaps={campaignCurveConfig.tierStepMaps}
+          catalog={catalogPayload}
+          catalogLoaded={catalogLoaded}
+          onSave={setDifficultyLadder}
+          onReset={resetDifficultyLadder}
+        />
       </section>
 
       <section aria-labelledby="settings-audio-heading" className="space-y-2.5">

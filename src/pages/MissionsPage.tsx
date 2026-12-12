@@ -11,6 +11,7 @@ import { ROUTES } from '../domain/routes';
 import {
   DEFAULT_CAMPAIGN_LENGTH,
   generateCampaignSequence,
+  getCampaignNominalLength,
   type CampaignCard,
 } from '../game/campaign';
 import { computeDifficultyProfile } from '../game/generator';
@@ -71,6 +72,7 @@ export function MissionsPage({ inModal = false, initialCatalog }: MissionsPagePr
     timerSeconds,
     useSeedCatalog,
     campaignCurveConfig,
+    difficultyLadder,
     campaignIndex,
     setCampaignIndex,
   } = useUiPreferences();
@@ -117,21 +119,37 @@ export function MissionsPage({ inModal = false, initialCatalog }: MissionsPagePr
   );
 
   const sequenceLength = useMemo(() => {
+    const nominalLength = getCampaignNominalLength(campaignCurveConfig, difficultyLadder);
     const needed = Math.max(
       DEFAULT_CAMPAIGN_LENGTH,
+      nominalLength,
       campaignPageStartIdx + PAGE_SIZE * 2,
       selectedCampaignIdx + PAGE_SIZE,
       (campaignIndex ?? 0) + PAGE_SIZE,
     );
     return Math.ceil(needed / 40) * 40;
-  }, [campaignPageStartIdx, selectedCampaignIdx, campaignIndex]);
+  }, [
+    campaignCurveConfig,
+    difficultyLadder,
+    campaignPageStartIdx,
+    selectedCampaignIdx,
+    campaignIndex,
+  ]);
 
   const campaignResult = useMemo(() => {
     if (!useSeedCatalog || !catalogLoaded) return null;
     return generateCampaignSequence(catalogPayload, sequenceLength, {
       curve: campaignCurveConfig,
+      ladder: difficultyLadder,
     });
-  }, [useSeedCatalog, catalogLoaded, catalogPayload, sequenceLength, campaignCurveConfig]);
+  }, [
+    useSeedCatalog,
+    catalogLoaded,
+    catalogPayload,
+    sequenceLength,
+    campaignCurveConfig,
+    difficultyLadder,
+  ]);
 
   const campaignActive = Boolean(
     useSeedCatalog &&
@@ -276,8 +294,12 @@ export function MissionsPage({ inModal = false, initialCatalog }: MissionsPagePr
       : null;
 
   const headerCurve = selectedCampaignCard?.curve ?? resumeCard?.curve ?? null;
-  const headerBaseTierLabel = headerCurve ? getDifficultyTierLabel(headerCurve.baseTier) : 'Recrue';
-  const selectedTierVisual = selectedCampaignCard ? getTierVisual(selectedCampaignCard.tier) : null;
+  const headerBaseTierLabel = headerCurve
+    ? getDifficultyTierLabel(headerCurve.baseTier, difficultyLadder)
+    : getDifficultyTierLabel(1, difficultyLadder);
+  const selectedTierVisual = selectedCampaignCard
+    ? getTierVisual(selectedCampaignCard.tier, difficultyLadder)
+    : null;
   const selectedSpikeVisual = selectedCampaignCard
     ? getSpikeVisual(selectedCampaignCard.spikeKind)
     : null;
@@ -482,7 +504,7 @@ export function MissionsPage({ inModal = false, initialCatalog }: MissionsPagePr
               const active = selectedCampaignCard?.index === card.index;
               const isResume = card.index === firstUncompletedCampaignIdx;
               const done = Boolean(progression.completed[getProceduralProgressKey(card.seed)]);
-              const tierVisual = getTierVisual(card.tier);
+              const tierVisual = getTierVisual(card.tier, difficultyLadder);
               const spikeVisual = getSpikeVisual(card.spikeKind);
               const typeShort = getMissionTypeShortLabel(card.missionType);
               const dangerText = card.dangerScore.toFixed(1);

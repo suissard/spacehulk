@@ -18,7 +18,11 @@ import {
   survivingArmorsOf,
   survivingKitsOf,
 } from '../economy/deployment';
-import { DEFAULT_CAMPAIGN_LENGTH, generateCampaignSequence } from '../game/campaign';
+import {
+  DEFAULT_CAMPAIGN_LENGTH,
+  generateCampaignSequence,
+  getCampaignNominalLength,
+} from '../game/campaign';
 import { createInitialState } from '../game/engine';
 import { buildAffinitiesByCode } from '../game/individuals';
 import { getExtractedLoot } from '../game/loot';
@@ -153,6 +157,7 @@ export function GameSessionProvider({
     timerSeconds,
     useSeedCatalog,
     campaignCurveConfig,
+    difficultyLadder,
     campaignIndex,
     setCampaignIndex,
   } = useUiPreferences();
@@ -518,9 +523,14 @@ export function GameSessionProvider({
         typeof store.game.mission.missionNumber === 'number'
       ) {
         const curIdx = campaignIndex ?? 0;
-        const seqLen = Math.max(DEFAULT_CAMPAIGN_LENGTH, Math.ceil((curIdx + 40) / 40) * 40);
+        const seqLen = Math.max(
+          DEFAULT_CAMPAIGN_LENGTH,
+          getCampaignNominalLength(campaignCurveConfig, difficultyLadder),
+          Math.ceil((curIdx + 40) / 40) * 40,
+        );
         const seq = generateCampaignSequence(campaignCatalog, seqLen, {
           curve: campaignCurveConfig,
+          ladder: difficultyLadder,
         });
         if (seq.source === 'catalog') {
           const card = seq.cards[curIdx];
@@ -548,6 +558,7 @@ export function GameSessionProvider({
     campaignCatalog,
     campaignIndex,
     campaignCurveConfig,
+    difficultyLadder,
     setCampaignIndex,
   ]);
 
@@ -798,9 +809,14 @@ export function GameSessionProvider({
     const game = gameRef.current;
     if (useSeedCatalog && campaignCatalog) {
       const baseIdx = campaignIndex ?? 0;
-      const seqLen = Math.max(DEFAULT_CAMPAIGN_LENGTH, Math.ceil((baseIdx + 40) / 40) * 40);
+      const seqLen = Math.max(
+        DEFAULT_CAMPAIGN_LENGTH,
+        getCampaignNominalLength(campaignCurveConfig, difficultyLadder),
+        Math.ceil((baseIdx + 40) / 40) * 40,
+      );
       const seq = generateCampaignSequence(campaignCatalog, seqLen, {
         curve: campaignCurveConfig,
+        ladder: difficultyLadder,
       });
       if (seq.source === 'catalog' && seq.cards.length > 0) {
         const curCard = seq.cards[baseIdx];
@@ -834,6 +850,7 @@ export function GameSessionProvider({
     campaignCatalog,
     campaignIndex,
     campaignCurveConfig,
+    difficultyLadder,
     setCampaignIndex,
   ]);
 

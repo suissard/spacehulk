@@ -10,6 +10,7 @@ import { buildUnlockTimeline } from '../economy/unlockTimeline';
 import {
   DEFAULT_CAMPAIGN_LENGTH,
   generateCampaignSequence,
+  getCampaignNominalLength,
 } from '../game/campaign';
 import { computeDifficultyProfile } from '../game/generator';
 import { getProceduralMission } from '../game/missions';
@@ -44,6 +45,7 @@ export function HomePage() {
     timerSeconds,
     useSeedCatalog,
     campaignCurveConfig,
+    difficultyLadder,
     campaignIndex,
     setCampaignIndex,
   } = useUiPreferences();
@@ -66,8 +68,16 @@ export function HomePage() {
 
   const campaignCard = useMemo(() => {
     if (!useSeedCatalog || !catalogPayload) return null;
-    const needed = Math.max(DEFAULT_CAMPAIGN_LENGTH, Math.ceil(((campaignIndex ?? 0) + 40) / 40) * 40);
-    const seq = generateCampaignSequence(catalogPayload, needed, { curve: campaignCurveConfig });
+    const nominal = getCampaignNominalLength(campaignCurveConfig, difficultyLadder);
+    const needed = Math.max(
+      DEFAULT_CAMPAIGN_LENGTH,
+      nominal,
+      Math.ceil(((campaignIndex ?? 0) + 40) / 40) * 40,
+    );
+    const seq = generateCampaignSequence(catalogPayload, needed, {
+      curve: campaignCurveConfig,
+      ladder: difficultyLadder,
+    });
     if (seq.source !== 'catalog' || seq.cards.length === 0) return null;
     if (campaignIndex !== null) {
       return seq.cards[Math.min(campaignIndex, seq.cards.length - 1)] ?? seq.cards[0];
@@ -76,7 +86,14 @@ export function HomePage() {
       (c) => !progression.completed[getProceduralProgressKey(c.seed)],
     );
     return firstUncompleted ?? seq.cards[0];
-  }, [useSeedCatalog, catalogPayload, campaignIndex, campaignCurveConfig, progression.completed]);
+  }, [
+    useSeedCatalog,
+    catalogPayload,
+    campaignIndex,
+    campaignCurveConfig,
+    difficultyLadder,
+    progression.completed,
+  ]);
 
   const nextMissionNum = useMemo(
     () => (campaignCard ? campaignCard.seed : getNextUncompletedMission(progression)),
@@ -220,9 +237,10 @@ export function HomePage() {
               {campaignCard ? (
                 <>
                   <span
-                    className={`px-2 py-0.5 rounded border text-[11px] font-semibold sh-tabular ${getTierVisual(campaignCard.tier).badgeClass}`}
+                    className={`px-2 py-0.5 rounded border text-[11px] font-semibold sh-tabular ${getTierVisual(campaignCard.tier, difficultyLadder).badgeClass}`}
                   >
-                    Palier {campaignCard.tier} · {getTierVisual(campaignCard.tier).label} · D{' '}
+                    Palier {campaignCard.tier} ·{' '}
+                    {getTierVisual(campaignCard.tier, difficultyLadder).label} · D{' '}
                     {campaignCard.dangerScore.toFixed(1)}
                   </span>
                   {campaignCard.spikeKind !== 'none' && (
