@@ -127,11 +127,11 @@ export function MissionsPage({ inModal = false, initialCatalog }: MissionsPagePr
   }, [campaignPageStartIdx, selectedCampaignIdx, campaignIndex]);
 
   const campaignResult = useMemo(() => {
-    if (!useSeedCatalog || !catalogPayload) return null;
+    if (!useSeedCatalog || !catalogLoaded) return null;
     return generateCampaignSequence(catalogPayload, sequenceLength, {
       curve: campaignCurveConfig,
     });
-  }, [useSeedCatalog, catalogPayload, sequenceLength, campaignCurveConfig]);
+  }, [useSeedCatalog, catalogLoaded, catalogPayload, sequenceLength, campaignCurveConfig]);
 
   const campaignActive = Boolean(
     useSeedCatalog &&
