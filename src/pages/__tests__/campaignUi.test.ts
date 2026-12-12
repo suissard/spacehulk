@@ -2,16 +2,21 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DifficultyLadderEditor } from '../../components/DifficultyLadderEditor';
+import type { DifficultyLadderValidationResult } from '../../game/difficultyLadder';
 import type { SeedCatalog } from '../../game/seedCatalog';
 import { GameProvider } from '../../hooks/useGame';
 import { PwaProvider } from '../../pwa/usePwa';
 import {
   CAMPAIGN_CURVE_CONFIG_KEY,
   CAMPAIGN_INDEX_KEY,
+  DIFFICULTY_LADDER_KEY,
   loadCampaignCurveConfig,
   loadCampaignIndex,
+  loadDifficultyLadder,
   saveCampaignCurveConfig,
   saveCampaignIndex,
+  saveDifficultyLadder,
 } from '../../utils/preferences';
 import { MissionsPage } from '../MissionsPage';
 import { SettingsPage } from '../SettingsPage';
@@ -165,5 +170,101 @@ describe('UI Campagne & Paramètres de courbe', () => {
 
     saveCampaignIndex(42);
     expect(loadCampaignIndex()).toBe(42);
+  });
+
+  it('SettingsPage expose l’éditeur d’échelle avec comptage catalogue, durée de campagne et contrôles bloquants', () => {
+    const catalog = loadRealCatalog();
+    const html = renderWithProviders(
+      createElement(SettingsPage, { initialCatalog: catalog }),
+      '/settings',
+    );
+
+    expect(html).toContain('Échelle des paliers de difficulté');
+    expect(html).toContain('Durée : 5 paliers × 40 = 200 cartes (160 avant le dernier)');
+    expect(html).toContain('Catalogue : 2015 cartes analysées');
+    expect(html).toContain('119 cartes');
+    expect(html).toContain('283 cartes');
+    expect(html).toContain('620 cartes');
+    expect(html).toContain('987 cartes');
+    expect(html).toContain('6 cartes');
+    expect(html).toContain('Libellé du palier 1');
+    expect(html).toContain('Borne basse (D)');
+    expect(html).toContain('+ Ajouter un palier');
+    expect(html).toContain('Enregistrer l&#x27;échelle');
+
+    // État bloquant avec bornes non croissantes et libellé vide : annonce d'erreurs par texte et bouton désactivé
+    const invalidHtml = renderToStaticMarkup(
+      createElement(DifficultyLadderEditor, {
+        ladder: [
+          { key: 'a', label: '', minDanger: 15 },
+          { key: 'b', label: 'Standard', minDanger: 45 },
+          { key: 'c', label: 'Critique', minDanger: 40 },
+        ],
+        tierStepMaps: 40,
+        catalog,
+        onSave: (): DifficultyLadderValidationResult => ({
+          valid: false,
+          errors: ['Invalide'],
+          codes: ['EMPTY_LABEL'],
+          invalidIndices: [0],
+          message: 'Invalide',
+        }),
+        onReset: () => {},
+      }),
+    );
+    expect(invalidHtml).toContain('role="alert"');
+    expect(invalidHtml).toContain('Enregistrement bloqué');
+    expect(invalidHtml).toContain('le libellé ne peut pas être vide');
+    expect(invalidHtml).toContain('doit être strictement supérieure');
+  });
+
+  it('MissionsPage applique une échelle à 7 paliers persistée et corrige une échelle corrompue', () => {
+    const catalog = loadRealCatalog();
+    const ladder7 = [
+      { key: 'novice', label: 'Novice', minDanger: 15 },
+      { key: 'recrue', label: 'Recrue', minDanger: 25 },
+      { key: 'standard', label: 'Standard', minDanger: 35 },
+      { key: 'veteran', label: 'Vétéran', minDanger: 45 },
+      { key: 'critique', label: 'Critique', minDanger: 55 },
+      { key: 'suicidaire', label: 'Suicidaire', minDanger: 65 },
+      { key: 'abysse', label: 'Abysse', minDanger: 75 },
+    ];
+
+    const html7 = renderWithProviders(
+      createElement(MissionsPage, { initialCatalog: catalog }),
+      '/missions',
+      {
+        [DIFFICULTY_LADDER_KEY]: JSON.stringify(ladder7),
+        [CAMPAIGN_INDEX_KEY]: '240',
+      },
+    );
+    // À l'index 240 (carte #241) sur 7 paliers × 40 = 280, on atteint le 7e palier ("Abysse")
+    expect(html7).toContain('Cartes 241+ · Abysse');
+    expect(html7).toContain('CARTE #241');
+    expect(html7).toContain('Palier maximal atteint');
+
+    // Échelle corrompue en stockage -> repli propre sur l'échelle par défaut ("Recrue")
+    const corruptedHtml = renderWithProviders(
+      createElement(MissionsPage, { initialCatalog: catalog }),
+      '/missions',
+      {
+        [DIFFICULTY_LADDER_KEY]: JSON.stringify([{ key: 'broken', label: '', minDanger: 10 }]),
+      },
+    );
+    expect(corruptedHtml).toContain('Cartes 1-40 · Recrue');
+
+    // Persistance bloquante dans preferences.ts
+    const store: Record<string, string> = {};
+    stubStorage(store);
+    expect(saveDifficultyLadder(ladder7).valid).toBe(true);
+    expect(loadDifficultyLadder()).toHaveLength(7);
+    expect(
+      saveDifficultyLadder([
+        { key: 'x', label: 'X', minDanger: 40 },
+        { key: 'y', label: 'Y', minDanger: 30 },
+        { key: 'z', label: 'Z', minDanger: 50 },
+      ]).valid,
+    ).toBe(false);
+    expect(loadDifficultyLadder()).toHaveLength(7);
   });
 });
