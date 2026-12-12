@@ -7,9 +7,16 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import {
+  DEFAULT_CAMPAIGN_CURVE_CONFIG,
+  sanitizeCampaignCurveConfig,
+  type CampaignCurveConfig,
+} from '../game/campaign';
 import type { SoundId } from '../game/types';
 import {
   loadAiSpeed,
+  loadCampaignCurveConfig,
+  loadCampaignIndex,
   loadCleanMode,
   loadTimerEnabled,
   loadTimerSeconds,
@@ -17,6 +24,8 @@ import {
   loadUseSeedCatalog,
   nextAiSpeed,
   saveAiSpeed,
+  saveCampaignCurveConfig,
+  saveCampaignIndex,
   saveCleanMode,
   saveTimerEnabled,
   saveTimerSeconds,
@@ -49,6 +58,11 @@ export interface UiPreferencesContextValue {
   setUnlockAllUi: (enabled: boolean) => void;
   useSeedCatalog: boolean;
   setUseSeedCatalog: (enabled: boolean) => void;
+  campaignCurveConfig: CampaignCurveConfig;
+  setCampaignCurveConfig: (next: Partial<CampaignCurveConfig>) => void;
+  resetCampaignCurveConfig: () => void;
+  campaignIndex: number | null;
+  setCampaignIndex: (index: number) => void;
 }
 
 const UiPreferencesContext = createContext<UiPreferencesContextValue | null>(null);
@@ -68,6 +82,10 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
   const [cleanModePref, setCleanModePrefState] = useState<CleanModePref>(() => loadCleanMode());
   const [unlockAllUi, setUnlockAllUiState] = useState<boolean>(() => loadUnlockAllUi());
   const [useSeedCatalog, setUseSeedCatalogState] = useState<boolean>(() => loadUseSeedCatalog());
+  const [campaignCurveConfig, setCampaignCurveConfigState] = useState<CampaignCurveConfig>(() =>
+    loadCampaignCurveConfig(),
+  );
+  const [campaignIndex, setCampaignIndexState] = useState<number | null>(() => loadCampaignIndex());
 
   const cycleAiSpeed = useCallback(() => {
     setAiSpeed((s) => {
@@ -102,6 +120,26 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
     saveUseSeedCatalog(enabled);
   }, []);
 
+  const setCampaignCurveConfig = useCallback((next: Partial<CampaignCurveConfig>) => {
+    setCampaignCurveConfigState((prev) => {
+      const merged = sanitizeCampaignCurveConfig({ ...prev, ...next });
+      saveCampaignCurveConfig(merged);
+      return merged;
+    });
+  }, []);
+
+  const resetCampaignCurveConfig = useCallback(() => {
+    const def = { ...DEFAULT_CAMPAIGN_CURVE_CONFIG };
+    setCampaignCurveConfigState(def);
+    saveCampaignCurveConfig(def);
+  }, []);
+
+  const setCampaignIndex = useCallback((index: number) => {
+    const normalized = Number.isFinite(index) ? Math.max(0, Math.floor(index)) : 0;
+    setCampaignIndexState(normalized);
+    saveCampaignIndex(normalized);
+  }, []);
+
   const value = useMemo<UiPreferencesContextValue>(
     () => ({
       audioEnabled,
@@ -123,6 +161,11 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
       setUnlockAllUi,
       useSeedCatalog,
       setUseSeedCatalog,
+      campaignCurveConfig,
+      setCampaignCurveConfig,
+      resetCampaignCurveConfig,
+      campaignIndex,
+      setCampaignIndex,
     }),
     [
       audioEnabled,
@@ -144,6 +187,11 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
       setUnlockAllUi,
       useSeedCatalog,
       setUseSeedCatalog,
+      campaignCurveConfig,
+      setCampaignCurveConfig,
+      resetCampaignCurveConfig,
+      campaignIndex,
+      setCampaignIndex,
     ],
   );
 

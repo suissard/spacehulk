@@ -1,3 +1,8 @@
+import {
+  DEFAULT_CAMPAIGN_CURVE_CONFIG,
+  sanitizeCampaignCurveConfig,
+  type CampaignCurveConfig,
+} from '../game/campaign';
 import { RULES } from '../game/rules';
 
 /** Multiplicateur de vitesse d'animation de la phase Sporulée. */
@@ -24,6 +29,8 @@ const TIMER_ENABLED_KEY = 'terranullius_timer_enabled_v1';
 const CLEAN_MODE_KEY = 'terranullius_clean_mode_v1';
 export const UNLOCK_ALL_UI_KEY = 'terranullius_unlock_all_ui_v1';
 export const USE_SEED_CATALOG_KEY = 'terranullius_use_seed_catalog_v1';
+export const CAMPAIGN_CURVE_CONFIG_KEY = 'terranullius_campaign_curve_v1';
+export const CAMPAIGN_INDEX_KEY = 'terranullius_campaign_index_v1';
 
 function read(key: string): string | null {
   try {
@@ -96,11 +103,42 @@ export function saveUnlockAllUi(enabled: boolean): void {
 }
 
 export function loadUseSeedCatalog(): boolean {
-  return read(USE_SEED_CATALOG_KEY) === '1';
+  return read(USE_SEED_CATALOG_KEY) !== '0';
 }
 
 export function saveUseSeedCatalog(enabled: boolean): void {
   write(USE_SEED_CATALOG_KEY, enabled ? '1' : '0');
+}
+
+export function loadCampaignCurveConfig(): CampaignCurveConfig {
+  const raw = read(CAMPAIGN_CURVE_CONFIG_KEY);
+  if (!raw) return { ...DEFAULT_CAMPAIGN_CURVE_CONFIG };
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { ...DEFAULT_CAMPAIGN_CURVE_CONFIG };
+    }
+    return sanitizeCampaignCurveConfig(parsed as Partial<CampaignCurveConfig>);
+  } catch {
+    return { ...DEFAULT_CAMPAIGN_CURVE_CONFIG };
+  }
+}
+
+export function saveCampaignCurveConfig(config: CampaignCurveConfig): void {
+  write(CAMPAIGN_CURVE_CONFIG_KEY, JSON.stringify(sanitizeCampaignCurveConfig(config)));
+}
+
+export function loadCampaignIndex(): number | null {
+  const raw = read(CAMPAIGN_INDEX_KEY);
+  if (raw === null) return null;
+  const n = Number.parseInt(raw, 10);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return n;
+}
+
+export function saveCampaignIndex(index: number): void {
+  const normalized = Number.isFinite(index) ? Math.max(0, Math.floor(index)) : 0;
+  write(CAMPAIGN_INDEX_KEY, String(normalized));
 }
 
 /**
