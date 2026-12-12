@@ -238,6 +238,7 @@ describe('purgeSessionStorage', () => {
       'terranullius_unlock_all_ui_v1',
       'terranullius_use_seed_catalog_v1',
       'terranullius_campaign_curve_v1',
+      'terranullius_difficulty_ladder_v1',
       'terranullius_combat_model_v1',
       'terranullius_onboarding_seen_v1',
       'terranullius_audio_enabled_v1',

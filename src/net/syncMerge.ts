@@ -94,6 +94,7 @@ export const LOCAL_ARMOR_STOCK_KEY = 'terranullius_armor_stock_v1';
  * Clés volontairement conservées (propres à l'appareil, indépendantes du compte) :
  * - préférences UI (`terranullius_ai_speed_v1`, `terranullius_timer_seconds_v1`,
  *   `terranullius_timer_enabled_v1`, `terranullius_clean_mode_v1`,
+ *   `terranullius_campaign_curve_v1`, `terranullius_difficulty_ladder_v1`,
  *   `terranullius_audio_enabled_v1`) ;
  * - indicateur d'onboarding vu (`terranullius_onboarding_seen_v1`) ;
  * - économie locale hors ligne (`terranullius_economy_v1`) ;

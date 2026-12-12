@@ -8,6 +8,12 @@
  *   invalide, périmé (`balanceHash` / `generatorVersion` différent) ou épuisé.
  */
 import { computeBalanceHash } from './balanceHash';
+import {
+  DEFAULT_DIFFICULTY_LADDER,
+  resolveEntryTier,
+  sanitizeDifficultyLadder,
+  type DifficultyLadder,
+} from './difficultyLadder';
 import { GENERATOR_VERSION, type ProceduralWinType } from './generator';
 import { getProceduralMission } from './missions';
 import type { SeededRng } from './rng';
@@ -97,10 +103,11 @@ export interface MissionSelectorOptions {
   initialPlayedSeeds?: Iterable<number>;
   expectedBalanceHash?: string;
   expectedGeneratorVersion?: string;
+  ladder?: DifficultyLadder | null;
 }
 
 export interface SelectMissionOptions {
-  /** Palier de dangerosité visé (`1..5`). Si omis, déduit de `completedContractsCount`. */
+  /** Palier de dangerosité visé (`1..ladder.length`). Si omis, déduit de `completedContractsCount`. */
   targetTier?: DifficultyTier;
   /** Nombre de contrats déjà complétés par le joueur (défaut `0`). */
   completedContractsCount?: number;
@@ -114,6 +121,8 @@ export interface SelectMissionOptions {
   allowAdjacentTier?: boolean;
   /** PRNG optionnel pour choisir aléatoirement parmi les entrées éligibles du palier. */
   rng?: SeededRng;
+  /** Échelle de difficulté courante pour recalculer les paliers à l'exécution. */
+  ladder?: DifficultyLadder | null;
 }
 
 export interface MissionSelectionResult {
@@ -131,6 +140,7 @@ export class MissionSelector {
   private readonly storageKey: string;
   private readonly expectedBalanceHash: string;
   private readonly expectedGeneratorVersion: string;
+  private readonly defaultLadder: DifficultyLadder;
   private playedSeeds: Set<number>;
 
   constructor(options: MissionSelectorOptions = {}) {
@@ -139,6 +149,9 @@ export class MissionSelector {
     this.storageKey = options.storageKey ?? PLAYED_CATALOG_SEEDS_KEY;
     this.expectedBalanceHash = options.expectedBalanceHash ?? computeBalanceHash();
     this.expectedGeneratorVersion = options.expectedGeneratorVersion ?? GENERATOR_VERSION;
+    this.defaultLadder = options.ladder
+      ? sanitizeDifficultyLadder(options.ladder)
+      : DEFAULT_DIFFICULTY_LADDER;
     const stored = loadPlayedCatalogSeeds(this.storage, this.storageKey);
     this.playedSeeds = new Set<number>(stored);
     if (options.initialPlayedSeeds) {
@@ -200,11 +213,13 @@ export class MissionSelector {
       missionType?: ProceduralWinType;
       excludePlayed?: boolean;
       extraExcludedSeeds?: Iterable<number>;
+      ladder?: DifficultyLadder | null;
     } = {},
   ): SeedCatalogEntry[] {
     const status = this.getStatus();
     if (!status.valid) return [];
     const cat = this.catalog as SeedCatalog;
+    const activeLadder = options.ladder ? sanitizeDifficultyLadder(options.ladder) : this.defaultLadder;
     const excludePlayed = options.excludePlayed ?? true;
     const excluded = new Set<number>(excludePlayed ? this.playedSeeds : []);
     if (options.extraExcludedSeeds) {
@@ -213,8 +228,9 @@ export class MissionSelector {
 
     return cat.entries.filter((entry) => {
       if (excluded.has(entry.seed)) return false;
-      if (options.targetTier !== undefined && entry.difficultyTier !== options.targetTier) {
-        return false;
+      if (options.targetTier !== undefined) {
+        const resolved = resolveEntryTier(entry, activeLadder);
+        if (!resolved || resolved.tier !== options.targetTier) return false;
       }
       if (options.missionType !== undefined && entry.missionType !== options.missionType) {
         return false;
@@ -229,8 +245,10 @@ export class MissionSelector {
    * Si le catalogue est absent, invalide, périmé ou épuisé, se rabat sur `getProceduralMission`.
    */
   selectMission(options: SelectMissionOptions = {}): MissionSelectionResult {
-    const targetTier =
+    const activeLadder = options.ladder ? sanitizeDifficultyLadder(options.ladder) : this.defaultLadder;
+    const rawTarget =
       options.targetTier ?? resolveTierFromProgression(options.completedContractsCount ?? 0);
+    const targetTier = Math.max(1, Math.min(activeLadder.length, rawTarget));
     const excluded = new Set<number>(this.playedSeeds);
     if (options.extraExcludedSeeds) {
       for (const s of options.extraExcludedSeeds) excluded.add(s);
@@ -252,8 +270,9 @@ export class MissionSelector {
     }
 
     const allowAdjacent = options.allowAdjacentTier ?? true;
+    const allTiers = Array.from({ length: activeLadder.length }, (_, idx) => idx + 1);
     const tiersToTry: DifficultyTier[] = allowAdjacent
-      ? ([1, 2, 3, 4, 5] as DifficultyTier[]).sort(
+      ? allTiers.sort(
           (a, b) => Math.abs(a - targetTier) - Math.abs(b - targetTier) || a - b,
         )
       : [targetTier];
@@ -264,15 +283,17 @@ export class MissionSelector {
         missionType: options.missionType,
         excludePlayed: true,
         extraExcludedSeeds: options.extraExcludedSeeds,
+        ladder: activeLadder,
       });
       if (candidates.length === 0) continue;
       const chosen = options.rng ? options.rng.pick(candidates) : candidates[0];
+      const resolvedTier = resolveEntryTier(chosen, activeLadder)?.tier ?? tier;
       return {
         source: 'catalog',
         mission: getProceduralMission(chosen.seed),
         entry: chosen,
         targetTier,
-        resolvedTier: chosen.difficultyTier,
+        resolvedTier,
         fallbackReason: null,
       };
     }

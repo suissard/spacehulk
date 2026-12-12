@@ -3,6 +3,14 @@ import {
   sanitizeCampaignCurveConfig,
   type CampaignCurveConfig,
 } from '../game/campaign';
+import {
+  cloneDefaultDifficultyLadder,
+  sanitizeDifficultyLadder,
+  validateDifficultyLadder,
+  type DifficultyLadder,
+  type DifficultyLadderValidationResult,
+  type DifficultyTierStep,
+} from '../game/difficultyLadder';
 import { RULES } from '../game/rules';
 
 /** Multiplicateur de vitesse d'animation de la phase Sporulée. */
@@ -30,6 +38,7 @@ const CLEAN_MODE_KEY = 'terranullius_clean_mode_v1';
 export const UNLOCK_ALL_UI_KEY = 'terranullius_unlock_all_ui_v1';
 export const USE_SEED_CATALOG_KEY = 'terranullius_use_seed_catalog_v1';
 export const CAMPAIGN_CURVE_CONFIG_KEY = 'terranullius_campaign_curve_v1';
+export const DIFFICULTY_LADDER_KEY = 'terranullius_difficulty_ladder_v1';
 export const CAMPAIGN_INDEX_KEY = 'terranullius_campaign_index_v1';
 
 function read(key: string): string | null {
@@ -126,6 +135,59 @@ export function loadCampaignCurveConfig(): CampaignCurveConfig {
 
 export function saveCampaignCurveConfig(config: CampaignCurveConfig): void {
   write(CAMPAIGN_CURVE_CONFIG_KEY, JSON.stringify(sanitizeCampaignCurveConfig(config)));
+}
+
+/**
+ * Migre un payload de préférences (ancien format sans échelle, enveloppe `{ ladder }`,
+ * tableau direct ou donnée corrompue) vers une échelle de difficulté valide.
+ */
+export function migrateDifficultyLadderPreference(raw: unknown): DifficultyTierStep[] {
+  if (Array.isArray(raw)) {
+    return sanitizeDifficultyLadder(raw);
+  }
+  if (raw && typeof raw === 'object' && 'ladder' in raw) {
+    const candidate = (raw as { ladder?: unknown }).ladder;
+    return candidate === undefined ? cloneDefaultDifficultyLadder() : sanitizeDifficultyLadder(candidate);
+  }
+  return cloneDefaultDifficultyLadder();
+}
+
+/** Charge l'échelle de difficulté depuis le stockage local avec migration et correction si invalide. */
+export function loadDifficultyLadder(): DifficultyTierStep[] {
+  const raw = read(DIFFICULTY_LADDER_KEY);
+  if (raw) {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      return migrateDifficultyLadderPreference(parsed);
+    } catch {
+      return cloneDefaultDifficultyLadder();
+    }
+  }
+  // Migration depuis une éventuelle préférence ancienne de courbe sans clé dédiée.
+  const legacyCurveRaw = read(CAMPAIGN_CURVE_CONFIG_KEY);
+  if (legacyCurveRaw) {
+    try {
+      const parsed: unknown = JSON.parse(legacyCurveRaw);
+      return migrateDifficultyLadderPreference(parsed);
+    } catch {
+      return cloneDefaultDifficultyLadder();
+    }
+  }
+  return cloneDefaultDifficultyLadder();
+}
+
+/**
+ * Persiste une échelle de difficulté après validation stricte.
+ * Refuse d'enregistrer toute échelle invalide (retourne le résultat de validation).
+ */
+export function saveDifficultyLadder(ladder: DifficultyLadder): DifficultyLadderValidationResult {
+  const validation = validateDifficultyLadder(ladder);
+  if (!validation.valid) {
+    return validation;
+  }
+  const normalized = sanitizeDifficultyLadder(ladder);
+  write(DIFFICULTY_LADDER_KEY, JSON.stringify(normalized));
+  return validation;
 }
 
 export function loadCampaignIndex(): number | null {

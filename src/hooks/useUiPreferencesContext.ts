@@ -12,12 +12,20 @@ import {
   sanitizeCampaignCurveConfig,
   type CampaignCurveConfig,
 } from '../game/campaign';
+import {
+  cloneDefaultDifficultyLadder,
+  sanitizeDifficultyLadder,
+  type DifficultyLadder,
+  type DifficultyLadderValidationResult,
+  type DifficultyTierStep,
+} from '../game/difficultyLadder';
 import type { SoundId } from '../game/types';
 import {
   loadAiSpeed,
   loadCampaignCurveConfig,
   loadCampaignIndex,
   loadCleanMode,
+  loadDifficultyLadder,
   loadTimerEnabled,
   loadTimerSeconds,
   loadUnlockAllUi,
@@ -27,6 +35,7 @@ import {
   saveCampaignCurveConfig,
   saveCampaignIndex,
   saveCleanMode,
+  saveDifficultyLadder,
   saveTimerEnabled,
   saveTimerSeconds,
   saveUnlockAllUi,
@@ -61,6 +70,9 @@ export interface UiPreferencesContextValue {
   campaignCurveConfig: CampaignCurveConfig;
   setCampaignCurveConfig: (next: Partial<CampaignCurveConfig>) => void;
   resetCampaignCurveConfig: () => void;
+  difficultyLadder: DifficultyTierStep[];
+  setDifficultyLadder: (next: DifficultyLadder) => DifficultyLadderValidationResult;
+  resetDifficultyLadder: () => void;
   campaignIndex: number | null;
   setCampaignIndex: (index: number) => void;
 }
@@ -84,6 +96,9 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
   const [useSeedCatalog, setUseSeedCatalogState] = useState<boolean>(() => loadUseSeedCatalog());
   const [campaignCurveConfig, setCampaignCurveConfigState] = useState<CampaignCurveConfig>(() =>
     loadCampaignCurveConfig(),
+  );
+  const [difficultyLadder, setDifficultyLadderState] = useState<DifficultyTierStep[]>(() =>
+    loadDifficultyLadder(),
   );
   const [campaignIndex, setCampaignIndexState] = useState<number | null>(() => loadCampaignIndex());
 
@@ -134,6 +149,23 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
     saveCampaignCurveConfig(def);
   }, []);
 
+  const setDifficultyLadder = useCallback(
+    (next: DifficultyLadder): DifficultyLadderValidationResult => {
+      const result = saveDifficultyLadder(next);
+      if (result.valid) {
+        setDifficultyLadderState(sanitizeDifficultyLadder(next));
+      }
+      return result;
+    },
+    [],
+  );
+
+  const resetDifficultyLadder = useCallback(() => {
+    const def = cloneDefaultDifficultyLadder();
+    setDifficultyLadderState(def);
+    saveDifficultyLadder(def);
+  }, []);
+
   const setCampaignIndex = useCallback((index: number) => {
     const normalized = Number.isFinite(index) ? Math.max(0, Math.floor(index)) : 0;
     setCampaignIndexState(normalized);
@@ -164,6 +196,9 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
       campaignCurveConfig,
       setCampaignCurveConfig,
       resetCampaignCurveConfig,
+      difficultyLadder,
+      setDifficultyLadder,
+      resetDifficultyLadder,
       campaignIndex,
       setCampaignIndex,
     }),
@@ -190,6 +225,9 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
       campaignCurveConfig,
       setCampaignCurveConfig,
       resetCampaignCurveConfig,
+      difficultyLadder,
+      setDifficultyLadder,
+      resetDifficultyLadder,
       campaignIndex,
       setCampaignIndex,
     ],

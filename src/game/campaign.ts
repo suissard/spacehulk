@@ -1,28 +1,35 @@
 /**
  * Courbe de difficulté réglable et génération déterministe de la séquence de campagne
- * depuis `seed_catalog.json`.
+ * depuis `seed_catalog.json`, indexée sur une échelle dynamique (`DifficultyLadder`).
  *
  * Module pur sans accès DOM, stockage ni `Math.random` : déterministe pour un
- * catalogue, une configuration et une position donnés.
+ * catalogue, une échelle, une configuration et une position donnés.
  *
  * Ordre de priorité lors de la sélection d'une carte à l'index `i` :
  * 1. **Unicité de seed** : ne jamais répéter une seed déjà utilisée tant qu'il reste
  *    des seeds disponibles dans la plage de paliers autorisée (`<= targetTier`).
- * 2. **Variété de type** : éviter deux contrats consécutifs du même `missionType`
- *    (et limiter les séries au plus à `maxTypeRun`). En cas de pénurie de types
- *    dans un palier, relâcher la variété plutôt que de répéter une seed.
- * 3. **Palier exact** : viser `targetTier` (borné à 5) ; si le palier visé n'a aucune
- *    entrée disponible, redescendre au palier le plus haut effectivement peuplé.
- *
- * Si tous les paliers `<= targetTier` existant dans le catalogue sont épuisés (par ex.
- * au-delà de 2 015 cartes ou sur un petit catalogue), la séquence recycle les entrées
- * de cette plage de paliers sans casser la courbe ni jamais renvoyer de liste vide.
+ * 2. **Équilibre et variété de type** : choisir d'abord le `missionType` le moins
+ *    représenté jusqu'ici dans la séquence (en évitant `prevType`), en cherchant au
+ *    palier visé puis en tolérant le palier voisin (`-1`, ou `+1` si aucun palier
+ *    `<= targetTier` n'est peuplé) avant de retomber sur le type suivant. En cas de
+ *    pénurie de types, relâcher la variété plutôt que de répéter une seed.
+ * 3. **Recalcul à l'exécution** : le palier de chaque entrée est recalculé à partir de
+ *    `dangerScore` avec l'échelle courante (`difficultyTier` du catalogue ne servant que
+ *    de repli si le score est absent). Si le palier visé est vide, repli vers le palier
+ *    peuplé le plus proche.
  */
+import {
+  DEFAULT_DIFFICULTY_LADDER,
+  getDifficultyLadderLabel,
+  resolveEntryTier,
+  sanitizeDifficultyLadder,
+  type DifficultyLadder,
+  type DifficultyTierStep,
+} from './difficultyLadder';
 import { ALL_PROCEDURAL_WIN_TYPES, type ProceduralWinType } from './generator/naming';
 import { mixSeed } from './rng';
 import {
   countEntriesByMissionType,
-  countEntriesByTier,
   validateSeedCatalog,
   type CatalogValidationResult,
   type DifficultyTier,
@@ -38,11 +45,11 @@ export interface CampaignCurveConfig {
   tierStepMaps: number;
   /** Fréquence des pics mineurs en nombre de cartes, 0 = désactivé (défaut : 10). */
   spikeEveryMaps: number;
-  /** Écart de palier ajouté lors d'un pic mineur (défaut : 1). */
+  /** Écart d'indice de palier ajouté lors d'un pic mineur (défaut : 1). */
   spikeTierDelta: number;
   /** Fréquence des pics majeurs en nombre de cartes, 0 = désactivé (défaut : 20). */
   bigSpikeEveryMaps: number;
-  /** Écart de palier ajouté lors d'un pic majeur (défaut : 2). */
+  /** Écart d'indice de palier ajouté lors d'un pic majeur (défaut : 2). */
   bigSpikeTierDelta: number;
   /** Si true, pics mineur et majeur simultanés additionnent leurs écarts ; sinon on garde le plus fort (défaut : true). */
   spikeCumulative: boolean;
@@ -72,7 +79,7 @@ export interface CampaignCurvePoint {
   index: number;
   /** Numéro de carte 1-based pour l'affichage (`index + 1`). */
   cardNumber: number;
-  /** Palier de base issu de `tierStepMaps` (`1..5`). */
+  /** Palier de base 1-based issu de `tierStepMaps` (`1..ladder.length`). */
   baseTier: DifficultyTier;
   /** Indique si la règle de pic mineur s'applique à cette position. */
   minorSpike: boolean;
@@ -80,21 +87,21 @@ export interface CampaignCurvePoint {
   majorSpike: boolean;
   /** Nature du pic à cette position. */
   spikeKind: CampaignSpikeKind;
-  /** Écart de palier appliqué par les pics avant écrêtage à 5. */
+  /** Écart d'indice de palier appliqué par les pics avant écrêtage à `ladder.length`. */
   spikeDelta: number;
-  /** Palier visé par la courbe après bornage à `[1, 5]`. */
+  /** Palier visé 1-based par la courbe après bornage à `[1, ladder.length]`. */
   targetTier: DifficultyTier;
   /** Palier effectivement retenu après repli sur les paliers peuplés du catalogue. */
   resolvedTier: DifficultyTier;
-  /** Vrai si `baseTier + spikeDelta > 5` a été borné à 5. */
+  /** Vrai si `baseTier + spikeDelta > ladder.length` a été borné à `ladder.length`. */
   wasClamped: boolean;
   /** Vrai si `resolvedTier !== targetTier` (repli vers un palier disponible). */
   usedTierFallback: boolean;
   /** Première carte (1-based) du palier de base courant. */
   blockStartCard: number;
-  /** Dernière carte (1-based) du palier de base courant (`null` si déjà au palier 5). */
+  /** Dernière carte (1-based) du palier de base courant (`null` si déjà au dernier palier). */
   blockEndCard: number | null;
-  /** Nombre de cartes restantes avant la prochaine hausse du palier de base (`null` au palier 5). */
+  /** Nombre de cartes restantes avant la prochaine hausse du palier de base (`null` au dernier palier). */
   nextRiseInMaps: number | null;
 }
 
@@ -105,6 +112,8 @@ export interface CampaignCard {
   entry: SeedCatalogEntry;
   curve: CampaignCurvePoint;
   tier: DifficultyTier;
+  tierKey: string;
+  tierLabel: string;
   dangerScore: number;
   missionType: ProceduralWinType;
   spikeKind: CampaignSpikeKind;
@@ -125,6 +134,7 @@ export interface CampaignSequenceStats {
 
 export interface CampaignSequenceOptions {
   curve?: Partial<CampaignCurveConfig> | null;
+  ladder?: DifficultyLadder | null;
   maxTypeRun?: number;
   expectedBalanceHash?: string;
   expectedGeneratorVersion?: string;
@@ -134,6 +144,7 @@ export interface CampaignSequenceResult {
   source: 'catalog' | 'fallback';
   validation: CatalogValidationResult;
   curveConfig: CampaignCurveConfig;
+  ladder: DifficultyTierStep[];
   cards: CampaignCard[];
   stats: CampaignSequenceStats;
 }
@@ -141,6 +152,10 @@ export interface CampaignSequenceResult {
 function clampInt(value: unknown, min: number, max: number, fallback: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
   return Math.max(min, Math.min(max, Math.round(value)));
+}
+
+function resolveActiveLadder(ladder?: DifficultyLadder | null): DifficultyTierStep[] {
+  return sanitizeDifficultyLadder(ladder ?? DEFAULT_DIFFICULTY_LADDER);
 }
 
 /** Normalise et borne une configuration partielle de courbe de difficulté. */
@@ -188,6 +203,19 @@ export function sanitizeCampaignCurveConfig(
   };
 }
 
+/**
+ * Durée nominale d'une campagne avant saturation sur le dernier palier
+ * (`ladder.length * tierStepMaps`).
+ */
+export function getCampaignNominalLength(
+  config?: Partial<CampaignCurveConfig> | null,
+  ladder?: DifficultyLadder | null,
+): number {
+  const cfg = sanitizeCampaignCurveConfig(config);
+  const activeLadder = resolveActiveLadder(ladder);
+  return activeLadder.length * cfg.tierStepMaps;
+}
+
 function toTierSet(
   availableTiers?: ReadonlySet<DifficultyTier> | readonly DifficultyTier[],
 ): ReadonlySet<DifficultyTier> | null {
@@ -197,44 +225,51 @@ function toTierSet(
 }
 
 /**
- * Si `targetTier` n'a aucune entrée disponible dans `availableTiers`, redescend au palier
- * inférieur le plus haut peuplé (ou, à défaut, au plus bas palier supérieur peuplé).
+ * Si `targetTier` n'a aucune entrée disponible dans `availableTiers`, se replie vers le
+ * palier peuplé le plus proche (en privilégiant le palier inférieur en cas d'égalité).
  */
 export function resolveAvailableTier(
   targetTier: DifficultyTier,
   availableTiers?: ReadonlySet<DifficultyTier> | readonly DifficultyTier[],
+  maxTier: number = DEFAULT_DIFFICULTY_LADDER.length,
 ): DifficultyTier {
   const tierSet = toTierSet(availableTiers);
   if (!tierSet || tierSet.size === 0 || tierSet.has(targetTier)) {
     return targetTier;
   }
-  for (let t = targetTier - 1; t >= 1; t -= 1) {
-    if (tierSet.has(t as DifficultyTier)) {
-      return t as DifficultyTier;
+  const ceiling = Math.max(maxTier, targetTier, ...tierSet);
+  let bestTier: DifficultyTier | null = null;
+  let bestDist = Infinity;
+  for (let t = 1; t <= ceiling; t += 1) {
+    if (!tierSet.has(t)) continue;
+    const dist = Math.abs(t - targetTier);
+    if (dist < bestDist || (dist === bestDist && bestTier !== null && t < bestTier)) {
+      bestDist = dist;
+      bestTier = t;
     }
   }
-  for (let t = targetTier + 1; t <= 5; t += 1) {
-    if (tierSet.has(t as DifficultyTier)) {
-      return t as DifficultyTier;
-    }
-  }
-  return targetTier;
+  return bestTier ?? targetTier;
 }
 
 /**
- * Fonction pure et déterministe qui calcule le palier visé et les métadonnées de courbe
- * pour une position `index` (0-based) dans la campagne.
+ * Fonction pure et déterministe qui calcule le palier visé (d'indice en indice dans
+ * l'échelle courante) et les métadonnées de courbe pour une position `index` (0-based).
  */
 export function computeCampaignCurvePoint(
   index: number,
   config?: Partial<CampaignCurveConfig> | null,
   availableTiers?: ReadonlySet<DifficultyTier> | readonly DifficultyTier[],
+  ladder?: DifficultyLadder | null,
 ): CampaignCurvePoint {
   const pos = Number.isFinite(index) ? Math.max(0, Math.floor(index)) : 0;
   const cfg = sanitizeCampaignCurveConfig(config);
+  const activeLadder = resolveActiveLadder(ladder);
+  const maxTier = activeLadder.length;
+  const maxIndex = maxTier - 1;
 
   const blockIndex = Math.floor(pos / cfg.tierStepMaps);
-  const baseTier = Math.min(5, 1 + blockIndex) as DifficultyTier;
+  const baseIndex = Math.min(maxIndex, blockIndex);
+  const baseTier = baseIndex + 1;
 
   const minorSpike =
     cfg.spikeEveryMaps > 0 && cfg.spikeTierDelta > 0 && pos > 0 && pos % cfg.spikeEveryMaps === 0;
@@ -259,14 +294,16 @@ export function computeCampaignCurvePoint(
     spikeDelta = cfg.spikeTierDelta;
   }
 
-  const unclamped = baseTier + spikeDelta;
-  const targetTier = Math.max(1, Math.min(5, unclamped)) as DifficultyTier;
-  const resolvedTier = resolveAvailableTier(targetTier, availableTiers);
+  const unclampedIndex = baseIndex + spikeDelta;
+  const targetIndex = Math.max(0, Math.min(maxIndex, unclampedIndex));
+  const targetTier = targetIndex + 1;
+  const resolvedTier = resolveAvailableTier(targetTier, availableTiers, maxTier);
 
-  const blockStartIndex = baseTier < 5 ? blockIndex * cfg.tierStepMaps : 4 * cfg.tierStepMaps;
+  const blockStartIndex =
+    baseIndex < maxIndex ? blockIndex * cfg.tierStepMaps : maxIndex * cfg.tierStepMaps;
   const blockStartCard = blockStartIndex + 1;
-  const blockEndCard = baseTier < 5 ? blockStartIndex + cfg.tierStepMaps : null;
-  const nextRiseInMaps = baseTier < 5 ? cfg.tierStepMaps - (pos % cfg.tierStepMaps) : null;
+  const blockEndCard = baseIndex < maxIndex ? blockStartIndex + cfg.tierStepMaps : null;
+  const nextRiseInMaps = baseIndex < maxIndex ? cfg.tierStepMaps - (pos % cfg.tierStepMaps) : null;
 
   return {
     index: pos,
@@ -278,7 +315,7 @@ export function computeCampaignCurvePoint(
     spikeDelta,
     targetTier,
     resolvedTier,
-    wasClamped: unclamped > 5,
+    wasClamped: unclampedIndex > maxIndex,
     usedTierFallback: resolvedTier !== targetTier,
     blockStartCard,
     blockEndCard,
@@ -291,11 +328,16 @@ export function getCampaignTargetTier(
   index: number,
   config?: Partial<CampaignCurveConfig> | null,
   availableTiers?: ReadonlySet<DifficultyTier> | readonly DifficultyTier[],
+  ladder?: DifficultyLadder | null,
 ): DifficultyTier {
-  return computeCampaignCurvePoint(index, config, availableTiers).resolvedTier;
+  return computeCampaignCurvePoint(index, config, availableTiers, ladder).resolvedTier;
 }
 
-function makeEmptyStats(): CampaignSequenceStats {
+function makeEmptyStats(ladderLength = DEFAULT_DIFFICULTY_LADDER.length): CampaignSequenceStats {
+  const byTier: Record<number, number> = {};
+  for (let t = 1; t <= ladderLength; t += 1) {
+    byTier[t] = 0;
+  }
   return {
     total: 0,
     uniqueSeeds: 0,
@@ -303,7 +345,7 @@ function makeEmptyStats(): CampaignSequenceStats {
     tierFallbackCount: 0,
     relaxedVarietyCount: 0,
     consecutiveTypeRepeats: 0,
-    byTier: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
+    byTier,
     byType: Object.fromEntries(ALL_PROCEDURAL_WIN_TYPES.map((t) => [t, 0])) as Record<
       ProceduralWinType,
       number
@@ -311,77 +353,126 @@ function makeEmptyStats(): CampaignSequenceStats {
   };
 }
 
-function getTierFallbackOrder(targetTier: DifficultyTier): DifficultyTier[] {
-  const order: DifficultyTier[] = [];
-  for (let t = targetTier; t >= 1; t -= 1) {
-    order.push(t as DifficultyTier);
-  }
-  for (let t = targetTier + 1; t <= 5; t += 1) {
-    order.push(t as DifficultyTier);
-  }
-  return order;
+/** Ordre de repli des paliers trié par proximité croissante à `targetTier` (inférieur prioritaire). */
+function getTierFallbackOrder(targetTier: DifficultyTier, maxTier: number): DifficultyTier[] {
+  const tiers = Array.from({ length: maxTier }, (_, idx) => idx + 1);
+  return tiers.sort((a, b) => Math.abs(a - targetTier) - Math.abs(b - targetTier) || a - b);
 }
 
-function findMajorityType(entries: readonly SeedCatalogEntry[]): ProceduralWinType | null {
-  if (entries.length === 0) return null;
-  const counts = new Map<ProceduralWinType, number>();
-  for (const e of entries) {
-    counts.set(e.missionType, (counts.get(e.missionType) ?? 0) + 1);
+function typeHash(type: ProceduralWinType): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < type.length; i += 1) {
+    hash ^= type.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
   }
-  let bestType: ProceduralWinType | null = null;
-  let bestCount = 0;
-  for (const [type, count] of counts.entries()) {
-    if (count > bestCount) {
-      bestCount = count;
-      bestType = type;
-    }
-  }
-  return bestType && bestCount > entries.length / 2 ? bestType : null;
+  return hash;
 }
 
-function pickEntryDeterministically(
+function orderTypesByLeastRepresented(
   index: number,
-  tierPool: readonly SeedCatalogEntry[],
+  typeCounts: Readonly<Record<ProceduralWinType, number>>,
   prevType: ProceduralWinType | null,
   prevType2: ProceduralWinType | null,
-): { entry: SeedCatalogEntry; relaxedVariety: boolean } {
-  const diffPrev =
-    prevType !== null ? tierPool.filter((e) => e.missionType !== prevType) : tierPool;
-  const relaxedVariety = prevType !== null && diffPrev.length === 0;
-  let pool = diffPrev.length > 0 ? diffPrev : tierPool;
-
-  // Si un type représente > 50 % du palier (ex. ASSASSINATION au palier 1),
-  // le privilégier dès que `prevType !== majorityType` évite d'épuiser les types rares trop tôt.
-  const majorityType = findMajorityType(tierPool);
-  if (majorityType && majorityType !== prevType) {
-    const majorityPool = pool.filter((e) => e.missionType === majorityType);
-    if (majorityPool.length > 0) {
-      pool = majorityPool;
+  avoidPrevType: boolean,
+): ProceduralWinType[] {
+  return [...ALL_PROCEDURAL_WIN_TYPES].sort((a, b) => {
+    if (avoidPrevType && prevType !== null) {
+      if (a === prevType && b !== prevType) return 1;
+      if (b === prevType && a !== prevType) return -1;
     }
-  } else if (prevType2 !== null) {
-    const diffPrev2 = pool.filter((e) => e.missionType !== prevType2);
-    if (diffPrev2.length > 0) {
-      pool = diffPrev2;
+    const countDiff = (typeCounts[a] ?? 0) - (typeCounts[b] ?? 0);
+    if (countDiff !== 0) return countDiff;
+    if (prevType2 !== null) {
+      if (a === prevType2 && b !== prevType2) return 1;
+      if (b === prevType2 && a !== prevType2) return -1;
+    }
+    const tieA = mixSeed(index + 1, typeHash(a));
+    const tieB = mixSeed(index + 1, typeHash(b));
+    return tieA - tieB || a.localeCompare(b);
+  });
+}
+
+interface PoolCandidate {
+  entry: SeedCatalogEntry;
+  tier: DifficultyTier;
+  relaxedVariety: boolean;
+}
+
+function selectTypeFirstCandidate(
+  index: number,
+  allowedTiers: readonly DifficultyTier[],
+  effectiveTargetTier: DifficultyTier,
+  getPoolForTier: (tier: DifficultyTier) => readonly SeedCatalogEntry[],
+  typeCounts: Readonly<Record<ProceduralWinType, number>>,
+  prevType: ProceduralWinType | null,
+  prevType2: ProceduralWinType | null,
+  enforceSwitchFromPrev: boolean,
+): PoolCandidate | null {
+  // Paliers autorisés pour le type choisi : d'abord le palier visé, puis ses voisins ±1 autorisés.
+  const neighborTiers: DifficultyTier[] = [effectiveTargetTier];
+  const lowerNeighbor = effectiveTargetTier - 1;
+  const upperNeighbor = effectiveTargetTier + 1;
+  if (allowedTiers.includes(lowerNeighbor)) neighborTiers.push(lowerNeighbor);
+  if (allowedTiers.includes(upperNeighbor)) neighborTiers.push(upperNeighbor);
+
+  const pickInTiers = (
+    typesOrder: readonly ProceduralWinType[],
+    tiersToSearch: readonly DifficultyTier[],
+    relaxedVariety: boolean,
+  ): PoolCandidate | null => {
+    for (const missionType of typesOrder) {
+      for (const tier of tiersToSearch) {
+        const matches = getPoolForTier(tier).filter((e) => e.missionType === missionType);
+        if (matches.length > 0) {
+          const entryIdx = mixSeed(index + 1, 0x7f4a7c15) % matches.length;
+          return {
+            entry: matches[entryIdx],
+            tier,
+            relaxedVariety,
+          };
+        }
+      }
+    }
+    return null;
+  };
+
+  const preferredTypes = orderTypesByLeastRepresented(
+    index,
+    typeCounts,
+    prevType,
+    prevType2,
+    true,
+  );
+  const nonPrevTypes =
+    prevType !== null ? preferredTypes.filter((t) => t !== prevType) : preferredTypes;
+
+  // 1. Si `enforceSwitchFromPrev` est actif (ou s'il reste un autre type dans les paliers autorisés),
+  // chercher d'abord au palier visé + voisins ±1, puis élargir aux autres paliers autorisés.
+  if (nonPrevTypes.length > 0) {
+    const localHit = pickInTiers(nonPrevTypes, neighborTiers, false);
+    if (localHit) return localHit;
+    const broaderHit = pickInTiers(nonPrevTypes, allowedTiers, false);
+    if (broaderHit) return broaderHit;
+    if (enforceSwitchFromPrev) {
+      // Aucun autre type disponible dans `allowedTiers` : on autorisera le relâchement ci-dessous.
     }
   }
 
-  const distinctTypes = Array.from(new Set(pool.map((e) => e.missionType))).sort();
-  const typeIdx = mixSeed(index + 1, 0x9e3779b9) % distinctTypes.length;
-  const chosenType = distinctTypes[typeIdx];
-  const typeEntries = pool.filter((e) => e.missionType === chosenType);
-  const entryIdx = mixSeed(index + 1, 0x7f4a7c15) % typeEntries.length;
-  return {
-    entry: typeEntries[entryIdx],
-    relaxedVariety,
-  };
+  // 2. Relâchement de variété (ex. palier ne contenant qu'un seul type).
+  const relaxedTypes = prevType !== null ? [prevType] : preferredTypes;
+  const localRelaxed = pickInTiers(relaxedTypes, neighborTiers, prevType !== null);
+  if (localRelaxed) return localRelaxed;
+  return pickInTiers(relaxedTypes, allowedTiers, prevType !== null);
 }
 
 /**
  * Génère de façon déterministe une séquence de `length` cartes de campagne depuis `catalog`.
  *
+ * - Recalcule le palier de chaque entrée à l'exécution depuis `dangerScore` avec `ladder`
+ *   (repli sur `entry.difficultyTier` uniquement si `dangerScore` est absent/non fini).
  * - Si le catalogue est absent, invalide ou périmé (`balanceHash` / `generatorVersion` différent),
  *   renvoie `source: 'fallback'` sans lever d'exception afin que l'UI bascule sur le mode standard.
- * - Garantit l'ordre de priorité : unicité de seed > variété de type > palier exact.
+ * - Garantit l'ordre de priorité : unicité de seed > équilibre & variété de type > palier exact.
  */
 export function generateCampaignSequence(
   catalog: SeedCatalog | unknown | null,
@@ -389,6 +480,7 @@ export function generateCampaignSequence(
   options: CampaignSequenceOptions = {},
 ): CampaignSequenceResult {
   const curveConfig = sanitizeCampaignCurveConfig(options.curve);
+  const activeLadder = resolveActiveLadder(options.ladder);
   const count = Math.max(0, Math.floor(Number.isFinite(length) ? length : DEFAULT_CAMPAIGN_LENGTH));
   const maxTypeRun = clampInt(options.maxTypeRun, 1, 10, DEFAULT_MAX_TYPE_RUN);
   const validation = validateSeedCatalog(catalog, {
@@ -401,8 +493,9 @@ export function generateCampaignSequence(
       source: 'fallback',
       validation,
       curveConfig,
+      ladder: activeLadder,
       cards: [],
-      stats: makeEmptyStats(),
+      stats: makeEmptyStats(activeLadder.length),
     };
   }
 
@@ -417,28 +510,47 @@ export function generateCampaignSequence(
         message: 'Le catalogue ne contient aucune entrée.',
       },
       curveConfig,
+      ladder: activeLadder,
       cards: [],
-      stats: makeEmptyStats(),
+      stats: makeEmptyStats(activeLadder.length),
     };
   }
 
-  const byTier = new Map<DifficultyTier, SeedCatalogEntry[]>([
-    [1, []],
-    [2, []],
-    [3, []],
-    [4, []],
-    [5, []],
-  ]);
-  for (const entry of typedCatalog.entries) {
-    byTier.get(entry.difficultyTier)?.push(entry);
+  const byTier = new Map<DifficultyTier, SeedCatalogEntry[]>();
+  for (let t = 1; t <= activeLadder.length; t += 1) {
+    byTier.set(t, []);
   }
+  const entryResolvedTier = new Map<SeedCatalogEntry, DifficultyTier>();
+  for (const entry of typedCatalog.entries) {
+    const resolved = resolveEntryTier(entry, activeLadder);
+    if (!resolved) continue;
+    byTier.get(resolved.tier)?.push(entry);
+    entryResolvedTier.set(entry, resolved.tier);
+  }
+
+  // Garantie défensive si toutes les entrées sont sous `activeLadder[0].minDanger`.
   const populatedTiers = new Set<DifficultyTier>();
   for (const [tier, list] of byTier.entries()) {
     if (list.length > 0) populatedTiers.add(tier);
   }
+  if (populatedTiers.size === 0) {
+    byTier.set(1, [...typedCatalog.entries]);
+    for (const entry of typedCatalog.entries) {
+      entryResolvedTier.set(entry, 1);
+    }
+    populatedTiers.add(1);
+  }
 
   const usedSeeds = new Set<number>();
   const cards: CampaignCard[] = [];
+  const typeCountsSoFar = Object.fromEntries(
+    ALL_PROCEDURAL_WIN_TYPES.map((t) => [t, 0]),
+  ) as Record<ProceduralWinType, number>;
+  const tierCountsStats: Record<number, number> = {};
+  for (let t = 1; t <= activeLadder.length; t += 1) {
+    tierCountsStats[t] = 0;
+  }
+
   let prevType: ProceduralWinType | null = null;
   let prevType2: ProceduralWinType | null = null;
   let currentTypeRun = 0;
@@ -449,87 +561,84 @@ export function generateCampaignSequence(
   let consecutiveTypeRepeats = 0;
 
   for (let i = 0; i < count; i += 1) {
-    const baseCurve = computeCampaignCurvePoint(i, curveConfig, populatedTiers);
-    const tierOrder = getTierFallbackOrder(baseCurve.targetTier);
+    const baseCurve = computeCampaignCurvePoint(i, curveConfig, populatedTiers, activeLadder);
+    const tierOrder = getTierFallbackOrder(baseCurve.targetTier, activeLadder.length);
     const lowerOrEqualTiers = tierOrder.filter((t) => t <= baseCurve.targetTier);
     const hasCatalogEntriesAtOrBelow = lowerOrEqualTiers.some(
       (t) => (byTier.get(t)?.length ?? 0) > 0,
     );
-    const allowedTiersForStep = hasCatalogEntriesAtOrBelow
-      ? lowerOrEqualTiers
-      : tierOrder;
+    const allowedTiersForStep = hasCatalogEntriesAtOrBelow ? lowerOrEqualTiers : tierOrder;
 
-    const findCandidates = (
-      tier: DifficultyTier,
-      respectUsed: boolean,
-    ): SeedCatalogEntry[] => {
+    const findUnusedForTier = (tier: DifficultyTier): SeedCatalogEntry[] =>
+      (byTier.get(tier) ?? []).filter((e) => !usedSeeds.has(e.seed));
+
+    const findRecycledForTier = (tier: DifficultyTier): SeedCatalogEntry[] => {
       const entries = byTier.get(tier) ?? [];
-      if (!respectUsed) {
-        if (entries.length > 1 && prevSeed !== null) {
-          return entries.filter((e) => e.seed !== prevSeed);
-        }
-        return entries;
+      if (entries.length > 1 && prevSeed !== null) {
+        return entries.filter((e) => e.seed !== prevSeed);
       }
-      return entries.filter((e) => !usedSeeds.has(e.seed));
+      return entries;
     };
 
-    let chosenTier: DifficultyTier | null = null;
-    let tierPool: SeedCatalogEntry[] = [];
+    const enforceSwitch = prevType !== null && currentTypeRun >= maxTypeRun;
+    const firstUnusedTier =
+      allowedTiersForStep.find((t) => findUnusedForTier(t).length > 0) ?? null;
+
     let recycled = false;
+    let candidate: PoolCandidate | null = null;
 
-    // 1. Chercher un palier dans `allowedTiersForStep` possédant encore des seeds inutilisées.
-    // Si la série du même type atteint déjà `maxTypeRun`, préférer d'abord un palier contenant un autre type.
-    if (prevType !== null && currentTypeRun >= maxTypeRun) {
-      for (const tier of allowedTiersForStep) {
-        const unused = findCandidates(tier, true);
-        if (unused.some((e) => e.missionType !== prevType)) {
-          chosenTier = tier;
-          tierPool = unused;
-          break;
-        }
-      }
+    if (firstUnusedTier !== null) {
+      const effectiveTarget =
+        findUnusedForTier(baseCurve.targetTier).length > 0
+          ? baseCurve.targetTier
+          : firstUnusedTier;
+      candidate = selectTypeFirstCandidate(
+        i,
+        allowedTiersForStep,
+        effectiveTarget,
+        findUnusedForTier,
+        typeCountsSoFar,
+        prevType,
+        prevType2,
+        enforceSwitch,
+      );
     }
 
-    if (chosenTier === null) {
-      for (const tier of allowedTiersForStep) {
-        const unused = findCandidates(tier, true);
-        if (unused.length > 0) {
-          chosenTier = tier;
-          tierPool = unused;
-          break;
-        }
-      }
-    }
-
-    // 2. Si tous les paliers éligibles sont épuisés, recycler les seeds de cette plage sans casser la courbe.
-    if (chosenTier === null) {
+    // Si tous les paliers éligibles sont épuisés, recycler les seeds de cette plage sans casser la courbe.
+    if (!candidate) {
       recycled = true;
       for (const tier of allowedTiersForStep) {
-        const entries = byTier.get(tier) ?? [];
-        for (const e of entries) {
+        for (const e of byTier.get(tier) ?? []) {
           usedSeeds.delete(e.seed);
         }
       }
-      for (const tier of allowedTiersForStep) {
-        const candidates = findCandidates(tier, false);
-        if (candidates.length > 0) {
-          chosenTier = tier;
-          tierPool = candidates;
-          break;
-        }
-      }
+      const effectiveRecycledTarget =
+        findRecycledForTier(baseCurve.targetTier).length > 0
+          ? baseCurve.targetTier
+          : (allowedTiersForStep.find((t) => findRecycledForTier(t).length > 0) ??
+            baseCurve.resolvedTier);
+      candidate = selectTypeFirstCandidate(
+        i,
+        allowedTiersForStep,
+        effectiveRecycledTarget,
+        findRecycledForTier,
+        typeCountsSoFar,
+        prevType,
+        prevType2,
+        enforceSwitch,
+      );
     }
 
-    // Garantie défensive (impossible si le catalogue a >= 1 entrée).
-    const finalPool = tierPool.length > 0 ? tierPool : typedCatalog.entries;
-
-    const picked = pickEntryDeterministically(i, finalPool, prevType, prevType2);
-    const chosenEntry = picked.entry;
+    const chosenEntry = candidate ? candidate.entry : typedCatalog.entries[0];
+    const resolvedTier =
+      candidate?.tier ?? entryResolvedTier.get(chosenEntry) ?? baseCurve.resolvedTier;
+    const relaxedVariety = candidate?.relaxedVariety ?? false;
+    const stepMeta = activeLadder[resolvedTier - 1];
 
     const resolvedCurve: CampaignCurvePoint = {
       ...baseCurve,
-      resolvedTier: chosenEntry.difficultyTier,
-      usedTierFallback: chosenEntry.difficultyTier !== baseCurve.targetTier,
+      resolvedTier,
+      usedTierFallback: resolvedTier !== baseCurve.targetTier,
     };
 
     if (prevType !== null && chosenEntry.missionType === prevType) {
@@ -540,9 +649,12 @@ export function generateCampaignSequence(
     }
     if (recycled) recycledCount += 1;
     if (resolvedCurve.usedTierFallback) tierFallbackCount += 1;
-    if (picked.relaxedVariety) relaxedVarietyCount += 1;
+    if (relaxedVariety) relaxedVarietyCount += 1;
 
     usedSeeds.add(chosenEntry.seed);
+    typeCountsSoFar[chosenEntry.missionType] =
+      (typeCountsSoFar[chosenEntry.missionType] ?? 0) + 1;
+    tierCountsStats[resolvedTier] = (tierCountsStats[resolvedTier] ?? 0) + 1;
     prevType2 = prevType;
     prevType = chosenEntry.missionType;
     prevSeed = chosenEntry.seed;
@@ -553,12 +665,14 @@ export function generateCampaignSequence(
       seed: chosenEntry.seed,
       entry: chosenEntry,
       curve: resolvedCurve,
-      tier: chosenEntry.difficultyTier,
+      tier: resolvedTier,
+      tierKey: stepMeta?.key ?? `palier-${resolvedTier}`,
+      tierLabel: stepMeta?.label ?? getDifficultyLadderLabel(resolvedTier, activeLadder),
       dangerScore: chosenEntry.dangerScore,
       missionType: chosenEntry.missionType,
       spikeKind: resolvedCurve.spikeKind,
       recycled,
-      relaxedVariety: picked.relaxedVariety,
+      relaxedVariety,
     });
   }
 
@@ -571,7 +685,7 @@ export function generateCampaignSequence(
     tierFallbackCount,
     relaxedVarietyCount,
     consecutiveTypeRepeats,
-    byTier: countEntriesByTier(chosenEntries),
+    byTier: tierCountsStats,
     byType: countEntriesByMissionType(chosenEntries),
   };
 
@@ -579,6 +693,7 @@ export function generateCampaignSequence(
     source: 'catalog',
     validation,
     curveConfig,
+    ladder: activeLadder,
     cards,
     stats,
   };

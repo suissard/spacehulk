@@ -6,10 +6,18 @@
  * (`MissionSelector`) que dans les scripts de baking (`bake-seeds`).
  */
 import { computeBalanceHash } from './balanceHash';
+import {
+  DEFAULT_DIFFICULTY_LADDER,
+  classifyDangerScoreWithLadder,
+  countEntriesByLadder,
+  getDifficultyLadderLabel,
+  type DifficultyLadder,
+} from './difficultyLadder';
 import { GENERATOR_VERSION } from './generator';
 import { ALL_PROCEDURAL_WIN_TYPES, type ProceduralWinType } from './generator/naming';
 
-export type DifficultyTier = 1 | 2 | 3 | 4 | 5;
+/** Numéro de palier 1-based dans l'échelle de difficulté courante (`1..N`). */
+export type DifficultyTier = number;
 
 export interface DangerWeightsSpec {
   readonly defeat: number;
@@ -169,22 +177,20 @@ export function roundCatalogNumber(value: number, decimals = 2): number {
 }
 
 /**
- * Associe un score de dangerosité `D` à son palier (`1..5`), ou `null` si `D < 15` ou `D > 90`.
+ * Associe un score de dangerosité `D` à son palier de baking (`1..5`), ou `null` si `D < 15` ou `D > 90`.
+ * Utilise `DEFAULT_DIFFICULTY_LADDER` borné à `SEED_CATALOG_MAX_DANGER` pour le filtrage du catalogue.
  */
 export function classifyDifficultyTier(dangerScore: number): DifficultyTier | null {
-  if (!Number.isFinite(dangerScore)) return null;
-  for (const bound of DIFFICULTY_TIER_BOUNDS) {
-    if (dangerScore < bound.min) continue;
-    if (bound.maxInclusive ? dangerScore <= bound.max : dangerScore < bound.max) {
-      return bound.tier;
-    }
-  }
-  return null;
+  if (!Number.isFinite(dangerScore) || dangerScore > SEED_CATALOG_MAX_DANGER) return null;
+  return classifyDangerScoreWithLadder(dangerScore, DEFAULT_DIFFICULTY_LADDER);
 }
 
-/** Libellé lisible d'un palier de dangerosité (`1..5`). */
-export function getDifficultyTierLabel(tier: DifficultyTier): string {
-  return DIFFICULTY_TIER_BOUNDS.find((b) => b.tier === tier)?.label ?? `Palier ${tier}`;
+/** Libellé lisible d'un palier de dangerosité (`1..N`) selon l'échelle fournie (défaut : 5 paliers). */
+export function getDifficultyTierLabel(
+  tier: DifficultyTier,
+  ladder: DifficultyLadder = DEFAULT_DIFFICULTY_LADDER,
+): string {
+  return getDifficultyLadderLabel(tier, ladder);
 }
 
 /** Trie les entrées par `dangerScore` croissant avec départage déterministe sur `seed`. */
@@ -193,7 +199,8 @@ export function sortSeedCatalogEntries(
 ): SeedCatalogEntry[] {
   return [...entries].sort(
     (a, b) =>
-      a.dangerScore - b.dangerScore ||
+      (Number.isFinite(a.dangerScore) ? a.dangerScore : 0) -
+        (Number.isFinite(b.dangerScore) ? b.dangerScore : 0) ||
       a.seed - b.seed ||
       a.missionType.localeCompare(b.missionType),
   );
@@ -264,9 +271,20 @@ function isValidEntry(raw: unknown): raw is SeedCatalogEntry {
   if (typeof e.seed !== 'number' || !Number.isInteger(e.seed) || e.seed < 1) return false;
   if (!isValidMissionType(e.missionType)) return false;
   if (typeof e.isExtractionAtEntry !== 'boolean') return false;
-  if (typeof e.dangerScore !== 'number' || !Number.isFinite(e.dangerScore)) return false;
-  const expectedTier = classifyDifficultyTier(e.dangerScore);
-  if (expectedTier === null || e.difficultyTier !== expectedTier) return false;
+  const hasDanger = e.dangerScore !== undefined && e.dangerScore !== null;
+  if (hasDanger && (typeof e.dangerScore !== 'number' || !Number.isFinite(e.dangerScore) || e.dangerScore < 0)) {
+    return false;
+  }
+  const hasTier = e.difficultyTier !== undefined && e.difficultyTier !== null;
+  if (
+    hasTier &&
+    (typeof e.difficultyTier !== 'number' ||
+      !Number.isInteger(e.difficultyTier) ||
+      e.difficultyTier < 1)
+  ) {
+    return false;
+  }
+  if (!hasDanger && !hasTier) return false;
   if (typeof e.estimatedTurns !== 'number' || !Number.isFinite(e.estimatedTurns) || e.estimatedTurns < 0)
     return false;
   if (typeof e.winRate !== 'number' || !Number.isFinite(e.winRate) || e.winRate < 0 || e.winRate > 1)
@@ -397,15 +415,17 @@ export function validateSeedCatalog(
         message: `Entrée de catalogue invalide à l'index ${i}.`,
       };
     }
-    if (entry.dangerScore < prevDanger) {
-      return {
-        valid: false,
-        stale: false,
-        reason: 'INVALID_SCHEMA',
-        message: `Entrées non triées par dangerScore croissant à l'index ${i}.`,
-      };
+    if (typeof entry.dangerScore === 'number' && Number.isFinite(entry.dangerScore)) {
+      if (entry.dangerScore < prevDanger) {
+        return {
+          valid: false,
+          stale: false,
+          reason: 'INVALID_SCHEMA',
+          message: `Entrées non triées par dangerScore croissant à l'index ${i}.`,
+        };
+      }
+      prevDanger = entry.dangerScore;
     }
-    prevDanger = entry.dangerScore;
   }
 
   const expectedGeneratorVersion = options.expectedGeneratorVersion ?? GENERATOR_VERSION;
@@ -458,15 +478,15 @@ export function serializeSeedCatalog(catalog: SeedCatalog): string {
   return `${header.join('\n')}\n  "entries": [\n${entryLines.join('\n')}\n  ]\n}\n`;
 }
 
-/** Compte la répartition des entrées par palier `1..5`. */
+/**
+ * Compte la répartition des entrées par palier (`1..ladder.length`),
+ * recalculée à l'exécution depuis `dangerScore` (ou `difficultyTier` en repli si score absent).
+ */
 export function countEntriesByTier(
   entries: readonly SeedCatalogEntry[],
+  ladder: DifficultyLadder = DEFAULT_DIFFICULTY_LADDER,
 ): Record<DifficultyTier, number> {
-  const counts: Record<DifficultyTier, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
-  for (const e of entries) {
-    counts[e.difficultyTier] = (counts[e.difficultyTier] ?? 0) + 1;
-  }
-  return counts;
+  return countEntriesByLadder(entries, ladder).byTier;
 }
 
 /** Compte la répartition des entrées par type de mission. */
