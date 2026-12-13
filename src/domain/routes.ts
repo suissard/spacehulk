@@ -86,6 +86,7 @@ export const PAGE_LAYOUT_MATRIX: readonly RouteMeta[] = [
     subtitle: 'Épaves procédurales · rejouez un contrat pour battre votre record',
     layouts: ['RootLayout', 'PageLayout'],
     breadcrumbs: [{ label: 'Accueil', to: ROUTES.home }, { label: 'Contrats' }],
+    pageMaxWidth: 'max-w-5xl',
   },
   {
     path: ROUTES.workshop,
@@ -104,6 +105,7 @@ export const PAGE_LAYOUT_MATRIX: readonly RouteMeta[] = [
     subtitle: 'Composez l’escouade, équipez-la et achetez armures et dotations sur place',
     layouts: ['RootLayout', 'PageLayout'],
     breadcrumbs: [{ label: 'Accueil', to: ROUTES.home }, { label: 'Escouade' }],
+    pageMaxWidth: 'max-w-5xl',
   },
   {
     path: ROUTES.archives,
@@ -188,7 +190,7 @@ export const PAGE_LAYOUT_MATRIX: readonly RouteMeta[] = [
     subtitle: 'Épaves procédurales · rejouez un contrat pour battre votre record',
     layouts: ['GameLayout', 'ModalLayout'],
     breadcrumbs: [{ label: 'Opération', to: ROUTES.game }, { label: 'Contrats' }],
-    modalMaxWidth: 'max-w-xl',
+    modalMaxWidth: 'max-w-4xl',
     modalBorderClass: 'border-[var(--rust-700)]',
   },
   {
@@ -208,7 +210,7 @@ export const PAGE_LAYOUT_MATRIX: readonly RouteMeta[] = [
     subtitle: 'Recrues, armement, ravitaillement, noms et livrées',
     layouts: ['GameLayout', 'ModalLayout'],
     breadcrumbs: [{ label: 'Opération', to: ROUTES.game }, { label: 'Escouade' }],
-    modalMaxWidth: 'max-w-3xl',
+    modalMaxWidth: 'max-w-4xl',
     modalBorderClass: 'border-[var(--amber-500)]',
   },
   {
