@@ -2,7 +2,7 @@
  * Banc de duel en couloir droit (outil d'administration).
  *
  * Pur, déterministe et isolé du jeu normal : génère une arène-couloir étanche,
- * place un Ferrailleur (ou jusqu'à 5 en appel direct) face à l'une des 6 monstruosités
+ * place un Ferrailleur (ou jusqu'à 3 en appel direct) face à l'une des 6 monstruosités
  * du catalogue à une distance exacte (1..12) et applique la politique d'Alerte du banc
  * (Alerte si > 2 cases, sinon tir et combat rapproché sans Alerte).
  */
@@ -49,7 +49,7 @@ export type DuelMonstrosityId = (typeof DUEL_MONSTROSITY_IDS)[number];
 export const DUEL_MIN_DISTANCE = 1;
 export const DUEL_MAX_DISTANCE = 12;
 export const DUEL_MIN_ATTACKERS = 1;
-export const DUEL_MAX_ATTACKERS = 5;
+export const DUEL_MAX_ATTACKERS = 3;
 export const DUEL_DEFAULT_ATTACKERS = 1;
 export const DUEL_MIN_MONSTERS = 1;
 export const DUEL_MAX_MONSTERS = 6;
@@ -58,15 +58,15 @@ export const DUEL_DEFAULT_MONSTERS = 1;
 export interface DuelMissionConfig {
   /** Distance de Tchebychev (1..12) entre l'assaillant de tête et la monstruosité de tête. */
   distance: number;
-  /** Nombre de Ferrailleurs alignés en file indienne (1..5, défaut 1). */
+  /** Nombre de Ferrailleurs alignés en file indienne (1..3, défaut 1). */
   attackerCount?: number;
   /** Nombre de monstruosités présentes simultanément (1..6, défaut 1). */
   monsterCount?: number;
   /** Preset fongique affronté. */
   monstrosity: DuelMonstrosityId;
-  /** Dotations par emplacement (L/Z/G/D/N). */
+  /** Dotations par emplacement (L/Z/G). */
   squad?: Partial<Record<string, LoadoutId>>;
-  /** Armures par emplacement (L/Z/G/D/N). */
+  /** Armures par emplacement (L/Z/G). */
   squadArmors?: Partial<Record<string, ArmorId>>;
 }
 
