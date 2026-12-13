@@ -321,6 +321,9 @@ var ROLE_UNLOCK_SCHEDULE = [
 var RULE_BY_LOADOUT = Object.fromEntries(
   ROLE_UNLOCK_SCHEDULE.map((r) => [r.loadoutId, r])
 );
+function getRoleUnlockRule(loadoutId) {
+  return RULE_BY_LOADOUT[loadoutId];
+}
 function toPurchasedSet(purchasedLoadouts) {
   if (!purchasedLoadouts) return null;
   return purchasedLoadouts instanceof Set ? purchasedLoadouts : new Set(purchasedLoadouts);
@@ -337,6 +340,253 @@ function isLoadoutUnlocked(loadoutId, progression, purchasedLoadouts) {
     return true;
   }
   return getCompletedLevelsCount(progression) >= rule.minLevelsCompleted;
+}
+function describeLoadoutUnlockRequirement(loadoutId, progression, purchasedLoadouts) {
+  var _a;
+  const rule = RULE_BY_LOADOUT[loadoutId];
+  if (!rule || rule.minLevelsCompleted <= 0) return "Disponible d\xE8s le d\xE9but.";
+  if ((_a = toPurchasedSet(purchasedLoadouts)) == null ? void 0 : _a.has(loadoutId)) {
+    return "Acquis par achat anticip\xE9.";
+  }
+  const done = getCompletedLevelsCount(progression);
+  if (rule.altTutorialId) {
+    return `D\xE9bloqu\xE9 au contrat ${rule.minLevelsCompleted} ou via le Chantier IV (${done}/${rule.minLevelsCompleted}).`;
+  }
+  return `D\xE9bloqu\xE9 au contrat ${rule.minLevelsCompleted} (${done}/${rule.minLevelsCompleted} contrats remplis).`;
+}
+
+// src/economy/unlockCore.ts
+function progressionFromKeys(keys) {
+  const completed = {};
+  for (const key of keys) {
+    completed[key] = {
+      missionKey: key,
+      bestTurns: 1,
+      bestKills: 0,
+      bestSalvagersAlive: 0,
+      completions: 1,
+      lastCompletedAt: "1970-01-01T00:00:00.000Z"
+    };
+  }
+  return { version: PROGRESSION_SCHEMA_VERSION, completed };
+}
+function isConsumableRoleUnlocked(loadoutId, progression) {
+  return isLoadoutUnlocked(loadoutId, progression);
+}
+function formatContractUnlockRequirement(requiredContracts, completedContracts) {
+  if (requiredContracts <= 0) return "Disponible d\xE8s le d\xE9but.";
+  return `D\xE9bloqu\xE9 au contrat ${requiredContracts} \u2014 Pr\xE9requis : ${requiredContracts} contrat${requiredContracts > 1 ? "s" : ""} rempli${requiredContracts > 1 ? "s" : ""} (${completedContracts}/${requiredContracts}).`;
+}
+function computeConsumableUnlockState(params) {
+  const {
+    spec,
+    unknownCode,
+    unknownMessage,
+    quantityRaw,
+    balance,
+    ownedCount,
+    currencySymbol = "\xA4",
+    canTransact = true,
+    transactBlockedReason = "Connexion requise pour acheter cet \xE9quipement."
+  } = params;
+  if (!spec) {
+    return {
+      ok: false,
+      status: "locked",
+      owned: false,
+      unlocked: false,
+      canBuy: false,
+      quantity: 0,
+      unitPrice: 0,
+      price: 0,
+      errorCode: unknownCode,
+      message: unknownMessage,
+      unlockRequirementText: null
+    };
+  }
+  const quantity = typeof quantityRaw === "number" ? quantityRaw : Number.NaN;
+  const maxQ = spec.maxPerPurchase;
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > maxQ) {
+    return {
+      ok: false,
+      status: !spec.unlocked ? "locked" : ownedCount > 0 ? "owned" : "unlocked",
+      owned: ownedCount > 0,
+      unlocked: spec.unlocked,
+      canBuy: false,
+      quantity: 0,
+      unitPrice: spec.price,
+      price: 0,
+      errorCode: "INVALID_QUANTITY",
+      message: `Quantit\xE9 invalide (1 \xE0 ${maxQ}).`,
+      unlockRequirementText: spec.unlockRequirementText
+    };
+  }
+  if (!spec.unlocked) {
+    return {
+      ok: false,
+      status: "locked",
+      owned: false,
+      unlocked: false,
+      canBuy: false,
+      quantity,
+      unitPrice: spec.price,
+      price: 0,
+      errorCode: spec.lockedErrorCode,
+      message: spec.lockedMessage,
+      unlockRequirementText: spec.unlockRequirementText
+    };
+  }
+  if (spec.isFreeStandard) {
+    return {
+      ok: false,
+      status: "owned",
+      owned: true,
+      unlocked: true,
+      canBuy: false,
+      quantity,
+      unitPrice: 0,
+      price: 0,
+      errorCode: "FREE_STANDARD",
+      message: "Dotation standard gratuite et illimit\xE9e.",
+      unlockRequirementText: spec.unlockRequirementText
+    };
+  }
+  const owned = ownedCount > 0;
+  const status = owned ? "owned" : "unlocked";
+  if (ownedCount >= spec.maxStock) {
+    return {
+      ok: false,
+      status: "owned",
+      owned: true,
+      unlocked: true,
+      canBuy: false,
+      quantity,
+      unitPrice: spec.price,
+      price: 0,
+      errorCode: "STOCK_FULL",
+      message: `Stock maximal atteint (${ownedCount}/${spec.maxStock} ${spec.name}).`,
+      unlockRequirementText: spec.unlockRequirementText
+    };
+  }
+  if (ownedCount + quantity > spec.maxStock) {
+    const room = spec.maxStock - ownedCount;
+    return {
+      ok: false,
+      status,
+      owned,
+      unlocked: true,
+      canBuy: false,
+      quantity,
+      unitPrice: spec.price,
+      price: 0,
+      errorCode: "STOCK_FULL",
+      message: `Plafond de r\xE9serve d\xE9pass\xE9 : ${room} emplacement${room > 1 ? "s" : ""} libre${room > 1 ? "s" : ""} sur ${spec.maxStock}.`,
+      unlockRequirementText: spec.unlockRequirementText
+    };
+  }
+  const totalPrice = spec.price * quantity;
+  if (!canTransact) {
+    return {
+      ok: false,
+      status,
+      owned,
+      unlocked: true,
+      canBuy: false,
+      quantity,
+      unitPrice: spec.price,
+      price: totalPrice,
+      errorCode: "CANNOT_TRANSACT",
+      message: transactBlockedReason,
+      unlockRequirementText: spec.unlockRequirementText
+    };
+  }
+  if (balance < totalPrice) {
+    return {
+      ok: false,
+      status,
+      owned,
+      unlocked: true,
+      canBuy: false,
+      quantity,
+      unitPrice: spec.price,
+      price: totalPrice,
+      errorCode: "INSUFFICIENT_FUNDS",
+      message: `Solde insuffisant : ${totalPrice} ${currencySymbol} requis (${balance} ${currencySymbol} disponibles).`,
+      unlockRequirementText: spec.unlockRequirementText
+    };
+  }
+  return {
+    ok: true,
+    status,
+    owned,
+    unlocked: true,
+    canBuy: true,
+    quantity,
+    unitPrice: spec.price,
+    price: totalPrice,
+    message: `${quantity} \xD7 ${spec.unitLabelPlural} achet\xE9${quantity > 1 ? "s" : ""} (${totalPrice} ${currencySymbol}).`,
+    unlockRequirementText: spec.unlockRequirementText
+  };
+}
+function computeShopUnlockState(item, purchasedIds, balance, progression, roleLabelOf, currencySymbol = "\xA4", canTransact = true, transactBlockedReason = "Connexion requise pour acheter cet article.") {
+  if (purchasedIds.includes(item.id)) {
+    return {
+      status: "owned",
+      ownedViaProgression: false,
+      canBuy: false,
+      reason: "D\xE9j\xE0 acquis dans votre inventaire.",
+      unlockRequirementText: null
+    };
+  }
+  const completedLevels = getCompletedLevelsCount(progression);
+  if (item.requiredLevels !== void 0 && completedLevels < item.requiredLevels) {
+    const reqText = formatContractUnlockRequirement(item.requiredLevels, completedLevels);
+    return {
+      status: "locked",
+      ownedViaProgression: false,
+      canBuy: false,
+      reason: reqText,
+      unlockRequirementText: reqText
+    };
+  }
+  if (item.requiredLoadout && !isLoadoutUnlocked(item.requiredLoadout, progression)) {
+    const rule = getRoleUnlockRule(item.requiredLoadout);
+    const reqDetail = describeLoadoutUnlockRequirement(item.requiredLoadout, progression);
+    const roleLabel = roleLabelOf(item.requiredLoadout);
+    const contractText = rule ? `D\xE9bloqu\xE9 au contrat ${rule.minLevelsCompleted} (requiert ${roleLabel})` : `Requiert ${roleLabel}`;
+    return {
+      status: "locked",
+      ownedViaProgression: false,
+      canBuy: false,
+      reason: `Requiert le r\xF4le \xAB ${roleLabel} \xBB \u2014 ${reqDetail}`,
+      unlockRequirementText: contractText
+    };
+  }
+  if (!canTransact) {
+    return {
+      status: "available",
+      ownedViaProgression: false,
+      canBuy: false,
+      reason: transactBlockedReason,
+      unlockRequirementText: null
+    };
+  }
+  if (balance < item.price) {
+    return {
+      status: "insufficient_funds",
+      ownedViaProgression: false,
+      canBuy: false,
+      reason: `Solde insuffisant (${item.price} ${currencySymbol} requis, ${balance} ${currencySymbol} disponibles).`,
+      unlockRequirementText: null
+    };
+  }
+  return {
+    status: "available",
+    ownedViaProgression: false,
+    canBuy: true,
+    reason: `Achetable pour ${item.price} ${currencySymbol}.`,
+    unlockRequirementText: null
+  };
 }
 
 // src/economy/catalogMeta.ts
@@ -410,48 +660,26 @@ function calculateMissionReward(params) {
     isFirstClear: params.isFirstClear
   };
 }
-function getShopItemMetaState(item, economy, progression) {
-  const purchasedSet = new Set(economy.purchasedIds);
-  if (purchasedSet.has(item.id)) {
-    return {
-      status: "owned",
-      ownedViaProgression: false,
-      canBuy: false,
-      reason: "D\xE9j\xE0 acquis dans votre inventaire."
-    };
-  }
-  const completedLevels = getCompletedLevelsCount(progression);
-  if (item.requiredLevels !== void 0 && completedLevels < item.requiredLevels) {
-    return {
-      status: "locked",
-      ownedViaProgression: false,
-      canBuy: false,
-      reason: `Pr\xE9requis : ${item.requiredLevels} contrat${item.requiredLevels > 1 ? "s" : ""} rempli${item.requiredLevels > 1 ? "s" : ""} (${completedLevels}/${item.requiredLevels}).`
-    };
-  }
-  if (item.requiredLoadout && !isLoadoutUnlocked(item.requiredLoadout, progression)) {
-    const reqMeta = LOADOUT_LABELS[item.requiredLoadout];
-    return {
-      status: "locked",
-      ownedViaProgression: false,
-      canBuy: false,
-      reason: `Pr\xE9requis : d\xE9bloquer la qualification ${reqMeta.roleLabel} (${reqMeta.weaponLabel}).`
-    };
-  }
-  if (economy.balance < item.price) {
-    const missing = item.price - economy.balance;
-    return {
-      status: "insufficient_funds",
-      ownedViaProgression: false,
-      canBuy: false,
-      reason: `Solde insuffisant : il manque ${missing} ${CURRENCY_SYMBOL} (${economy.balance}/${item.price}).`
-    };
-  }
+function getLoadoutRoleLabel(loadoutId) {
+  var _a, _b;
+  return (_b = (_a = LOADOUT_LABELS[loadoutId]) == null ? void 0 : _a.roleLabel) != null ? _b : loadoutId;
+}
+function getShopItemMetaState(item, economy, progression, canTransact = true, transactBlockedReason) {
+  const res = computeShopUnlockState(
+    item,
+    economy.purchasedIds,
+    economy.balance,
+    progression,
+    getLoadoutRoleLabel,
+    CURRENCY_SYMBOL,
+    canTransact,
+    transactBlockedReason
+  );
   return {
-    status: "available",
-    ownedViaProgression: false,
-    canBuy: true,
-    reason: `Disponible pour ${item.price} ${CURRENCY_SYMBOL}.`
+    status: res.status,
+    ownedViaProgression: res.ownedViaProgression,
+    canBuy: res.canBuy,
+    reason: res.reason
   };
 }
 function purchaseShopItemMeta(economy, itemId, progression) {
@@ -733,48 +961,42 @@ function settleKits(deployedRaw, survivorsRaw, salvagersAlive) {
 }
 function evaluateKitPurchase(loadoutId, quantityRaw, balance, stock, roleUnlocked) {
   const kit = getKitDef(loadoutId);
-  const fail = (errorCode, message, quantity2 = 0) => ({
-    ok: false,
-    kit,
-    quantity: quantity2,
-    price: 0,
-    errorCode,
-    message
+  const owned = kit ? kitCount(stock, kit.loadoutId) : 0;
+  const decision = computeConsumableUnlockState({
+    spec: kit ? {
+      id: kit.loadoutId,
+      name: kit.name,
+      price: kit.price,
+      maxStock: KIT_LIMITS.maxStockPerKit,
+      maxPerPurchase: KIT_LIMITS.maxPerPurchase,
+      unlocked: roleUnlocked,
+      lockedErrorCode: "ROLE_LOCKED",
+      lockedMessage: `Qualification verrouill\xE9e : terminez les contrats requis avant d\u2019acheter des ${kit.name}.`,
+      unlockRequirementText: `Qualification requise avant d\u2019acheter des ${kit.name}.`,
+      unitLabelPlural: kit.name
+    } : null,
+    unknownCode: "UNKNOWN_KIT",
+    unknownMessage: "Dotation inconnue.",
+    quantityRaw,
+    balance,
+    ownedCount: owned
   });
-  if (!kit) return fail("UNKNOWN_KIT", "Dotation inconnue.");
-  const quantity = typeof quantityRaw === "number" ? quantityRaw : Number.NaN;
-  if (!Number.isInteger(quantity) || quantity < 1 || quantity > KIT_LIMITS.maxPerPurchase) {
-    return fail("INVALID_QUANTITY", `Quantit\xE9 invalide (1 \xE0 ${KIT_LIMITS.maxPerPurchase}).`);
-  }
-  if (!roleUnlocked) {
-    return fail(
-      "ROLE_LOCKED",
-      `Qualification verrouill\xE9e : terminez les contrats requis avant d\u2019acheter des ${kit.name}.`,
-      quantity
-    );
-  }
-  const owned = kitCount(stock, kit.loadoutId);
-  if (owned + quantity > KIT_LIMITS.maxStockPerKit) {
-    return fail(
-      "STOCK_FULL",
-      `Armurerie pleine : ${owned}/${KIT_LIMITS.maxStockPerKit} ${kit.name}.`,
-      quantity
-    );
-  }
-  const price = kit.price * quantity;
-  if (balance < price) {
-    return fail(
-      "INSUFFICIENT_FUNDS",
-      `Solde insuffisant : il manque ${price - balance} \xA4 (${balance}/${price}).`,
-      quantity
-    );
+  if (!decision.ok) {
+    return {
+      ok: false,
+      kit,
+      quantity: decision.quantity,
+      price: 0,
+      errorCode: decision.errorCode,
+      message: decision.message
+    };
   }
   return {
     ok: true,
     kit,
-    quantity,
-    price,
-    message: `${quantity} \xD7 ${kit.name} ajout\xE9${quantity > 1 ? "s" : ""} \xE0 l\u2019armurerie pour ${price} \xA4.`
+    quantity: decision.quantity,
+    price: decision.price,
+    message: `${decision.quantity} \xD7 ${kit.name} ajout\xE9${decision.quantity > 1 ? "s" : ""} \xE0 l\u2019armurerie pour ${decision.price} \xA4.`
   };
 }
 function applyKitBudget(loadoutByCode, codes, stock, lent = {}, fallback = "HEAVY_RIVETER") {
@@ -944,48 +1166,43 @@ function settleArmors(deployedRaw, survivorsRaw, salvagersAlive) {
 }
 function evaluateArmorPurchase(armorId, quantityRaw, balance, stock, completedLevels) {
   const armor = getArmorKitDef(armorId);
-  const fail = (errorCode, message, quantity2 = 0) => ({
-    ok: false,
-    armor,
-    quantity: quantity2,
-    price: 0,
-    errorCode,
-    message
+  const owned = armor ? armorCount(stock, armor.armorId) : 0;
+  const reqText = armor ? formatContractUnlockRequirement(armor.requiredLevels, completedLevels) : "";
+  const decision = computeConsumableUnlockState({
+    spec: armor ? {
+      id: armor.armorId,
+      name: armor.name,
+      price: armor.price,
+      maxStock: ARMOR_LIMITS.maxStockPerArmor,
+      maxPerPurchase: ARMOR_LIMITS.maxPerPurchase,
+      unlocked: completedLevels >= armor.requiredLevels,
+      lockedErrorCode: "LEVEL_LOCKED",
+      lockedMessage: reqText,
+      unlockRequirementText: reqText,
+      unitLabelPlural: armor.name
+    } : null,
+    unknownCode: "UNKNOWN_ARMOR",
+    unknownMessage: "Armure inconnue.",
+    quantityRaw,
+    balance,
+    ownedCount: owned
   });
-  if (!armor) return fail("UNKNOWN_ARMOR", "Armure inconnue.");
-  const quantity = typeof quantityRaw === "number" ? quantityRaw : Number.NaN;
-  if (!Number.isInteger(quantity) || quantity < 1 || quantity > ARMOR_LIMITS.maxPerPurchase) {
-    return fail("INVALID_QUANTITY", `Quantit\xE9 invalide (1 \xE0 ${ARMOR_LIMITS.maxPerPurchase}).`);
-  }
-  if (completedLevels < armor.requiredLevels) {
-    return fail(
-      "LEVEL_LOCKED",
-      `Pr\xE9requis : ${armor.requiredLevels} contrat${armor.requiredLevels > 1 ? "s" : ""} rempli${armor.requiredLevels > 1 ? "s" : ""} (${completedLevels}/${armor.requiredLevels}).`,
-      quantity
-    );
-  }
-  const owned = armorCount(stock, armor.armorId);
-  if (owned + quantity > ARMOR_LIMITS.maxStockPerArmor) {
-    return fail(
-      "STOCK_FULL",
-      `Stock plein : ${owned}/${ARMOR_LIMITS.maxStockPerArmor} ${armor.name}.`,
-      quantity
-    );
-  }
-  const price = armor.price * quantity;
-  if (balance < price) {
-    return fail(
-      "INSUFFICIENT_FUNDS",
-      `Solde insuffisant : il manque ${price - balance} \xA4 (${balance}/${price}).`,
-      quantity
-    );
+  if (!decision.ok) {
+    return {
+      ok: false,
+      armor,
+      quantity: decision.quantity,
+      price: 0,
+      errorCode: decision.errorCode,
+      message: decision.message
+    };
   }
   return {
     ok: true,
     armor,
-    quantity,
-    price,
-    message: `${quantity} \xD7 ${armor.name} ajout\xE9${quantity > 1 ? "s" : ""} \xE0 l\u2019armurerie pour ${price} \xA4.`
+    quantity: decision.quantity,
+    price: decision.price,
+    message: `${decision.quantity} \xD7 ${armor.name} ajout\xE9${decision.quantity > 1 ? "s" : ""} \xE0 l\u2019armurerie pour ${decision.price} \xA4.`
   };
 }
 function applyArmorBudget(desired, activeCodes, stock, lent = {}) {
@@ -1067,20 +1284,6 @@ function parseMissionKey(raw) {
     };
   }
   return null;
-}
-function progressionFromKeys(keys) {
-  const completed = {};
-  for (const key of keys) {
-    completed[key] = {
-      missionKey: key,
-      bestTurns: 1,
-      bestKills: 0,
-      bestSalvagersAlive: 0,
-      completions: 1,
-      lastCompletedAt: "1970-01-01T00:00:00.000Z"
-    };
-  }
-  return { version: PROGRESSION_SCHEMA_VERSION, completed };
 }
 function checkMissionEligibility(mission, validatedKeys) {
   var _a;
@@ -1204,7 +1407,7 @@ function evaluatePurchase(itemId, balance, ownedIds, validatedKeys) {
   };
 }
 function isRoleUnlockedForKits(loadoutId, _ownedIds, validatedKeys) {
-  return isLoadoutUnlocked(loadoutId, progressionFromKeys(validatedKeys));
+  return isConsumableRoleUnlocked(loadoutId, progressionFromKeys(validatedKeys));
 }
 var COSMETIC_POOL = SHOP_CATALOG_META.map((i) => i.id);
 var BOOSTERS = [

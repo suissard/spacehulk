@@ -234,7 +234,7 @@ export function describeLoadoutUnlockRequirement(
   }
   const done = getCompletedLevelsCount(progression);
   if (rule.altTutorialId) {
-    return `Débloqué en terminant le Chantier IV ou après ${rule.minLevelsCompleted} contrat réussi (${done}/${rule.minLevelsCompleted}).`;
+    return `Débloqué au contrat ${rule.minLevelsCompleted} ou via le Chantier IV (${done}/${rule.minLevelsCompleted}).`;
   }
-  return `Débloqué après ${rule.minLevelsCompleted} contrats réussis hors chantier (${done}/${rule.minLevelsCompleted}).`;
+  return `Débloqué au contrat ${rule.minLevelsCompleted} (${done}/${rule.minLevelsCompleted} contrats remplis).`;
 }

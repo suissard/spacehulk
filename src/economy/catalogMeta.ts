@@ -1,6 +1,6 @@
 import type { LoadoutId } from '../game/types';
-import { isLoadoutUnlocked } from '../game/unlocks';
-import { getCompletedLevelsCount, type ProgressionData } from '../utils/progression';
+import type { ProgressionData } from '../utils/progression';
+import { computeShopUnlockState } from './unlockCore';
 
 /**
  * Catalogue économique léger (sans palettes RGB, sans helpers DOM/localStorage)
@@ -144,60 +144,32 @@ export function calculateMissionReward(params: MissionRewardParams): MissionRewa
   };
 }
 
+export function getLoadoutRoleLabel(loadoutId: LoadoutId): string {
+  return LOADOUT_LABELS[loadoutId]?.roleLabel ?? loadoutId;
+}
+
 export function getShopItemMetaState(
   item: ShopItemMeta,
   economy: EconomyData,
   progression: ProgressionData,
+  canTransact = true,
+  transactBlockedReason?: string,
 ): ShopItemEvaluation {
-  const purchasedSet = new Set(economy.purchasedIds);
-
-  if (purchasedSet.has(item.id)) {
-    return {
-      status: 'owned',
-      ownedViaProgression: false,
-      canBuy: false,
-      reason: 'Déjà acquis dans votre inventaire.',
-    };
-  }
-
-  const completedLevels = getCompletedLevelsCount(progression);
-  if (item.requiredLevels !== undefined && completedLevels < item.requiredLevels) {
-    return {
-      status: 'locked',
-      ownedViaProgression: false,
-      canBuy: false,
-      reason: `Prérequis : ${item.requiredLevels} contrat${item.requiredLevels > 1 ? 's' : ''} rempli${item.requiredLevels > 1 ? 's' : ''} (${completedLevels}/${item.requiredLevels}).`,
-    };
-  }
-
-  if (
-    item.requiredLoadout &&
-    !isLoadoutUnlocked(item.requiredLoadout, progression)
-  ) {
-    const reqMeta = LOADOUT_LABELS[item.requiredLoadout];
-    return {
-      status: 'locked',
-      ownedViaProgression: false,
-      canBuy: false,
-      reason: `Prérequis : débloquer la qualification ${reqMeta.roleLabel} (${reqMeta.weaponLabel}).`,
-    };
-  }
-
-  if (economy.balance < item.price) {
-    const missing = item.price - economy.balance;
-    return {
-      status: 'insufficient_funds',
-      ownedViaProgression: false,
-      canBuy: false,
-      reason: `Solde insuffisant : il manque ${missing} ${CURRENCY_SYMBOL} (${economy.balance}/${item.price}).`,
-    };
-  }
-
+  const res = computeShopUnlockState(
+    item,
+    economy.purchasedIds,
+    economy.balance,
+    progression,
+    getLoadoutRoleLabel,
+    CURRENCY_SYMBOL,
+    canTransact,
+    transactBlockedReason,
+  );
   return {
-    status: 'available',
-    ownedViaProgression: false,
-    canBuy: true,
-    reason: `Disponible pour ${item.price} ${CURRENCY_SYMBOL}.`,
+    status: res.status,
+    ownedViaProgression: res.ownedViaProgression,
+    canBuy: res.canBuy,
+    reason: res.reason,
   };
 }
 

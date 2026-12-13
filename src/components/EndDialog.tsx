@@ -23,10 +23,10 @@ import { ModalDialog } from './ModalDialog';
 export function EndDialog() {
   const { state, showEndModal } = useGameState();
   const { replayMission, startNextTutorialMission, startNextProceduralMission } = useGameDispatch();
-  const { progression, lastCombatDataReport, lastResourceGains } = usePlayerProfile();
+  const { lastCombatDataReport, lastResourceGains } = usePlayerProfile();
   const { playSounds } = useUiPreferences();
   const {
-    purchasedLoadouts,
+    shopProgression,
     lastVictoryReward,
     lastLootReward,
     victoryRewardNote,
@@ -36,7 +36,7 @@ export function EndDialog() {
   const gameOver = state.gameOver;
   const victory = gameOver?.victory ?? false;
   const failedExtracted = !victory && gameOver?.outcome === 'FAILED_EXTRACTED';
-  const completedLevelsCount = getCompletedLevelsCount(progression);
+  const completedLevelsCount = getCompletedLevelsCount(shopProgression);
   const unlockedSystems =
     victory && !state.mission.isTutorial && lastVictoryReward
       ? getSystemUnlocksAtContract(completedLevelsCount)
@@ -53,7 +53,7 @@ export function EndDialog() {
           ? state.mission.missionNumber + 1
           : null
       : null;
-  const nextRoleUnlock = getNextRoleUnlock(progression, purchasedLoadouts);
+  const nextRoleUnlock = getNextRoleUnlock(shopProgression);
   const open = Boolean(showEndModal && gameOver);
   const rewardTotal = victory && lastVictoryReward ? lastVictoryReward.total : 0;
   const rewardShown = useCountUp(open ? rewardTotal : 0, 1100, 0);

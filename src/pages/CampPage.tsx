@@ -21,7 +21,7 @@ export interface CampPageProps {
 export function CampPage({ inModal = false }: CampPageProps) {
   const { state } = useGameState();
   const { progression, individualsState } = usePlayerProfile();
-  const { purchasedLoadouts } = useEconomy();
+  const { shopProgression } = useEconomy();
   const { completeOnboarding, openPaint } = useUiOverlay();
   const { startTutorialMission } = useGameDispatch();
   const navUnlocks = useNavUnlocks();
@@ -34,7 +34,7 @@ export function CampPage({ inModal = false }: CampPageProps) {
   ).length;
   const allTutorialsCompleted = completedTutos >= TUTORIAL_MISSIONS.length;
   const unlockedCount = ROLE_UNLOCK_SCHEDULE.filter((r) =>
-    isLoadoutUnlocked(r.loadoutId, progression, purchasedLoadouts),
+    isLoadoutUnlocked(r.loadoutId, shopProgression),
   ).length;
 
   return (
@@ -126,7 +126,7 @@ export function CampPage({ inModal = false }: CampPageProps) {
         </div>
         <div className="flex flex-wrap gap-1.5">
           {ROLE_UNLOCK_SCHEDULE.map((rule) => {
-            const unlocked = isLoadoutUnlocked(rule.loadoutId, progression, purchasedLoadouts);
+            const unlocked = isLoadoutUnlocked(rule.loadoutId, shopProgression);
             const meta = LOADOUT_CATALOG[rule.loadoutId];
             return (
               <span

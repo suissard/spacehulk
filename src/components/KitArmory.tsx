@@ -1,9 +1,9 @@
 import { useRef, useState, type CSSProperties } from 'react';
 import { KIT_CATALOG, KIT_LIMITS, evaluateKitPurchase, kitCount, type KitDef } from '../economy/kits';
+import { getEquipmentUnlockState } from '../economy/unlockState';
 import { CURRENCY_SYMBOL } from '../game/shop';
 import { LOADOUT_CATALOG } from '../game/squad';
-import { describeLoadoutUnlockRequirement } from '../game/unlocks';
-import { useEconomy, usePlayerProfile, useUiPreferences } from '../hooks/useGame';
+import { useEconomy, useUiPreferences } from '../hooks/useGame';
 import { celebratePurchase, haptic, nope } from '../utils/juice';
 import { formatCurrencyAmount } from '../utils/layoutStability';
 import { ROLE_WEAPON_ACCENT } from '../utils/uxHelpers';
@@ -27,12 +27,10 @@ export function KitArmory({ onFeedback }: KitArmoryProps) {
     economy,
     economyMode,
     economyBusy,
+    shopProgression,
     kitStock,
-    unlockedLoadouts,
-    purchasedLoadouts,
     buyKit,
   } = useEconomy();
-  const { progression } = usePlayerProfile();
   const { playSounds } = useUiPreferences();
 
   const [selectedKit, setSelectedKit] = useState<KitDef | null>(null);
@@ -47,6 +45,7 @@ export function KitArmory({ onFeedback }: KitArmoryProps) {
       : economyMode === 'online'
         ? null
         : 'Connectez-vous (Paramètres) pour acheter des dotations.';
+  const transactBlockedReason = blockedReason ?? undefined;
 
   const openKitModal = (kit: KitDef) => {
     playSounds(['PING']);
@@ -71,7 +70,19 @@ export function KitArmory({ onFeedback }: KitArmoryProps) {
     onFeedback(res.message, res.ok ? 'success' : 'warn');
   };
 
-  const detailUnlocked = selectedKit ? unlockedLoadouts.includes(selectedKit.loadoutId) : false;
+  const detailState = selectedKit
+    ? getEquipmentUnlockState(
+        { kind: 'kit', loadoutId: selectedKit.loadoutId, quantity: selectedQty },
+        {
+          progression: shopProgression,
+          balance: economy.balance,
+          canTransact,
+          transactBlockedReason,
+          kitStock,
+        },
+      )
+    : null;
+  const detailUnlocked = detailState?.unlocked ?? false;
   const detailStock = selectedKit ? kitCount(kitStock, selectedKit.loadoutId) : 0;
   const detailEval = selectedKit
     ? evaluateKitPurchase(
@@ -113,20 +124,30 @@ export function KitArmory({ onFeedback }: KitArmoryProps) {
         {KIT_CATALOG.map((kit, idx) => {
           const meta = LOADOUT_CATALOG[kit.loadoutId];
           const stock = kitCount(kitStock, kit.loadoutId);
-          const unlocked = unlockedLoadouts.includes(kit.loadoutId);
+          const kitState = getEquipmentUnlockState(
+            { kind: 'kit', loadoutId: kit.loadoutId, quantity: 1 },
+            {
+              progression: shopProgression,
+              balance: economy.balance,
+              canTransact,
+              transactBlockedReason,
+              kitStock,
+            },
+          );
+          const unlocked = kitState.unlocked;
           const room = KIT_LIMITS.maxStockPerKit - stock;
           const badges = getLoadoutCardBadges(kit.loadoutId);
           const affordable = economy.balance >= kit.price;
 
           const stateLabel = !unlocked
             ? 'Verrouillé'
-            : room <= 0
+            : kitState.errorCode === 'STOCK_FULL'
               ? 'Stock plein'
-              : !canTransact
+              : kitState.errorCode === 'CANNOT_TRANSACT'
                 ? economyMode === 'offline'
                   ? 'Hors ligne'
                   : 'Connexion req.'
-                : affordable
+                : kitState.canBuy
                   ? 'Achetable'
                   : 'Solde bas';
 
@@ -193,6 +214,12 @@ export function KitArmory({ onFeedback }: KitArmoryProps) {
                 ))}
               </div>
 
+              {!unlocked && kitState.unlockRequirementText && (
+                <p className="text-[11px] font-semibold text-amber-300 leading-snug">
+                  🔒 {kitState.unlockRequirementText}
+                </p>
+              )}
+
               <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
                 <span className="font-orbitron text-xs sm:text-sm font-black text-[var(--amber-300)] sh-tabular">
                   {formatCurrencyAmount(kit.price)} / unité
@@ -230,14 +257,11 @@ export function KitArmory({ onFeedback }: KitArmoryProps) {
         }
         priceLabel={selectedKit ? `${selectedKit.price} ${CURRENCY_SYMBOL} / unité` : null}
         unlockInfo={
-          selectedKit
+          selectedKit && detailState
             ? {
                 unlocked: detailUnlocked,
-                requirementText: describeLoadoutUnlockRequirement(
-                  selectedKit.loadoutId,
-                  progression,
-                  purchasedLoadouts,
-                ),
+                requirementText:
+                  detailState.unlockRequirementText ?? 'Disponible dès le début.',
               }
             : null
         }

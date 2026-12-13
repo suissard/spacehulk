@@ -10,6 +10,7 @@
  *   l'armure minimale requise (`HEAVY`) est également prêtée pour cet emplacement.
  */
 import type { ArmorId } from '../game/types';
+import { computeConsumableUnlockState, formatContractUnlockRequirement } from './unlockCore';
 
 export const ARMOR_LIMITS = {
   /** Stock maximal par catégorie d'armure. */
@@ -203,48 +204,48 @@ export function evaluateArmorPurchase(
   completedLevels: number,
 ): ArmorPurchaseDecision {
   const armor = getArmorKitDef(armorId);
-  const fail = (errorCode: ArmorPurchaseErrorCode, message: string, quantity = 0) => ({
-    ok: false,
-    armor,
-    quantity,
-    price: 0,
-    errorCode,
-    message,
+  const owned = armor ? armorCount(stock, armor.armorId) : 0;
+  const reqText = armor
+    ? formatContractUnlockRequirement(armor.requiredLevels, completedLevels)
+    : '';
+  const decision = computeConsumableUnlockState({
+    spec: armor
+      ? {
+          id: armor.armorId,
+          name: armor.name,
+          price: armor.price,
+          maxStock: ARMOR_LIMITS.maxStockPerArmor,
+          maxPerPurchase: ARMOR_LIMITS.maxPerPurchase,
+          unlocked: completedLevels >= armor.requiredLevels,
+          lockedErrorCode: 'LEVEL_LOCKED',
+          lockedMessage: reqText,
+          unlockRequirementText: reqText,
+          unitLabelPlural: armor.name,
+        }
+      : null,
+    unknownCode: 'UNKNOWN_ARMOR',
+    unknownMessage: 'Armure inconnue.',
+    quantityRaw,
+    balance,
+    ownedCount: owned,
   });
-  if (!armor) return fail('UNKNOWN_ARMOR', 'Armure inconnue.');
-  const quantity = typeof quantityRaw === 'number' ? quantityRaw : Number.NaN;
-  if (!Number.isInteger(quantity) || quantity < 1 || quantity > ARMOR_LIMITS.maxPerPurchase) {
-    return fail('INVALID_QUANTITY', `Quantité invalide (1 à ${ARMOR_LIMITS.maxPerPurchase}).`);
-  }
-  if (completedLevels < armor.requiredLevels) {
-    return fail(
-      'LEVEL_LOCKED',
-      `Prérequis : ${armor.requiredLevels} contrat${armor.requiredLevels > 1 ? 's' : ''} rempli${armor.requiredLevels > 1 ? 's' : ''} (${completedLevels}/${armor.requiredLevels}).`,
-      quantity,
-    );
-  }
-  const owned = armorCount(stock, armor.armorId);
-  if (owned + quantity > ARMOR_LIMITS.maxStockPerArmor) {
-    return fail(
-      'STOCK_FULL',
-      `Stock plein : ${owned}/${ARMOR_LIMITS.maxStockPerArmor} ${armor.name}.`,
-      quantity,
-    );
-  }
-  const price = armor.price * quantity;
-  if (balance < price) {
-    return fail(
-      'INSUFFICIENT_FUNDS',
-      `Solde insuffisant : il manque ${price - balance} ¤ (${balance}/${price}).`,
-      quantity,
-    );
+
+  if (!decision.ok) {
+    return {
+      ok: false,
+      armor,
+      quantity: decision.quantity,
+      price: 0,
+      errorCode: decision.errorCode as ArmorPurchaseErrorCode,
+      message: decision.message,
+    };
   }
   return {
     ok: true,
     armor,
-    quantity,
-    price,
-    message: `${quantity} × ${armor.name} ajouté${quantity > 1 ? 's' : ''} à l’armurerie pour ${price} ¤.`,
+    quantity: decision.quantity,
+    price: decision.price,
+    message: `${decision.quantity} × ${armor!.name} ajouté${decision.quantity > 1 ? 's' : ''} à l’armurerie pour ${decision.price} ¤.`,
   };
 }
 

@@ -78,6 +78,14 @@ export function MemberEquipmentPickerModal({
 
   const canBuyKit = economyMode === 'online';
   const canBuyArmor = economyMode === 'local' || economyMode === 'online';
+  const kitBlockedReason =
+    economyMode === 'offline'
+      ? 'Hors ligne : achat de dotation indisponible.'
+      : 'Connectez-vous (Paramètres) pour acheter cette dotation.';
+  const armorBlockedReason =
+    economyMode === 'offline'
+      ? 'Hors ligne : achat d’armure indisponible.'
+      : 'Connectez-vous (Paramètres) pour acheter cette armure.';
 
   const weaponResult = useMemo(
     () =>
@@ -92,6 +100,7 @@ export function MemberEquipmentPickerModal({
         kitsEnforced,
         balance: economy.balance,
         canTransact: canBuyKit,
+        transactBlockedReason: kitBlockedReason,
       }),
     [
       currentArmorId,
@@ -104,6 +113,7 @@ export function MemberEquipmentPickerModal({
       kitsEnforced,
       economy.balance,
       canBuyKit,
+      kitBlockedReason,
     ],
   );
 
@@ -118,6 +128,7 @@ export function MemberEquipmentPickerModal({
         armorsSystemUnlocked,
         balance: economy.balance,
         canTransact: canBuyArmor,
+        transactBlockedReason: armorBlockedReason,
       }),
     [
       currentLoadoutId,
@@ -128,6 +139,7 @@ export function MemberEquipmentPickerModal({
       armorsSystemUnlocked,
       economy.balance,
       canBuyArmor,
+      armorBlockedReason,
     ],
   );
 
@@ -326,6 +338,11 @@ export function MemberEquipmentPickerModal({
                           Coût : {opt.costLabel}
                         </span>
                       </div>
+                      {opt.needsPurchase && !opt.canBuyNow && opt.purchaseBlockReason && (
+                        <p className="text-[11px] font-medium text-amber-300">
+                          🔒 {opt.purchaseBlockReason}
+                        </p>
+                      )}
                     </div>
                   </div>
 
@@ -383,6 +400,11 @@ export function MemberEquipmentPickerModal({
                           Coût : {opt.costLabel}
                         </span>
                       </div>
+                      {opt.needsPurchase && !opt.canBuyNow && opt.purchaseBlockReason && (
+                        <p className="text-[11px] font-medium text-amber-300">
+                          🔒 {opt.purchaseBlockReason}
+                        </p>
+                      )}
                     </div>
                   </div>
 

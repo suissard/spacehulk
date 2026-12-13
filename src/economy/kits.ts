@@ -17,6 +17,7 @@
  *   consortium pour le minimum requis : jamais facturé ni perdu.
  */
 import type { LoadoutId } from '../game/types';
+import { computeConsumableUnlockState } from './unlockCore';
 
 export const KIT_LIMITS = {
   /** Stock maximal par type de dotation (évite la thésaurisation illimité). */
@@ -193,48 +194,45 @@ export function evaluateKitPurchase(
   roleUnlocked: boolean,
 ): KitPurchaseDecision {
   const kit = getKitDef(loadoutId);
-  const fail = (errorCode: KitPurchaseErrorCode, message: string, quantity = 0) => ({
-    ok: false,
-    kit,
-    quantity,
-    price: 0,
-    errorCode,
-    message,
+  const owned = kit ? kitCount(stock, kit.loadoutId) : 0;
+  const decision = computeConsumableUnlockState({
+    spec: kit
+      ? {
+          id: kit.loadoutId,
+          name: kit.name,
+          price: kit.price,
+          maxStock: KIT_LIMITS.maxStockPerKit,
+          maxPerPurchase: KIT_LIMITS.maxPerPurchase,
+          unlocked: roleUnlocked,
+          lockedErrorCode: 'ROLE_LOCKED',
+          lockedMessage: `Qualification verrouillée : terminez les contrats requis avant d’acheter des ${kit.name}.`,
+          unlockRequirementText: `Qualification requise avant d’acheter des ${kit.name}.`,
+          unitLabelPlural: kit.name,
+        }
+      : null,
+    unknownCode: 'UNKNOWN_KIT',
+    unknownMessage: 'Dotation inconnue.',
+    quantityRaw,
+    balance,
+    ownedCount: owned,
   });
-  if (!kit) return fail('UNKNOWN_KIT', 'Dotation inconnue.');
-  const quantity = typeof quantityRaw === 'number' ? quantityRaw : Number.NaN;
-  if (!Number.isInteger(quantity) || quantity < 1 || quantity > KIT_LIMITS.maxPerPurchase) {
-    return fail('INVALID_QUANTITY', `Quantité invalide (1 à ${KIT_LIMITS.maxPerPurchase}).`);
-  }
-  if (!roleUnlocked) {
-    return fail(
-      'ROLE_LOCKED',
-      `Qualification verrouillée : terminez les contrats requis avant d’acheter des ${kit.name}.`,
-      quantity,
-    );
-  }
-  const owned = kitCount(stock, kit.loadoutId);
-  if (owned + quantity > KIT_LIMITS.maxStockPerKit) {
-    return fail(
-      'STOCK_FULL',
-      `Armurerie pleine : ${owned}/${KIT_LIMITS.maxStockPerKit} ${kit.name}.`,
-      quantity,
-    );
-  }
-  const price = kit.price * quantity;
-  if (balance < price) {
-    return fail(
-      'INSUFFICIENT_FUNDS',
-      `Solde insuffisant : il manque ${price - balance} ¤ (${balance}/${price}).`,
-      quantity,
-    );
+
+  if (!decision.ok) {
+    return {
+      ok: false,
+      kit,
+      quantity: decision.quantity,
+      price: 0,
+      errorCode: decision.errorCode as KitPurchaseErrorCode,
+      message: decision.message,
+    };
   }
   return {
     ok: true,
     kit,
-    quantity,
-    price,
-    message: `${quantity} × ${kit.name} ajouté${quantity > 1 ? 's' : ''} à l’armurerie pour ${price} ¤.`,
+    quantity: decision.quantity,
+    price: decision.price,
+    message: `${decision.quantity} × ${kit!.name} ajouté${decision.quantity > 1 ? 's' : ''} à l’armurerie pour ${decision.price} ¤.`,
   };
 }
 

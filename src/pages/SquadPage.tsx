@@ -65,7 +65,6 @@ export interface SquadPageProps {
 export function SquadPage({ inModal = false, initialPicker = null }: SquadPageProps) {
   const { state, squadEditorMission } = useGameState();
   const {
-    progression,
     paintConfig,
     squadLoadouts,
     squadArmors,
@@ -77,7 +76,7 @@ export function SquadPage({ inModal = false, initialPicker = null }: SquadPagePr
   } = usePlayerProfile();
   const {
     economy,
-    purchasedLoadouts,
+    shopProgression,
     unlockedLoadouts,
     kitStock,
     kitsEnforced,
@@ -154,7 +153,7 @@ export function SquadPage({ inModal = false, initialPicker = null }: SquadPagePr
   const activeLoadoutId: LoadoutId = loadoutDraft[activeCode] ?? 'HEAVY_RIVETER';
   const activeArmorId: ArmorId =
     armorDraft[activeCode] ?? resolveDefaultArmorForLoadout(activeLoadoutId);
-  const completedLevels = getCompletedLevelsCount(progression);
+  const completedLevels = getCompletedLevelsCount(shopProgression);
 
   const catalogComposition = useMemo(
     () => composeUnitSpec(resolveLoadoutToUnitSpec(activeLoadoutId, activeArmorId)),
@@ -521,8 +520,8 @@ export function SquadPage({ inModal = false, initialPicker = null }: SquadPagePr
           activeCode={activeCode}
           individualsState={individualsState}
           mandatoryIds={mandatoryIds}
-          progression={progression}
-          purchasedLoadouts={purchasedLoadouts}
+          progression={shopProgression}
+          purchasedLoadouts={[]}
           onSelectSalvager={handleSelectSalvager}
           onOpenWeaponPicker={(code) => openMemberPicker(code, 'weapon')}
           onOpenArmorPicker={(code) => openMemberPicker(code, 'armor')}
@@ -737,7 +736,7 @@ export function SquadPage({ inModal = false, initialPicker = null }: SquadPagePr
           currentLoadoutId={pickerLoadoutId}
           currentArmorId={pickerArmorId}
           individual={individualsState.assignedByCode[pickerSlot.code]}
-          progression={progression}
+          progression={shopProgression}
           completedLevels={completedLevels}
           mandatoryIds={mandatoryIds}
           armorsSystemUnlocked={navUnlocks.squadArmors}

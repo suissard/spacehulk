@@ -22,12 +22,8 @@ import {
   type ShopItemMeta,
 } from './catalogMeta';
 import { TUTORIAL_MISSION_META } from './missionMeta';
-import {
-  PROGRESSION_SCHEMA_VERSION,
-  countCompletedContracts,
-  type ProgressionData,
-} from '../utils/progression';
-import { isLoadoutUnlocked } from '../game/unlocks';
+import { countCompletedContracts } from '../utils/progression';
+import { isConsumableRoleUnlocked, progressionFromKeys } from './unlockCore';
 import {
   LOOT_CATALOG,
   MAX_LOOT_CREDITS_PER_MISSION,
@@ -118,20 +114,7 @@ export function parseMissionKey(raw: unknown): ParsedMissionKey | null {
 }
 
 /** Progression minimale reconstruite à partir des clés de contrats validés par le serveur. */
-export function progressionFromKeys(keys: readonly string[]): ProgressionData {
-  const completed: ProgressionData['completed'] = {};
-  for (const key of keys) {
-    completed[key] = {
-      missionKey: key,
-      bestTurns: 1,
-      bestKills: 0,
-      bestSalvagersAlive: 0,
-      completions: 1,
-      lastCompletedAt: '1970-01-01T00:00:00.000Z',
-    };
-  }
-  return { version: PROGRESSION_SCHEMA_VERSION, completed };
-}
+export { progressionFromKeys };
 
 export interface Eligibility {
   ok: boolean;
@@ -357,7 +340,7 @@ export function isRoleUnlockedForKits(
   _ownedIds: readonly string[],
   validatedKeys: readonly string[],
 ): boolean {
-  return isLoadoutUnlocked(loadoutId, progressionFromKeys(validatedKeys));
+  return isConsumableRoleUnlocked(loadoutId, progressionFromKeys(validatedKeys));
 }
 
 // ---------------------------------------------------------------------------

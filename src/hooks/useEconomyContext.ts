@@ -248,8 +248,8 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
 
   const purchasedLoadouts = useMemo(() => getPurchasedLoadoutIds(economy), [economy]);
   const unlockedLoadouts = useMemo(
-    () => getUnlockedLoadoutList(roleProgression, purchasedLoadouts),
-    [roleProgression, purchasedLoadouts],
+    () => getUnlockedLoadoutList(shopProgression),
+    [shopProgression],
   );
 
   const settleLocalArmors = useCallback(
@@ -466,7 +466,7 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
         notify(res.ok ? `🛒 ${res.message}` : res.message, res.ok ? 'success' : 'warning');
         return res;
       }
-      const completedLevels = getCompletedLevelsCount(progressionRef.current);
+      const completedLevels = getCompletedLevelsCount(roleProgressionRef.current);
       const decision = evaluateArmorPurchase(
         armorId,
         quantity,
@@ -500,7 +500,7 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
       notify(`🛒 ${decision.message}`, 'success');
       return { ok: true, message: decision.message };
     },
-    [localArmorStock, notify, progressionRef],
+    [localArmorStock, notify],
   );
 
   const buyShopItem = useCallback(

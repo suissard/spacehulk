@@ -7,11 +7,11 @@ import {
 } from '../../economy/armors';
 import {
   KIT_LIMITS,
-  getKitDef,
   isConsumableKit,
   kitCount,
   type KitStock,
 } from '../../economy/kits';
+import { getEquipmentUnlockState } from '../../economy/unlockState';
 import {
   ARMOR_CATALOG,
   ARMOR_ORDER,
@@ -26,7 +26,6 @@ import {
 import { CURRENCY_SYMBOL } from '../../game/shop';
 import { LOADOUT_CATALOG, LOADOUT_ORDER } from '../../game/squad';
 import type { ArmorId, LoadoutId } from '../../game/types';
-import { isLoadoutUnlocked } from '../../game/unlocks';
 import { getArmorPreviewUri, getLoadoutCardBadges } from './equipmentStats';
 
 export interface MemberWeaponOption {
@@ -49,6 +48,8 @@ export interface MemberWeaponOption {
   costLabel: string;
   needsPurchase: boolean;
   canBuyNow: boolean;
+  purchaseBlockReason: string | null;
+  unlockRequirementText: string | null;
   /** Si une arme obligatoire nécessite un châssis plus lourd, l'équipe automatiquement. */
   autoUpgradeArmorId?: ArmorId;
 }
@@ -65,12 +66,13 @@ export interface FilterMemberWeaponsInput {
   currentLoadoutId: LoadoutId;
   individual: Individual | null | undefined;
   progression: ProgressionData;
-  purchasedLoadouts: readonly LoadoutId[];
+  purchasedLoadouts?: readonly LoadoutId[];
   mandatoryIds: ReadonlySet<LoadoutId>;
   kitStock: KitStock;
   kitsEnforced: boolean;
   balance: number;
   canTransact: boolean;
+  transactBlockedReason?: string;
 }
 
 /**
@@ -86,12 +88,12 @@ export function getFilteredMemberWeapons(
     currentLoadoutId,
     individual,
     progression,
-    purchasedLoadouts,
     mandatoryIds,
     kitStock,
     kitsEnforced,
     balance,
     canTransact,
+    transactBlockedReason,
   } = input;
 
   const items: MemberWeaponOption[] = [];
@@ -101,8 +103,19 @@ export function getFilteredMemberWeapons(
 
   for (const id of LOADOUT_ORDER) {
     const equipped = id === currentLoadoutId;
-    const unlocked = isLoadoutUnlocked(id, progression, purchasedLoadouts);
     const isMandatory = mandatoryIds.has(id);
+    const unlockState = getEquipmentUnlockState(
+      { kind: 'kit', loadoutId: id, quantity: 1 },
+      {
+        progression,
+        balance,
+        canTransact,
+        transactBlockedReason,
+        kitStock,
+        isMandatoryLoan: isMandatory,
+      },
+    );
+    const unlocked = unlockState.unlocked;
     const isMandatoryLoan = isMandatory && !unlocked;
     const compatible = isLoadoutCompatibleWithArmor(id, memberArmorId);
 
@@ -120,9 +133,8 @@ export function getFilteredMemberWeapons(
     }
 
     const isConsumable = isConsumableKit(id);
-    const kitDef = getKitDef(id);
-    const unitPrice = isConsumable && kitDef ? kitDef.price : 0;
     const stock = isConsumable ? kitCount(kitStock, id) : 0;
+    const unitPrice = unlockState.unitPrice;
     const coveredByFreeOrStock =
       !isConsumable || !kitsEnforced || stock > 0 || isMandatory;
     const needsPurchase = !coveredByFreeOrStock;
@@ -142,6 +154,9 @@ export function getFilteredMemberWeapons(
     const affinityLabel = aff ? formatAffinityEffect(aff) : null;
     const affinityPositive = aff ? aff.rangedHitMod > 0 || aff.meleeMod > 0 : false;
     const affinityNegative = aff ? aff.rangedHitMod < 0 || aff.meleeMod < 0 : false;
+    const canBuyNow = needsPurchase && unlockState.canBuy;
+    const purchaseBlockReason =
+      needsPurchase && !unlockState.canBuy ? unlockState.reason : null;
 
     const costLabel = !isConsumable
       ? 'Gratuit (standard)'
@@ -172,8 +187,9 @@ export function getFilteredMemberWeapons(
       unitPrice,
       costLabel,
       needsPurchase,
-      canBuyNow:
-        needsPurchase && canTransact && balance >= unitPrice && stock < KIT_LIMITS.maxStockPerKit,
+      canBuyNow,
+      purchaseBlockReason,
+      unlockRequirementText: unlockState.unlockRequirementText,
       ...(!compatible && isMandatory ? { autoUpgradeArmorId: getMinArmorForLoadout(id) } : {}),
     });
   }
@@ -203,6 +219,8 @@ export interface MemberArmorOption {
   costLabel: string;
   needsPurchase: boolean;
   canBuyNow: boolean;
+  purchaseBlockReason: string | null;
+  unlockRequirementText: string | null;
 }
 
 export interface FilteredMemberArmorsResult {
@@ -221,6 +239,7 @@ export interface FilterMemberArmorsInput {
   armorsSystemUnlocked: boolean;
   balance: number;
   canTransact: boolean;
+  transactBlockedReason?: string;
 }
 
 /**
@@ -240,6 +259,7 @@ export function getFilteredMemberArmors(
     armorsSystemUnlocked,
     balance,
     canTransact,
+    transactBlockedReason,
   } = input;
 
   const items: MemberArmorOption[] = [];
@@ -251,8 +271,18 @@ export function getFilteredMemberArmors(
     const def = ARMOR_CATALOG[armorId];
     const equipped = armorId === currentArmorId;
     const isFree = def.price === 0;
-    const unlocked =
-      isFree || (armorsSystemUnlocked && completedLevels >= def.requiredLevels);
+    const unlockState = getEquipmentUnlockState(
+      { kind: 'armor', armorId, quantity: 1 },
+      {
+        completedLevels,
+        balance,
+        canTransact,
+        transactBlockedReason,
+        armorStock,
+        armorsSystemUnlocked,
+      },
+    );
+    const unlocked = unlockState.unlocked;
 
     // 1. Verrou de déblocage
     if (!unlocked && !equipped) {
@@ -289,6 +319,10 @@ export function getFilteredMemberArmors(
     if (def.meleeBonus > 0) effectBadges.push(`+${def.meleeBonus} Mêlée`);
     if (def.defenseDiceMod < 0) effectBadges.push(`${def.defenseDiceMod} dé ennemi`);
 
+    const canBuyNow = needsPurchase && unlockState.canBuy;
+    const purchaseBlockReason =
+      needsPurchase && !unlockState.canBuy ? unlockState.reason : null;
+
     const costLabel = isFree
       ? 'Gratuit (illimité)'
       : !armorsEnforced
@@ -313,11 +347,9 @@ export function getFilteredMemberArmors(
       unitPrice: def.price,
       costLabel,
       needsPurchase,
-      canBuyNow:
-        needsPurchase &&
-        canTransact &&
-        balance >= def.price &&
-        stock < ARMOR_LIMITS.maxStockPerArmor,
+      canBuyNow,
+      purchaseBlockReason,
+      unlockRequirementText: unlockState.unlockRequirementText,
     });
   }
 

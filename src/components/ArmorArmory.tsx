@@ -3,6 +3,7 @@ import { ARMOR_CATALOG, ARMOR_ORDER } from '../game/armors';
 import { CURRENCY_SYMBOL } from '../game/shop';
 import type { ArmorId } from '../game/types';
 import { ARMOR_LIMITS, armorCount, evaluateArmorPurchase } from '../economy/armors';
+import { getEquipmentUnlockState } from '../economy/unlockState';
 import { useEconomy, useUiPreferences } from '../hooks/useGame';
 import { getCompletedLevelsCount } from '../utils/progression';
 import { ActionButton } from './ActionButton';
@@ -80,24 +81,39 @@ export function ArmorArmory({ onFeedback }: ArmorArmoryProps) {
           const def = ARMOR_CATALOG[armorId];
           const isStandard = def.price === 0;
           const owned = armorCount(armorStock, armorId);
+          const unlockState = getEquipmentUnlockState(
+            { kind: 'armor', armorId, quantity: 1 },
+            {
+              progression: shopProgression,
+              completedLevels,
+              balance: economy.balance,
+              canTransact,
+              transactBlockedReason: blockedReason ?? undefined,
+              armorStock,
+            },
+          );
           const eval1 = isStandard
             ? null
             : evaluateArmorPurchase(armorId, 1, economy.balance, armorStock, completedLevels);
 
           const statusLabel = isStandard
             ? 'Illimité'
-            : eval1 && !eval1.ok && eval1.errorCode === 'LEVEL_LOCKED'
+            : unlockState.status === 'locked'
               ? 'Verrouillé'
-              : eval1 && !eval1.ok && eval1.errorCode === 'STOCK_FULL'
+              : unlockState.errorCode === 'STOCK_FULL'
                 ? 'Stock plein'
-                : eval1 && !eval1.ok && eval1.errorCode === 'INSUFFICIENT_FUNDS'
-                  ? 'Solde bas'
-                  : 'Disponible';
+                : unlockState.errorCode === 'CANNOT_TRANSACT'
+                  ? economyMode === 'offline'
+                    ? 'Hors ligne'
+                    : 'Connexion req.'
+                  : unlockState.errorCode === 'INSUFFICIENT_FUNDS'
+                    ? 'Solde bas'
+                    : 'Disponible';
           const statusCls = isStandard
             ? 'bg-emerald-950/80 border-emerald-500/60 text-emerald-200'
-            : eval1?.ok
+            : unlockState.canBuy
               ? 'bg-amber-950/85 border-amber-400 text-amber-200'
-              : eval1?.errorCode === 'INSUFFICIENT_FUNDS'
+              : unlockState.errorCode === 'INSUFFICIENT_FUNDS'
                 ? 'bg-orange-950/80 border-orange-500/70 text-orange-200'
                 : 'bg-slate-900 border-slate-600 text-slate-300';
 
@@ -152,6 +168,12 @@ export function ArmorArmory({ onFeedback }: ArmorArmoryProps) {
                   <p className="text-[11px] font-medium text-emerald-200">
                     🎯 +{def.stabilizerBonus} % précision — {def.stabilizerReason}
                   </p>
+
+                  {unlockState.status === 'locked' && unlockState.unlockRequirementText && (
+                    <p className="text-[11px] font-semibold text-amber-300">
+                      🔒 {unlockState.unlockRequirementText}
+                    </p>
+                  )}
 
                   <p className="text-xs text-[var(--text-secondary)] leading-snug">
                     {def.description}
