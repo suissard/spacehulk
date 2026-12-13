@@ -136,9 +136,9 @@ describe('combat resolution d100 (riveter, torch, close assault)', () => {
       blips: [{ id: 'b99', x: 7, y: 9, count: 3, alive: true }],
     };
 
-    // s1 touche/tue [2,100,50], s2 manque [95], b99 touche/détruit [2,100,50], m1 manque [95]
+    // s1 touche/tue [2,100,50], s2 manque [98], b99 touche/détruit [2,100,50], m1 manque [98]
     const res = fireTorchAt(state, 'm2', 6, 8, {
-      rng: makeRng([2, 100, 50, 95, 2, 100, 50, 95]),
+      rng: makeRng([2, 100, 50, 98, 2, 100, 50, 98]),
     });
     const zora = res.state.salvagers.find((m) => m.id === 'm2')!;
     expect(res.toast).toBeNull();

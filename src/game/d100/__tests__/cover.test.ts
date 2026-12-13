@@ -188,16 +188,18 @@ describe('couvert automatique d100 (source unique aperçu / résolution)', () =>
     const exactThreshold = Math.round(previewWithBoard.preview.hitThreshold);
     const d100Float = (roll: number) => (roll - 0.5) / 100;
 
-    // Jet exactement égal au seuil avec couvert → touche
+    // Jet exactement égal au seuil avec couvert → touche (dégâts ou élimination)
     const hitRes = fireRiveterAt(armedState, salvager.id, target.id, false, {
       rng: () => d100Float(exactThreshold),
     });
-    expect(hitRes.state.spored[0].d100!.hp).toBeLessThan(28);
+    const hitTarget = hitRes.state.spored[0];
+    expect(!hitTarget.alive || hitTarget.d100!.hp < 28).toBe(true);
 
     // Jet à threshold + 1 (qui aurait touché sans couvert !) → manque à cause du couvert
     const missRes = fireRiveterAt(armedState, salvager.id, target.id, false, {
       rng: () => d100Float(exactThreshold + 1),
     });
+    expect(missRes.state.spored[0].alive).toBe(true);
     expect(missRes.state.spored[0].d100!.hp).toBe(28);
   });
 });

@@ -5,6 +5,7 @@ import { LOOT_CATALOG } from '../game/lootCatalog';
 import { RARITY_DEFS, getLootRarity } from '../game/resources';
 import {
   D100_ARMORS,
+  getSalvagerPrecisionSummary,
   getVisibleStatusBadges,
   resolveMeleeWeaponForSalvager,
   resolveRangedPairForSalvager,
@@ -72,6 +73,7 @@ export function UnitDetailSheet({ state, salvager, onClose }: UnitDetailSheetPro
   const rangedDef = getWeaponDef(rangedId);
   const rangedPair = rangedDef ? resolveRangedPairForSalvager(salvager) : null;
   const meleeWeapon = resolveMeleeWeaponForSalvager(salvager, { guarding: salvager.guard });
+  const precisionSummary = getSalvagerPrecisionSummary(salvager);
   const contextualPreview = getSalvagerContextualPreview(state, salvager);
 
   return (
@@ -212,6 +214,14 @@ export function UnitDetailSheet({ state, salvager, onClose }: UnitDetailSheetPro
                     : ''}{' '}
                   · {weaponRangeLabel(rangedDef.id)}
                 </div>
+                <div className="sh-tabular text-[11px] text-cyan-200">
+                  Touche nominale {precisionSummary.rangedHitChance ?? '—'} % (+
+                  {precisionSummary.salvagerBonus} % Ferrailleur
+                  {precisionSummary.armorStabilizerBonus > 0
+                    ? ` · +${precisionSummary.armorStabilizerBonus} % ${armorDef.shortName}`
+                    : ''}
+                  )
+                </div>
                 <div className="sh-tabular text-[11px] text-[var(--text-muted)]">
                   {rangedDef.ammo === null
                     ? 'Munitions illimitées'
@@ -232,6 +242,10 @@ export function UnitDetailSheet({ state, salvager, onClose }: UnitDetailSheetPro
             </div>
             <div className="sh-tabular text-[11px] text-[var(--text-secondary)]">
               {meleeWeapon.minDamage}–{meleeWeapon.maxDamage} PV · Crit {meleeWeapon.critChance}%
+            </div>
+            <div className="sh-tabular text-[11px] text-amber-200">
+              Touche nominale {precisionSummary.meleeHitChance} % (+{precisionSummary.salvagerBonus}{' '}
+              % Ferrailleur)
             </div>
             <div className="sh-tabular text-[11px] text-[var(--text-muted)]">
               Parade +{meleeWeapon.parryBonus}%

@@ -1,4 +1,6 @@
 import { ARMOR_CATALOG } from '../../game/armors';
+import { getSalvagerPrecisionSummary } from '../../game/d100';
+import { LOADOUTS } from '../../game/missions';
 import {
   compareIndividuals,
   formatAffinityEffect,
@@ -254,7 +256,22 @@ export function SquadMemberHeader({
 }: SquadMemberHeaderProps) {
   const activeSlot = SQUAD_SLOTS.find((s) => s.code === activeCode) ?? SQUAD_SLOTS[0];
   const activeMeta = LOADOUT_CATALOG[activeLoadoutId];
+  const activeLoadoutDef = LOADOUTS[activeLoadoutId];
   const activeArmorDef = ARMOR_CATALOG[activeArmorId];
+  const activeAff = getIndividualLoadoutBonus(activeIndividual, activeLoadoutId);
+  const precisionSummary = getSalvagerPrecisionSummary({
+    role: activeLoadoutDef.role,
+    loadout: activeLoadoutId,
+    armor: activeArmorId,
+    ranged: activeLoadoutDef.ranged,
+    melee: activeLoadoutDef.melee,
+    isTorch: activeLoadoutDef.ranged === 'TORCH_PURGER',
+    meleeBonus: activeLoadoutDef.meleeBonus,
+    affinityHitMod: activeAff.rangedHitMod,
+    affinityMeleeMod: activeAff.meleeMod,
+    rangedSkillBonus: activeIndividual?.rangedSkillBonus,
+    meleeSkillBonus: activeIndividual?.meleeSkillBonus,
+  });
 
   return (
     <section
@@ -315,6 +332,20 @@ export function SquadMemberHeader({
             className={`px-2 py-0.5 rounded bg-slate-900 border font-bold ${activeArmorDef.accentClass}`}
           >
             {activeArmorDef.icon} {activeArmorDef.shortName} ({activeArmorDef.ap} PA)
+          </span>
+          <span
+            data-member-precision="true"
+            className="px-2 py-0.5 rounded bg-cyan-950/80 border border-cyan-500/60 font-bold text-cyan-200 sh-tabular"
+          >
+            🎯{' '}
+            {precisionSummary.rangedHitChance !== null
+              ? `Tir ${precisionSummary.rangedHitChance}% · `
+              : ''}
+            Mêlée {precisionSummary.meleeHitChance}% (+{precisionSummary.salvagerBonus}%
+            {precisionSummary.armorStabilizerBonus > 0
+              ? ` · +${precisionSummary.armorStabilizerBonus}% châssis`
+              : ''}
+            )
           </span>
           {activeConsortium && (
             <span className="px-2 py-0.5 rounded bg-slate-800/90 border border-[var(--border-default)] text-xs text-[var(--text-secondary)]">

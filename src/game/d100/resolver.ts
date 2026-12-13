@@ -113,6 +113,12 @@ export function filterDamageThroughArmor(
 }
 
 /**
+ * Bonus de précision de base appliqué aux Ferrailleurs (en points d100, toutes armes,
+ * tous profils) au point unique de calcul du seuil de touche (`getHitPreview`).
+ */
+export const SALVAGER_PRECISION_BONUS = 20;
+
+/**
  * Prévisualisation pure d'une attaque (Étapes 1 et 2 exactes, plus plage de dégâts estimée).
  * Utilisée à la fois par l'UI et directement par `resolveAttack` (source unique).
  */
@@ -120,6 +126,8 @@ export function getHitPreview(input: AttackInput): HitPreview {
   const attackerStats = computeEffectiveStats(input.attacker.body, input.attacker.armor);
   const defenderStats = computeEffectiveStats(input.defender.body, input.defender.armor);
   const minResidualDamage = input.rules?.minResidualDamage ?? false;
+  const salvagerPrecisionBonus =
+    input.attacker.body.faction === 'SALVAGER' ? SALVAGER_PRECISION_BONUS : 0;
 
   if (input.kind === 'RANGED') {
     if (!isAmmoCompatible(input.launcher, input.ammo)) {
@@ -135,6 +143,7 @@ export function getHitPreview(input: AttackInput): HitPreview {
     const accuracyMultiplier = input.accuracyMultiplier ?? 1;
     const rawHitThreshold =
       (input.attacker.body.rangedSkill +
+        salvagerPrecisionBonus +
         input.launcher.accuracyMod +
         input.ammo.accuracyMod -
         defenderStats.effectiveDodge -
@@ -188,6 +197,7 @@ export function getHitPreview(input: AttackInput): HitPreview {
   const parryBonus = input.defenderWeapon?.parryBonus ?? 0;
   const rawHitThreshold =
     input.attacker.body.meleeSkill +
+    salvagerPrecisionBonus +
     input.weapon.handlingMod -
     defenderStats.effectiveDodge -
     parryBonus;

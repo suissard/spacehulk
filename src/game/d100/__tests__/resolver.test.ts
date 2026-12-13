@@ -758,6 +758,82 @@ describe('résolveur d100 — propriétés et déterminisme (>= 500 tirages)', (
     expect(trace1).toEqual(trace2);
   });
 
+  it('applique exactement +20 pts de précision aux Ferrailleurs (distance, mêlée, tir en mouvement) sans cumul parasite', () => {
+    const neutralAttacker = {
+      body: { ...D100_BODIES.salvager_standard, faction: undefined, rangedSkill: 50, meleeSkill: 50 },
+      armor: D100_ARMORS.MEDIUM,
+    };
+    const salvagerAttacker = {
+      body: { ...D100_BODIES.salvager_standard, rangedSkill: 50, meleeSkill: 50 },
+      armor: D100_ARMORS.MEDIUM,
+    };
+    const sporedDefender = {
+      body: { ...D100_BODIES.spored_host, baseDodge: 10 },
+      armor: D100_ARMORS.MEDIUM,
+    };
+
+    const neutralRanged = getHitPreview({
+      kind: 'RANGED',
+      attacker: neutralAttacker,
+      defender: sporedDefender,
+      launcher: makeLauncher({ accuracyMod: 0 }),
+      ammo: makeAmmo({ accuracyMod: 0 }),
+      distance: 1,
+    });
+    const salvagerRanged = getHitPreview({
+      kind: 'RANGED',
+      attacker: salvagerAttacker,
+      defender: sporedDefender,
+      launcher: makeLauncher({ accuracyMod: 0 }),
+      ammo: makeAmmo({ accuracyMod: 0 }),
+      distance: 1,
+    });
+    expect(salvagerAttacker.body.faction).toBe('SALVAGER');
+    expect(salvagerRanged.hitThreshold - neutralRanged.hitThreshold).toBe(20);
+
+    // Tir en mouvement (×0.5) : applique le bonus dans la somme avant le multiplicateur (pas après)
+    const salvagerMoveAndShoot = getHitPreview({
+      kind: 'RANGED',
+      attacker: salvagerAttacker,
+      defender: sporedDefender,
+      launcher: makeLauncher({ accuracyMod: 0 }),
+      ammo: makeAmmo({ accuracyMod: 0 }),
+      distance: 1,
+      accuracyMultiplier: 0.5,
+    });
+    expect(salvagerMoveAndShoot.hitThreshold).toBe(
+      (50 + 20 - (10 + D100_ARMORS.MEDIUM.servoDodgeBonus)) * 0.5,
+    );
+
+    // Corps-à-corps : +20 pts aussi sur les Ferrailleurs uniquement
+    const neutralMelee = getHitPreview({
+      kind: 'MELEE',
+      attacker: neutralAttacker,
+      defender: sporedDefender,
+      weapon: makeMelee({ handlingMod: 0 }),
+      defenderWeapon: null,
+    });
+    const salvagerMelee = getHitPreview({
+      kind: 'MELEE',
+      attacker: salvagerAttacker,
+      defender: sporedDefender,
+      weapon: makeMelee({ handlingMod: 0 }),
+      defenderWeapon: null,
+    });
+    expect(salvagerMelee.hitThreshold - neutralMelee.hitThreshold).toBe(20);
+
+    // Les Sporulés ne reçoivent pas le bonus Ferrailleur
+    const sporedAttacker = { body: { ...D100_BODIES.spored_host, meleeSkill: 50 }, armor: D100_ARMORS.MEDIUM };
+    const sporedMelee = getHitPreview({
+      kind: 'MELEE',
+      attacker: sporedAttacker,
+      defender: sporedDefender,
+      weapon: makeMelee({ handlingMod: 0 }),
+      defenderWeapon: null,
+    });
+    expect(sporedMelee.hitThreshold).toBe(neutralMelee.hitThreshold);
+  });
+
   it('reste un module pur (aucun Math.random, DOM, localStorage ni import React)', () => {
     for (const [path, content] of Object.entries(RAW_D100_FILES)) {
       const stripped = content

@@ -19,6 +19,7 @@ export const D100_BODIES: Readonly<Record<string, CharacterBody>> = {
   salvager_standard: {
     id: 'salvager_standard',
     name: 'Ferrailleur Standard',
+    faction: 'SALVAGER',
     maxHP: 26,
     currentHP: 26,
     rangedSkill: 57,
@@ -33,6 +34,7 @@ export const D100_BODIES: Readonly<Record<string, CharacterBody>> = {
   salvager_foreman: {
     id: 'salvager_foreman',
     name: "Chef d'Équipe",
+    faction: 'SALVAGER',
     maxHP: 32,
     currentHP: 32,
     rangedSkill: 62,
@@ -47,6 +49,7 @@ export const D100_BODIES: Readonly<Record<string, CharacterBody>> = {
   spored_host: {
     id: 'spored_host',
     name: 'Sporulé Infesté',
+    faction: 'SPORED',
     maxHP: 28,
     currentHP: 28,
     rangedSkill: 0,
@@ -61,6 +64,7 @@ export const D100_BODIES: Readonly<Record<string, CharacterBody>> = {
   spored_creeper: {
     id: 'spored_creeper',
     name: 'Rampant Filandreux',
+    faction: 'SPORED',
     maxHP: 20,
     currentHP: 20,
     rangedSkill: 0,
@@ -75,6 +79,7 @@ export const D100_BODIES: Readonly<Record<string, CharacterBody>> = {
   spored_brute: {
     id: 'spored_brute',
     name: 'Souche Noueuse',
+    faction: 'SPORED',
     maxHP: 65,
     currentHP: 65,
     rangedSkill: 0,
@@ -89,6 +94,7 @@ export const D100_BODIES: Readonly<Record<string, CharacterBody>> = {
   mycelium_mother: {
     id: 'mycelium_mother',
     name: 'Mycète-Mère',
+    faction: 'SPORED',
     maxHP: 75,
     currentHP: 75,
     rangedSkill: 0,

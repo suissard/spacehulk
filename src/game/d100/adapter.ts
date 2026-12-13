@@ -22,7 +22,7 @@ import {
   D100_MELEE_WEAPONS,
 } from './catalogs';
 import { COVER_PENALTIES, computeCover, type CoverBoardState, type CoverInfo } from './cover';
-import { getHitPreview } from './resolver';
+import { SALVAGER_PRECISION_BONUS, getHitPreview } from './resolver';
 import { getVisibleStatusBadges } from './statuses';
 import type {
   Ammunition,
@@ -629,6 +629,91 @@ export function getD100TorchHitChance(
     coverPenalty: 0,
   });
   return Math.round(preview.hitThreshold);
+}
+
+export interface SalvagerPrecisionSummary {
+  readonly rangedHitChance: number | null;
+  readonly meleeHitChance: number;
+  readonly salvagerBonus: number;
+  readonly armorStabilizerBonus: number;
+  readonly rangedSkill: number;
+  readonly meleeSkill: number;
+}
+
+/**
+ * Résume la précision nominale d'un Ferrailleur (tir à portée optimale et mêlée face à
+ * un hôte standard, sans couvert) en s'appuyant exclusivement sur `getHitPreview`.
+ */
+export function getSalvagerPrecisionSummary(
+  salvager: Pick<
+    Salvager,
+    | 'role'
+    | 'armor'
+    | 'loadout'
+    | 'ranged'
+    | 'melee'
+    | 'guard'
+    | 'isTorch'
+    | 'affinityHitMod'
+    | 'affinityMeleeMod'
+    | 'rangedSkillBonus'
+    | 'meleeSkillBonus'
+    | 'meleeBonus'
+    | 'd100'
+    | 'duelModifiers'
+  >,
+): SalvagerPrecisionSummary {
+  const fullSalvager: Salvager = {
+    id: 'precision-preview',
+    code: 'X',
+    name: 'Aperçu',
+    x: 0,
+    y: 0,
+    dir: 1,
+    ap: 4,
+    alive: true,
+    overwatch: false,
+    jammed: false,
+    guard: false,
+    hasBlackBox: false,
+    ammo: 0,
+    sustainedTarget: null,
+    weapon: '',
+    ...salvager,
+  };
+  const attacker = buildSalvagerSnapshot(fullSalvager);
+  const defender = buildSporedSnapshot({});
+  const hasRanged = getRangedWeapon(fullSalvager) !== null;
+  let rangedHitChance: number | null = null;
+  if (hasRanged) {
+    const { launcher, ammo } = resolveRangedPairForSalvager(fullSalvager);
+    const rangedPreview = getHitPreview({
+      kind: 'RANGED',
+      attacker,
+      defender,
+      launcher,
+      ammo,
+      distance: Math.min(4, launcher.optimalRange),
+      coverPenalty: 0,
+    });
+    rangedHitChance = Math.round(rangedPreview.hitThreshold);
+  }
+  const meleeWeapon = resolveMeleeWeaponForSalvager(fullSalvager);
+  const meleePreview = getHitPreview({
+    kind: 'MELEE',
+    attacker,
+    defender,
+    weapon: meleeWeapon,
+    defenderWeapon: null,
+  });
+  return {
+    rangedHitChance,
+    meleeHitChance: Math.round(meleePreview.hitThreshold),
+    salvagerBonus: SALVAGER_PRECISION_BONUS,
+    armorStabilizerBonus: attacker.armor.stabilizerAccuracyBonus ?? 0,
+    rangedSkill: attacker.body.rangedSkill,
+    meleeSkill: attacker.body.meleeSkill,
+  };
 }
 
 /** Chance (%) qu'un Ferrailleur pare ou esquive l'assaut frontal d'un Sporulé standard (Garde optionnelle). */

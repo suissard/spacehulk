@@ -115,6 +115,8 @@ export interface KnockbackSpec {
 export interface CharacterBody {
   readonly id: string;
   readonly name: string;
+  /** Camp du profil corporel (utilisé par le résolveur pour les bonus de doctrine). */
+  readonly faction?: 'SALVAGER' | 'SPORED';
   readonly maxHP: number;
   readonly currentHP: number;
   readonly rangedSkill: number;
