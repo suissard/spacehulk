@@ -53,7 +53,7 @@ describe('duel en couloir (module pur)', () => {
     const oneExplicit = runDuel({ distance: 2, monsterCount: 1, monstrosity: 'spored_brute', seed: 5 });
     expect(oneExplicit).toEqual(oneDefault);
 
-    // 3 monstres simultanés : plus difficile pour le Ferrailleur que 1 seul
+    // 6 monstres simultanés : plus difficile pour le Ferrailleur qu'un seul
     const m1 = runDuelUnitMatrix({
       unit: { id: 'std1', label: 'Standard', loadout: 'HEAVY_RIVETER' },
       distances: [2],
@@ -61,15 +61,15 @@ describe('duel en couloir (module pur)', () => {
       monstrosities: ['spored'],
       iterations: 20,
     }).rows[0][0];
-    const m3 = runDuelUnitMatrix({
-      unit: { id: 'std3', label: 'Standard', loadout: 'HEAVY_RIVETER' },
+    const m6 = runDuelUnitMatrix({
+      unit: { id: 'std6', label: 'Standard', loadout: 'HEAVY_RIVETER' },
       distances: [2],
-      monsterCounts: [3],
+      monsterCounts: [6],
       monstrosities: ['spored'],
       iterations: 20,
     }).rows[0][0];
-    expect(m3.win.rate).toBeLessThan(m1.win.rate);
-    expect(m3.avgMonstrosityHpMax).toBe(28 * 3);
+    expect(m6.win.rate).toBeLessThan(m1.win.rate);
+    expect(m6.avgMonstrosityHpMax).toBe(28 * 6);
 
     // Déterminisme en multi-monstres
     const d3a = runDuel({ distance: 4, monsterCount: 3, monstrosity: 'spored', seed: 11 });
@@ -239,13 +239,13 @@ describe('duel en couloir (module pur)', () => {
       // Le tableau ne doit pas être plat (ni tout à 100 %, ni tout à 0 %)
       expect(uniqueRates.size).toBeGreaterThan(1);
       expect(rates.some((r) => r < 1 && r > 0)).toBe(true);
-      // À 2 cases, la Mycète-Mère est plus dangereuse que le Sporulé Infesté
+      // À 2 cases, le Sporulé Brute est plus dangereux que le Sporulé Infesté
       const d2Spored = m.rows[0][0];
-      const d2Mother = m.rows[0][5];
-      expect(d2Mother.win.rate).toBeLessThan(d2Spored.win.rate);
-      // À 8 cases, l'Alerte protège le Ferrailleur face à la Mycète-Mère
-      const d8Mother = m.rows[1][5];
-      expect(d8Mother.win.rate).toBeGreaterThan(d2Mother.win.rate);
+      const d2Brute = m.rows[0][4];
+      expect(d2Brute.win.rate).toBeLessThan(d2Spored.win.rate);
+      // À 8 cases, l'Alerte protège le Ferrailleur face au Sporulé Brute
+      const d8Brute = m.rows[1][4];
+      expect(d8Brute.win.rate).toBeGreaterThan(d2Brute.win.rate);
     }
   });
 });

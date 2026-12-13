@@ -385,6 +385,18 @@ describe('Jalon 5 — Catalogue de seeds, CLI bake-seeds et MissionSelector', ()
     expect(genCheck.stale).toBe(true);
     expect(genCheck.reason).toBe('STALE_GENERATOR_VERSION');
 
+    // Le catalogue embarqué public/seed_catalog.json est bien détecté comme périmé par balanceHash
+    const publicJson = JSON.parse(
+      await fs.readFile(path.join(nodeProcess.cwd(), 'public', 'seed_catalog.json'), 'utf8'),
+    ) as SeedCatalog;
+    const publicHashCheck = validateSeedCatalog(publicJson, {
+      expectedGeneratorVersion: publicJson.generatorVersion,
+    });
+    expect(publicHashCheck.valid).toBe(false);
+    expect(publicHashCheck.stale).toBe(true);
+    expect(publicHashCheck.reason).toBe('STALE_BALANCE_HASH');
+    expect(publicJson.balanceHash).not.toBe(computeBalanceHash());
+
     // Le CLI refuse d'écrire/fusionner sur un fichier existant dont le balanceHash est périmé
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tn-bake-stale-'));
     const outPath = path.join(tmpDir, 'stale.json');

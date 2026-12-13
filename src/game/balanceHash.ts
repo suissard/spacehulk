@@ -16,6 +16,7 @@ import {
   D100_MELEE_WEAPONS,
 } from './d100/catalogs';
 import { COVER_PENALTIES } from './d100/cover';
+import { SALVAGER_PRECISION_BONUS } from './d100/resolver';
 import {
   CORRIDOR_BOUNDS,
   DIFFICULTY_BOUNDS,
@@ -48,6 +49,7 @@ export interface BalanceHashTables {
   d100MeleeWeapons: unknown;
   d100EnemyMeleeWeapons: unknown;
   coverPenalties: unknown;
+  salvagerPrecisionBonus: number;
   bodyStats: unknown;
   equipmentStats: unknown;
   unitPresets: unknown;
@@ -205,6 +207,7 @@ function buildDefaultBalanceTables(): BalanceHashTables {
     d100MeleeWeapons: stripNameField(D100_MELEE_WEAPONS),
     d100EnemyMeleeWeapons: stripNameField(D100_ENEMY_MELEE_WEAPONS),
     coverPenalties: COVER_PENALTIES,
+    salvagerPrecisionBonus: SALVAGER_PRECISION_BONUS,
     bodyStats,
     equipmentStats,
     unitPresets,

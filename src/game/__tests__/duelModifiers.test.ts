@@ -178,6 +178,7 @@ describe('modificateurs de duel (calcul, bornes et traversée moteur)', () => {
     const baseCell = runDuelUnitMatrix({
       unit: { id: 'base', label: 'Base', loadout: 'HEAVY_RIVETER' },
       distances: [2],
+      monsterCounts: [2],
       monstrosities: ['mycelium_mother'],
       iterations: 20,
     }).rows[0][0];
@@ -185,6 +186,7 @@ describe('modificateurs de duel (calcul, bornes et traversée moteur)', () => {
     const emptyModCell = runDuelUnitMatrix({
       unit: { id: 'empty', label: 'Vide', loadout: 'HEAVY_RIVETER', modifiers: [] },
       distances: [2],
+      monsterCounts: [2],
       monstrosities: ['mycelium_mother'],
       iterations: 20,
       sporedModifiers: [],
@@ -207,6 +209,7 @@ describe('modificateurs de duel (calcul, bornes et traversée moteur)', () => {
         ],
       },
       distances: [2],
+      monsterCounts: [2],
       monstrosities: ['mycelium_mother'],
       iterations: 20,
     }).rows[0][0];
