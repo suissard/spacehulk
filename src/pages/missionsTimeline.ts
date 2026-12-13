@@ -1,4 +1,8 @@
-import type { CampaignCard, CampaignSpikeKind } from '../game/campaign';
+import {
+  resolveCurrentCampaignIndex,
+  type CampaignCard,
+  type CampaignSpikeKind,
+} from '../game/campaign';
 import { formatCampaignCardLabel } from '../game/missions';
 import type { DifficultyLadder } from '../game/difficultyLadder';
 import { computeDifficultyProfile, type ProceduralWinType } from '../game/generator';
@@ -110,33 +114,7 @@ export function clampTimelineIndex(value: number, maxExclusive: number): number 
   return Math.max(0, Math.min(limit - 1, Math.floor(value)));
 }
 
-/**
- * Détermine l'index 0-based de la carte en cours :
- * - si `savedCampaignIndex` est défini, il est utilisé comme frontière (permet de reprendre au point sauvegardé),
- * - sinon la première carte non complétée de la campagne.
- */
-export function resolveCurrentCampaignIndex(
-  campaignCards: readonly CampaignCard[] | null,
-  progression: ProgressionData,
-  savedCampaignIndex: number | null,
-  totalCards: number,
-): number {
-  if (savedCampaignIndex !== null && Number.isFinite(savedCampaignIndex)) {
-    return clampTimelineIndex(savedCampaignIndex, totalCards);
-  }
-  if (campaignCards && campaignCards.length > 0) {
-    const firstUncompleted = campaignCards.findIndex(
-      (c) => !progression.completed[getProceduralProgressKey(c.seed)],
-    );
-    return firstUncompleted >= 0 ? firstUncompleted : campaignCards.length - 1;
-  }
-  // Mode repli générateur : premier numéro non complété (1-based -> 0-based).
-  let n = 1;
-  while (n < totalCards && progression.completed[getProceduralProgressKey(n)]) {
-    n += 1;
-  }
-  return clampTimelineIndex(n - 1, totalCards);
-}
+export { resolveCurrentCampaignIndex };
 
 /**
  * Construit la fenêtre glissante de la chronologie des missions.
