@@ -126,10 +126,10 @@ export function parseProgression(raw: string | null): ProgressionData {
         missionNumber: isFiniteNonNegInt(rec.missionNumber)
           ? Math.floor(rec.missionNumber)
           : undefined,
-        bestTurns: Math.max(1, Math.floor(rec.bestTurns)),
+        bestTurns: Math.floor(rec.bestTurns),
         bestKills: Math.floor(rec.bestKills),
         bestSalvagersAlive: Math.min(5, Math.floor(rawAlive)),
-        completions: Math.max(1, Math.floor(rec.completions)),
+        completions: Math.floor(rec.completions),
         lastCompletedAt: rec.lastCompletedAt,
       };
     }
@@ -153,7 +153,8 @@ export function recordMissionVictory(
   const salvagersAlive = Math.max(0, Math.min(5, Math.floor(params.salvagersAlive)));
   const completedAt = params.completedAt ?? new Date().toISOString();
 
-  const nextRecord: MissionCompletionRecord = prev
+  const hasExistingRecord = Boolean(prev && prev.completions > 0 && prev.bestTurns > 0);
+  const nextRecord: MissionCompletionRecord = hasExistingRecord && prev
     ? {
         missionKey: params.missionKey,
         missionNumber: params.missionNumber ?? prev.missionNumber,
@@ -165,7 +166,7 @@ export function recordMissionVictory(
       }
     : {
         missionKey: params.missionKey,
-        missionNumber: params.missionNumber,
+        missionNumber: params.missionNumber ?? prev?.missionNumber,
         bestTurns: turns,
         bestKills: kills,
         bestSalvagersAlive: salvagersAlive,
@@ -179,6 +180,29 @@ export function recordMissionVictory(
       ...data.completed,
       [params.missionKey]: nextRecord,
     },
+  };
+}
+
+/**
+ * Efface uniquement les compteurs de parties et records dans la progression
+ * tout en conservant les clés complétées (jalons et déblocages intacts).
+ */
+export function clearProgressionStats(data: ProgressionData): ProgressionData {
+  const completed: Record<string, MissionCompletionRecord> = {};
+  for (const [key, rec] of Object.entries(data.completed)) {
+    completed[key] = {
+      missionKey: rec.missionKey,
+      missionNumber: rec.missionNumber,
+      bestTurns: 0,
+      bestKills: 0,
+      bestSalvagersAlive: 0,
+      completions: 0,
+      lastCompletedAt: '',
+    };
+  }
+  return {
+    version: PROGRESSION_SCHEMA_VERSION,
+    completed,
   };
 }
 

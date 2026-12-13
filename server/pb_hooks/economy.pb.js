@@ -589,3 +589,73 @@ routerAdd(
   },
   $apis.requireAuth('users'),
 );
+
+// Remise à zéro granulaire côté serveur (garantit que les données effacées ne ressuscitent pas au pull).
+// Domaines acceptés : 'progression' | 'economy' | 'squad' | 'stats'.
+routerAdd(
+  'POST',
+  '/api/economy/reset',
+  (e) => {
+    const s = require(`${__hooks}/lib/server.cjs`);
+    const userId = s.userIdOf(e);
+    const b = s.body(e);
+    const rawDomains = Array.isArray(b.domains) ? b.domains : [];
+    const allowed = ['progression', 'economy', 'squad', 'stats'];
+    const domains = [];
+    for (let i = 0; i < rawDomains.length; i += 1) {
+      const d = rawDomains[i];
+      if (typeof d === 'string' && allowed.indexOf(d) !== -1 && domains.indexOf(d) === -1) {
+        domains.push(d);
+      }
+    }
+    if (domains.length === 0) {
+      throw new BadRequestError('Aucun domaine de remise à zéro sélectionné.');
+    }
+
+    const resetEconomy = domains.indexOf('economy') !== -1;
+    const resetProgression = domains.indexOf('progression') !== -1;
+    const resetStats = domains.indexOf('stats') !== -1;
+
+    let state = null;
+    e.app.runInTransaction((txApp) => {
+      if (resetEconomy) {
+        const wallet = s.findOne(txApp, 'wallets', 'user = {:u}', { u: userId });
+        if (wallet) {
+          wallet.set('balance', 0);
+          wallet.set('totalEarned', 0);
+          wallet.set('kits', {});
+          txApp.save(wallet);
+        }
+        txApp.db().newQuery('DELETE FROM inventory WHERE user = {:u}').bind({ u: userId }).execute();
+        txApp.db().newQuery('DELETE FROM ledger WHERE user = {:u}').bind({ u: userId }).execute();
+      } else if (resetStats) {
+        const wallet = s.findOne(txApp, 'wallets', 'user = {:u}', { u: userId });
+        if (wallet) {
+          wallet.set('totalEarned', 0);
+          txApp.save(wallet);
+        }
+      }
+
+      if (resetProgression) {
+        txApp
+          .db()
+          .newQuery('DELETE FROM mission_runs WHERE user = {:u}')
+          .bind({ u: userId })
+          .execute();
+      } else if (resetStats) {
+        // Efface les compteurs/scores des runs tout en conservant `missionKey` et `status = 'completed'`
+        // pour ne pas révoquer les déblocages liés à la progression.
+        txApp
+          .db()
+          .newQuery('UPDATE mission_runs SET outcome = NULL, reward = 0 WHERE user = {:u}')
+          .bind({ u: userId })
+          .execute();
+      }
+
+      state = s.snapshot(txApp, userId);
+    });
+
+    return e.json(200, { resetDomains: domains, state });
+  },
+  $apis.requireAuth('users'),
+);

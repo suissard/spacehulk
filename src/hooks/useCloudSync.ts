@@ -45,6 +45,14 @@ export interface CloudSyncApi {
   register: (email: string, password: string, passwordConfirm?: string) => Promise<boolean>;
   logout: () => void;
   syncNow: () => void;
+  /**
+   * Pousse une remise à zéro sur PocketBase (avec pierre tombale `resetAt`) puis applique
+   * localement les documents réinitialisés. Échoue sans modifier le local si le serveur échoue.
+   */
+  commitResetDocs: (
+    patches: Partial<SyncPayloads>,
+    resetAt: number,
+  ) => Promise<{ ok: true } | { ok: false; message: string }>;
 }
 
 type Appliers = { [K in SyncKind]: (value: SyncPayloads[K]) => void };
@@ -155,7 +163,12 @@ export function useCloudSync(
             client,
             kind,
             u.id,
-            { v: 1, updatedAt: res.updatedAt, payload: res.value },
+            {
+              v: 1,
+              updatedAt: res.updatedAt,
+              ...(res.resetAt ? { resetAt: res.resetAt } : {}),
+              payload: res.value,
+            },
             recordId,
           );
           if (isStale()) return;
@@ -167,6 +180,11 @@ export function useCloudSync(
           updatedAt: touchedMeanwhile ? meta.docs[kind].updatedAt : res.updatedAt,
           dirty: touchedMeanwhile,
           recordId,
+          ...(res.resetAt
+            ? { resetAt: res.resetAt }
+            : meta.docs[kind].resetAt
+              ? { resetAt: meta.docs[kind].resetAt }
+              : {}),
         };
       }
       if (isStale()) return;
@@ -346,6 +364,80 @@ export function useCloudSync(
 
   const syncNow = useCallback(() => void syncAll(), [syncAll]);
 
+  const commitResetDocs = useCallback(
+    async (
+      patches: Partial<SyncPayloads>,
+      resetAt: number,
+    ): Promise<{ ok: true } | { ok: false; message: string }> => {
+      const kinds = (Object.keys(patches) as SyncKind[]).filter((k) => k in patches);
+      const client = pb;
+      const u = userRef.current;
+
+      if (client && u) {
+        if (serverStatus.getSnapshot().status === 'offline') {
+          return {
+            ok: false,
+            message:
+              'Serveur injoignable : remise à zéro annulée pour éviter toute divergence.',
+          };
+        }
+        if (timerRef.current !== null) {
+          window.clearTimeout(timerRef.current);
+          timerRef.current = null;
+        }
+        const pushedRecordIds: Partial<Record<SyncKind, string>> = {};
+        try {
+          for (const kind of kinds) {
+            const payload = patches[kind] as SyncPayloads[typeof kind];
+            const prevRecId = metaRef.current.docs[kind]?.recordId;
+            const recId = await pushRemoteDoc(
+              client,
+              kind,
+              u.id,
+              { v: 1, updatedAt: resetAt, resetAt, payload },
+              prevRecId,
+            );
+            pushedRecordIds[kind] = recId;
+          }
+        } catch (err) {
+          if (isNetworkError(err)) {
+            serverStatus.reportNetworkFailure();
+            setStatus('offline');
+          }
+          return {
+            ok: false,
+            message:
+              'Serveur injoignable ou erreur de synchronisation : aucune donnée locale n’a été effacée.',
+          };
+        }
+
+        const meta = metaRef.current;
+        for (const kind of kinds) {
+          meta.docs[kind] = {
+            updatedAt: resetAt,
+            dirty: false,
+            recordId: pushedRecordIds[kind] ?? meta.docs[kind]?.recordId,
+            resetAt,
+          };
+        }
+        meta.userId = u.id;
+        saveSyncMeta(meta);
+        setStatus('synced');
+        setError(null);
+        setLastSyncAt(Date.now());
+      }
+
+      for (const kind of kinds) {
+        const nextValue = patches[kind] as SyncPayloads[typeof kind];
+        applyingRemoteRef.current.add(kind);
+        (applyRef.current[kind] as (v: typeof nextValue) => void)(nextValue);
+        valuesRef.current = { ...valuesRef.current, [kind]: nextValue };
+      }
+      return { ok: true };
+    },
+    [setStatus],
+  );
+
   const email = user?.email ?? null;
   const userId = user?.id ?? null;
   return useMemo(
@@ -360,8 +452,9 @@ export function useCloudSync(
       register,
       logout,
       syncNow,
+      commitResetDocs,
     }),
-    [userId, email, status, lastSyncAt, error, login, register, logout, syncNow],
+    [userId, email, status, lastSyncAt, error, login, register, logout, syncNow, commitResetDocs],
   );
 }
 

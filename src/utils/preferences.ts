@@ -203,6 +203,14 @@ export function saveCampaignIndex(index: number): void {
   write(CAMPAIGN_INDEX_KEY, String(normalized));
 }
 
+export function clearCampaignIndex(): void {
+  try {
+    window.localStorage.removeItem(CAMPAIGN_INDEX_KEY);
+  } catch {
+    // Stockage indisponible.
+  }
+}
+
 /**
  * Détermine si le mode épuré doit être actif selon la préférence joueur,
  * la largeur d'écran et la taille effective d'une case du plateau.

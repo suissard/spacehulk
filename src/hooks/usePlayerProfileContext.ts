@@ -28,7 +28,12 @@ import {
   type VeteranProgressionState,
 } from '../game/veterans';
 import { applyWeaponFinishToPalette, type WeaponFinishDef } from '../game/shop';
-import { addExtractedResources, type ResourceGain, type ResourceState } from '../game/resources';
+import {
+  addExtractedResources,
+  createEmptyResourceState,
+  type ResourceGain,
+  type ResourceState,
+} from '../game/resources';
 import type { LootItem } from '../game/types';
 import { loadResourceState, saveResourceState } from '../storage/resourceStorage';
 import type { SquadLoadoutMap } from '../game/squad';
@@ -81,6 +86,8 @@ export interface PlayerProfileContextValue {
   /** Ressources gagnées au dernier contrat réussi (bilan de fin). */
   lastResourceGains: ResourceGain[];
   recordExtractedResources: (items: readonly Pick<LootItem, 'kind' | 'rarity'>[]) => void;
+  resetResourceState: () => void;
+  clearSquadArmors: () => void;
   cloud: CloudSyncApi;
   /** Enregistre les hooks de liaison avec la session de jeu (application des noms & état en cours). */
   registerSessionBridge: (bridge: {
@@ -171,6 +178,19 @@ export function PlayerProfileProvider({ children }: { children: ReactNode }) {
     },
     [],
   );
+
+  const resetResourceState = useCallback(() => {
+    const empty = createEmptyResourceState();
+    resourceStateRef.current = empty;
+    saveResourceState(empty);
+    setResourceState(empty);
+    setLastResourceGains([]);
+  }, []);
+
+  const clearSquadArmors = useCallback(() => {
+    saveSquadArmorMap(null);
+    setSquadArmors(null);
+  }, []);
 
   const setIndividualsState = useCallback((next: SquadIndividualsState) => {
     setIndividualsStateRaw(next);
@@ -354,6 +374,8 @@ export function PlayerProfileProvider({ children }: { children: ReactNode }) {
       resourceState,
       lastResourceGains,
       recordExtractedResources,
+      resetResourceState,
+      clearSquadArmors,
       cloud,
       registerSessionBridge,
       applyPaintConfig,
@@ -378,6 +400,8 @@ export function PlayerProfileProvider({ children }: { children: ReactNode }) {
       resourceState,
       lastResourceGains,
       recordExtractedResources,
+      resetResourceState,
+      clearSquadArmors,
       cloud,
       registerSessionBridge,
       applyPaintConfig,

@@ -178,4 +178,15 @@ export const economyApi = {
       '/api/economy/legacy-import',
       { economy },
     ),
+
+  /** Remise à zéro granulaire côté serveur (portefeuille, inventaire, stocks, courses). */
+  reset: (
+    client: PocketBase,
+    domains: readonly ('progression' | 'economy' | 'squad' | 'stats')[],
+    idempotencyKey: string,
+  ) =>
+    send<{ resetDomains: string[]; state: ServerEconomyState }>(client, '/api/economy/reset', {
+      domains: [...domains],
+      idempotencyKey,
+    }),
 };

@@ -88,6 +88,9 @@ export interface ServerEconomyApi {
   failMission: (missionKey: string, outcome: MissionOutcome) => Promise<KitSettlement | null>;
   inspectResumedRun: (missionKey: string) => ResumedRunInspection;
   refresh: () => void;
+  resetDomains: (
+    domains: readonly ('progression' | 'economy' | 'squad' | 'stats')[],
+  ) => Promise<ActionResult<ServerEconomyState>>;
 }
 
 export interface ServerEconomyCallbacks {
@@ -148,6 +151,11 @@ export interface EconomyApiClient {
     client: PocketBase,
     economy: unknown,
   ) => Promise<{ imported: { itemIds: string[]; balance: number }; state: ServerEconomyState }>;
+  reset?: (
+    client: PocketBase,
+    domains: readonly ('progression' | 'economy' | 'squad' | 'stats')[],
+    idempotencyKey: string,
+  ) => Promise<{ resetDomains: string[]; state: ServerEconomyState }>;
 }
 
 const NOTE_GUEST = 'Contrat non récompensé : connectez-vous (Paramètres) pour gagner des Crédits.';
@@ -216,6 +224,9 @@ export interface EconomyController {
   failMission: (missionKey: string, outcome: MissionOutcome) => Promise<KitSettlement | null>;
   inspectResumedRun: (missionKey: string) => ResumedRunInspection;
   refresh: () => Promise<void>;
+  resetDomains: (
+    domains: readonly ('progression' | 'economy' | 'squad' | 'stats')[],
+  ) => Promise<ActionResult<ServerEconomyState>>;
   flushPendingCompletions: () => Promise<void>;
   handleExternalRunChange: (rawNewValue: string | null) => void;
   /** Annule la relance programmée (démontage React). */
@@ -515,6 +526,43 @@ export function createServerEconomyController(
       },
     );
 
+  const resetDomains = async (
+    domains: readonly ('progression' | 'economy' | 'squad' | 'stats')[],
+  ): Promise<ActionResult<ServerEconomyState>> => {
+    const client = deps.client;
+    if (!client || !userId || !api.reset) {
+      return {
+        ok: false,
+        message: 'Serveur indisponible pour la remise à zéro.',
+      };
+    }
+    if (busy) {
+      return { ok: false, message: 'Opération déjà en cours, patientez un instant.' };
+    }
+    setBusy(true);
+    try {
+      const idemKey = keyGen();
+      const res = await api.reset(client, domains, idemKey);
+      accept(res.state);
+      if (domains.includes('progression') || domains.includes('economy')) {
+        clearRetry();
+        activeTabToken = null;
+        writeStorageJson(storage, RUN_KEY, null);
+        writeStorageJson(storage, PENDING_QUEUE_KEY, null);
+        writeStorageJson(storage, IDEM_KEY, null);
+      }
+      return {
+        ok: true,
+        message: 'Données serveur réinitialisées.',
+        data: res.state,
+      };
+    } catch (err) {
+      return { ok: false, message: handleError(err) };
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const startMission = (
     missionKey: string,
     kits: readonly LoadoutId[] = [],
@@ -738,6 +786,7 @@ export function createServerEconomyController(
     failMission,
     inspectResumedRun,
     refresh,
+    resetDomains,
     flushPendingCompletions,
     handleExternalRunChange,
     dispose: clearRetry,

@@ -1,6 +1,7 @@
 import {
   PROGRESSION_SCHEMA_VERSION,
   PROGRESSION_STORAGE_KEY,
+  clearProgressionStats,
   countCompletedContracts,
   createEmptyProgression,
   getClassicProgressKey,
@@ -21,6 +22,7 @@ import {
 export {
   PROGRESSION_SCHEMA_VERSION,
   PROGRESSION_STORAGE_KEY,
+  clearProgressionStats,
   countCompletedContracts,
   createEmptyProgression,
   getClassicProgressKey,
@@ -156,6 +158,7 @@ export function listContractRecords(
   for (const [key, record] of Object.entries(progression.completed)) {
     const match = /^proc:(\d+)$/.exec(key);
     if (!match) continue;
+    if (record.completions <= 0 || record.bestTurns <= 0) continue;
     rows.push({ missionNumber: Number(match[1]), record });
   }
   rows.sort(

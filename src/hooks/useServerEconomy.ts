@@ -188,6 +188,15 @@ export function useServerEconomy(
   const refresh = useCallback(() => {
     void controllerRef.current!.refresh();
   }, []);
+  const resetDomains = useCallback(
+    (
+      domains: readonly ('progression' | 'economy' | 'squad' | 'stats')[],
+    ): Promise<ActionResult<ServerEconomyState>> =>
+      serverStatus.getSnapshot().status === 'offline'
+        ? Promise.resolve({ ok: false, message: NOTE_SERVER_DOWN })
+        : controllerRef.current!.resetDomains(domains),
+    [],
+  );
 
   return useMemo(
     () => ({
@@ -203,6 +212,7 @@ export function useServerEconomy(
       failMission,
       inspectResumedRun,
       refresh,
+      resetDomains,
     }),
     [
       mode,
@@ -217,6 +227,7 @@ export function useServerEconomy(
       failMission,
       inspectResumedRun,
       refresh,
+      resetDomains,
     ],
   );
 }

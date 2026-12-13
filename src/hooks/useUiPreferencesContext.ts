@@ -21,6 +21,7 @@ import {
 } from '../game/difficultyLadder';
 import type { SoundId } from '../game/types';
 import {
+  clearCampaignIndex as clearStoredCampaignIndex,
   loadAiSpeed,
   loadCampaignCurveConfig,
   loadCampaignIndex,
@@ -75,6 +76,7 @@ export interface UiPreferencesContextValue {
   resetDifficultyLadder: () => void;
   campaignIndex: number | null;
   setCampaignIndex: (index: number) => void;
+  clearCampaignIndex: () => void;
 }
 
 const UiPreferencesContext = createContext<UiPreferencesContextValue | null>(null);
@@ -172,6 +174,11 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
     saveCampaignIndex(normalized);
   }, []);
 
+  const clearCampaignIndex = useCallback(() => {
+    setCampaignIndexState(null);
+    clearStoredCampaignIndex();
+  }, []);
+
   const value = useMemo<UiPreferencesContextValue>(
     () => ({
       audioEnabled,
@@ -201,6 +208,7 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
       resetDifficultyLadder,
       campaignIndex,
       setCampaignIndex,
+      clearCampaignIndex,
     }),
     [
       audioEnabled,
@@ -230,6 +238,7 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
       resetDifficultyLadder,
       campaignIndex,
       setCampaignIndex,
+      clearCampaignIndex,
     ],
   );
 

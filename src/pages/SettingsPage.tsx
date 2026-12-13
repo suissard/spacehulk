@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AccountSection } from '../components/AccountSection';
 import { AdminToolsLinks } from '../components/AdminToolsLinks';
 import { ActionButton } from '../components/ActionButton';
+import { DangerZoneResetSection } from '../components/DangerZoneResetSection';
 import { DifficultyLadderEditor } from '../components/DifficultyLadderEditor';
 import { TurnTimerSetting } from '../components/TurnTimerSetting';
 import { handleRovingKeyDown } from '../components/ux/ariaRoving';
@@ -588,6 +589,8 @@ export function SettingsPage({ inModal = false, initialCatalog }: SettingsPagePr
           )}
         </div>
       </section>
+
+      <DangerZoneResetSection />
     </div>
   );
 }

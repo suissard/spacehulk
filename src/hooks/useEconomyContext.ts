@@ -31,6 +31,7 @@ import {
 import {
   appendLocalLedger,
   calculateMissionReward,
+  createEmptyEconomy,
   creditCurrency,
   getPurchasedLoadoutIds,
   purchaseShopItem,
@@ -97,6 +98,10 @@ export interface EconomyContextValue {
   resetVictoryState: () => void;
   recordVictory: (params: MissionEndParams) => void;
   recordDefeat: (params: MissionEndParams) => void;
+  /** Applique une remise à zéro granulaire sur l'économie locale (sans serveur ou invité). */
+  resetLocalEconomyDomains: (
+    domains: readonly ('progression' | 'economy' | 'squad' | 'stats')[],
+  ) => void;
 }
 
 export interface MissionEndParams {
@@ -274,6 +279,31 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
     setNewlyUnlockedLoadouts([]);
     setLastKitSettlement(null);
   }, []);
+
+  const resetLocalEconomyDomains = useCallback(
+    (domains: readonly ('progression' | 'economy' | 'squad' | 'stats')[]) => {
+      if (domains.includes('economy')) {
+        const empty = createEmptyEconomy();
+        economyRef.current = empty;
+        saveEconomy(empty);
+        setLocalEconomy(empty);
+        localDeployedArmorsRef.current = [];
+        saveLocalArmorStock({});
+        setLocalArmorStock({});
+      } else if (domains.includes('stats')) {
+        setLocalEconomy((prev) => {
+          const next: EconomyData = { ...prev, totalEarned: 0 };
+          economyRef.current = next;
+          saveEconomy(next);
+          return next;
+        });
+      }
+      if (domains.includes('progression') || domains.includes('economy')) {
+        resetVictoryState();
+      }
+    },
+    [resetVictoryState],
+  );
 
   const recordVictory = useCallback(
     ({
@@ -555,6 +585,7 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
       resetVictoryState,
       recordVictory,
       recordDefeat,
+      resetLocalEconomyDomains,
     }),
     [
       economy,
@@ -580,6 +611,7 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
       resetVictoryState,
       recordVictory,
       recordDefeat,
+      resetLocalEconomyDomains,
     ],
   );
 

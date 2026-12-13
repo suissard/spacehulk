@@ -57,6 +57,8 @@ export interface SyncPayloads {
 export interface SyncEnvelope<T> {
   v: 1;
   updatedAt: number;
+  /** Horodatage d'une remise à zéro volontaire : empêche la fusion de données antérieures. */
+  resetAt?: number;
   payload: T;
 }
 
@@ -68,6 +70,8 @@ export interface LocalDocMeta {
   dirty: boolean;
   /** Id de l'enregistrement PocketBase associé, s'il est connu. */
   recordId?: string;
+  /** Dernier horodatage de remise à zéro connu pour ce document. */
+  resetAt?: number;
 }
 
 export interface SyncMeta {
@@ -184,6 +188,9 @@ export function parseSyncMeta(raw: string | null): SyncMeta {
           updatedAt: Number.isFinite(d.updatedAt) ? Number(d.updatedAt) : 0,
           dirty: Boolean(d.dirty),
           recordId: typeof d.recordId === 'string' ? d.recordId : undefined,
+          ...(typeof d.resetAt === 'number' && Number.isFinite(d.resetAt) && d.resetAt > 0
+            ? { resetAt: Number(d.resetAt) }
+            : {}),
         };
       }
     }
@@ -216,7 +223,14 @@ export function parseEnvelope<K extends SyncKind>(
   if (!data || typeof data !== 'object') return null;
   const env = data as Partial<SyncEnvelope<unknown>>;
   if (env.v !== 1 || !Number.isFinite(env.updatedAt)) return null;
-  return { v: 1, updatedAt: Number(env.updatedAt), payload: sanitizePayload(kind, env.payload) };
+  return {
+    v: 1,
+    updatedAt: Number(env.updatedAt),
+    ...(typeof env.resetAt === 'number' && Number.isFinite(env.resetAt) && env.resetAt > 0
+      ? { resetAt: Number(env.resetAt) }
+      : {}),
+    payload: sanitizePayload(kind, env.payload),
+  };
 }
 
 function laterIso(a: string, b: string): string {
@@ -227,10 +241,16 @@ function mergeRecord(
   a: MissionCompletionRecord,
   b: MissionCompletionRecord,
 ): MissionCompletionRecord {
+  const bestTurns =
+    a.bestTurns === 0
+      ? b.bestTurns
+      : b.bestTurns === 0
+        ? a.bestTurns
+        : Math.min(a.bestTurns, b.bestTurns);
   return {
     missionKey: a.missionKey,
     missionNumber: a.missionNumber ?? b.missionNumber,
-    bestTurns: Math.min(a.bestTurns, b.bestTurns),
+    bestTurns,
     bestKills: Math.max(a.bestKills, b.bestKills),
     bestSalvagersAlive: Math.max(a.bestSalvagersAlive, b.bestSalvagersAlive),
     // Max et non somme : une même victoire peut être vue des deux côtés à chaque synchro.
@@ -261,6 +281,8 @@ export interface Resolution<T> {
   /** Valeur différente de la valeur locale : il faut l'appliquer au jeu. */
   changedLocally: boolean;
   updatedAt: number;
+  /** Horodatage de remise à zéro à propager si présent. */
+  resetAt?: number;
 }
 
 /**
@@ -302,8 +324,32 @@ export function resolveDoc<K extends SyncKind>(
       push: true,
       changedLocally: false,
       updatedAt: localMeta.updatedAt || Date.now(),
+      ...(localMeta.resetAt ? { resetAt: localMeta.resetAt } : {}),
     };
   }
+  const localResetAt = localMeta.resetAt ?? 0;
+  const remoteResetAt = remote.resetAt ?? 0;
+  // Pierre tombale de remise à zéro : une remise à zéro plus récente écrase les données
+  // antérieures au lieu de les fusionner (empêche toute résurrection par un appareil en retard).
+  if (remoteResetAt > localResetAt && localMeta.updatedAt <= remoteResetAt) {
+    return {
+      value: remote.payload,
+      push: false,
+      changedLocally: !stableEqual(local, remote.payload),
+      updatedAt: remote.updatedAt,
+      resetAt: remoteResetAt,
+    };
+  }
+  if (localResetAt > remoteResetAt && remote.updatedAt <= localResetAt) {
+    return {
+      value: local,
+      push: true,
+      changedLocally: false,
+      updatedAt: Math.max(localMeta.updatedAt, localResetAt),
+      resetAt: localResetAt,
+    };
+  }
+  const preservedResetAt = Math.max(localResetAt, remoteResetAt) || undefined;
   if (kind === 'progression') {
     const merged = mergeProgression(
       local as ProgressionData,
@@ -315,6 +361,7 @@ export function resolveDoc<K extends SyncKind>(
       push,
       changedLocally: !stableEqual(merged, local),
       updatedAt: push ? Date.now() : remote.updatedAt,
+      ...(preservedResetAt ? { resetAt: preservedResetAt } : {}),
     };
   }
   if (kind === 'veterans') {
@@ -328,6 +375,7 @@ export function resolveDoc<K extends SyncKind>(
       push,
       changedLocally: !stableEqual(merged, local),
       updatedAt: push ? Date.now() : remote.updatedAt,
+      ...(preservedResetAt ? { resetAt: preservedResetAt } : {}),
     };
   }
   if (localMeta.dirty && localMeta.updatedAt > remote.updatedAt) {
@@ -336,6 +384,7 @@ export function resolveDoc<K extends SyncKind>(
       push: !stableEqual(local, remote.payload),
       changedLocally: false,
       updatedAt: localMeta.updatedAt,
+      ...(preservedResetAt ? { resetAt: preservedResetAt } : {}),
     };
   }
   return {
@@ -343,5 +392,6 @@ export function resolveDoc<K extends SyncKind>(
     push: false,
     changedLocally: !stableEqual(local, remote.payload),
     updatedAt: remote.updatedAt,
+    ...(preservedResetAt ? { resetAt: preservedResetAt } : {}),
   };
 }
