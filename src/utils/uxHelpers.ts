@@ -14,6 +14,7 @@ import {
   checkSalvagerAction,
   checkPhase,
   getActionCost,
+  getActionCostForSalvager,
   getFireMode,
   getFrontClosedDoor,
   type SalvagerActionKind,
@@ -432,7 +433,7 @@ export function explainCanvasClick(
     if (dist === 1) {
       return {
         accepted: false,
-        reason: `Pivotez face au Sporulé (${getActionCost('TURN')} PA) pour engager le corps-à-corps.`,
+        reason: `Pivotez face au Sporulé (${getActionCostForSalvager(state, sel, 'TURN')} PA) pour engager le corps-à-corps.`,
       };
     }
 
@@ -464,7 +465,7 @@ export function explainCanvasClick(
     if (!isInFrontArc(sel.x, sel.y, sel.dir, x, y)) {
       return {
         accepted: false,
-        reason: `Cible hors arc frontal 90° — pivotez votre Ferrailleur (${getActionCost('TURN')} PA).`,
+        reason: `Cible hors arc frontal 90° — pivotez votre Ferrailleur (${getActionCostForSalvager(state, sel, 'TURN')} PA).`,
       };
     }
     if (weaponHasLimitedAmmo(selWeapon) && sel.ammo <= 0) {
@@ -497,7 +498,10 @@ export function explainCanvasClick(
   }
 
   if (frontDoor && !frontDoor.open) {
-    return { accepted: false, reason: `Pivotez face au sas pressurisé pour l’ouvrir (${getActionCost('TURN')} PA).` };
+    return {
+      accepted: false,
+      reason: `Pivotez face au sas pressurisé pour l’ouvrir (${getActionCostForSalvager(state, sel, 'TURN')} PA).`,
+    };
   }
 
   const backX = sel.x - DIR_DX[sel.dir];
@@ -520,7 +524,7 @@ export function explainCanvasClick(
   if (manhattan === 1) {
     return {
       accepted: false,
-      reason: `Pas de déplacement latéral : pivotez de 90° (${getActionCost('TURN')} PA) puis avancez.`,
+      reason: `Pas de déplacement latéral : pivotez de 90° (${getActionCostForSalvager(state, sel, 'TURN')} PA) puis avancez.`,
     };
   }
 

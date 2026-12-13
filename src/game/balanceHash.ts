@@ -99,6 +99,7 @@ function buildDefaultBalanceTables(): BalanceHashTables {
       meleeBonus: a.meleeBonus,
       defenseDiceMod: a.defenseDiceMod,
       stabilizerBonus: a.stabilizerBonus,
+      freeFirstTurn: a.freeFirstTurn,
       price: a.price,
       requiredLevels: a.requiredLevels,
     };

@@ -137,13 +137,29 @@ describe('reducer purity (applyGameAction / applyAiStep)', () => {
 });
 
 describe('coût de pivot fixé par le moteur', () => {
-  it(`TURN_SALVAGER coûte toujours ${TURN_COST} PA`, () => {
+  it(`1er quart de tour gratuit (0 PA) puis ${TURN_COST} PA ensuite, exception SUPER_HEAVY à ${TURN_COST} PA`, () => {
     const state = started();
     const m = state.salvagers.find((u) => u.id === state.selectedSalvagerId)!;
-    const res = applyGameAction(state, { type: 'TURN_SALVAGER', deltaDir: 1 }).state;
-    const after = res.salvagers.find((u) => u.id === m.id)!;
-    expect(after.ap).toBe(m.ap - TURN_COST);
-    expect(after.dir).toBe((m.dir + 1) % 4);
+    const res1 = applyGameAction(state, { type: 'TURN_SALVAGER', deltaDir: 1 }).state;
+    const after1 = res1.salvagers.find((u) => u.id === m.id)!;
+    expect(after1.ap).toBe(m.ap);
+    expect(after1.freeTurnUsed).toBe(true);
+    expect(after1.dir).toBe((m.dir + 1) % 4);
+
+    const res2 = applyGameAction(res1, { type: 'TURN_SALVAGER', deltaDir: 1 }).state;
+    const after2 = res2.salvagers.find((u) => u.id === m.id)!;
+    expect(after2.ap).toBe(m.ap - TURN_COST);
+    expect(after2.dir).toBe((m.dir + 2) % 4);
+
+    const superHeavyState: GameState = {
+      ...state,
+      salvagers: state.salvagers.map((u) =>
+        u.id === m.id ? { ...u, armor: 'SUPER_HEAVY' as const } : u,
+      ),
+    };
+    const shRes = applyGameAction(superHeavyState, { type: 'TURN_SALVAGER', deltaDir: 1 }).state;
+    const shAfter = shRes.salvagers.find((u) => u.id === m.id)!;
+    expect(shAfter.ap).toBe(m.ap - TURN_COST);
   });
 });
 

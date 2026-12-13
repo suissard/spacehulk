@@ -1,5 +1,6 @@
 import {
   getActionCost,
+  getActionCostForSalvager,
   getFireMode,
   type SalvagerActionKind,
 } from '../game/actions';
@@ -67,7 +68,8 @@ export function MobileControls() {
   const visible = getVisibleControlIds(state, canUndo);
   const inReaction = state.reaction?.stage === 'CP';
   const unit = inReaction ? 'PC' : 'PA';
-  const pa = (kind: SalvagerActionKind) => `${getActionCost(kind)} ${unit}`;
+  const pa = (kind: SalvagerActionKind) =>
+    `${m ? getActionCostForSalvager(state, m, kind) : getActionCost(kind)} ${unit}`;
 
   const actionableDoors = m ? getActionableDoorsForSalvager(state, m) : [];
   const frontDoor = actionableDoors[0] ?? null;

@@ -495,6 +495,7 @@ export function beginSalvagerTurnCore(
             ...m,
             ap: getSalvagerMaxAp(m),
             activation: 'FRESH' as const,
+            freeTurnUsed: false,
             overwatch: false,
             guard: false,
             jammed: false,

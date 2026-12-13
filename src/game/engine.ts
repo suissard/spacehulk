@@ -2,6 +2,7 @@ import {
   canSalvagerAct,
   checkSalvagerAction,
   getActionCost,
+  getSalvagerTurnCost,
   getFireMode,
   getFrontAlly,
   getFrontClosedDoor,
@@ -326,6 +327,7 @@ export function startMission(
         ammo: weaponStartingAmmo(weapon),
         sustainedTarget: null,
         activation: 'FRESH',
+        freeTurnUsed: false,
         reloaded: false,
         ...(tpl.cemMax ? { cem: tpl.cemMax } : {}),
       };
@@ -533,7 +535,12 @@ function payAction(
       ...next,
       salvagers: next.salvagers.map((u) =>
         u.id === salvagerId
-          ? { ...u, ap: u.ap - cost, activation: starting ? ('ACTIVE' as const) : u.activation }
+          ? {
+              ...u,
+              ap: u.ap - cost,
+              activation: starting ? ('ACTIVE' as const) : u.activation,
+              freeTurnUsed: kind === 'TURN' ? true : u.freeTurnUsed,
+            }
           : u,
       ),
     };
@@ -734,7 +741,8 @@ export function salvagerMoveToTile(
     if (cur.placement && !crossingAlly) break;
 
     if (step.kind === 'TURN') {
-      cur = payAction(cur, active.id, 'TURN', step.cost);
+      const turnCost = getSalvagerTurnCost(cur, active);
+      cur = payAction(cur, active.id, 'TURN', turnCost);
       const newDir = ((active.dir + step.deltaDir + 4) % 4) as Direction;
       cur = {
         ...cur,

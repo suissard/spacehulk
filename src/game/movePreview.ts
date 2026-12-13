@@ -1,4 +1,4 @@
-import { getActionCost } from './actions';
+import { canSalvagerUseFreeTurn, getActionCost } from './actions';
 import {
   DIR_DX,
   DIR_DY,
@@ -212,12 +212,14 @@ function exploreSalvagerGraph(
     : null;
   const cols = state.cols;
   const rows = state.rows;
-  const totalStates = cols * rows * 4;
-  const idxOf = (x: number, y: number, d: Direction) => (y * cols + x) * 4 + d;
+  const totalStates = cols * rows * 8;
+  const idxOf = (x: number, y: number, d: Direction, freeUsed: 0 | 1) =>
+    ((y * cols + x) * 4 + d) * 2 + freeUsed;
   const nodes: (SearchNode | undefined)[] = new Array(totalStates);
   const buckets: number[][] = Array.from({ length: maxCost + 1 }, () => []);
 
-  const startIdx = idxOf(salvager.x, salvager.y, salvager.dir);
+  const initialFreeUsed: 0 | 1 = canSalvagerUseFreeTurn(state, salvager) ? 0 : 1;
+  const startIdx = idxOf(salvager.x, salvager.y, salvager.dir, initialFreeUsed);
   nodes[startIdx] = {
     ap: 0,
     fire: 0,
@@ -242,8 +244,10 @@ function exploreSalvagerGraph(
       const curNode = nodes[curIdx]!;
       if (curNode.ap < cost) continue;
 
-      const d = (curIdx % 4) as Direction;
-      const cell = (curIdx - d) / 4;
+      const freeUsed = (curIdx & 1) as 0 | 1;
+      const dirCell = Math.floor(curIdx / 2);
+      const d = (dirCell % 4) as Direction;
+      const cell = (dirCell - d) / 4;
       const cx = cell % cols;
       const cy = (cell - cx) / cols;
 
@@ -272,11 +276,12 @@ function exploreSalvagerGraph(
         !(cx === salvager.x && cy === salvager.y) && canSalvagerCrossAlly(state, salvager, cx, cy);
 
       // 1. Pivots sur place (-1 / +1)
-      if (!onAlly && cost + turnCost <= maxCost) {
+      const stepTurnCost = freeUsed === 0 ? 0 : turnCost;
+      if (!onAlly && cost + stepTurnCost <= maxCost) {
         for (const deltaDir of [-1, 1] as const) {
           const nd = ((d + deltaDir + 4) % 4) as Direction;
-          const nIdx = idxOf(cx, cy, nd);
-          const nextAp = cost + turnCost;
+          const nIdx = idxOf(cx, cy, nd, 1);
+          const nextAp = cost + stepTurnCost;
           const nextActions = curNode.actions + 1;
           if (isBetterNode(nextAp, curNode.fire, nextActions, curNode.backCount, nodes[nIdx])) {
             nodes[nIdx] = {
@@ -286,7 +291,7 @@ function exploreSalvagerGraph(
               backCount: curNode.backCount,
               prevIdx: curIdx,
               openDoors: [],
-              step: { kind: 'TURN', deltaDir, dir: nd, x: cx, y: cy, cost: turnCost },
+              step: { kind: 'TURN', deltaDir, dir: nd, x: cx, y: cy, cost: stepTurnCost },
             };
             buckets[nextAp].push(nIdx);
           }
@@ -320,7 +325,7 @@ function exploreSalvagerGraph(
         const nextAp = cost + stepCost + doorsToOpen.length * doorCost;
         if (nextAp > maxCost) continue;
 
-        const nIdx = idxOf(nx, ny, d);
+        const nIdx = idxOf(nx, ny, d, freeUsed);
         const nextFire = curNode.fire + (isFireTile(state, nx, ny) ? 1 : 0);
         const nextActions = curNode.actions + 1 + doorsToOpen.length;
         const nextBack = curNode.backCount + (moveType.startsWith('BACK') ? 1 : 0);
@@ -348,7 +353,7 @@ function exploreSalvagerGraph(
       ) {
         const nextAp = cost + ladderCost;
         if (nextAp <= maxCost) {
-          const nIdx = idxOf(ladder.x, ladder.y, d);
+          const nIdx = idxOf(ladder.x, ladder.y, d, freeUsed);
           const nextFire = curNode.fire + (isFireTile(state, ladder.x, ladder.y) ? 1 : 0);
           const nextActions = curNode.actions + 1;
           if (isBetterNode(nextAp, nextFire, nextActions, curNode.backCount, nodes[nIdx])) {
@@ -539,9 +544,9 @@ export function computeSalvagerReachableTiles(
       if (getUnitAt(state, x, y)) continue;
 
       let bestIdx = -1;
-      const base = (y * cols + x) * 4;
-      for (let d = 0; d < 4; d++) {
-        const idx = base + d;
+      const base = (y * cols + x) * 8;
+      for (let s = 0; s < 8; s++) {
+        const idx = base + s;
         const n = nodes[idx];
         if (!n) continue;
         if (bestIdx === -1 || isBetterNode(n.ap, n.fire, n.actions, n.backCount, nodes[bestIdx])) {
@@ -741,8 +746,9 @@ export function computeOptimalApToTargets(
   );
   if (bestTargetIdx === -1) return null;
   const bestNode = nodes[bestTargetIdx]!;
-  const d = (bestTargetIdx % 4) as Direction;
-  const cell = (bestTargetIdx - d) / 4;
+  const dirCell = Math.floor(bestTargetIdx / 2);
+  const d = (dirCell % 4) as Direction;
+  const cell = (dirCell - d) / 4;
   const x = cell % cols;
   const y = (cell - x) / cols;
 

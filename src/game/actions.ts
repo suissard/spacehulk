@@ -13,6 +13,7 @@ import {
   isEntrySealed,
 } from './board';
 import { getRangedWeapon } from './combat';
+import { hasFreeFirstQuarterTurn, resolveSalvagerArmor } from './armors';
 import {
   getWeaponDef,
   isAreaWeapon,
@@ -177,13 +178,41 @@ export interface ActionContext {
  * Indique si `salvager` peut effectuer `kind` maintenant, avec le coût et, sinon, la raison.
  * Ne vérifie pas la phase de jeu (voir `checkPhase`).
  */
+/** True si `salvager` dispose encore de son premier quart de tour gratuit pour cette activation. */
+export function canSalvagerUseFreeTurn(
+  state: Pick<GameState, 'reaction'>,
+  salvager: Pick<Salvager, 'armor' | 'loadout' | 'role' | 'freeTurnUsed' | 'activation'>,
+): boolean {
+  if (state.reaction) return false;
+  if (salvager.activation === 'DONE') return false;
+  if (salvager.freeTurnUsed) return false;
+  return hasFreeFirstQuarterTurn(resolveSalvagerArmor(salvager));
+}
+
+/** Coût réel (en PA, ou PC en réaction) d'un quart de tour pour `salvager`. */
+export function getSalvagerTurnCost(
+  state: Pick<GameState, 'reaction'>,
+  salvager: Pick<Salvager, 'armor' | 'loadout' | 'role' | 'freeTurnUsed' | 'activation'>,
+): number {
+  return canSalvagerUseFreeTurn(state, salvager) ? 0 : getActionCost('TURN');
+}
+
+/** Coût contextuel d'une action pour `salvager` (reflète le premier quart de tour gratuit). */
+export function getActionCostForSalvager(
+  state: Pick<GameState, 'reaction'>,
+  salvager: Pick<Salvager, 'armor' | 'loadout' | 'role' | 'freeTurnUsed' | 'activation'>,
+  kind: SalvagerActionKind,
+): number {
+  return kind === 'TURN' ? getSalvagerTurnCost(state, salvager) : getActionCost(kind);
+}
+
 export function checkSalvagerAction(
   state: GameState,
   salvager: Salvager,
   kind: SalvagerActionKind,
   ctx: ActionContext = {},
 ): ActionCheck {
-  const cost = getActionCost(kind);
+  const cost = getActionCostForSalvager(state, salvager, kind);
   const weapon = getRangedWeapon(salvager);
   const def = getWeaponDef(weapon);
   const dry = weaponHasLimitedAmmo(weapon) && salvager.ammo <= 0;

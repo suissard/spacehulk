@@ -34,6 +34,8 @@ export interface ArmorDef {
   stabilizerBonus: number;
   /** Raison concise (1 ligne) affichée sur la fiche d'armure. */
   stabilizerReason: string;
+  /** True si le premier quart de tour de chaque activation est gratuit en PA. */
+  freeFirstTurn: boolean;
   /** Prix unitaire consommable (0 = dotation standard illimitée). */
   price: number;
   /** Nombre minimal de contrats remplis pour acheter ce châssis en boutique. */
@@ -64,6 +66,7 @@ export const ARMOR_CATALOG: Readonly<Record<ArmorId, ArmorDef>> = {
     requiredLevels: 0,
     stabilizerBonus: 10,
     stabilizerReason: 'Stabilisation du recul (châssis léger)',
+    freeFirstTurn: true,
     description:
       'Harnais pressurisé ultra-léger pour reconnaissance et flanquement rapide. Aucun servomoteur : limité aux armes légères et maniables.',
     mechanics: [
@@ -90,6 +93,7 @@ export const ARMOR_CATALOG: Readonly<Record<ArmorId, ArmorDef>> = {
     requiredLevels: 0,
     stabilizerBonus: 10,
     stabilizerReason: 'Stabilisation du recul (châssis standard)',
+    freeFirstTurn: true,
     description:
       'Scaphandre pressurisé réglementaire du consortium, fourni gratuitement et en quantité illimitée. Assistance mécanique de base pour l’arsenal tactique.',
     mechanics: [
@@ -116,6 +120,7 @@ export const ARMOR_CATALOG: Readonly<Record<ArmorId, ArmorDef>> = {
     requiredLevels: 0,
     stabilizerBonus: 20,
     stabilizerReason: 'Stabilisation du recul renforcée (armure massive)',
+    freeFirstTurn: true,
     description:
       'Harnais renforcé à vérins hydrauliques dorsaux et brachiaux. Conçu pour stabiliser le recul des armes lourdes et thermiques.',
     mechanics: [
@@ -142,13 +147,14 @@ export const ARMOR_CATALOG: Readonly<Record<ArmorId, ArmorDef>> = {
     requiredLevels: 2,
     stabilizerBonus: 20,
     stabilizerReason: 'Stabilisation du recul renforcée (armure super-massive)',
+    freeFirstTurn: false,
     description:
       'Marcheur de démantèlement surblindé à double générateur dorsal. Seul châssis capable de manipuler l’arsenal expérimental super-lourd.',
     mechanics: [
       'Stabilisation du recul renforcée : +20 % précision — ancrage hydraulique super-massif.',
       'Servos haute puissance : seul châssis compatible avec Frelon, Aiguillon Magnétique et Lance à Singularité.',
       'Blindage massif : bonus de mêlée de face et réduction renforcée des chocs frontaux.',
-      'Masse importante : 4 PA par tour — consommable (perdu si le Ferrailleur tombe).',
+      'Masse importante : 4 PA par tour, premier quart de tour payant (1 PA) — consommable.',
     ],
   },
 };
@@ -194,6 +200,11 @@ export function getArmorDef(armorId?: ArmorId | null): ArmorDef {
     return ARMOR_CATALOG[armorId];
   }
   return ARMOR_CATALOG[STANDARD_ISSUE_ARMOR];
+}
+
+/** True si ce châssis bénéficie du premier quart de tour gratuit à chaque activation. */
+export function hasFreeFirstQuarterTurn(armorId?: ArmorId | null): boolean {
+  return getArmorDef(armorId).freeFirstTurn;
 }
 
 export function getMinArmorForLoadout(loadoutId: LoadoutId): ArmorId {

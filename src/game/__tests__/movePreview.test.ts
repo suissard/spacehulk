@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { getSalvagerTurnCost } from '../actions';
 import { getEdgeKey } from '../board';
 import { applyGameAction, createInitialState, startMission } from '../engine';
 import { planSalvagerMove, computeSalvagerReachableTiles } from '../movePreview';
@@ -218,5 +219,98 @@ describe('Traversée d’un allié (sans s’y arrêter)', () => {
     expect(crossesAlly(withAllyAt('MEDIUM'))).toBe(true);
     expect(crossesAlly(withAllyAt('HEAVY'))).toBe(false);
     expect(crossesAlly(withAllyAt('MEDIUM', 'HEAVY'))).toBe(false);
+  });
+});
+
+describe('Axe 2 — premier quart de tour gratuit et aperçu de trajectoire', () => {
+  it('planSalvagerMove et computeSalvagerReachableTiles reflètent la gratuité du 1er pivot puis facturent 1 PA', () => {
+    const s = startedCorridor();
+    // Ouvrir toute la salle (5..7, 7..9) : lask est en (4,8) dir=1 (Est).
+    // Aller en (6,9) puis remonter/pivoter ou partir sur un couloir latéral :
+    // Plaçons Lask dans la salle en (6,8) face Est (dir=1) avec 1 PA restant :
+    // (6,7) est au Nord (latéral gauche -> 1 pivot + 1 FWD = 0 + 1 = 1 PA !).
+    const roomState: GameState = {
+      ...s,
+      salvagers: s.salvagers.map((u) =>
+        u.id === 'm1' ? { ...u, x: 6, y: 8, dir: 1, ap: 1, freeTurnUsed: false } : u,
+      ),
+    };
+    const m1 = roomState.salvagers[0];
+    expect(getSalvagerTurnCost(roomState, m1)).toBe(0);
+
+    const preview = planSalvagerMove(roomState, m1, 6, 7);
+    expect(preview.possible).toBe(true);
+    expect(preview.cost).toBe(1);
+    expect(preview.steps[0]).toMatchObject({ kind: 'TURN', deltaDir: -1, cost: 0 });
+    expect(preview.steps[1]).toMatchObject({ kind: 'MOVE', moveType: 'FWD', cost: 1 });
+
+    // Le même trajet doit apparaître atteignable en vert avec ap=1
+    const reachable = computeSalvagerReachableTiles(roomState, m1);
+    expect(reachable.find((r) => r.x === 6 && r.y === 7)).toMatchObject({ cost: 1 });
+
+    // Exécution réelle via MOVE_TO_TILE : consomme exactement 1 PA (et marque freeTurnUsed=true)
+    const exec = applyGameAction(roomState, { type: 'MOVE_TO_TILE', x: 6, y: 7 });
+    const after = exec.state.salvagers[0];
+    expect([after.x, after.y]).toEqual([6, 7]);
+    expect(m1.ap - after.ap).toBe(preview.cost);
+    expect(after.freeTurnUsed).toBe(true);
+    expect(getSalvagerTurnCost(exec.state, after)).toBe(1);
+  });
+
+  it('facture le 1er quart de tour à 1 PA en armure SUPER_HEAVY et après un 1er pivot', () => {
+    const base = startedCorridor();
+    // SUPER_HEAVY : (6,8) dir=1 -> (6,7) coûte 1 (TURN) + 1 (FWD) = 2 PA
+    const superHeavyState: GameState = {
+      ...base,
+      salvagers: base.salvagers.map((u) =>
+        u.id === 'm1' ? { ...u, x: 6, y: 8, dir: 1, ap: 4, armor: 'SUPER_HEAVY' as const } : u,
+      ),
+    };
+    expect(getSalvagerTurnCost(superHeavyState, superHeavyState.salvagers[0])).toBe(1);
+    const shPreview = planSalvagerMove(superHeavyState, superHeavyState.salvagers[0], 6, 7);
+    expect(shPreview.cost).toBe(2);
+    expect(shPreview.steps[0]).toMatchObject({ kind: 'TURN', cost: 1 });
+
+    // Après un premier pivot manuel sur armure MEDIUM, l'aperçu passe bien à 2 PA
+    const turned = applyGameAction(
+      {
+        ...base,
+        salvagers: base.salvagers.map((u) =>
+          u.id === 'm1' ? { ...u, x: 6, y: 8, dir: 1, ap: 4 } : u,
+        ),
+      },
+      { type: 'TURN_SALVAGER', deltaDir: 1 }, // maintenant dir=2 (Sud), freeTurnUsed=true, ap=4
+    ).state;
+    expect(turned.salvagers[0].ap).toBe(4);
+    expect(turned.salvagers[0].freeTurnUsed).toBe(true);
+    // Aller en (7,8) (latéral Est) demande un 2e pivot qui doit coûter 1 PA + 1 FWD = 2 PA
+    const secondPreview = planSalvagerMove(turned, turned.salvagers[0], 7, 8);
+    expect(secondPreview.cost).toBe(2);
+    expect(secondPreview.steps[0]).toMatchObject({ kind: 'TURN', cost: 1 });
+    const execSecond = applyGameAction(turned, { type: 'MOVE_TO_TILE', x: 7, y: 8 });
+    expect(execSecond.state.salvagers[0].ap).toBe(2);
+  });
+
+  it("permet le pivot gratuit à 0 PA restant avant OVERWATCH mais bloque le pivot gratuit une fois l'activation close (DONE)", () => {
+    const base = startedCorridor();
+    // Avec 0 PA restants mais activation toujours ACTIVE : pivot gratuit avant fin de tour OK
+    const activeZeroAp: GameState = {
+      ...base,
+      salvagers: base.salvagers.map((u) =>
+        u.id === 'm1' ? { ...u, ap: 0, activation: 'ACTIVE', freeTurnUsed: false } : u,
+      ),
+    };
+    const freePivot = applyGameAction(activeZeroAp, { type: 'TURN_SALVAGER', deltaDir: 1 });
+    expect(freePivot.state.salvagers[0].dir).toBe(2);
+    expect(freePivot.state.salvagers[0].ap).toBe(0);
+    expect(freePivot.state.salvagers[0].freeTurnUsed).toBe(true);
+
+    // Une fois OVERWATCH posé (activation = 'DONE'), plus de pivot gratuit possible à 0 PA
+    const owState = applyGameAction(base, { type: 'OVERWATCH' }).state;
+    expect(owState.salvagers[0].overwatch).toBe(true);
+    expect(owState.salvagers[0].activation).toBe('DONE');
+    const blockedOwTurn = applyGameAction(owState, { type: 'TURN_SALVAGER', deltaDir: 1 });
+    expect(blockedOwTurn.state.salvagers[0].dir).toBe(owState.salvagers[0].dir);
+    expect(blockedOwTurn.state.salvagers[0].overwatch).toBe(true);
   });
 });

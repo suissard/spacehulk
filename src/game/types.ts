@@ -176,6 +176,8 @@ export interface Salvager extends SalvagerTemplate {
   sustainedTarget: string | null;
   /** FRESH : pas encore activé ; ACTIVE : en cours ; DONE : activation close (PA perdus). */
   activation?: SalvagerActivation;
+  /** True une fois le premier quart de tour gratuit de l'activation consommé. */
+  freeTurnUsed?: boolean;
   /** Autocanon Rotatif déjà rechargé (une seule fois par contrat, active le risque d'explosion). */
   reloaded?: boolean;
   /** Charges CEM restantes (Opérateur CEM). */

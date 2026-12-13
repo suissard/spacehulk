@@ -9,7 +9,13 @@
  * Chaque action émise est validée au préalable par `checkSalvagerAction` (la même source que
  * le moteur) : l'IA ne propose que des actions que le moteur accepte.
  */
-import { checkSalvagerAction, getActionCost, getFrontAlly } from './actions';
+import {
+  canSalvagerUseFreeTurn,
+  checkSalvagerAction,
+  getActionCost,
+  getFrontAlly,
+  getSalvagerTurnCost,
+} from './actions';
 import {
   DIR_DX,
   DIR_DY,
@@ -752,13 +758,14 @@ function planPath(ctx: Ctx, m: Salvager, goals: Set<string>): Plan | null {
     return { first: null, cost: 0, end: { x: m.x, y: m.y }, lead: null };
   const W = state.cols;
   const H = state.rows;
-  const N = W * H * 4;
-  const idx = (x: number, y: number, d: number) => (y * W + x) * 4 + d;
+  const N = W * H * 8;
+  const idx = (x: number, y: number, d: number, f: 0 | 1) => ((y * W + x) * 4 + d) * 2 + f;
   const dist = new Float64Array(N).fill(Infinity);
   const firstOf: (PlanFirst | null)[] = new Array(N).fill(null);
   const leadOf: ({ x: number; y: number; ap: number } | null)[] = new Array(N).fill(null);
   const heap = new MinHeap();
-  const start = idx(m.x, m.y, m.dir);
+  const startFree: 0 | 1 = canSalvagerUseFreeTurn(state, m) ? 0 : 1;
+  const start = idx(m.x, m.y, m.dir, startFree);
   dist[start] = 0;
   heap.push(0, start);
   // Plan sur plusieurs tours : une case occupée (équipier, Sporulé, Écho) ou en feu n'est qu'un
@@ -790,8 +797,10 @@ function planPath(ctx: Ctx, m: Salvager, goals: Set<string>): Plan | null {
   while (heap.size > 0) {
     const [c, i] = heap.pop();
     if (c > dist[i]) continue;
-    const d = (i % 4) as Direction;
-    const cell = (i - d) / 4;
+    const f = (i & 1) as 0 | 1;
+    const di = Math.floor(i / 2);
+    const d = (di % 4) as Direction;
+    const cell = (di - d) / 4;
     const x = cell % W;
     const y = (cell - x) / W;
     if (goals.has(key(x, y))) return { first: firstOf[i], cost: c, end: { x, y }, lead: leadOf[i] };
@@ -810,12 +819,13 @@ function planPath(ctx: Ctx, m: Salvager, goals: Set<string>): Plan | null {
     };
 
     // Pivots
+    const turnStepCost = f === 0 ? 0 : getActionCost('TURN');
     for (const delta of [-1, 1] as const) {
       const nd = ((d + delta + 4) % 4) as Direction;
       relax(
-        idx(x, y, nd),
-        c + getActionCost('TURN'),
-        { kind: 'TURN', delta, cost: getActionCost('TURN') },
+        idx(x, y, nd, 1),
+        c + turnStepCost,
+        { kind: 'TURN', delta, cost: turnStepCost },
         0,
         null,
       );
@@ -832,7 +842,7 @@ function planPath(ctx: Ctx, m: Salvager, goals: Set<string>): Plan | null {
       const cost = moveCost(type);
       const blocked = blockedNow(x, y, nx, ny);
       relax(
-        idx(nx, ny, d),
+        idx(nx, ny, d, f),
         c + cost + stepPenalty(nx, ny),
         blocked ? { kind: 'WAIT', cost: 0 } : { kind: 'MOVE', moveType: type, x: nx, y: ny, cost },
         cost,
@@ -846,7 +856,7 @@ function planPath(ctx: Ctx, m: Salvager, goals: Set<string>): Plan | null {
       const cost = getActionCost('LADDER');
       const blocked = blockedNow(x, y, ladder.x, ladder.y);
       relax(
-        idx(ladder.x, ladder.y, d),
+        idx(ladder.x, ladder.y, d, f),
         c + cost + stepPenalty(ladder.x, ladder.y),
         blocked
           ? { kind: 'WAIT', cost: 0 }
@@ -866,7 +876,7 @@ function planPath(ctx: Ctx, m: Salvager, goals: Set<string>): Plan | null {
         const doorCost = getActionCost('DOOR');
         const blocked = blockedNow(x, y, fx, fy);
         relax(
-          idx(fx, fy, d),
+          idx(fx, fy, d, f),
           c + doorCost + getActionCost('FWD') + stepPenalty(fx, fy),
           // Sur la case de départ, ouvrir reste utile même si la case derrière est occupée.
           { kind: 'DOOR', doorKey, cost: doorCost },
@@ -1493,12 +1503,13 @@ function bestCandidate(ctx: Ctx, m: Salvager, budget: number): Candidate | null 
   // 5. Pivoter pour engager une cible hors de l'arc frontal (flanc, dos)
   // En repli d'urgence, ne pivoter pour combattre que lorsque le repli est bloqué.
   if (!ctx.emergencyRetreating || !moveCand) {
+    const firstTurnCost = getSalvagerTurnCost(state, m);
     for (const turns of [1, 2] as const) {
       for (const delta of [-1, 1] as const) {
         if (turns === 2 && delta === -1) continue;
         const nd = ((m.dir + delta * turns + 8) % 4) as Direction;
         const turned: Salvager = { ...m, dir: nd, sustainedTarget: null };
-        const tCost = turns * getActionCost('TURN');
+        const tCost = firstTurnCost + (turns - 1) * getActionCost('TURN');
         const shotTRaw = bestShot(ctx, turned);
         const shotT =
           shotTRaw &&
@@ -1537,7 +1548,7 @@ function bestCandidate(ctx: Ctx, m: Salvager, budget: number): Candidate | null 
         const objectiveTurn = Boolean(torchT?.objectiveHit) && value === torchScore;
         cands.push({
           action: { type: 'TURN_SALVAGER', deltaDir: delta },
-          cost: getActionCost('TURN'),
+          cost: firstTurnCost,
           score: wins ? WIN_SCORE - turns : value * 0.85 - turns,
           category: wins ? 'WIN' : 'ATTACK',
           decisive: wins || objectiveTurn,
@@ -1677,11 +1688,12 @@ function bestCandidate(ctx: Ctx, m: Salvager, budget: number): Candidate | null 
   if (aim !== null && aim !== m.dir && ok(state, m, 'TURN', budget)) {
     const delta = turnDelta(m.dir, aim);
     const turnsNeeded = (aim - m.dir + 4) % 4 === 2 ? 2 : 1;
-    const afterTurns = m.ap - turnsNeeded * getActionCost('TURN');
+    const firstTurnCost = getSalvagerTurnCost(state, m);
+    const afterTurns = m.ap - (firstTurnCost + (turnsNeeded - 1) * getActionCost('TURN'));
     if (afterTurns >= getActionCost('OVERWATCH') || threatened || m.ap <= turnsNeeded) {
       stance.push({
         action: { type: 'TURN_SALVAGER', deltaDir: delta },
-        cost: getActionCost('TURN'),
+        cost: firstTurnCost,
         score: threatened ? 1.2 : 0.6,
         category: 'STANCE',
       });
@@ -1815,11 +1827,13 @@ function relayCandidate(ctx: Ctx, m: Salvager, budget: number): Candidate | null
   const score = wins ? WIN_SCORE : policy.weights.objective * 1.5 + best.gain;
   if (best.dir !== m.dir) {
     const turns = (best.dir - m.dir + 4) % 4 === 2 ? 2 : 1;
-    if (budget < turns * getActionCost('TURN') + getActionCost('GIVE')) return null;
+    const firstTurnCost = getSalvagerTurnCost(state, m);
+    if (budget < firstTurnCost + (turns - 1) * getActionCost('TURN') + getActionCost('GIVE'))
+      return null;
     if (!ok(state, m, 'TURN', budget)) return null;
     return {
       action: { type: 'TURN_SALVAGER', deltaDir: turnDelta(m.dir, best.dir) },
-      cost: getActionCost('TURN'),
+      cost: firstTurnCost,
       score: wins ? score - turns : score,
       category: wins ? 'WIN' : 'MOVE',
       goalCost: 0,

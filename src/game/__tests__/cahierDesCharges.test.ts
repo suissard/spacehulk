@@ -75,16 +75,22 @@ describe('Phase de Commandement', () => {
 describe('Activation séquentielle des Ferrailleurs', () => {
   it("agir avec un autre Ferrailleur clôt l'activation précédente (PA perdus), un PC réactive", () => {
     let s = { ...openMission1(), selectedSalvagerId: 'm1' };
+    // 1er quart de tour gratuit (0 PA), 2e quart de tour payant (1 PA)
     s = act(s, { type: 'TURN_SALVAGER', deltaDir: 1 });
     expect(s.salvagers[0].activation).toBe('ACTIVE');
+    expect(s.salvagers[0].ap).toBe(4);
+    s = act(s, { type: 'TURN_SALVAGER', deltaDir: 1 });
     expect(s.salvagers[0].ap).toBe(3);
 
     s = act({ ...s, selectedSalvagerId: 'm2' }, { type: 'TURN_SALVAGER', deltaDir: 1 });
     expect(s.salvagers[0].activation).toBe('DONE');
     expect(s.salvagers[0].ap).toBe(0);
     expect(s.salvagers[1].activation).toBe('ACTIVE');
+    expect(s.salvagers[1].ap).toBe(4);
+    s = act(s, { type: 'TURN_SALVAGER', deltaDir: 1 });
+    expect(s.salvagers[1].ap).toBe(3);
 
-    // Réactivation de Lask avec un PC, sans interrompre Zora.
+    // Réactivation de Lask (activation DONE : le quart de tour gratuit ne s'applique plus)
     s = act({ ...s, selectedSalvagerId: 'm1' }, { type: 'SPEND_CP' });
     expect(s.salvagers[0].ap).toBe(1);
     s = act(s, { type: 'TURN_SALVAGER', deltaDir: -1 });

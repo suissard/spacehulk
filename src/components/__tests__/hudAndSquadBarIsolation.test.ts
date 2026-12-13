@@ -288,10 +288,14 @@ describe('A1 — isolation et réactivité de Hud et SquadBar', () => {
     expect(squadStatusSpy.mock.calls.length - baselineSquadCalls).toBe(0);
     expect(container.textContent).toContain('00:53');
 
-    // 2) Réaction tactique : dépense de PA -> SquadBar se met à jour immédiatement
+    // 2) Réaction tactique : 1er quart de tour gratuit (0 PA), 2e pivot dépense 1 PA -> SquadBar se met à jour
     const secondId = latestState!.salvagers[1].id;
     const secondName = latestState!.salvagers[1].name;
     const initialAp = latestState!.salvagers[0].ap;
+    await act(async () => {
+      dispatchApi!.dispatch({ type: 'TURN_SALVAGER', deltaDir: 1 });
+    });
+    expect(latestState!.salvagers[0].ap).toBe(initialAp);
     await act(async () => {
       dispatchApi!.dispatch({ type: 'TURN_SALVAGER', deltaDir: 1 });
     });
