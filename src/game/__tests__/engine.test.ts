@@ -45,13 +45,16 @@ describe('engine: PA/PC management, doors, timer and victory conditions', () => 
     expect(s3.salvagers[0].x).toBe(4);
     expect(s3.salvagers[0].ap).toBe(0);
 
-    // À 0 PA, pivoter est refusé
-    const deniedTurn = salvagerTurn(s3, 1);
+    // À 0 PA, le 1er quart de tour de l'activation est gratuit, le 2e est refusé
+    const freePivot = salvagerTurn(s3, 1);
+    expect(freePivot.state.salvagers[0].dir).toBe(2);
+    expect(freePivot.state.salvagers[0].ap).toBe(0);
+    const deniedTurn = salvagerTurn(freePivot.state, 1);
     expect(deniedTurn.toast).toContain('1 PA');
-    expect(deniedTurn.state.salvagers[0].dir).toBe(1);
+    expect(deniedTurn.state.salvagers[0].dir).toBe(2);
 
     // Dépenser 2 PC -> +2 PA, puis activer Garde (2 PA)
-    const s4 = spendCommandPoint(spendCommandPoint(s3).state).state;
+    const s4 = spendCommandPoint(spendCommandPoint(freePivot.state).state).state;
     expect(s4.cp).toBe(2);
     expect(s4.salvagers[0].ap).toBe(2);
     const s5 = salvagerGuard(s4).state;

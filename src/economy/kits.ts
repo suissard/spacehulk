@@ -17,7 +17,7 @@
  *   consortium pour le minimum requis : jamais facturé ni perdu.
  */
 import type { LoadoutId } from '../game/types';
-import { computeConsumableUnlockState } from './unlockCore';
+import { computeConsumableUnlockState } from '../game/unlockCore';
 
 export const KIT_LIMITS = {
   /** Stock maximal par type de dotation (évite la thésaurisation illimité). */

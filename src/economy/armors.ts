@@ -10,7 +10,7 @@
  *   l'armure minimale requise (`HEAVY`) est également prêtée pour cet emplacement.
  */
 import type { ArmorId } from '../game/types';
-import { computeConsumableUnlockState, formatContractUnlockRequirement } from './unlockCore';
+import { computeConsumableUnlockState, formatContractUnlockRequirement } from '../game/unlockCore';
 
 export const ARMOR_LIMITS = {
   /** Stock maximal par catégorie d'armure. */

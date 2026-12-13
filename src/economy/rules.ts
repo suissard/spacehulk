@@ -23,7 +23,7 @@ import {
 } from './catalogMeta';
 import { TUTORIAL_MISSION_META } from './missionMeta';
 import { countCompletedContracts } from '../utils/progression';
-import { isConsumableRoleUnlocked, progressionFromKeys } from './unlockCore';
+import { isConsumableRoleUnlocked, progressionFromKeys } from '../game/unlockCore';
 import {
   LOOT_CATALOG,
   MAX_LOOT_CREDITS_PER_MISSION,

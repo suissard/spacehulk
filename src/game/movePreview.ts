@@ -737,6 +737,8 @@ export function computeOptimalApToTargets(
     hasBlackBox: false,
     ammo: 99,
     sustainedTarget: null,
+    // Sonde géométrique neutre : conserve le coût nominal de pivot pour la validation procédurale.
+    freeTurnUsed: true,
   };
   const { nodes, startIdx, bestTargetIdx, cols } = exploreSalvagerGraph(
     state,

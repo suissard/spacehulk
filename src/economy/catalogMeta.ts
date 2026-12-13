@@ -1,6 +1,6 @@
 import type { LoadoutId } from '../game/types';
 import type { ProgressionData } from '../utils/progression';
-import { computeShopUnlockState } from './unlockCore';
+import { computeShopUnlockState } from '../game/unlockCore';
 
 /**
  * Catalogue économique léger (sans palettes RGB, sans helpers DOM/localStorage)

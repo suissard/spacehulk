@@ -4,9 +4,10 @@ import {
   type PaintPalette,
 } from '../domain/paintPalette';
 import { getMissionProgressKey, type ProgressionData } from '../domain/progression';
-import { getShopItemMetaState } from '../economy/catalogMeta';
 import { computeDifficultyProfile } from './generator';
+import { LOADOUT_CATALOG } from './squad';
 import type { LoadoutId, MissionDef } from './types';
+import { computeShopUnlockState } from './unlockCore';
 
 export const ECONOMY_STORAGE_KEY = 'terranullius_economy_v1';
 export const ECONOMY_SCHEMA_VERSION = 1 as const;
@@ -602,7 +603,22 @@ export function getShopItemState(
   canTransact = true,
   transactBlockedReason?: string,
 ): ShopItemEvaluation {
-  return getShopItemMetaState(item, economy, progression, canTransact, transactBlockedReason);
+  const res = computeShopUnlockState(
+    item,
+    economy.purchasedIds,
+    economy.balance,
+    progression,
+    (loadoutId) => LOADOUT_CATALOG[loadoutId]?.roleLabel ?? loadoutId,
+    CURRENCY_SYMBOL,
+    canTransact,
+    transactBlockedReason,
+  );
+  return {
+    status: res.status,
+    ownedViaProgression: res.ownedViaProgression,
+    canBuy: res.canBuy,
+    reason: res.reason,
+  };
 }
 
 export function purchaseShopItem(

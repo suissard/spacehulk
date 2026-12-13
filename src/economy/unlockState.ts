@@ -9,7 +9,7 @@ import {
   formatContractUnlockRequirement,
   progressionFromKeys,
   type ConsumableUnlockErrorCode,
-} from './unlockCore';
+} from '../game/unlockCore';
 
 export type EquipmentVisibilityStatus = 'owned' | 'unlocked' | 'locked';
 

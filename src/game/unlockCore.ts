@@ -1,14 +1,14 @@
-import type { LoadoutId } from '../game/types';
-import {
-  describeLoadoutUnlockRequirement,
-  getRoleUnlockRule,
-  isLoadoutUnlocked,
-} from '../game/unlocks';
 import {
   PROGRESSION_SCHEMA_VERSION,
   getCompletedLevelsCount,
   type ProgressionData,
-} from '../utils/progression';
+} from '../domain/progression';
+import type { LoadoutId } from './types';
+import {
+  describeLoadoutUnlockRequirement,
+  getRoleUnlockRule,
+  isLoadoutUnlocked,
+} from './unlocks';
 
 export function progressionFromKeys(keys: readonly string[]): ProgressionData {
   const completed: ProgressionData['completed'] = {};

@@ -355,7 +355,7 @@ function describeLoadoutUnlockRequirement(loadoutId, progression, purchasedLoado
   return `D\xE9bloqu\xE9 au contrat ${rule.minLevelsCompleted} (${done}/${rule.minLevelsCompleted} contrats remplis).`;
 }
 
-// src/economy/unlockCore.ts
+// src/game/unlockCore.ts
 function progressionFromKeys(keys) {
   const completed = {};
   for (const key of keys) {
