@@ -68,7 +68,7 @@ export const ECONOMY_LIMITS = {
   procMaxNumber: 100_000,
   /** Bornes globales des valeurs de fin de partie (affinées par contrat dans `missionOutcomeBounds`). */
   maxKills: 60,
-  maxSquad: 5,
+  maxSquad: 3,
   maxTurns: 150,
   /** Plafond de l'import unique de l'ancienne économie locale (< moitié du catalogue, hors rôles). */
   legacyImportCap: 500,

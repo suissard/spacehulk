@@ -173,7 +173,7 @@ describe('procedural mission generator (PRNG, invariants 1..200, difficulty curv
       ).state;
 
       expect(state.phase).toBe('SALVAGERS');
-      expect(state.salvagers).toHaveLength(5);
+      expect(state.salvagers).toHaveLength(3);
       expect(state.entryPoints.length).toBeGreaterThanOrEqual(2);
       expect(Object.keys(state.doors).length).toBeGreaterThanOrEqual(3);
     }

@@ -624,12 +624,12 @@ function computeLootCredits(kinds) {
 
 // src/economy/kits.ts
 var KIT_LIMITS = {
-  /** Stock maximal par type de dotation (évite la thésaurisation illimitée). */
+  /** Stock maximal par type de dotation (évite la thésaurisation illimité). */
   maxStockPerKit: 10,
   /** Quantité maximale par achat. */
-  maxPerPurchase: 5,
+  maxPerPurchase: 3,
   /** Taille maximale d'équipe déclarée au lancement. */
-  maxDeployed: 5
+  maxDeployed: 3
 };
 var STANDARD_ISSUE_LOADOUTS = ["HEAVY_RIVETER", "FOREMAN_CUTTER"];
 var KIT_CATALOG = [
@@ -817,9 +817,9 @@ var ARMOR_LIMITS = {
   /** Stock maximal par catégorie d'armure. */
   maxStockPerArmor: 10,
   /** Quantité maximale par achat. */
-  maxPerPurchase: 5,
+  maxPerPurchase: 3,
   /** Taille maximale d'équipe déployée. */
-  maxDeployed: 5
+  maxDeployed: 3
 };
 var ARMOR_KIT_CATALOG = [
   {
@@ -1040,7 +1040,7 @@ var ECONOMY_LIMITS = {
   procMaxNumber: 1e5,
   /** Bornes globales des valeurs de fin de partie (affinées par contrat dans `missionOutcomeBounds`). */
   maxKills: 60,
-  maxSquad: 5,
+  maxSquad: 3,
   maxTurns: 150,
   /** Plafond de l'import unique de l'ancienne économie locale (< moitié du catalogue, hors rôles). */
   legacyImportCap: 500

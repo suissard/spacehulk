@@ -104,7 +104,7 @@ describe('individus aléatoires et affinités d’armes', () => {
     const squadA = generateInitialSquadIndividuals(2026);
     const squadB = generateInitialSquadIndividuals(2026);
     expect(squadA).toEqual(squadB);
-    expect(squadA).toHaveLength(5);
+    expect(squadA).toHaveLength(3);
 
     const pool0 = generateRecruitPool(2026, 0, 6);
     const pool1 = generateRecruitPool(2026, 1, 6);

@@ -65,10 +65,8 @@ describe('armor categories, servomotor compatibility, gameplay stats & consumabl
       undefined,
       {
         L: 'HEAVY_RIVETER',
-        Z: 'HEAVY_RIVETER',
-        G: 'ROTARY_AUTOCANNON',
-        D: 'GRAVITY_LANCE',
-        N: 'HEAVY_RIVETER',
+        Z: 'ROTARY_AUTOCANNON',
+        G: 'GRAVITY_LANCE',
       },
       [
         'FOREMAN_CUTTER',
@@ -80,26 +78,25 @@ describe('armor categories, servomotor compatibility, gameplay stats & consumabl
       ],
       {
         L: 'LIGHT',
-        Z: 'MEDIUM',
-        G: 'HEAVY',
-        D: 'SUPER_HEAVY',
-        N: 'MEDIUM',
+        Z: 'HEAVY',
+        G: 'SUPER_HEAVY',
       },
     ).state;
 
+    expect(started.salvagers).toHaveLength(3);
     expect(started.salvagers[0].armor).toBe('LIGHT');
     expect(started.salvagers[0].ap).toBe(5);
     expect(getSalvagerMaxAp(started.salvagers[0])).toBe(5);
 
-    expect(started.salvagers[2].armor).toBe('HEAVY');
-    expect(started.salvagers[2].ap).toBe(4);
-    expect(buildSalvagerSnapshot(started.salvagers[2]).armor.maxIntegrity).toBe(
+    expect(started.salvagers[1].armor).toBe('HEAVY');
+    expect(started.salvagers[1].ap).toBe(4);
+    expect(buildSalvagerSnapshot(started.salvagers[1]).armor.maxIntegrity).toBe(
       D100_ARMORS.HEAVY.maxIntegrity,
     );
 
-    expect(started.salvagers[3].armor).toBe('SUPER_HEAVY');
-    expect(started.salvagers[3].ap).toBe(4);
-    expect(buildSalvagerSnapshot(started.salvagers[3]).armor.fixedReduction).toBe(
+    expect(started.salvagers[2].armor).toBe('SUPER_HEAVY');
+    expect(started.salvagers[2].ap).toBe(4);
+    expect(buildSalvagerSnapshot(started.salvagers[2]).armor.fixedReduction).toBe(
       D100_ARMORS.SUPER_HEAVY.fixedReduction,
     );
   });

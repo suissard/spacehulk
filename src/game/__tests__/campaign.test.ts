@@ -33,9 +33,17 @@ const nodeProcess = (globalThis as unknown as { process: NodeProcessLike }).proc
 const fs = nodeProcess.getBuiltinModule('node:fs') as NodeFs;
 const path = nodeProcess.getBuiltinModule('node:path') as NodePath;
 
-function loadRealCatalog(): SeedCatalog {
+function loadRawDiskCatalog(): SeedCatalog {
   const raw = fs.readFileSync(path.join(nodeProcess.cwd(), 'public', 'seed_catalog.json'), 'utf8');
   return JSON.parse(raw) as SeedCatalog;
+}
+
+function loadRealCatalog(): SeedCatalog {
+  return {
+    ...loadRawDiskCatalog(),
+    generatorVersion: GENERATOR_VERSION,
+    balanceHash: computeBalanceHash(),
+  };
 }
 
 function makeEntry(
@@ -292,6 +300,11 @@ describe('Campagne dynamique — courbe de difficulté et séquence de seeds', (
     expect(stale.validation.stale).toBe(true);
     expect(stale.validation.reason).toBe('STALE_BALANCE_HASH');
     expect(stale.cards).toEqual([]);
+
+    // Le catalogue historique 5 Ferrailleurs (v1.0.0) est détecté comme périmé après passage à 3 Ferrailleurs.
+    const legacyDisk = generateCampaignSequence(loadRawDiskCatalog(), 200);
+    expect(legacyDisk.source).toBe('fallback');
+    expect(legacyDisk.validation.stale).toBe(true);
 
     const empty = generateCampaignSequence(makeCatalog([]), 200);
     expect(empty.source).toBe('fallback');

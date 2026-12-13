@@ -435,8 +435,10 @@ export function validateGeneratedMission(
   }
 
   // 2. Ferrailleurs et zone de déploiement sûre
-  if (mission.salvagers.length !== 5) {
-    violations.push(`équipe invalide (${mission.salvagers.length} ferrailleurs au lieu de 5)`);
+  if (mission.salvagers.length !== RULES.maxSquad) {
+    violations.push(
+      `équipe invalide (${mission.salvagers.length} ferrailleurs au lieu de ${RULES.maxSquad})`,
+    );
   }
   const salvagerKeySet = new Set<string>();
   for (const m of mission.salvagers) {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, type CSSProperties } from 'react';
 import { ResourceGainList } from './ResourceStockStrip';
 import { getSystemUnlocksAtContract } from '../domain/navUnlocks';
-import { formatCampaignCardLabel } from '../game/missions';
+import { formatCampaignCardLabel, SQUAD_SLOTS } from '../game/missions';
 import { LOADOUT_CATALOG } from '../game/squad';
 import { getNextTutorialMission } from '../game/tutorial';
 import { getNextRoleUnlock } from '../game/unlocks';
@@ -42,7 +42,7 @@ export function EndDialog() {
       ? getSystemUnlocksAtContract(completedLevelsCount)
       : [];
   const aliveCount = state.salvagers.filter((u) => u.alive).length;
-  const squadTotal = state.salvagers.length || 5;
+  const squadTotal = state.salvagers.length || SQUAD_SLOTS.length;
   const isTutorial = Boolean(state.mission.isTutorial);
   const nextTutorial = isTutorial ? getNextTutorialMission(state.mission.id) : null;
   const nextMissionNum =

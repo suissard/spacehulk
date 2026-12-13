@@ -14,8 +14,8 @@ import { computeDifficultyProfile, type GenerationOverrides } from './difficulty
 import { chooseWinType, type ProceduralWinType } from './naming';
 import { generateSegmentMap } from './segments';
 
-/** Version du générateur procédural (à incrémenter si la géométrie générée change). */
-export const GENERATOR_VERSION = '1.0.0';
+/** Version du générateur procédural (incrémentée à 2.0.0 lors du passage à 3 Ferrailleurs). */
+export const GENERATOR_VERSION = '2.0.0';
 
 /** Type de contrat du numéro `n` (4 types de découverte sur 1..4, puis tirage pondéré par palier sur les 6 types). */
 export function proceduralWinType(missionNumber: number): ProceduralWinType {
@@ -80,13 +80,13 @@ export function buildProceduralMission(
   return buildProceduralMissionDetailed(missionNumber, overrides).mission;
 }
 
-/** Variantes d'équipement tournantes des emplacements G, D et N (déterministes par contrat). */
+/** Variantes d'équipement tournantes de l'emplacement G (déterministes par contrat, 3 Ferrailleurs). */
 const PROCEDURAL_SQUADS: readonly Partial<Record<string, LoadoutId>>[] = [
   {},
-  { D: 'DUAL_SHEARS' },
-  { N: 'CEM_OPERATOR' },
-  { D: 'RAM_SHIELD', N: 'CEM_OPERATOR' },
-  { G: 'HEAVY_RIVETER', D: 'DUAL_SHEARS', N: 'RAM_SHIELD' },
+  { G: 'BREACH_SAW' },
+  { G: 'CEM_OPERATOR' },
+  { G: 'DUAL_SHEARS' },
+  { G: 'RAM_SHIELD' },
 ];
 
 /**

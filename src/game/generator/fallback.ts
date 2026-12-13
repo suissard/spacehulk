@@ -45,8 +45,6 @@ export function buildGuaranteedFallbackMission(
     { x: 2, y: yMid, dir: 1 },
     { x: 2, y: yMid - 1, dir: 1 },
     { x: 2, y: yMid + 1, dir: 1 },
-    { x: 1, y: yMid, dir: 1 },
-    { x: 1, y: yMid - 1, dir: 1 },
   ];
 
   // Couloirs garantis : 3 horizontaux + 3 verticaux formant coudes, T et croisement

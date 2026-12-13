@@ -77,11 +77,9 @@ describe('squad composition, constraints and random generator', () => {
       L: 'CEM_OPERATOR' as const,
       Z: 'DUAL_SHEARS' as const,
       G: 'RAM_SHIELD' as const,
-      D: 'BREACH_SAW' as const,
-      N: 'ROTARY_AUTOCANNON' as const,
     };
 
-    // Contrat II (KILL_COUNT): garde exactement la composition personnalisée
+    // Contrat II (KILL_COUNT): garde exactement la composition personnalisée (3 Ferrailleurs)
     const rng2 = createRng(9);
     const m2 = startMission(
       createInitialState(1, REFERENCE_MISSIONS[1]),
@@ -93,11 +91,10 @@ describe('squad composition, constraints and random generator', () => {
       undefined,
       customWithoutTorch,
     ).state;
+    expect(m2.salvagers).toHaveLength(3);
     expect(m2.salvagers[0].role).toBe('CEM_OP');
     expect(m2.salvagers[1].melee).toBe('DUAL_SHEARS');
     expect(m2.salvagers[2].melee).toBe('PNEUMATIC_RAM');
-    expect(m2.salvagers[3].melee).toBe('BREACH_SAW');
-    expect(m2.salvagers[4].ranged).toBe('ROTARY_AUTOCANNON');
 
     // Contrat I (PURGE_ROOM): impose automatiquement un Chalumeau Purgeur à l'emplacement Z
     const m1 = applyGameAction(createInitialState(0, REFERENCE_MISSIONS[0]), {
@@ -121,7 +118,7 @@ describe('squad composition, constraints and random generator', () => {
       undefined,
       undefined,
       undefined,
-      { Z: 'TORCH_PURGER', D: 'TORCH_PURGER' },
+      { Z: 'TORCH_PURGER', G: 'TORCH_PURGER' },
     ).state;
     const zora = { ...base.salvagers[1], alive: false };
     const withOneTorchLeft = {
@@ -135,14 +132,14 @@ describe('squad composition, constraints and random generator', () => {
     expect(stillPlaying.phase).not.toBe('GAMEOVER');
     expect(stillPlaying.objectiveImpossible).not.toBe(true);
 
-    const dax = { ...withOneTorchLeft.salvagers[3], alive: false };
+    const gordo = { ...withOneTorchLeft.salvagers[2], alive: false };
     const noTorchLeft = {
       ...withOneTorchLeft,
-      salvagers: withOneTorchLeft.salvagers.map((m) => (m.id === dax.id ? dax : m)),
+      salvagers: withOneTorchLeft.salvagers.map((m) => (m.id === gordo.id ? gordo : m)),
     };
     const impossible = evaluateEndConditions(noTorchLeft, {
       type: 'SALVAGER_DEATH',
-      salvager: dax,
+      salvager: gordo,
     });
     expect(impossible.phase).toBe('SALVAGERS');
     expect(impossible.gameOver).toBeNull();
@@ -155,6 +152,6 @@ describe('squad composition, constraints and random generator', () => {
       L: 'CEM_OPERATOR',
     });
     expect(parseSquadLoadoutConfig({ Z: 'UNKNOWN' })).toBeNull();
-    expect(resolveSquadTemplates(REFERENCE_MISSIONS[1], null).length).toBe(5);
+    expect(resolveSquadTemplates(REFERENCE_MISSIONS[1], null).length).toBe(3);
   });
 });

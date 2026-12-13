@@ -167,10 +167,10 @@ export function SquadBar() {
       <div
         className="grid gap-1.5"
         style={{
-          gridTemplateColumns: `repeat(${Math.max(1, state.salvagers.length || 5)}, minmax(0, 1fr))`,
+          gridTemplateColumns: `repeat(${Math.max(1, state.salvagers.length || 3)}, minmax(0, 1fr))`,
         }}
         role="group"
-        aria-label="Sélectionner un Ferrailleur (touches 1 à 5, N / Maj+N)"
+        aria-label="Sélectionner un Ferrailleur (touches 1 à 3, N / Maj+N)"
       >
         {state.salvagers.map((u, idx) => {
           const active = sel?.id === u.id;

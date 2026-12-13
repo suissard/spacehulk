@@ -19,12 +19,12 @@
 import type { LoadoutId } from '../game/types';
 
 export const KIT_LIMITS = {
-  /** Stock maximal par type de dotation (évite la thésaurisation illimitée). */
+  /** Stock maximal par type de dotation (évite la thésaurisation illimité). */
   maxStockPerKit: 10,
   /** Quantité maximale par achat. */
-  maxPerPurchase: 5,
+  maxPerPurchase: 3,
   /** Taille maximale d'équipe déclarée au lancement. */
-  maxDeployed: 5,
+  maxDeployed: 3,
 } as const;
 
 export interface KitDef {

@@ -28,7 +28,7 @@ import { createInitialState } from '../game/engine';
 import { buildAffinitiesByCode } from '../game/individuals';
 import { getExtractedLoot } from '../game/loot';
 import { computeMissionCombatData } from '../game/veterans';
-import { getMissionByIndex, getProceduralMission } from '../game/missions';
+import { getMissionByIndex, getProceduralMission, SQUAD_SLOTS } from '../game/missions';
 import { RULES } from '../game/rules';
 import { getPurchasedLoadoutIds } from '../game/shop';
 import {
@@ -510,7 +510,7 @@ export function GameSessionProvider({
       turns: store.game.turn,
       kills: store.game.kills,
       salvagersAlive: store.game.salvagers.filter((m) => m.alive).length,
-      squadTotal: store.game.salvagers.length || 5,
+      squadTotal: store.game.salvagers.length || SQUAD_SLOTS.length,
       survivingKits: survivingKitsOf(store.game.salvagers, lentCodesRef.current),
       survivingArmors: survivingArmorsOf(store.game.salvagers, lentArmorCodesRef.current),
       loot: victory ? getExtractedLoot(store.game).kinds : [],

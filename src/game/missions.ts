@@ -62,13 +62,11 @@ export function getMissionByIndex(missionIndex: number): MissionDef {
   return getProceduralMission(Math.max(1, missionIndex + 1));
 }
 
-/** Emplacements d'équipe : identité (nom, code de livrée) indépendante de l'équipement. */
+/** Emplacements d'équipe (3 Ferrailleurs) : identité (nom, code de livrée) indépendante de l'équipement. */
 export const SQUAD_SLOTS: readonly { id: string; code: string; name: string }[] = [
   { id: 'm1', code: 'L', name: 'Chef Lask' },
   { id: 'm2', code: 'Z', name: 'Zora' },
   { id: 'm3', code: 'G', name: 'Gordo' },
-  { id: 'm4', code: 'D', name: 'Dax' },
-  { id: 'm5', code: 'N', name: 'Nori' },
 ];
 
 export interface LoadoutDef {
@@ -149,13 +147,11 @@ export const LOADOUTS: Record<LoadoutId, LoadoutDef> = {
   })),
 };
 
-/** Équipement par défaut des 5 emplacements. */
+/** Équipement par défaut des 3 emplacements. */
 export const DEFAULT_SQUAD_LOADOUT: Record<string, LoadoutId> = {
   L: 'FOREMAN_CUTTER',
   Z: 'TORCH_PURGER',
   G: 'ROTARY_AUTOCANNON',
-  D: 'BREACH_SAW',
-  N: 'HEAVY_RIVETER',
 };
 
 export function buildSalvagerTemplate(

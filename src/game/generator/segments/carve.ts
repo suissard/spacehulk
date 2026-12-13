@@ -420,8 +420,6 @@ export function buildDeploy(side: Side, lanes: SocketLanes): PlacedSegment {
     { x: 2, y: 3, dir: 1 },
     { x: 2, y: 2, dir: 1 },
     { x: 2, y: 4, dir: 1 },
-    { x: 1, y: 3, dir: 1 },
-    { x: 1, y: 2, dir: 1 },
   ];
   const canonical: PlacedSegment = {
     kind: 'deploiement',

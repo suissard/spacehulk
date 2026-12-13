@@ -1,3 +1,4 @@
+import { SQUAD_SLOTS } from '../../game/missions';
 import type { WeaponFinishDef } from '../../game/shop';
 import type { ConsortiumPreset, PaintPalette } from '../../paint/palette';
 import { ActionButton } from '../ActionButton';
@@ -137,7 +138,7 @@ export function SquadCosmeticsPanel({
 
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <ActionButton variant="deplacement" size="sm" onClick={onApplyPaletteToSquad}>
-              Appliquer cette livrée aux 5 Ferrailleurs
+              Appliquer cette livrée aux {SQUAD_SLOTS.length} Ferrailleurs
             </ActionButton>
             <ActionButton variant="neutre" size="sm" onClick={onResetCurrentPaint}>
               Rétablir {salvagerCode}

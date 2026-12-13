@@ -408,7 +408,7 @@ function toUnlockedSet(
   return unlockedLoadouts instanceof Set ? unlockedLoadouts : new Set(unlockedLoadouts);
 }
 
-/** Calcule la dotation effective par code (`L, Z, G, D, N`) avant contrôle des contraintes. */
+/** Calcule la dotation effective par code (`L, Z, G`) avant contrôle des contraintes. */
 export function getEffectiveLoadoutMap(
   mission?: Pick<MissionDef, 'squad' | 'isTutorial'>,
   customLoadouts?: SquadLoadoutMap | null,
@@ -509,7 +509,7 @@ export function enforceMissionSquadRequirements(
     if (present >= req.minCount) continue;
 
     // Préfère l'emplacement canonique de cet outil (Z pour Chalumeau Purgeur), sinon le premier créneau libre
-    const preferredOrder = ['Z', 'N', 'D', 'G', 'L'].filter((code) =>
+    const preferredOrder = ['Z', 'G', 'L'].filter((code) =>
       SQUAD_SLOTS.some((s) => s.code === code),
     );
     const mandatoryIds = new Set(mandatory.map((m) => m.loadoutId));
@@ -574,7 +574,7 @@ function pickRandomIndex(length: number, rng: () => number): number {
 }
 
 /**
- * Génère une composition aléatoire pour les 5 Ferrailleurs en respectant les rôles débloqués
+ * Génère une composition aléatoire pour les 3 Ferrailleurs en respectant les rôles débloqués
  * et les outils minimaux requis par le contrat (ex. Chalumeau Purgeur sur Purge).
  */
 export function generateRandomSquadLoadout(

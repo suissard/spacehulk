@@ -15,9 +15,9 @@ export const ARMOR_LIMITS = {
   /** Stock maximal par catégorie d'armure. */
   maxStockPerArmor: 10,
   /** Quantité maximale par achat. */
-  maxPerPurchase: 5,
+  maxPerPurchase: 3,
   /** Taille maximale d'équipe déployée. */
-  maxDeployed: 5,
+  maxDeployed: 3,
 } as const;
 
 export interface ArmorKitDef {

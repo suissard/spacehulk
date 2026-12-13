@@ -99,7 +99,12 @@ describe('minRunDurationMs & missionOutcomeBounds', () => {
     const b4 = missionOutcomeBounds(proc4);
     expect(
       sanitizeOutcome({ kills: 1e6, salvagersAlive: 99, squadTotal: 99, turns: 999 }, proc4),
-    ).toEqual({ kills: b4.maxKills, salvagersAlive: 5, squadTotal: 5, turns: b4.maxTurns });
+    ).toEqual({
+      kills: b4.maxKills,
+      salvagersAlive: ECONOMY_LIMITS.maxSquad,
+      squadTotal: ECONOMY_LIMITS.maxSquad,
+      turns: b4.maxTurns,
+    });
 
     // Valeurs négatives / non numériques : ramenées aux minimums sans exception
     expect(
@@ -117,7 +122,7 @@ describe('minRunDurationMs & missionOutcomeBounds', () => {
 
   it('préserve intactes les valeurs normales dans les bornes', () => {
     const proc1 = parseMissionKey('proc:1')!;
-    const normal = { kills: 7, salvagersAlive: 4, squadTotal: 5, turns: 9 };
+    const normal = { kills: 7, salvagersAlive: 2, squadTotal: 3, turns: 9 };
     expect(sanitizeOutcome(normal, proc1)).toEqual(normal);
 
     const tuto4 = parseMissionKey('tuto:tuto4')!;

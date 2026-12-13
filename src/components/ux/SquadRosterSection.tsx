@@ -71,7 +71,7 @@ export function SquadRosterList({
     <section aria-label="Membres de l'escouade" className="space-y-2">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <h2 className="font-orbitron text-xs sm:text-sm font-bold uppercase tracking-wider text-[var(--amber-300)]">
-          1. L’équipe (5 emplacements)
+          1. L’équipe ({SQUAD_SLOTS.length} emplacements)
         </h2>
       </div>
 

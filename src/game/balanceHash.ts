@@ -25,7 +25,7 @@ import {
 } from './generator/difficulty';
 import { WIN_TYPE_WEIGHTS_BY_TIER } from './generator/naming';
 import { LOOT_CATALOG } from './lootCatalog';
-import { LOADOUTS } from './missions';
+import { LOADOUTS, SQUAD_SLOTS } from './missions';
 import { NOISE_DECAY_PER_TURN, NOISE_EMISSIONS, NOISE_SPAWN_PARAMS } from './noise';
 import { hashString } from './rng';
 import { RULES } from './rules';
@@ -34,6 +34,7 @@ import { MELEE_WEAPONS_CATALOG, RANGED_WEAPONS } from './weapons';
 /** Tables qui déterminent l'équilibrage du jeu (hors libellés, commentaires et actifs visuels). */
 export interface BalanceHashTables {
   rules: unknown;
+  squadSize: number;
   armors: unknown;
   loadoutRequiredArmor: unknown;
   rangedWeapons: unknown;
@@ -188,6 +189,7 @@ function buildDefaultBalanceTables(): BalanceHashTables {
 
   return {
     rules: RULES,
+    squadSize: SQUAD_SLOTS.length,
     armors,
     loadoutRequiredArmor: LOADOUT_REQUIRED_ARMOR,
     rangedWeapons,

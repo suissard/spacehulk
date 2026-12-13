@@ -198,13 +198,11 @@ export function generateIndividual(
   };
 }
 
-/** Génère l'équipe initiale de 5 individus pour une graine de profil donnée. */
+/** Génère l'équipe initiale de 3 individus pour une graine de profil donnée. */
 export function generateInitialSquadIndividuals(baseSeed: number): Individual[] {
   const starterPool: readonly LoadoutId[] = [
     'FOREMAN_CUTTER',
-    'HEAVY_RIVETER',
     'TORCH_PURGER',
-    'BREACH_SAW',
     'ROTARY_AUTOCANNON',
   ];
   return starterPool.map((preferred, index) => {

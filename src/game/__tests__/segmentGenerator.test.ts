@@ -88,10 +88,10 @@ describe('tronçons : bibliothèque, prises et orientations', () => {
     }
   });
 
-  it('la baie de déploiement pose 5 Ferrailleurs et un sas (simple ou large) sur la sortie', () => {
+  it('la baie de déploiement pose 3 Ferrailleurs et un sas (simple ou large) sur la sortie', () => {
     for (const lanes of [[3], [2, 3], [3, 4]]) {
       const seg = buildDeploy(1, lanes);
-      expect(seg.spawns).toHaveLength(5);
+      expect(seg.spawns).toHaveLength(3);
       expect(deriveSockets(seg.tiles)).toEqual({ 1: lanes });
       expect((seg.doors?.length ?? 0) + (seg.wideDoors?.length ?? 0)).toBe(1);
       expect(seg.wideDoors?.length ?? 0).toBe(lanes.length === 2 ? 1 : 0);
@@ -289,28 +289,28 @@ describe('générateur de cartes à tronçons (graine)', () => {
 });
 
 describe('non-régression des contrats du jeu (générateur à tronçons)', () => {
-  it('les contrats procéduraux 1..20 restent identiques', () => {
+  it('les contrats procéduraux 1..20 restent identiques (v2.0.0 — 3 Ferrailleurs)', () => {
     const expected = [
-      '19c57d308eca5254',
-      'e149c77cbb1d304b',
-      '5c1920e454c129d1',
-      '7b347df2b4ccb623',
-      '0c6b187ba413de68',
-      '4fea6d33f4c3c9b4',
-      '184fbc8776d967e8',
-      '93270305bc6fb297',
-      '021b4f32d40b4c25',
-      '3f196dd0d807dad5',
-      '8cef18caafd24e06',
-      'c98cbe0380a339e5',
-      '294c570eee00750b',
-      '879edeebe9bc34c4',
-      '976908168511581b',
-      '503ab8d808e0c9d6',
-      '811e09a91caaeabc',
-      '2fe4d2ba4830ec6c',
-      '0583194280fbb11a',
-      'fa7fc0563bae5fef',
+      '663d3cd14af7efe2',
+      '3e1c2c66030b5bff',
+      '3046c739f6b38e82',
+      '547e7c5dcfffd2bf',
+      '49249e441131a2f1',
+      '150aa743833ef2b3',
+      '697e2bf473beae41',
+      '38ba1f62a588787a',
+      '8434034d50499c1d',
+      '4bb44da3fcf68bdd',
+      '2d219037fa81ce0c',
+      '325faf6e14a60283',
+      'c29e543587b8352b',
+      '52fc4d84e584a7db',
+      '38311b0932915921',
+      '8123b6030a54e39e',
+      'ac063692ab686f56',
+      '1ac986bd857241f5',
+      'b834ea897e5502cb',
+      '9a1d8d6130048ea8',
     ];
     const actual = expected.map((_, i) => hashMission(buildProceduralMission(i + 1) as MissionDef));
     expect(actual).toEqual(expected);

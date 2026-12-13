@@ -823,7 +823,7 @@ function buildCandidate(
       }
     }
   });
-  if (spawns.length !== 5) return null;
+  if (spawns.length !== RULES.maxSquad) return null;
 
   // 6. Sas aux raccords.
   interface Joint {

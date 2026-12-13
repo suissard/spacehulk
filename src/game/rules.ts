@@ -3,6 +3,8 @@
  * le comportement du moteur, de l'IA, du rendu et des aides UX de façon cohérente.
  */
 export const RULES = {
+  /** Effectif maximal et de départ de l'escouade de Ferrailleurs. */
+  maxSquad: 3,
   /** PA d'un Ferrailleur au début de chaque tour de l'équipe. */
   salvagerAp: 4,
   /** PA d'un Sporulé ou d'un Écho par activation. */
