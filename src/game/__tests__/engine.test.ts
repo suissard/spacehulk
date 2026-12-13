@@ -24,9 +24,9 @@ describe('engine: PA/PC management, doors, timer and victory conditions', () => 
     const init = startMission(createInitialState(0, REFERENCE_MISSIONS[0]), 0, true, {
       rng: fixedRng,
     }).state;
-    // Chef Lask (m1) commence en (4,8) face Est, 4 PA ; PC = 5 membres + 1
+    // Chef Lask (m1) commence en (4,8) face Est, 4 PA ; PC = 3 membres + 1
     expect(init.cp).toBe(init.salvagers.filter((m) => m.alive).length + 1);
-    expect(init.cp).toBe(6);
+    expect(init.cp).toBe(4);
     expect(init.salvagers[0].ap).toBe(4);
 
     // Ouvrir la porte devant (4,8)|(5,8) -> 1 PA
@@ -52,7 +52,7 @@ describe('engine: PA/PC management, doors, timer and victory conditions', () => 
 
     // Dépenser 2 PC -> +2 PA, puis activer Garde (2 PA)
     const s4 = spendCommandPoint(spendCommandPoint(s3).state).state;
-    expect(s4.cp).toBe(4);
+    expect(s4.cp).toBe(2);
     expect(s4.salvagers[0].ap).toBe(2);
     const s5 = salvagerGuard(s4).state;
     expect(s5.salvagers[0].guard).toBe(true);

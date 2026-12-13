@@ -157,16 +157,17 @@ describe('Fenêtre de réaction pendant le tour Sporulé', () => {
     const base = reactionState();
     // 3 Ferrailleurs en Alerte :
     // - m1 en (6,8) face Est (plus proche, LdV vers (9,8))
-    // - m5 en (5,7) face Est (plus loin, LdV dégagée vers (9,8))
-    // - m4 en (5,9) face Ouest (pas de LdV vers (9,8))
+    // - m3 en (5,7) face Est (plus loin, LdV dégagée vers (9,8))
+    // - m2 en (5,9) face Ouest (armé d'un Rivetier, pas de LdV vers (9,8))
     const armed: GameState = {
       ...base,
       cp: 0,
       reactionsEnabled: true,
       salvagers: base.salvagers.map((m) => {
         if (m.id === 'm1') return { ...m, x: 6, y: 8, dir: 1, alive: true, overwatch: true };
-        if (m.id === 'm5') return { ...m, x: 5, y: 7, dir: 1, alive: true, overwatch: true };
-        if (m.id === 'm4') return { ...m, x: 5, y: 9, dir: 3, alive: true, overwatch: true };
+        if (m.id === 'm3') return { ...m, x: 5, y: 7, dir: 1, alive: true, overwatch: true };
+        if (m.id === 'm2')
+          return { ...m, x: 5, y: 9, dir: 3, ranged: 'HEAVY_RIVETER', alive: true, overwatch: true };
         return { ...m, alive: false };
       }),
       spored: [{ ...base.spored[0], x: 9, y: 8, dir: 3 }],
@@ -180,8 +181,8 @@ describe('Fenêtre de réaction pendant le tour Sporulé', () => {
     // Le Sporulé agit (avance en (8,8)) : aucune fenêtre OVERWATCH ne doit s'ouvrir.
     s = stepAiTurn(s, { rng: () => 0.9 }).state;
     expect(s.reaction).toBeNull();
-    // Ordre déterministe : m1 (plus proche) puis m5 (plus loin) ; m4 sans LdV absent.
-    expect(s.ai?.overwatchQueue).toEqual(['m1', 'm5']);
+    // Ordre déterministe : m1 (plus proche) puis m3 (plus loin) ; m2 sans LdV absent.
+    expect(s.ai?.overwatchQueue).toEqual(['m1', 'm3']);
 
     // 1er tir : m1 manque (0.9), pas de consommation de PA/PC.
     const shot1 = stepAiTurn(s, { rng: () => 0.9 }).state;
@@ -189,13 +190,13 @@ describe('Fenêtre de réaction pendant le tour Sporulé', () => {
     expect(shot1.cp).toBe(0);
     expect(shot1.logs[0].msg).toContain(shot1.salvagers.find((u) => u.id === 'm1')!.name);
 
-    // 2e tir : m5 manque (0.9), m4 ne tire jamais.
+    // 2e tir : m3 manque (0.9), m2 ne tire jamais.
     const shot2 = stepAiTurn(shot1, { rng: () => 0.9 }).state;
     expect(shot2.reaction).toBeNull();
-    expect(shot2.logs[0].msg).toContain(shot2.salvagers.find((u) => u.id === 'm5')!.name);
+    expect(shot2.logs[0].msg).toContain(shot2.salvagers.find((u) => u.id === 'm3')!.name);
     expect(shot2.ai?.overwatchQueue).toEqual([]);
-    const m4Name = shot2.salvagers.find((u) => u.id === 'm4')!.name;
-    expect(shot2.logs.some((l) => l.msg.includes(m4Name))).toBe(false);
+    const m2Name = shot2.salvagers.find((u) => u.id === 'm2')!.name;
+    expect(shot2.logs.some((l) => l.msg.includes(m2Name))).toBe(false);
   });
 
   it('sans réactions activées, le tour se joue sans pause', () => {
@@ -351,15 +352,19 @@ describe('Armes et équipements', () => {
     expect(dispatchGameAction(cutter, { type: 'ATTACK_DOOR' }, { rng: () => 0.8 }).state.doors[key].open).toBe(false);
     const brokenDoor = dispatchGameAction(cutter, { type: 'ATTACK_DOOR' }, { rng: () => 0.05 }).state.doors[key];
     expect(brokenDoor.open && brokenDoor.destroyed).toBe(true);
-    // Scie de Brèche (Dax) : automatique, et un sas cisaillé ne se referme plus.
+    // Scie de Brèche (m3 configuré BREACH_SAW) : automatique, et un sas cisaillé ne se referme plus.
     const saw = {
       ...cutter,
-      selectedSalvagerId: 'm4',
+      selectedSalvagerId: 'm3',
       salvagers: cutter.salvagers.map((m) =>
-        m.id === 'm4' ? { ...m, x: 4, y: 8 } : m.id === 'm1' ? { ...m, x: 1, y: 8 } : m,
+        m.id === 'm3'
+          ? { ...m, x: 4, y: 8, melee: 'BREACH_SAW' as const }
+          : m.id === 'm1'
+            ? { ...m, x: 2, y: 8 }
+            : m,
       ),
     };
-    expect(saw.salvagers.find((m) => m.id === 'm4')!.melee).toBe('BREACH_SAW');
+    expect(saw.salvagers.find((m) => m.id === 'm3')!.melee).toBe('BREACH_SAW');
     const broken = act(saw, { type: 'ATTACK_DOOR' });
     expect(broken.doors[key].destroyed).toBe(true);
     expect(dispatchGameAction(broken, { type: 'TOGGLE_DOOR', doorKey: key }).toast).toContain(

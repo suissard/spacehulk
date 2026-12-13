@@ -11,7 +11,7 @@ import { WeaponDetailModal } from '../../components/ux/WeaponDetailModal';
 import { evaluateArmorPurchase } from '../../economy/armors';
 import { evaluateKitPurchase } from '../../economy/kits';
 import { generateIndividual } from '../../game/individuals';
-import { SHOP_CATALOG, createEmptyEconomy, getShopItemState } from '../../game/shop';
+import { ECONOMY_STORAGE_KEY, SHOP_CATALOG, createEmptyEconomy, getShopItemState } from '../../game/shop';
 import { createEmptyProgression } from '../../domain/progression';
 import { GameProvider } from '../../hooks/useGame';
 import { PwaProvider } from '../../pwa/usePwa';
@@ -21,12 +21,20 @@ import { SquadPage } from '../SquadPage';
 function renderWithProviders(
   element: ReturnType<typeof createElement>,
   path = '/',
-  options: { unlockAllUi?: boolean } = {},
+  options: { unlockAllUi?: boolean; balance?: number } = {},
 ) {
-  if (options.unlockAllUi) {
+  if (options.unlockAllUi || options.balance !== undefined) {
+    const entries: Record<string, string> = {};
+    if (options.unlockAllUi) entries.terranullius_unlock_all_ui_v1 = '1';
+    if (options.balance !== undefined) {
+      entries[ECONOMY_STORAGE_KEY] = JSON.stringify({
+        ...createEmptyEconomy(),
+        balance: options.balance,
+      });
+    }
     vi.stubGlobal('window', {
       localStorage: {
-        getItem: (k: string) => (k === 'terranullius_unlock_all_ui_v1' ? '1' : null),
+        getItem: (k: string) => (k in entries ? entries[k] : null),
         setItem: () => {},
         removeItem: () => {},
       },
@@ -46,29 +54,29 @@ afterEach(() => {
 });
 
 describe('Refonte UX mobile-first Escouade & Comptoir (étape 4)', () => {
-  it('Escouade : parcours 1 colonne à 390 px, cartes armures/armes cliquables et zéro troncature critique', () => {
+  it('Escouade : 3 Ferrailleurs avec boutons Arme/Armure, sélecteur filtré et zéro troncature critique', () => {
     const earlyHtml = renderWithProviders(createElement(SquadPage, { inModal: false }), '/escouade');
-    expect(earlyHtml).toContain('1. L’équipe (5 emplacements)');
-    expect(earlyHtml).toContain('data-weapon-card="FOREMAN_CUTTER"');
+    expect(earlyHtml).toContain('Escouade (3 Ferrailleurs)');
+    expect(earlyHtml).toContain('data-member-weapon-btn="L"');
+    expect(earlyHtml).toContain('data-member-armor-btn="L"');
     expect(earlyHtml).not.toContain('data-armor-card="LIGHT"');
 
-    const html = renderWithProviders(createElement(SquadPage, { inModal: false }), '/escouade', {
-      unlockAllUi: true,
-    });
+    const html = renderWithProviders(
+      createElement(SquadPage, { inModal: false, initialPicker: { code: 'L', mode: 'armor' } }),
+      '/escouade',
+      { unlockAllUi: true, balance: 100 },
+    );
 
-    // Ordre de parcours : équipe (5 emplacements) -> vivier -> armurerie
-    const idxTeam = html.indexOf('1. L’équipe (5 emplacements)');
+    // Ordre de parcours : équipe (3 Ferrailleurs) -> vivier -> sélecteur ciblé Armure
+    const idxTeam = html.indexOf('Escouade (3 Ferrailleurs)');
     const idxPool = html.indexOf('2. Vivier de Ferrailleurs');
-    const idxArmory = html.indexOf('3. Armurerie');
     expect(idxTeam).toBeGreaterThan(-1);
     expect(idxPool).toBeGreaterThan(idxTeam);
-    expect(idxArmory).toBeGreaterThan(idxPool);
 
-    // Cartes interactives pour ouvrir les modales d'armures et d'armes
-    expect(html).toContain('data-armor-card="LIGHT"');
-    expect(html).toContain('data-armor-card="HEAVY"');
-    expect(html).toContain('data-weapon-card="FOREMAN_CUTTER"');
-    expect(html).toContain('data-weapon-card="TORCH_PURGER"');
+    // Sélecteur ciblé Armure sur Chef Lask : châssis compatibles et abordables affichés (MEDIUM, HEAVY)
+    expect(html).toContain('data-equipment-picker="armor"');
+    expect(html).toContain('data-picker-armor="MEDIUM"');
+    expect(html).toContain('data-picker-armor="HEAVY"');
 
     // Aucun texte critique tronqué ni bouton sous 44 px
     expect(html).not.toContain('truncate');
@@ -142,14 +150,16 @@ describe('Refonte UX mobile-first Escouade & Comptoir (étape 4)', () => {
       expect(html).not.toContain('line-clamp-');
     }
 
-    // Les dotations et armures s'achètent dans l'Escouade (section Ravitaillement débloquée dès C#4)
-    const squadHtml = renderWithProviders(createElement(SquadPage, { inModal: false }), '/escouade', {
-      unlockAllUi: true,
-    });
-    expect(squadHtml).toContain('id="escouade-ravitaillement"');
-    expect(squadHtml).toContain('Ravitaillement');
-    expect(squadHtml).toContain('data-kit-card="TORCH_PURGER"');
-    expect(squadHtml).toContain('data-juice="currency"');
+    // Dans l'Escouade, les boutons Arme et Armure ouvrent le sélecteur filtré par Ferrailleur
+    const squadHtml = renderWithProviders(
+      createElement(SquadPage, { inModal: false, initialPicker: { code: 'Z', mode: 'weapon' } }),
+      '/escouade',
+      { unlockAllUi: true },
+    );
+    expect(squadHtml).toContain('data-member-weapon-btn="Z"');
+    expect(squadHtml).toContain('data-member-armor-btn="Z"');
+    expect(squadHtml).toContain('data-equipment-picker="weapon"');
+    expect(squadHtml).toContain('data-picker-weapon="TORCH_PURGER"');
 
     // ArmorArmory & KitArmory n'exposent plus de boutons d'achat direct sur les cartes de liste
     const armorHtml = renderWithProviders(

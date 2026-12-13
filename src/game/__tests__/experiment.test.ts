@@ -232,11 +232,11 @@ describe('escouade de base d’un plan', () => {
   });
 
   it('indique qui porte le châssis visé', () => {
-    expect(slotsWearingArmor('HEAVY')).toEqual({ wearing: [], unknown: ['L', 'Z', 'G', 'D', 'N'] });
+    expect(slotsWearingArmor('HEAVY')).toEqual({ wearing: [], unknown: ['L', 'Z', 'G'] });
     const all = {
-      squadArmors: { L: 'HEAVY', Z: 'HEAVY', G: 'HEAVY', D: 'HEAVY', N: 'HEAVY' },
+      squadArmors: { L: 'HEAVY', Z: 'HEAVY', G: 'HEAVY' },
     } as const;
-    expect(slotsWearingArmor('HEAVY', all).wearing).toEqual(['L', 'Z', 'G', 'D', 'N']);
+    expect(slotsWearingArmor('HEAVY', all).wearing).toEqual(['L', 'Z', 'G']);
     expect(slotsWearingArmor('LIGHT', all)).toEqual({ wearing: [], unknown: [] });
     // Dotation fixée sans armure : châssis par défaut de la dotation.
     expect(slotsWearingArmor('HEAVY', { squad: { Z: 'TORCH_PURGER' } }).wearing).toEqual(['Z']);

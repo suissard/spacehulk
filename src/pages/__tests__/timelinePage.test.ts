@@ -102,7 +102,7 @@ describe('Intégration Chronologie compacte (Accueil, /chronologie, Équipe, Con
     expect(html).not.toContain('>Chronologie</a>');
     expect(html).not.toContain('aria-label="Ressources par rareté"');
     expect(html).toContain('🔒 Escouade');
-    expect(html).toContain('🔒 Atelier');
+    expect(html).not.toContain('Atelier');
   });
 
   it('HomePage affiche la barre compacte et la fenêtre glissante dès 1 formation ou 1 contrat', async () => {
@@ -116,7 +116,7 @@ describe('Intégration Chronologie compacte (Accueil, /chronologie, Équipe, Con
     expect(tutoHtml).not.toContain('Prochains déblocages');
     expect(tutoHtml).not.toContain('Vous êtes ici');
     expect(tutoHtml).not.toContain('🔒 Escouade');
-    expect(tutoHtml).toContain('🔒 Atelier');
+    expect(tutoHtml).not.toContain('Atelier');
 
     const tutoSection =
       tutoHtml.split('aria-label="Chronologie des déblocages"')[1]?.split('</section>')[0] ?? '';
@@ -236,6 +236,6 @@ describe('Intégration Chronologie compacte (Accueil, /chronologie, Équipe, Con
 
     const missionsHtml = await renderRoute(ROUTES.missions);
     expect(missionsHtml).toContain(`href="${ROUTES.timeline}"`);
-    expect(missionsHtml).toContain('Chronologie des déblocages');
+    expect(missionsHtml).toContain('Chronologie des récompenses à débloquer');
   });
 });

@@ -82,16 +82,21 @@ describe('Non-régression : aucun bloc existant inatteignable via un stockage al
         completedAt: '2026-10-01T10:00:00Z',
       });
     }
-    stubStorage({ [PROGRESSION_STORAGE_KEY]: JSON.stringify(prog) });
+    stubStorage({
+      [PROGRESSION_STORAGE_KEY]: JSON.stringify(prog),
+      [ECONOMY_STORAGE_KEY]: JSON.stringify({ ...createEmptyEconomy(), balance: 100 }),
+    });
 
     const homeHtml = renderComponent(createElement(HomePage), ROUTES.home);
     expect(homeHtml).toContain('aria-label="Chronologie des déblocages"');
     expect(homeHtml).not.toContain('🔒 Escouade');
     expect(homeHtml).not.toContain('🔒 Atelier');
 
-    const squadHtml = renderComponent(createElement(SquadPage, { inModal: false }), ROUTES.squad);
-    expect(squadHtml).toContain('Armurerie des châssis et armures');
-    expect(squadHtml).toContain('id="escouade-ravitaillement"');
+    const squadHtml = renderComponent(
+      createElement(SquadPage, { inModal: false, initialPicker: { code: 'L', mode: 'armor' } }),
+      ROUTES.squad,
+    );
+    expect(squadHtml).toContain('data-picker-armor="HEAVY"');
     expect(squadHtml).toContain('Vivier de Ferrailleurs');
     expect(squadHtml).toContain('Modèles d’équipement');
   });
@@ -109,6 +114,7 @@ describe('Non-régression : aucun bloc existant inatteignable via un stockage al
     ]);
     vi.spyOn(economyContextModule, 'useEconomy').mockImplementation(() => ({
       ...realUseEconomy(),
+      economy: { ...createEmptyEconomy(), balance: 100 },
       economyMode: 'online',
       shopProgression: serverProg,
     }));
@@ -118,9 +124,11 @@ describe('Non-régression : aucun bloc existant inatteignable via un stockage al
     expect(homeHtml).not.toContain('🔒 Escouade');
     expect(homeHtml).not.toContain('🔒 Atelier');
 
-    const squadHtml = renderComponent(createElement(SquadPage, { inModal: false }), ROUTES.squad);
-    expect(squadHtml).toContain('Armurerie des châssis et armures');
-    expect(squadHtml).toContain('id="escouade-ravitaillement"');
+    const squadHtml = renderComponent(
+      createElement(SquadPage, { inModal: false, initialPicker: { code: 'L', mode: 'armor' } }),
+      ROUTES.squad,
+    );
+    expect(squadHtml).toContain('data-picker-armor="HEAVY"');
     expect(squadHtml).toContain('Vivier de Ferrailleurs');
     expect(squadHtml).toContain('Modèles d’équipement');
   });
@@ -148,13 +156,15 @@ describe('Non-régression : aucun bloc existant inatteignable via un stockage al
   it('conserve l’accès aux armures et au ravitaillement si du stock ou des armures personnalisées existent', () => {
     stubStorage({
       [LOCAL_ARMOR_STOCK_KEY]: JSON.stringify({ HEAVY: 2 }),
-      [SQUAD_ARMOR_STORAGE_KEY]: JSON.stringify({ L: 'LIGHT' }),
+      [SQUAD_ARMOR_STORAGE_KEY]: JSON.stringify({ L: 'MEDIUM' }),
     });
 
-    const squadHtml = renderComponent(createElement(SquadPage, { inModal: false }), ROUTES.squad);
-    expect(squadHtml).toContain('Armurerie des châssis et armures');
-    expect(squadHtml).toContain('id="escouade-ravitaillement"');
-    expect(squadHtml).toContain('data-armor-card="LIGHT"');
+    const squadHtml = renderComponent(
+      createElement(SquadPage, { inModal: false, initialPicker: { code: 'L', mode: 'armor' } }),
+      ROUTES.squad,
+    );
+    expect(squadHtml).toContain('data-picker-armor="MEDIUM"');
+    expect(squadHtml).toContain('data-picker-armor="HEAVY"');
   });
 
   it('ne débloque pas prématurément les armures quand un rôle lourd utilise simplement son armure par défaut', () => {
@@ -163,9 +173,12 @@ describe('Non-régression : aucun bloc existant inatteignable via un stockage al
       [SQUAD_ARMOR_STORAGE_KEY]: JSON.stringify({ Z: 'HEAVY' }),
     });
 
-    const squadHtml = renderComponent(createElement(SquadPage, { inModal: false }), ROUTES.squad);
-    expect(squadHtml).not.toContain('Armurerie des châssis et armures');
-    expect(squadHtml).not.toContain('id="escouade-ravitaillement"');
+    const squadHtml = renderComponent(
+      createElement(SquadPage, { inModal: false, initialPicker: { code: 'L', mode: 'armor' } }),
+      ROUTES.squad,
+    );
+    expect(squadHtml).not.toContain('data-picker-armor="LIGHT"');
+    expect(squadHtml).not.toContain('data-picker-armor="HEAVY"');
   });
 
   it('conserve l’accès au vivier de Ferrailleurs si le joueur a déjà renouvelé le vivier ou recruté un profil', () => {
@@ -207,7 +220,7 @@ describe('Non-régression : aucun bloc existant inatteignable via un stockage al
 
   it('laisse toutes les pages avancées accessibles par URL directe même à progression nulle', async () => {
     const squadHtml = await renderRoute(ROUTES.squad, {});
-    expect(squadHtml).toContain('1. L’équipe (5 emplacements)');
+    expect(squadHtml).toContain('Escouade (3 Ferrailleurs)');
 
     const workshopHtml = await renderRoute(ROUTES.workshop, {});
     expect(workshopHtml).toContain('ESCOUADE');

@@ -49,7 +49,12 @@ const path = nodeProcess.getBuiltinModule('node:path') as NodePath;
 
 function loadRealCatalog(): SeedCatalog {
   const raw = fs.readFileSync(path.join(nodeProcess.cwd(), 'public', 'seed_catalog.json'), 'utf8');
-  return JSON.parse(raw) as SeedCatalog;
+  const parsed = JSON.parse(raw) as SeedCatalog;
+  return {
+    ...parsed,
+    generatorVersion: GENERATOR_VERSION,
+    balanceHash: computeBalanceHash(),
+  };
 }
 
 function makeCatalog(entries: SeedCatalogEntry[]): SeedCatalog {

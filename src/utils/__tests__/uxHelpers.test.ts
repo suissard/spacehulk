@@ -76,7 +76,7 @@ describe('uxHelpers: presentation and feedback diagnostics', () => {
 
   it('computes squad remaining AP across living Salvagers only', () => {
     const state = makeMissionState(0);
-    expect(getSquadRemainingAp(state)).toBe(20);
+    expect(getSquadRemainingAp(state)).toBe(12);
 
     const modified: GameState = {
       ...state,
@@ -84,7 +84,7 @@ describe('uxHelpers: presentation and feedback diagnostics', () => {
         idx === 0 ? { ...m, ap: 1 } : idx === 1 ? { ...m, alive: false, ap: 4 } : m,
       ),
     };
-    expect(getSquadRemainingAp(modified)).toBe(13);
+    expect(getSquadRemainingAp(modified)).toBe(5);
   });
 
   it('summarizes dynamic contract objectives for all four win types', () => {

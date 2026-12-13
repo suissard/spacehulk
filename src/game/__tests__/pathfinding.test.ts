@@ -226,8 +226,8 @@ describe('pathfinding & line of sight', () => {
   it('computes squad visible tiles including salvagers own tiles and excluding blind spots', () => {
     const base = makeMission1State();
     const visible = getSquadVisibleTileKeys(base, 18);
-    // Baie de déploiement (0..4, 8) : chaque Ferrailleur voit sa propre case et devant lui jusqu'à la porte fermée (4,8)|(5,8)
-    expect(visible.has('0,8')).toBe(true);
+    // Baie de déploiement (2..4, 8) : chaque Ferrailleur voit sa propre case et devant lui jusqu'à la porte fermée (4,8)|(5,8)
+    expect(visible.has('2,8')).toBe(true);
     expect(visible.has('4,8')).toBe(true);
     // Derrière la porte fermée (5,8) : non visible
     expect(visible.has('5,8')).toBe(false);

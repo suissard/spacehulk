@@ -51,8 +51,6 @@ const RAW_REFERENCE_MISSIONS: readonly MissionDef[] = [
       { x: 4, y: 8, dir: 1 }, // L : Chef Lask
       { x: 3, y: 8, dir: 1 }, // Z : Zora
       { x: 2, y: 8, dir: 1 }, // G : Gordo
-      { x: 1, y: 8, dir: 1 }, // D : Dax
-      { x: 0, y: 8, dir: 1 }, // N : Nori
     ],
     initialBlips: [
       { x: 19, y: 5 },
@@ -66,7 +64,7 @@ const RAW_REFERENCE_MISSIONS: readonly MissionDef[] = [
     shortObj: 'Abattre 10 Sporulés',
     desc: "Progressez dans le complexe de coursives en croix et abattez au moins 10 Sporulés grâce à vos tirs croisés en État d'Alerte.",
     winType: 'KILL_COUNT',
-    squad: { D: 'DUAL_SHEARS', N: 'RAM_SHIELD' },
+    squad: { Z: 'DUAL_SHEARS', G: 'RAM_SHIELD' },
     winTarget: 10,
     blackBoxPos: null,
     map: [
@@ -97,8 +95,6 @@ const RAW_REFERENCE_MISSIONS: readonly MissionDef[] = [
       { x: 2, y: 6, dir: 1 },
       { x: 2, y: 5, dir: 1 },
       { x: 2, y: 7, dir: 1 },
-      { x: 1, y: 6, dir: 1 },
-      { x: 1, y: 5, dir: 1 },
     ],
     initialBlips: [
       { x: 6, y: 1 },
@@ -113,7 +109,7 @@ const RAW_REFERENCE_MISSIONS: readonly MissionDef[] = [
     shortObj: 'Extraire la Boîte Noire',
     desc: "Récupérez la Boîte Noire B-09 (icône cyan) dans la soute est en marchant dessus, puis ramenez-la dans le sas d'extraction ouest.",
     winType: 'BOX_RETRIEVAL',
-    squad: { N: 'CEM_OPERATOR' },
+    squad: { G: 'CEM_OPERATOR' },
     winTarget: 1,
     blackBoxPos: { x: 14, y: 6 },
     extractionZone: [
@@ -153,8 +149,6 @@ const RAW_REFERENCE_MISSIONS: readonly MissionDef[] = [
       { x: 2, y: 6, dir: 1 },
       { x: 2, y: 5, dir: 1 },
       { x: 2, y: 7, dir: 1 },
-      { x: 1, y: 6, dir: 1 },
-      { x: 1, y: 5, dir: 1 },
     ],
     initialBlips: [
       { x: 8, y: 1 },
@@ -169,7 +163,7 @@ const RAW_REFERENCE_MISSIONS: readonly MissionDef[] = [
     shortObj: 'Survivre 6 tours',
     desc: "Votre équipe est cernée au cœur d'un carrefour pressurisé ! Verrouillez les coursives en Alerte et tenez 6 tours complets jusqu'au retour de la navette remorqueuse.",
     winType: 'SURVIVE_TURNS',
-    squad: { D: 'RAM_SHIELD', N: 'CEM_OPERATOR' },
+    squad: { Z: 'RAM_SHIELD', G: 'CEM_OPERATOR' },
     myceliumMother: true,
     winTarget: 6,
     blackBoxPos: null,
@@ -196,8 +190,6 @@ const RAW_REFERENCE_MISSIONS: readonly MissionDef[] = [
     ],
     salvagers: [
       { x: 8, y: 5, dir: 0 },
-      { x: 8, y: 6, dir: 1 },
-      { x: 9, y: 6, dir: 1 },
       { x: 8, y: 7, dir: 2 },
       { x: 7, y: 6, dir: 3 },
     ],

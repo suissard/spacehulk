@@ -188,13 +188,11 @@ describe('useGameSession — déploiement dotations après rétrogradation d’a
     const { startMissionServerMock } = await runStartMissionScenario({
       mission: PURGE_MISSION,
       squadLoadouts: {
-        L: 'FOREMAN_CUTTER',
-        Z: 'HEAVY_RIVETER',
-        G: 'TORCH_PURGER', // Prêt gratuit du contrat Purge (arme + armure lourde prêtées)
-        D: 'ROTARY_AUTOCANNON', // Arme lourde du stock, mais 0 armure lourde perso → rétrogradée
-        N: 'BREACH_SAW', // Arme légère du stock → compatible MEDIUM → conservée et débitée
+        L: 'BREACH_SAW', // Arme légère du stock → compatible MEDIUM → conservée et débitée
+        Z: 'TORCH_PURGER', // Prêt gratuit du contrat Purge (arme + armure lourde prêtées)
+        G: 'ROTARY_AUTOCANNON', // Arme lourde du stock, mais 0 armure lourde perso → rétrogradée
       },
-      squadArmors: { G: 'HEAVY', D: 'HEAVY' },
+      squadArmors: { Z: 'HEAVY', G: 'HEAVY' },
       kitStock: { ROTARY_AUTOCANNON: 1, BREACH_SAW: 1 },
       armorStock: {},
     });

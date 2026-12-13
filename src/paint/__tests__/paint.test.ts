@@ -189,8 +189,7 @@ describe('paint configuration localStorage persistence', () => {
 
     // Ferrailleurs absents du JSON sont complétés par défaut
     expect(parsed.salvagers.G.name).toBe('Gordo');
-    expect(parsed.salvagers.D.name).toBe('Dax');
-    expect(parsed.salvagers.N.name).toBe('Nori');
+    expect(Object.keys(parsed.salvagers)).toEqual(['L', 'Z', 'G']);
 
     expect(sanitizeSalvagerName('', 'Chef Lask')).toBe('Chef Lask');
     expect(sanitizeSalvagerName('\u0001\u001f', 'Zora')).toBe('Zora');

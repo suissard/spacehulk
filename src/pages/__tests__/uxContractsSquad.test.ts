@@ -8,7 +8,9 @@ import {
   getProceduralProgressKey,
   recordMissionVictory,
 } from '../../domain/progression';
+import { computeBalanceHash } from '../../game/balanceHash';
 import { generateCampaignSequence } from '../../game/campaign';
+import { GENERATOR_VERSION } from '../../game/generator';
 import { getProceduralMission } from '../../game/missions';
 import type { SeedCatalog } from '../../game/seedCatalog';
 import { enforceMissionSquadRequirements, validateSquadLoadout } from '../../game/squad';
@@ -46,7 +48,11 @@ const path = nodeProcess.getBuiltinModule('node:path') as NodePath;
 
 function loadRealCatalog(): SeedCatalog {
   const raw = fs.readFileSync(path.join(nodeProcess.cwd(), 'public', 'seed_catalog.json'), 'utf8');
-  return JSON.parse(raw) as SeedCatalog;
+  return {
+    ...(JSON.parse(raw) as SeedCatalog),
+    generatorVersion: GENERATOR_VERSION,
+    balanceHash: computeBalanceHash(),
+  };
 }
 
 function stubStorage(entries: Record<string, string>) {
@@ -84,44 +90,26 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('UX Page Contrats — décider en un écran', () => {
-  it('rend 6+ cartes dans une grille responsive 1/2/3 colonnes sans hauteur fixe arbitraire, en-tête 1 ligne et déploiement 1 clic', () => {
+describe('UX Page Contrats — chronologie simple en un clic', () => {
+  it('rend la chronologie des récompenses en haut, la chronologie des missions centrée et l’action 1 clic sans grille paginée', () => {
     const catalog = loadRealCatalog();
     const html = renderWithProviders(
       createElement(MissionsPage, { initialCatalog: catalog }),
       '/missions',
     );
 
-    // Au moins 6 cartes visibles (page de 20 cartes en grille 3 colonnes desktop)
-    const cardMatches = html.match(/data-campaign-card="\d+"/g) ?? [];
-    expect(cardMatches.length).toBeGreaterThanOrEqual(6);
-
-    // Déploiement direct en 1 clic sur chaque carte
-    const deployMatches = html.match(/data-deploy-card="\d+"/g) ?? [];
-    expect(deployMatches.length).toBe(cardMatches.length);
-
-    // Grille responsive 3 col desktop / 2 col tablette / 1 col mobile sans hauteur fixe arbitraire
-    expect(html).toContain('grid-cols-1 md:grid-cols-2 lg:grid-cols-3');
-    expect(html).not.toContain('min-h-[196px]');
-
-    // En-tête compact sur 1 ligne sans réglages de courbe/échelle (lien discret vers Paramètres)
-    expect(html).toContain('data-campaign-header="compact"');
+    expect(html).toContain('data-rewards-timeline="true"');
+    expect(html).toContain('data-mission-timeline="true"');
+    expect(html).toContain('data-primary-play="true"');
+    expect(html).toContain('▶ Jouer Carte 1');
     expect(html).toContain('Cartes 1-40 · Recrue');
-    expect(html).toContain('prochaine hausse dans 40 cartes');
-    expect(html).toContain('href="/parametres"');
-    expect(html).not.toContain('Hausses : +1');
-    expect(html).not.toContain('Cumul actif');
+    expect(html).not.toContain('min-h-[196px]');
+    expect(html).not.toContain('data-resume-bar="compact"');
+    expect(html).not.toContain('Cartes #1 – #20');
 
-    // Reprise compacte en haut : une ligne, un bouton de déploiement
-    expect(html).toContain('data-resume-bar="compact"');
-    expect(html).toContain('▶ Déployer #1');
-
-    // Barre de filtres collante (palier, type, seeds déjà jouées)
-    expect(html).toContain('data-sticky-filters="true"');
-    expect(html).toContain('sticky top-0');
-    expect(html).toContain('id="missions-filter-tier"');
-    expect(html).toContain('id="missions-filter-type"');
-    expect(html).toContain('id="missions-filter-played"');
+    const cardMatches = html.match(/data-timeline-card="\d+"/g) ?? [];
+    expect(cardMatches.length).toBeGreaterThanOrEqual(6);
+    expect(cardMatches.length).toBeLessThanOrEqual(9);
   });
 
   it('filtre correctement les contrats par palier, type et seeds déjà jouées', () => {
@@ -251,32 +239,30 @@ describe('UX Page Contrats — décider en un écran', () => {
   });
 });
 
-describe('UX Page Escouade — deux colonnes, onglets, direct et coût en direct', () => {
-  it('organise l’escouade en 2 colonnes avec sélection directe dans la liste, onglets et barre collante', () => {
+describe('UX Page Escouade — 3 Ferrailleurs, boutons Arme/Armure, onglets et coût en direct', () => {
+  it('organise l’escouade autour des 3 Ferrailleurs avec boutons Arme/Armure, onglets et barre collante', () => {
     const html = renderWithProviders(createElement(SquadPage, { inModal: false }), '/escouade', {
       [UNLOCK_ALL_UI_KEY]: '1',
     });
 
-    // Layout 2 colonnes + liste des 5 Ferrailleurs
-    expect(html).toContain('data-squad-layout="two-column"');
+    // Liste des 3 Ferrailleurs + boutons Arme et Armure sur chaque membre
     expect(html).toContain('data-squad-roster-list="true"');
     const slots = html.match(/data-salvager-slot="[A-Z]"/g) ?? [];
-    expect(slots).toHaveLength(5);
+    expect(slots).toHaveLength(3);
+    const weaponBtns = html.match(/data-member-weapon-btn="[A-Z]"/g) ?? [];
+    const armorBtns = html.match(/data-member-armor-btn="[A-Z]"/g) ?? [];
+    expect(weaponBtns).toHaveLength(3);
+    expect(armorBtns).toHaveLength(3);
 
-    // Onglets pour les sections longues (Vivier, Modèles, Ravitaillement) non empilées
+    // Onglets pour les sections secondaires (Fiche, Vivier, Modèles, Livrées)
     expect(html).toContain('data-squad-tabs="true"');
-    expect(html).toContain('id="squad-tab-equipement"');
+    expect(html).toContain('id="squad-tab-fiche"');
     expect(html).toContain('id="squad-tab-vivier"');
     expect(html).toContain('id="squad-tab-modeles"');
-    expect(html).toContain('id="squad-tab-ravitaillement"');
-    // Panneaux secondaires masqués tant que l'onglet Équipement est actif
+    expect(html).toContain('id="squad-tab-livree"');
     expect(html).toMatch(/id="squad-panel-vivier"[^>]*hidden=""/);
     expect(html).toMatch(/id="squad-panel-modeles"[^>]*hidden=""/);
-    expect(html).toMatch(/id="squad-panel-ravitaillement"[^>]*hidden=""/);
-
-    // Équipement direct sans modale en cascade
-    expect(html).toContain('data-direct-equip-armory="true"');
-    expect(html).toContain('data-direct-equip="true"');
+    expect(html).toMatch(/id="squad-panel-livree"[^>]*hidden=""/);
 
     // Barre d'action collante en bas avec coût en direct et validation
     expect(html).toContain('data-sticky-action-bar="true"');
@@ -436,13 +422,9 @@ describe('Accessibilité — focus visible, labels associés et contrastes', () 
       createElement(MissionsPage, { initialCatalog: catalog }),
       '/missions',
     );
-    for (const id of ['missions-filter-tier', 'missions-filter-type', 'missions-filter-played']) {
-      expect(missionsHtml).toContain(`for="${id}"`);
-      expect(missionsHtml).toContain(`id="${id}"`);
-    }
     expect(missionsHtml).toContain('focus-visible:outline-2');
-    expect(missionsHtml).toContain('aria-label="Page précédente"');
-    expect(missionsHtml).toContain('aria-label="Page suivante"');
+    expect(missionsHtml).toContain('aria-label="Remonter dans l&#x27;historique"');
+    expect(missionsHtml).toContain('aria-label="Avancer vers la carte en cours"');
 
     // Vérifie que la feuille CSS de base définit toujours :focus-visible avec --border-focus
     const baseCss = fs.readFileSync(

@@ -163,7 +163,7 @@ describe('lots de simulation et agrégats', () => {
         { label: 'Base' },
         {
           label: 'Rivetiers aveugles',
-          squad: { D: 'HEAVY_RIVETER' },
+          squad: { G: 'HEAVY_RIVETER' },
           squadArmors: { L: 'HEAVY' },
           stats: { weapons: { HEAVY_RIVETER: { range: 0 } } },
         },
@@ -183,7 +183,7 @@ describe('lots de simulation et agrégats', () => {
     ]);
     const blind = results.filter((r) => r.variant === 'Rivetiers aveugles');
     for (const r of blind) {
-      expect(r.salvagers.find((s) => s.code === 'D')?.loadout).toBe('HEAVY_RIVETER');
+      expect(r.salvagers.find((s) => s.code === 'G')?.loadout).toBe('HEAVY_RIVETER');
       expect(r.salvagers.find((s) => s.code === 'L')?.armor).toBe('HEAVY');
       for (const s of r.salvagers.filter((x) => x.ranged === 'HEAVY_RIVETER'))
         expect(s.hits).toBe(0);

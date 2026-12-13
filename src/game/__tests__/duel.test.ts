@@ -18,7 +18,7 @@ describe('duel en couloir (module pur)', () => {
       buildDuelMission({ distance: 5, attackerCount: 0, monstrosity: 'spored' }),
     ).toThrow();
     expect(() =>
-      buildDuelMission({ distance: 5, attackerCount: 6, monstrosity: 'spored' }),
+      buildDuelMission({ distance: 5, attackerCount: 4, monstrosity: 'spored' }),
     ).toThrow();
     expect(() =>
       buildDuelMission({ distance: 5, monsterCount: 0, monstrosity: 'spored' }),
@@ -80,7 +80,7 @@ describe('duel en couloir (module pur)', () => {
   it.each([1, 2, 5, 12])(
     'respecte exactement la distance initiale demandée (%i cases)',
     (distance) => {
-      for (const attackerCount of [1, 5]) {
+      for (const attackerCount of [1, 3]) {
         const { state } = createDuelInitialState({
           distance,
           attackerCount,
@@ -103,7 +103,7 @@ describe('duel en couloir (module pur)', () => {
   );
 
   it('construit un couloir rectiligne et étanche sans issue ni renfort', () => {
-    const mission = buildDuelMission({ distance: 6, attackerCount: 5, monstrosity: 'spored_brute' });
+    const mission = buildDuelMission({ distance: 6, attackerCount: 3, monstrosity: 'spored_brute' });
     expect(mission.doors).toHaveLength(0);
     expect(mission.wideDoors ?? []).toHaveLength(0);
     expect(mission.initialBlips).toHaveLength(0);
@@ -113,7 +113,7 @@ describe('duel en couloir (module pur)', () => {
 
     const { state } = createDuelInitialState({
       distance: 6,
-      attackerCount: 5,
+      attackerCount: 3,
       monstrosity: 'spored_brute',
       seed: 1,
     });
@@ -124,16 +124,16 @@ describe('duel en couloir (module pur)', () => {
     }
     expect(isWalkableTile(state, 0, 1)).toBe(false);
     expect(isWalkableTile(state, state.cols - 1, 1)).toBe(false);
-    for (let x = 1; x <= 5 + 6; x++) {
+    for (let x = 1; x <= 3 + 6; x++) {
       expect(isWalkableTile(state, x, 1)).toBe(true);
     }
   });
 
   it('passe en Alerte au-delà de 2 cases et jamais à 2 cases ou moins', () => {
-    // À 6 cases (5 assaillants) : le premier tour met en Alerte, sans avancer ni tirer.
+    // À 6 cases (3 assaillants) : le premier tour met en Alerte, sans avancer ni tirer.
     let farState = createDuelInitialState({
       distance: 6,
-      attackerCount: 5,
+      attackerCount: 3,
       monstrosity: 'spored',
       seed: 1,
     }).state;

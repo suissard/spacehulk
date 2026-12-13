@@ -203,7 +203,7 @@ describe('Jalon 1 — Isolation headless (zéro DOM, zéro rendu, zéro audio, z
     expect(typeof (globalThis as { localStorage?: unknown }).localStorage).toBe('undefined');
 
     const res = runMatchDetailed({ mission: REFERENCE_MISSIONS[0], seed: 33 });
-    expect(['VICTORY', 'DEFEAT', 'ABORTED']).toContain(res.result.outcome);
+    expect(['VICTORY', 'FAILED_EXTRACTED', 'DEFEAT', 'ABORTED']).toContain(res.result.outcome);
     expect(res.finalState.started).toBe(true);
   });
 

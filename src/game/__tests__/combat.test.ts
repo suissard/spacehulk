@@ -337,17 +337,17 @@ describe('combat resolution d100 (riveter, torch, close assault)', () => {
     const base = makeOpenCorridorState();
     const state: GameState = {
       ...base,
-      salvagers: base.salvagers.map((m) => (m.id === 'm5' ? { ...m, x: 5, y: 8, dir: 1 } : m)),
+      salvagers: base.salvagers.map((m) => (m.id === 'm3' ? { ...m, x: 5, y: 8, dir: 1, ranged: 'HEAVY_RIVETER', melee: 'HYDRAULIC_CLAW' } : m)),
       spored: [
         makeSpored('s1', 6, 8, {
           composition: enemyCompositionOf(MOTHER_ENEMY_PRESET_ID),
         }),
       ],
     };
-    const melee = resolveCloseAssault(state, 'm5', 's1', false, { rng: () => 0.01 });
-    expect(melee.state.salvagers.find((m) => m.id === 'm5')!.alive).toBe(false);
+    const melee = resolveCloseAssault(state, 'm3', 's1', false, { rng: () => 0.01 });
+    expect(melee.state.salvagers.find((m) => m.id === 'm3')!.alive).toBe(false);
 
-    const one = fireRiveterAt(state, 'm5', 's1', false, { rng: () => 0.1 });
+    const one = fireRiveterAt(state, 'm3', 's1', false, { rng: () => 0.1 });
     expect(one.state.spored[0].alive).toBe(true);
   });
 

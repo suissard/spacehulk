@@ -3,7 +3,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DifficultyLadderEditor } from '../../components/DifficultyLadderEditor';
+import { computeBalanceHash } from '../../game/balanceHash';
 import type { DifficultyLadderValidationResult } from '../../game/difficultyLadder';
+import { GENERATOR_VERSION } from '../../game/generator';
 import type { SeedCatalog } from '../../game/seedCatalog';
 import { GameProvider } from '../../hooks/useGame';
 import { PwaProvider } from '../../pwa/usePwa';
@@ -38,7 +40,11 @@ const path = nodeProcess.getBuiltinModule('node:path') as NodePath;
 
 function loadRealCatalog(): SeedCatalog {
   const raw = fs.readFileSync(path.join(nodeProcess.cwd(), 'public', 'seed_catalog.json'), 'utf8');
-  return JSON.parse(raw) as SeedCatalog;
+  return {
+    ...(JSON.parse(raw) as SeedCatalog),
+    generatorVersion: GENERATOR_VERSION,
+    balanceHash: computeBalanceHash(),
+  };
 }
 
 function stubStorage(entries: Record<string, string>) {
@@ -77,28 +83,24 @@ afterEach(() => {
 });
 
 describe('UI Campagne & Paramètres de courbe', () => {
-  it('remplace la grille standard par la campagne dynamique avec en-tête, paliers, dangerosité, pics et accessibilité', () => {
+  it('remplace la grille standard par la chronologie dynamique avec récompenses, paliers, dangerosité et accessibilité', () => {
     const catalog = loadRealCatalog();
     const html = renderWithProviders(
       createElement(MissionsPage, { initialCatalog: catalog }),
       '/missions',
     );
 
-    // En-tête de progression
+    // En-tête de progression + chronologies récompenses & missions
     expect(html).toContain('Cartes 1-40 · Recrue');
-    expect(html).toContain('prochaine hausse dans 40 cartes');
-    expect(html).toContain('aria-label="Contrats de la campagne"');
-    expect(html).not.toContain('aria-label="Grille des contrats procéduraux"');
-
-    // Marqueurs visibles et accessibles des pics (carte 11 = index 10 pic mineur)
-    expect(html).toContain('▲ PIC');
-    expect(html).toContain('Pic de difficulté mineur');
+    expect(html).toContain('hausse dans 40 cartes');
+    expect(html).toContain('data-rewards-timeline="true"');
+    expect(html).toContain('data-mission-timeline="true"');
+    expect(html).toContain('▶ Jouer Carte 1');
     expect(html).toContain('Recrue');
-    expect(html).toContain('Standard');
     expect(html).toContain('D ');
   });
 
-  it('préserve l’index de campagne stocké et reprend à la carte sauvegardée', () => {
+  it('préserve l’index de campagne stocké et centre la chronologie sur la carte sauvegardée', () => {
     const catalog = loadRealCatalog();
     const html = renderWithProviders(
       createElement(MissionsPage, { initialCatalog: catalog }),
@@ -108,20 +110,21 @@ describe('UI Campagne & Paramètres de courbe', () => {
       },
     );
 
-    // Page contenant la carte #21 (index 20 : pic majeur cumulé, Recrue -> Critique)
-    expect(html).toContain('Cartes #21 – #40');
-    expect(html).toContain('CARTE #21');
+    // Centré sur la Carte 21 (index 20 : pic majeur cumulé, Recrue -> Critique)
+    expect(html).toContain('Carte 21');
+    expect(html).toContain('▶ Jouer Carte 21');
     expect(html).toContain('▲▲ CUMUL');
     expect(html).toContain('Pic de difficulté majeur cumulé');
     expect(html).toContain('Critique');
   });
 
-  it('se rabat proprement sur la grille standard si le catalogue est absent ou périmé', () => {
+  it('se rabat proprement sur la chronologie générateur si le catalogue est absent ou périmé', () => {
     const missingHtml = renderWithProviders(
       createElement(MissionsPage, { initialCatalog: null }),
       '/missions',
     );
-    expect(missingHtml).toContain('Contrats #1 – #20');
+    expect(missingHtml).toContain('data-mission-timeline="true"');
+    expect(missingHtml).toContain('Carte 1');
     expect(missingHtml).toContain('catalogue absent');
 
     const catalog = loadRealCatalog();
@@ -131,7 +134,8 @@ describe('UI Campagne & Paramètres de courbe', () => {
       }),
       '/missions',
     );
-    expect(staleHtml).toContain('Contrats #1 – #20');
+    expect(staleHtml).toContain('data-mission-timeline="true"');
+    expect(staleHtml).toContain('Carte 1');
     expect(staleHtml).toContain('catalogue périmé');
   });
 
@@ -238,9 +242,9 @@ describe('UI Campagne & Paramètres de courbe', () => {
         [CAMPAIGN_INDEX_KEY]: '240',
       },
     );
-    // À l'index 240 (carte #241) sur 7 paliers × 40 = 280, on atteint le 7e palier ("Abysse")
+    // À l'index 240 (Carte 241) sur 7 paliers × 40 = 280, on atteint le 7e palier ("Abysse")
     expect(html7).toContain('Cartes 241+ · Abysse');
-    expect(html7).toContain('CARTE #241');
+    expect(html7).toContain('Carte 241');
     expect(html7).toContain('Palier maximal atteint');
 
     // Échelle corrompue en stockage -> repli propre sur l'échelle par défaut ("Recrue")

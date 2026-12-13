@@ -80,7 +80,7 @@ describe('Jalon 2 — LevelBlueprint, hashBlueprint et GameLevelAdapter', () => 
         expect(d.twinKey).toBe(getEdgeKey(...d.twinEdge!));
       }
     }
-    expect(bp.entry.salvagers).toHaveLength(5);
+    expect(bp.entry.salvagers).toHaveLength(3);
     expect(bp.spawns.length).toBeGreaterThanOrEqual(2);
     expect(bp.rewards.length).toBeGreaterThanOrEqual(1);
   });

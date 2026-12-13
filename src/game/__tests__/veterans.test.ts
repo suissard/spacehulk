@@ -130,18 +130,18 @@ describe('Axe 5b — données de combat et progression des vétérans', () => {
       }).totalData,
     ).toBe(0);
 
-    // Sur contrat réussi avec 1 mort et 4 survivants -> le mort donne 0, les survivants donnent > 0 et <= 200
+    // Sur contrat réussi avec 1 mort et 2 survivants -> le mort donne 0, les survivants donnent > 0 et <= 200
     const wonReport = computeMissionCombatData({
       ...melee.state,
       turn: 4,
       salvagers: melee.state.salvagers.map((u, idx) =>
-        idx === 4
+        idx === 2
           ? { ...u, alive: false, combatStats: { damageDealt: 100, kills: 5, turnsSurvived: 4 } }
           : u,
       ),
       gameOver: { victory: true, message: 'Victoire' },
     });
-    expect(wonReport.entries[4].dataEarned).toBe(0);
+    expect(wonReport.entries[2].dataEarned).toBe(0);
     expect(wonReport.totalData).toBeGreaterThan(0);
     expect(wonReport.totalData).toBeLessThanOrEqual(MAX_COMBAT_DATA_PER_MISSION);
   });

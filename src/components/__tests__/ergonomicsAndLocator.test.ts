@@ -61,11 +61,11 @@ describe('dynamic filtering of tactical buttons (getVisibleControlIds)', () => {
     expect(zoraBtns.has('overwatch')).toBe(false);
     expect(zoraBtns.has('fire')).toBe(true);
 
-    // Doubles Cisailles (Mission II, m4) sans ennemi au contact : ni Tirer ni Alerte
+    // Doubles Cisailles (Mission II, m2) sans ennemi au contact : ni Tirer ni Alerte
     const m2 = startMission(createInitialState(1, REFERENCE_MISSIONS[1]), 1, false, {
       rng: fixedRng,
     }).state;
-    const shearsSelected = applyGameAction(m2, { type: 'SELECT_SALVAGER', salvagerId: 'm4' }).state;
+    const shearsSelected = applyGameAction(m2, { type: 'SELECT_SALVAGER', salvagerId: 'm2' }).state;
     const shearsBtns = getVisibleControlIds(shearsSelected, false);
     expect(shearsBtns.has('overwatch')).toBe(false);
     expect(shearsBtns.has('fire')).toBe(false);
@@ -87,11 +87,11 @@ describe('dynamic filtering of tactical buttons (getVisibleControlIds)', () => {
   });
 
   it('shows CEM Operator powers only when usable (hides Analyze at 0 cpSpent and all powers after use)', () => {
-    // Contrat III : Nori (m5) est Opérateur CEM
+    // Contrat III : Gordo (m3) est Opérateur CEM
     const m3 = startMission(createInitialState(2, REFERENCE_MISSIONS[2]), 2, false, {
       rng: fixedRng,
     }).state;
-    const cemState = applyGameAction(m3, { type: 'SELECT_SALVAGER', salvagerId: 'm5' }).state;
+    const cemState = applyGameAction(m3, { type: 'SELECT_SALVAGER', salvagerId: 'm3' }).state;
 
     const initialCemBtns = getVisibleControlIds(cemState, false);
     expect(initialCemBtns.has('cem-analyze')).toBe(false); // cpSpent = 0
