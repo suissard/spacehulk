@@ -1,19 +1,19 @@
-import { armorsValue, type ArmorStock } from '../economy/armors';
+import { armorsValue, type ArmorStock } from '../../economy/armors';
 import {
   computeMissingSupplies,
   planSquadFullDeployment,
   type FullDeploymentPlan,
   type MissingSupplies,
-} from '../economy/deployment';
-import { kitsValue, type KitStock } from '../economy/kits';
+} from '../../economy/deployment';
+import { kitsValue, type KitStock } from '../../economy/kits';
 import {
   ARMOR_CATALOG,
   getMinArmorForLoadout,
   isLoadoutCompatibleWithArmor,
   type SquadArmorMap,
-} from '../game/armors';
-import { LOADOUT_CATALOG, type SquadLoadoutMap } from '../game/squad';
-import type { ArmorId, LoadoutId, MissionDef } from '../game/types';
+} from '../../game/armors';
+import { LOADOUT_CATALOG, type SquadLoadoutMap } from '../../game/squad';
+import type { ArmorId, LoadoutId, MissionDef } from '../../game/types';
 
 export interface SquadLiveSummary {
   fullPlan: FullDeploymentPlan;

@@ -27,7 +27,7 @@ import {
   computeSquadLiveSummary,
   resolveDirectArmorEquip,
   resolveDirectWeaponEquip,
-} from '../squadUx';
+} from '../../components/ux/squadUx';
 
 interface NodeProcessLike {
   cwd(): string;

@@ -22,7 +22,6 @@ import {
   USE_SEED_CATALOG_KEY,
 } from '../utils/preferences';
 import { SAVE_KEY } from '../utils/savegame';
-import { AUDIO_ENABLED_STORAGE_KEY, ONBOARDING_STORAGE_KEY } from '../storage/uiStorage';
 import {
   ECONOMY_IDEMPOTENCY_STORAGE_KEY,
   LOCAL_ARMOR_STOCK_KEY,
@@ -86,12 +85,12 @@ export const PRESERVED_PREFERENCE_KEYS: readonly string[] = [
   'terranullius_timer_seconds_v1',
   'terranullius_timer_enabled_v1',
   'terranullius_clean_mode_v1',
-  AUDIO_ENABLED_STORAGE_KEY,
+  'terranullius_audio_enabled_v1',
   UNLOCK_ALL_UI_KEY,
   USE_SEED_CATALOG_KEY,
   CAMPAIGN_CURVE_CONFIG_KEY,
   DIFFICULTY_LADDER_KEY,
-  ONBOARDING_STORAGE_KEY,
+  'terranullius_onboarding_seen_v1',
 ];
 
 export function isResetConfirmationValid(raw: string): boolean {

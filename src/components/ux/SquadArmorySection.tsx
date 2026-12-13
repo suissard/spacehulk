@@ -24,7 +24,7 @@ import {
   isLoadoutUnlocked,
 } from '../../game/unlocks';
 import type { ConsortiumPreset } from '../../paint/palette';
-import { resolveDirectArmorEquip, resolveDirectWeaponEquip } from '../../pages/squadUx';
+import { resolveDirectArmorEquip, resolveDirectWeaponEquip } from './squadUx';
 import { ROLE_WEAPON_ACCENT } from '../../utils/uxHelpers';
 import { ActionButton } from '../ActionButton';
 import { RoleWeaponIcon } from '../RoleWeaponIcon';

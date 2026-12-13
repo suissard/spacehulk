@@ -70,7 +70,7 @@ Changer l'armure puis l'arme d'un Ferrailleur exigeait d'ouvrir et fermer 2 moda
    - `👥 Vivier & Recrues` (débloqué au contrat #5).
    - `📋 Modèles` (débloqué au contrat #6).
    - `🛒 Ravitaillement` (débloqué au contrat #4).
-3. **Équipement direct en 1 clic, sans modale en cascade** (`src/pages/squadUx.ts`) :
+3. **Équipement direct en 1 clic, sans modale en cascade** (`src/components/ux/squadUx.ts`) :
    - cliquer une armure l'équipe immédiatement et signale en ligne si l'arme lourde doit repasser au Rivetier Lourd ;
    - cliquer une arme débloquée l'équipe immédiatement (en passant automatiquement au châssis minimal requis avec un retour en ligne immédiat) ;
    - les verrous de déblocage restent strictement appliqués (message en ligne sur clic d'une arme verrouillée) ;

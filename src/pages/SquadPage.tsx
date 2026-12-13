@@ -54,7 +54,7 @@ import { SPRITE_FILES, buildSpriteUrl } from '../render/sprites';
 import { loadSquadPresets, saveSquadPresets } from '../storage/squadPresetStorage';
 import { formatCurrencyAmount } from '../utils/layoutStability';
 import { getCompletedLevelsCount } from '../utils/progression';
-import { computeSquadLiveSummary } from './squadUx';
+import { computeSquadLiveSummary } from '../components/ux/squadUx';
 
 export type SquadWorkspaceTab = 'equipement' | 'vivier' | 'modeles' | 'ravitaillement';
 
