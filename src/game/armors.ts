@@ -30,6 +30,10 @@ export interface ArmorDef {
   meleeBonus: number;
   /** Modificateur sur les dés d'attaque ennemis en défense de face (négatif = protection). */
   defenseDiceMod: number;
+  /** Bonus de précision à distance apporté par les stabilisateurs de recul (% points). */
+  stabilizerBonus: number;
+  /** Raison concise (1 ligne) affichée sur la fiche d'armure. */
+  stabilizerReason: string;
   /** Prix unitaire consommable (0 = dotation standard illimitée). */
   price: number;
   /** Nombre minimal de contrats remplis pour acheter ce châssis en boutique. */
@@ -58,10 +62,13 @@ export const ARMOR_CATALOG: Readonly<Record<ArmorId, ArmorDef>> = {
     defenseDiceMod: 0,
     price: 15,
     requiredLevels: 0,
+    stabilizerBonus: 10,
+    stabilizerReason: 'Stabilisation du recul (châssis léger)',
     description:
       'Harnais pressurisé ultra-léger pour reconnaissance et flanquement rapide. Aucun servomoteur : limité aux armes légères et maniables.',
     mechanics: [
       'Mobilité accrue : 5 PA par tour (+1 PA par rapport au scaphandre standard).',
+      'Stabilisation du recul : +10 % précision — harnais léger équilibré.',
       'Sans servomoteurs : compatible uniquement avec les armes légères (Rivetier, Scie, Lyre, Cryo).',
       'Blindage minimal : aucun bonus au corps-à-corps.',
     ],
@@ -81,10 +88,13 @@ export const ARMOR_CATALOG: Readonly<Record<ArmorId, ArmorDef>> = {
     defenseDiceMod: 0,
     price: 0,
     requiredLevels: 0,
+    stabilizerBonus: 10,
+    stabilizerReason: 'Stabilisation du recul (châssis standard)',
     description:
       'Scaphandre pressurisé réglementaire du consortium, fourni gratuitement et en quantité illimitée. Assistance mécanique de base pour l’arsenal tactique.',
     mechanics: [
       'Dotation standard gratuite et illimitée (4 PA par tour).',
+      'Stabilisation du recul : +10 % précision — vérins de compensation standard.',
       'Assistance légère : porte les armes légères et tactiques (Chef, Arc, Laser L-9, Doubles Cisailles).',
       'Ne peut pas supporter les armes lourdes thermiques ou à forte cadence.',
     ],
@@ -104,9 +114,12 @@ export const ARMOR_CATALOG: Readonly<Record<ArmorId, ArmorDef>> = {
     defenseDiceMod: 0,
     price: 25,
     requiredLevels: 0,
+    stabilizerBonus: 20,
+    stabilizerReason: 'Stabilisation du recul renforcée (armure massive)',
     description:
       'Harnais renforcé à vérins hydrauliques dorsaux et brachiaux. Conçu pour stabiliser le recul des armes lourdes et thermiques.',
     mechanics: [
+      'Stabilisation du recul renforcée : +20 % précision — vérins lourds du palier massif.',
       'Servomoteurs lourds : débloque Chalumeau, Autocanon, Canon Sonique, Plasma, Thermique, Bélier & CEM.',
       'Vérins de combat : +1 au score de corps-à-corps de face.',
       '4 PA par tour — consommable (perdu si le Ferrailleur tombe en mission).',
@@ -127,9 +140,12 @@ export const ARMOR_CATALOG: Readonly<Record<ArmorId, ArmorDef>> = {
     defenseDiceMod: -1,
     price: 40,
     requiredLevels: 2,
+    stabilizerBonus: 20,
+    stabilizerReason: 'Stabilisation du recul renforcée (armure super-massive)',
     description:
       'Marcheur de démantèlement surblindé à double générateur dorsal. Seul châssis capable de manipuler l’arsenal expérimental super-lourd.',
     mechanics: [
+      'Stabilisation du recul renforcée : +20 % précision — ancrage hydraulique super-massif.',
       'Servos haute puissance : seul châssis compatible avec Frelon, Aiguillon Magnétique et Lance à Singularité.',
       'Blindage massif : bonus de mêlée de face et réduction renforcée des chocs frontaux.',
       'Masse importante : 4 PA par tour — consommable (perdu si le Ferrailleur tombe).',

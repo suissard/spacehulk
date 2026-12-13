@@ -281,7 +281,11 @@ export function getFilteredMemberArmors(
       continue;
     }
 
-    const effectBadges: string[] = [`⚡ ${def.ap} PA`, `⚙ ${def.servoLabel}`];
+    const effectBadges: string[] = [
+      `⚡ ${def.ap} PA`,
+      `🎯 +${def.stabilizerBonus}% (${def.stabilizerReason})`,
+      `⚙ ${def.servoLabel}`,
+    ];
     if (def.meleeBonus > 0) effectBadges.push(`+${def.meleeBonus} Mêlée`);
     if (def.defenseDiceMod < 0) effectBadges.push(`${def.defenseDiceMod} dé ennemi`);
 

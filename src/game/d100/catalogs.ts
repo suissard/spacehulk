@@ -130,6 +130,7 @@ export const D100_ARMORS: Readonly<Record<ArmorId, PoweredArmor>> = {
     servoStrengthBonus: 0,
     servoDodgeBonus: 0,
     unpoweredPenalty: 0,
+    stabilizerAccuracyBonus: 10,
   },
   MEDIUM: {
     id: 'armor_medium',
@@ -151,6 +152,7 @@ export const D100_ARMORS: Readonly<Record<ArmorId, PoweredArmor>> = {
     servoStrengthBonus: 10,
     servoDodgeBonus: 5,
     unpoweredPenalty: 20,
+    stabilizerAccuracyBonus: 10,
   },
   HEAVY: {
     id: 'armor_heavy',
@@ -172,6 +174,7 @@ export const D100_ARMORS: Readonly<Record<ArmorId, PoweredArmor>> = {
     servoStrengthBonus: 20,
     servoDodgeBonus: 0,
     unpoweredPenalty: 30,
+    stabilizerAccuracyBonus: 20,
   },
   SUPER_HEAVY: {
     id: 'armor_super_heavy',
@@ -193,6 +196,7 @@ export const D100_ARMORS: Readonly<Record<ArmorId, PoweredArmor>> = {
     servoStrengthBonus: 30,
     servoDodgeBonus: -5,
     unpoweredPenalty: 40,
+    stabilizerAccuracyBonus: 20,
   },
 };
 
@@ -1038,6 +1042,12 @@ export function validateArmor(armor: PoweredArmor): string[] {
   if (!Number.isFinite(armor.servoDodgeBonus)) errors.push(`${label}: servoDodgeBonus invalide`);
   if (!isFiniteInRange(armor.unpoweredPenalty, 0, 100)) {
     errors.push(`${label}: unpoweredPenalty hors [0, 100]`);
+  }
+  if (
+    armor.stabilizerAccuracyBonus !== undefined &&
+    !isFiniteInRange(armor.stabilizerAccuracyBonus, 0, 100)
+  ) {
+    errors.push(`${label}: stabilizerAccuracyBonus hors [0, 100]`);
   }
   checkTypeResistances(label, armor.typeResistances, errors);
   return errors;

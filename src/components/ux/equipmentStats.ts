@@ -179,6 +179,11 @@ export function getArmorStatRows(armorId: ArmorId): StatRow[] {
       highlight: d100.maxIntegrity >= 70 ? 'positive' : undefined,
     },
     {
+      label: 'Stabilisateurs',
+      value: `+${def.stabilizerBonus} % précision — ${def.stabilizerReason}`,
+      highlight: 'accent',
+    },
+    {
       label: 'Batterie & Bonus',
       value:
         d100.maxEnergy > 0

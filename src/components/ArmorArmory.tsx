@@ -149,6 +149,10 @@ export function ArmorArmory({ onFeedback }: ArmorArmoryProps) {
                     )}
                   </div>
 
+                  <p className="text-[11px] font-medium text-emerald-200">
+                    🎯 +{def.stabilizerBonus} % précision — {def.stabilizerReason}
+                  </p>
+
                   <p className="text-xs text-[var(--text-secondary)] leading-snug">
                     {def.description}
                   </p>

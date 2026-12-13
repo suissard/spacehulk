@@ -236,6 +236,9 @@ export function SquadArmorySection({
                       </div>
                       <div className="flex flex-wrap gap-1 text-[11px] font-semibold text-[var(--text-secondary)]">
                         <span>⚡ {def.ap} PA</span>
+                        <span className="text-emerald-200" title={def.stabilizerReason}>
+                          🎯 +{def.stabilizerBonus}% Préc.
+                        </span>
                         {def.meleeBonus > 0 && (
                           <span className="text-amber-200">+{def.meleeBonus} Mêl.</span>
                         )}

@@ -420,7 +420,7 @@ function buildArmorEntry(armorId: ArmorId, sortOrder: number): EncyclopediaEntry
     category: 'armor',
     categoryLabel: def.categoryLabel,
     subCategory: armorId,
-    summary: `${def.ap} PA · ${def.servoLabel} · ${priceLabel}`,
+    summary: `${def.ap} PA · ${def.servoLabel} · +${def.stabilizerBonus} % préc. · ${priceLabel}`,
     description: def.description,
     priceCredits: def.price,
     priceLabel,

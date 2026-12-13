@@ -30,6 +30,13 @@ describe('armor categories, servomotor compatibility, gameplay stats & consumabl
     expect(ARMOR_CATALOG.SUPER_HEAVY.ap).toBe(4);
     expect(ARMOR_CATALOG.SUPER_HEAVY.meleeBonus).toBe(1);
     expect(ARMOR_CATALOG.SUPER_HEAVY.defenseDiceMod).toBe(-1);
+    expect(ARMOR_CATALOG.LIGHT.stabilizerBonus).toBe(10);
+    expect(ARMOR_CATALOG.MEDIUM.stabilizerBonus).toBe(10);
+    expect(ARMOR_CATALOG.HEAVY.stabilizerBonus).toBe(20);
+    expect(ARMOR_CATALOG.SUPER_HEAVY.stabilizerBonus).toBe(20);
+    for (const def of Object.values(ARMOR_CATALOG)) {
+      expect(def.stabilizerReason.trim().length).toBeGreaterThan(0);
+    }
   });
 
   it('restricts heavy and super-heavy weapons to servo-assisted armors', () => {

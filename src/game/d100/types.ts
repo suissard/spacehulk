@@ -145,6 +145,8 @@ export interface PoweredArmor {
   readonly servoStrengthBonus: number;
   readonly servoDodgeBonus: number;
   readonly unpoweredPenalty: number;
+  /** Bonus de précision à distance par stabilisation du recul (points %). */
+  readonly stabilizerAccuracyBonus?: number;
   /** Servomoteurs coupés par une attaque Électrique/IEM. */
   readonly empDisabled?: boolean;
 }

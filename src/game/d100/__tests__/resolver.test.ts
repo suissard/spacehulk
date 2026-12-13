@@ -758,7 +758,7 @@ describe('résolveur d100 — propriétés et déterminisme (>= 500 tirages)', (
     expect(trace1).toEqual(trace2);
   });
 
-  it('applique exactement +20 pts de précision aux Ferrailleurs (distance, mêlée, tir en mouvement) sans cumul parasite', () => {
+  it('applique exactement +20 pts de précision aux Ferrailleurs (distance, mêlée, tir en mouvement) et cumule la stabilisation armure', () => {
     const neutralAttacker = {
       body: { ...D100_BODIES.salvager_standard, faction: undefined, rangedSkill: 50, meleeSkill: 50 },
       armor: D100_ARMORS.MEDIUM,
@@ -766,6 +766,14 @@ describe('résolveur d100 — propriétés et déterminisme (>= 500 tirages)', (
     const salvagerAttacker = {
       body: { ...D100_BODIES.salvager_standard, rangedSkill: 50, meleeSkill: 50 },
       armor: D100_ARMORS.MEDIUM,
+    };
+    const salvagerHeavyAttacker = {
+      body: { ...D100_BODIES.salvager_standard, rangedSkill: 50, meleeSkill: 50 },
+      armor: D100_ARMORS.HEAVY,
+    };
+    const salvagerSuperHeavyAttacker = {
+      body: { ...D100_BODIES.salvager_standard, rangedSkill: 50, meleeSkill: 50 },
+      armor: D100_ARMORS.SUPER_HEAVY,
     };
     const sporedDefender = {
       body: { ...D100_BODIES.spored_host, baseDodge: 10 },
@@ -789,9 +797,33 @@ describe('résolveur d100 — propriétés et déterminisme (>= 500 tirages)', (
       distance: 1,
     });
     expect(salvagerAttacker.body.faction).toBe('SALVAGER');
+    expect(D100_ARMORS.LIGHT.stabilizerAccuracyBonus).toBe(10);
+    expect(D100_ARMORS.MEDIUM.stabilizerAccuracyBonus).toBe(10);
+    expect(D100_ARMORS.HEAVY.stabilizerAccuracyBonus).toBe(20);
+    expect(D100_ARMORS.SUPER_HEAVY.stabilizerAccuracyBonus).toBe(20);
     expect(salvagerRanged.hitThreshold - neutralRanged.hitThreshold).toBe(20);
 
-    // Tir en mouvement (×0.5) : applique le bonus dans la somme avant le multiplicateur (pas après)
+    // Cumul Ferrailleur (+20) + stabilisateur lourd/super-lourd (+20 vs +10 standard = +10 d'écart)
+    const salvagerHeavyRanged = getHitPreview({
+      kind: 'RANGED',
+      attacker: salvagerHeavyAttacker,
+      defender: sporedDefender,
+      launcher: makeLauncher({ accuracyMod: 0 }),
+      ammo: makeAmmo({ accuracyMod: 0 }),
+      distance: 1,
+    });
+    const salvagerSuperHeavyRanged = getHitPreview({
+      kind: 'RANGED',
+      attacker: salvagerSuperHeavyAttacker,
+      defender: sporedDefender,
+      launcher: makeLauncher({ accuracyMod: 0 }),
+      ammo: makeAmmo({ accuracyMod: 0 }),
+      distance: 1,
+    });
+    expect(salvagerHeavyRanged.hitThreshold - salvagerRanged.hitThreshold).toBe(10);
+    expect(salvagerSuperHeavyRanged.hitThreshold).toBe(salvagerHeavyRanged.hitThreshold);
+
+    // Tir en mouvement (×0.5) : applique les bonus dans la somme avant le multiplicateur
     const salvagerMoveAndShoot = getHitPreview({
       kind: 'RANGED',
       attacker: salvagerAttacker,
@@ -802,7 +834,7 @@ describe('résolveur d100 — propriétés et déterminisme (>= 500 tirages)', (
       accuracyMultiplier: 0.5,
     });
     expect(salvagerMoveAndShoot.hitThreshold).toBe(
-      (50 + 20 - (10 + D100_ARMORS.MEDIUM.servoDodgeBonus)) * 0.5,
+      (50 + 20 + 10 - (10 + D100_ARMORS.MEDIUM.servoDodgeBonus)) * 0.5,
     );
 
     // Corps-à-corps : +20 pts aussi sur les Ferrailleurs uniquement
