@@ -1,14 +1,23 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ActionButton } from '../components/ActionButton';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { MissingSuppliesBanner } from '../components/ux/MissingSuppliesBanner';
 import { SquadArmorySection } from '../components/ux/SquadArmorySection';
-import { SquadRosterSection } from '../components/ux/SquadRosterSection';
+import { SquadPresetsPanel } from '../components/ux/SquadPresetsPanel';
+import {
+  SquadIndividualsPanel,
+  SquadMemberHeader,
+  SquadRosterList,
+} from '../components/ux/SquadRosterSection';
 import { SquadStatusBanners } from '../components/ux/SquadStatusBanners';
 import {
   SQUAD_SUPPLY_SECTION_ID,
   SquadSupplySection,
   type SupplyTab,
 } from '../components/ux/SquadSupplySection';
+import { handleRovingKeyDown } from '../components/ux/ariaRoving';
+import { NAV_UNLOCK_HINTS } from '../domain/navUnlocks';
+import { getKitDef } from '../economy/kits';
 import { isLoadoutCompatibleWithArmor, resolveDefaultArmorForLoadout } from '../game/armors';
 import { composeUnitSpec, resolveLoadoutToUnitSpec } from '../game/catalog';
 import { getProceduralMission, SQUAD_SLOTS } from '../game/missions';
@@ -19,26 +28,21 @@ import {
   getMissionSquadConstraints,
   validateSquadLoadout,
 } from '../game/squad';
-import type { ArmorId, LoadoutId } from '../game/types';
-import { getKitDef } from '../economy/kits';
-import { computeMissingSupplies, planSquadDeployment } from '../economy/deployment';
-import { MissingSuppliesBanner } from '../components/ux/MissingSuppliesBanner';
-import { SquadPresetsPanel } from '../components/ux/SquadPresetsPanel';
 import {
   removeSquadPreset,
   upsertSquadPreset,
   type SquadPreset,
 } from '../game/squadPresets';
-import { loadSquadPresets, saveSquadPresets } from '../storage/squadPresetStorage';
+import type { ArmorId, LoadoutId } from '../game/types';
 import { useEconomy, useGameState, usePlayerProfile, useUiOverlay } from '../hooks/useGame';
 import { useNavUnlocks } from '../hooks/useNavUnlocks';
 import { useReducedMotion } from '../hooks/useReducedMotion';
-import { NAV_UNLOCK_HINTS } from '../domain/navUnlocks';
 import {
   CONSORTIUM_PRESETS,
   createDefaultPalette,
   hashPalette,
 } from '../paint/palette';
+import { composeSalvagerSvg } from '../paint/salvagerSvg';
 import {
   cloneSquadPaintConfig,
   createDefaultSquadPaintConfig,
@@ -46,9 +50,13 @@ import {
   sanitizeSalvagerName,
   type SquadPaintConfig,
 } from '../paint/storage';
-import { composeSalvagerSvg } from '../paint/salvagerSvg';
 import { SPRITE_FILES, buildSpriteUrl } from '../render/sprites';
+import { loadSquadPresets, saveSquadPresets } from '../storage/squadPresetStorage';
+import { formatCurrencyAmount } from '../utils/layoutStability';
 import { getCompletedLevelsCount } from '../utils/progression';
+import { computeSquadLiveSummary } from './squadUx';
+
+export type SquadWorkspaceTab = 'equipement' | 'vivier' | 'modeles' | 'ravitaillement';
 
 export interface SquadPageProps {
   inModal?: boolean;
@@ -78,23 +86,31 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
   } = useEconomy();
   const { closePaint, openWorkshop, notify } = useUiOverlay();
   const navUnlocks = useNavUnlocks();
+  const reducedMotion = useReducedMotion();
+
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [hasUnsavedEdits, setHasUnsavedEdits] = useState(false);
-  const reducedMotion = useReducedMotion();
+  const [workspaceTab, setWorkspaceTab] = useState<SquadWorkspaceTab>('equipement');
   const [supplyTab, setSupplyTab] = useState<SupplyTab>('dotations');
-  /** Les achats restent dans l'Escouade : on bascule l'onglet et on fait défiler jusqu'au ravitaillement. */
+
+  /** Bascule sur l'onglet Ravitaillement (armures ou dotations) sans perdre le brouillon. */
   const openSupply = (tab: SupplyTab) => {
     setSupplyTab(tab);
-    window.requestAnimationFrame(() => {
-      document
-        .getElementById(SQUAD_SUPPLY_SECTION_ID)
-        ?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
-    });
+    setWorkspaceTab('ravitaillement');
+    if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+      window.requestAnimationFrame(() => {
+        document
+          .getElementById(SQUAD_SUPPLY_SECTION_ID)
+          ?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'nearest' });
+      });
+    }
   };
   const openArmory = () => openSupply('dotations');
   const openArmorShop = () => openSupply('armures');
 
-  const targetMission = squadEditorMission.isTutorial ? getProceduralMission(1) : squadEditorMission;
+  const targetMission = squadEditorMission.isTutorial
+    ? getProceduralMission(1)
+    : squadEditorMission;
 
   const [paintDraft, setPaintDraft] = useState<SquadPaintConfig>(() =>
     cloneSquadPaintConfig(paintConfig),
@@ -172,28 +188,37 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
     [loadoutDraft, targetMission, unlockedLoadouts],
   );
 
-  const deploymentPlan = useMemo(
+  const liveSummary = useMemo(
     () =>
-      planSquadDeployment(
-        targetMission,
-        loadoutDraft,
-        unlockedLoadouts,
-        kitsEnforced ? kitStock : null,
-      ),
-    [targetMission, loadoutDraft, unlockedLoadouts, kitsEnforced, kitStock],
-  );
-  const missingSupplies = useMemo(
-    () =>
-      computeMissingSupplies(
+      computeSquadLiveSummary({
         targetMission,
         loadoutDraft,
         armorDraft,
         unlockedLoadouts,
-        kitsEnforced ? kitStock : null,
-        armorsEnforced ? armorStock : null,
-      ),
-    [targetMission, loadoutDraft, armorDraft, unlockedLoadouts, kitsEnforced, kitStock, armorsEnforced, armorStock],
+        kitStock: kitsEnforced ? kitStock : null,
+        armorStock: armorsEnforced ? armorStock : null,
+        balance: economy.balance,
+        validation,
+      }),
+    [
+      targetMission,
+      loadoutDraft,
+      armorDraft,
+      unlockedLoadouts,
+      kitsEnforced,
+      kitStock,
+      armorsEnforced,
+      armorStock,
+      economy.balance,
+      validation,
+    ],
   );
+
+  const missingSupplies = liveSummary.missingSupplies;
+  const deploymentPlan = {
+    downgradedCodes: liveSummary.fullPlan.downgradedKitCodes,
+    deployedKits: liveSummary.fullPlan.deployedKits,
+  };
   const downgradedNames = deploymentPlan.downgradedCodes
     .map((code) => {
       const kitName = getKitDef(loadoutDraft[code])?.name ?? loadoutDraft[code];
@@ -273,7 +298,6 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
     setIsCustomLoadout(true);
   };
 
-
   const [presets, setPresets] = useState<SquadPreset[]>(() => loadSquadPresets());
   const [presetFeedback, setPresetFeedback] = useState<string | null>(null);
 
@@ -294,17 +318,24 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
 
   /** Applique un modèle au brouillon : armes verrouillées ou exigences du contrat corrigées, armures incompatibles remplacées. */
   const handleApplyPreset = (preset: SquadPreset) => {
-    const loadouts = enforceMissionSquadRequirements(preset.loadouts, targetMission, unlockedLoadouts);
+    const loadouts = enforceMissionSquadRequirements(
+      preset.loadouts,
+      targetMission,
+      unlockedLoadouts,
+    );
     const armors: Record<string, ArmorId> = {};
     for (const slot of SQUAD_SLOTS) {
       const lid = loadouts[slot.code] ?? 'HEAVY_RIVETER';
       const saved = preset.armors[slot.code];
       armors[slot.code] =
-        saved && isLoadoutCompatibleWithArmor(lid, saved) ? saved : resolveDefaultArmorForLoadout(lid);
+        saved && isLoadoutCompatibleWithArmor(lid, saved)
+          ? saved
+          : resolveDefaultArmorForLoadout(lid);
     }
     setLoadoutDraft(loadouts);
     setArmorDraft(armors);
     setIsCustomLoadout(true);
+    setHasUnsavedEdits(true);
     const adjusted = SQUAD_SLOTS.some(
       (slot) => preset.loadouts[slot.code] && preset.loadouts[slot.code] !== loadouts[slot.code],
     );
@@ -321,13 +352,31 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
   };
 
   const handleRandomSquad = () => {
-    setLoadoutDraft(generateRandomSquadLoadout(targetMission, Math.random, unlockedLoadouts));
+    const nextLoadouts = generateRandomSquadLoadout(targetMission, Math.random, unlockedLoadouts);
+    const nextArmors: Record<string, ArmorId> = { ...armorDraft };
+    for (const slot of SQUAD_SLOTS) {
+      const lid = nextLoadouts[slot.code] ?? 'HEAVY_RIVETER';
+      if (!isLoadoutCompatibleWithArmor(lid, nextArmors[slot.code] ?? 'MEDIUM')) {
+        nextArmors[slot.code] = resolveDefaultArmorForLoadout(lid);
+      }
+    }
+    setLoadoutDraft(nextLoadouts);
+    setArmorDraft(nextArmors);
     setIsCustomLoadout(true);
+    setHasUnsavedEdits(true);
   };
 
   const handleResetDefaultLoadouts = () => {
-    setLoadoutDraft(enforceMissionSquadRequirements(null, targetMission, unlockedLoadouts));
+    const nextLoadouts = enforceMissionSquadRequirements(null, targetMission, unlockedLoadouts);
+    const nextArmors: Record<string, ArmorId> = {};
+    for (const slot of SQUAD_SLOTS) {
+      const lid = nextLoadouts[slot.code] ?? 'HEAVY_RIVETER';
+      nextArmors[slot.code] = resolveDefaultArmorForLoadout(lid);
+    }
+    setLoadoutDraft(nextLoadouts);
+    setArmorDraft(nextArmors);
     setIsCustomLoadout(false);
+    setHasUnsavedEdits(true);
   };
 
   const handleEnforceMandatory = () => {
@@ -335,10 +384,8 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
       enforceMissionSquadRequirements(prev, targetMission, unlockedLoadouts),
     );
     setIsCustomLoadout(true);
+    setHasUnsavedEdits(true);
   };
-
-
-
 
   const handleResetAll = () => {
     const reset = createDefaultSquadPaintConfig();
@@ -347,7 +394,10 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
     handleResetDefaultLoadouts();
     setHasUnsavedEdits(true);
     setConfirmResetOpen(false);
-    notify('Brouillon réinitialisé — cliquez sur « Appliquer l’équipe » pour enregistrer.', 'info');
+    notify(
+      'Brouillon réinitialisé — cliquez sur « Appliquer l’équipe » pour enregistrer.',
+      'info',
+    );
   };
 
   const handleApply = () => {
@@ -375,6 +425,48 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
     }
   };
 
+  const workspaceTabs = useMemo<
+    readonly { id: SquadWorkspaceTab; label: string; icon: string; badge?: string }[]
+  >(() => {
+    const tabs: { id: SquadWorkspaceTab; label: string; icon: string; badge?: string }[] = [
+      { id: 'equipement', label: 'Équipement', icon: '⚔️' },
+    ];
+    if (navUnlocks.squadIndividuals) {
+      tabs.push({
+        id: 'vivier',
+        label: 'Vivier & Recrues',
+        icon: '👥',
+        badge: `#${individualsState.rotationEpoch + 1}`,
+      });
+    }
+    if (navUnlocks.squadPresets) {
+      tabs.push({
+        id: 'modeles',
+        label: 'Modèles',
+        icon: '📋',
+        badge: String(presets.length),
+      });
+    }
+    if (navUnlocks.squadArmors) {
+      tabs.push({
+        id: 'ravitaillement',
+        label: 'Ravitaillement',
+        icon: '🛒',
+      });
+    }
+    return tabs;
+  }, [
+    navUnlocks.squadIndividuals,
+    navUnlocks.squadPresets,
+    navUnlocks.squadArmors,
+    individualsState.rotationEpoch,
+    presets.length,
+  ]);
+
+  const effectiveTab: SquadWorkspaceTab = workspaceTabs.some((t) => t.id === workspaceTab)
+    ? workspaceTab
+    : 'equipement';
+
   const fallbackSpriteUrl = buildSpriteUrl(SPRITE_FILES.salvager);
   const displayedPreviewSrc = previewUrl ?? fallbackSpriteUrl;
   const inActivePlay = state.started && state.phase !== 'GAMEOVER';
@@ -385,14 +477,14 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
       className={
         inModal
           ? 'flex flex-col flex-1 min-h-0 overflow-hidden'
-          : 'rounded-2xl border border-[var(--amber-500)]/60 bg-[var(--surface-panel)] overflow-hidden shadow-xl flex flex-col'
+          : 'rounded-2xl border border-[var(--amber-500)]/60 bg-[var(--surface-panel)] shadow-xl flex flex-col'
       }
     >
       <div
         className={
           inModal
-            ? 'p-3 sm:p-4 overflow-y-auto flex-1 min-h-0 space-y-4'
-            : 'p-3 sm:p-5 space-y-4'
+            ? 'p-3 sm:p-4 overflow-y-auto flex-1 min-h-0 space-y-3'
+            : 'p-3 sm:p-4 space-y-3'
         }
       >
         <SquadStatusBanners
@@ -414,110 +506,254 @@ export function SquadPage({ inModal = false }: SquadPageProps) {
 
         <MissingSuppliesBanner missing={missingSupplies} />
 
-        {navUnlocks.squadPresets && (
-          <SquadPresetsPanel
-            presets={presets}
-            feedback={presetFeedback}
-            onSave={handleSavePreset}
-            onApply={handleApplyPreset}
-            onDelete={handleDeletePreset}
-          />
-        )}
+        {/* Disposition deux colonnes : effectif à gauche, détail & équipement à droite */}
+        <div
+          data-squad-layout="two-column"
+          className="grid grid-cols-1 lg:grid-cols-[270px_minmax(0,1fr)] gap-3 items-start"
+        >
+          {/* Colonne gauche : 5 Ferrailleurs sélectionnables directement + réinitialisation */}
+          <aside className="space-y-2.5 lg:sticky lg:top-2">
+            <SquadRosterList
+              paintDraft={paintDraft}
+              loadoutDraft={loadoutDraft}
+              armorDraft={armorDraft}
+              activeCode={activeCode}
+              individualsState={individualsState}
+              mandatoryIds={mandatoryIds}
+              progression={progression}
+              purchasedLoadouts={purchasedLoadouts}
+              stacked
+              onSelectSalvager={handleSelectSalvager}
+            />
 
-        {/* Zones 1 & 2 : Équipe (5 emplacements), Ferrailleur actif et Vivier de recrues */}
-        <SquadRosterSection
-          paintDraft={paintDraft}
-          loadoutDraft={loadoutDraft}
-          armorDraft={armorDraft}
-          activeCode={activeCode}
-          nameInput={nameInput}
-          previewDir={previewDir}
-          displayedPreviewSrc={displayedPreviewSrc}
-          activeConsortium={activeConsortium}
-          individualsState={individualsState}
-          veteranState={veteranState}
-          comparedRecruit={comparedRecruit}
-          mandatoryIds={mandatoryIds}
-          progression={progression}
-          purchasedLoadouts={purchasedLoadouts}
-          catalogComposition={catalogComposition}
-          showIndividuals={navUnlocks.squadIndividuals}
-          onSelectSalvager={handleSelectSalvager}
-          onRotatePreview={() => setPreviewDir((d) => (((d + 1) % 4) as 0 | 1 | 2 | 3))}
-          onNameChange={handleNameChange}
-          onSelectRecruit={(id) => setComparedRecruitId(id)}
-          onRotatePool={rotateIndividualsPool}
-          onAssignRecruit={(recruit) => {
-            const recruitedName = sanitizeSalvagerName(recruit.name, activeSlot.name);
-            assignIndividualToSlot(activeCode, recruit.id);
-            handleNameChange(recruitedName);
-            setNameInput(recruitedName);
-          }}
-        />
-
-        {/* Zone 3 : Armurerie (armures + armes avec modales de détail) */}
-        <SquadArmorySection
-          salvagerCode={activeSlot.code}
-          salvagerName={displayedSalvagerName}
-          activeLoadoutId={activeLoadoutId}
-          activeArmorId={activeArmorId}
-          activeIndividual={activeIndividual}
-          individualsState={individualsState}
-          progression={progression}
-          purchasedLoadouts={purchasedLoadouts}
-          completedLevels={completedLevels}
-          mandatoryIds={mandatoryIds}
-          kitStock={kitStock}
-          kitsEnforced={kitsEnforced}
-          armorStock={armorStock}
-          armorsEnforced={armorsEnforced}
-          activeConsortium={activeConsortium}
-          showArmors={navUnlocks.squadArmors}
-          onOpenWorkshop={openWorkshop}
-          onEquipArmor={handleSelectArmor}
-          onEquipLoadout={handleEquipLoadout}
-          onOpenArmorShop={openArmorShop}
-        />
-
-        {/* Zone 4 : Ravitaillement (achat d'armures et de dotations — débloqué au contrat #4) */}
-        {navUnlocks.squadArmors ? (
-          <SquadSupplySection tab={supplyTab} onTabChange={setSupplyTab} />
-        ) : (
-          <div className="p-3 rounded-xl bg-slate-950/60 border border-dashed border-[var(--border-subtle)] text-xs text-[var(--text-muted)] space-y-1">
-            <div className="font-orbitron font-bold text-[var(--text-secondary)]">
-              🔒 Systèmes d&apos;escouade à débloquer
+            <div className="pt-1 flex justify-end lg:justify-start">
+              <ActionButton
+                variant="combat"
+                size="sm"
+                onClick={() => setConfirmResetOpen(true)}
+                className="w-full lg:w-auto"
+              >
+                Tout réinitialiser (armes et noms)
+              </ActionButton>
             </div>
-            <p className="leading-snug">
-              Armures &amp; Ravitaillement ({NAV_UNLOCK_HINTS.squadArmors}) · Vivier de recrues (
-              {NAV_UNLOCK_HINTS.squadIndividuals}) · Modèles d&apos;escouade (
-              {NAV_UNLOCK_HINTS.squadPresets}).
-            </p>
-          </div>
-        )}
+          </aside>
 
-        <div className="flex justify-end">
-          <ActionButton variant="combat" size="sm" onClick={() => setConfirmResetOpen(true)}>
-            Tout réinitialiser (armes et noms)
-          </ActionButton>
+          {/* Colonne droite : Ferrailleur sélectionné + onglets (Équipement, Vivier, Modèles, Ravitaillement) */}
+          <div className="min-w-0 space-y-3">
+            <SquadMemberHeader
+              activeCode={activeCode}
+              activeLoadoutId={activeLoadoutId}
+              activeArmorId={activeArmorId}
+              nameInput={nameInput}
+              previewDir={previewDir}
+              displayedPreviewSrc={displayedPreviewSrc}
+              activeConsortium={activeConsortium}
+              activeIndividual={activeIndividual}
+              catalogComposition={catalogComposition}
+              onRotatePreview={() => setPreviewDir((d) => (((d + 1) % 4) as 0 | 1 | 2 | 3))}
+              onNameChange={handleNameChange}
+            />
+
+            {workspaceTabs.length > 1 && (
+              <div
+                role="tablist"
+                aria-label="Sections de l'escouade"
+                data-squad-tabs="true"
+                className="flex flex-wrap gap-1.5 p-1 rounded-xl bg-slate-950/90 border border-[var(--border-default)]"
+              >
+                {workspaceTabs.map((tab, idx) => {
+                  const selected = effectiveTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      id={`squad-tab-${tab.id}`}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      aria-controls={`squad-panel-${tab.id}`}
+                      tabIndex={selected ? 0 : -1}
+                      onKeyDown={(e) =>
+                        handleRovingKeyDown(e, workspaceTabs, idx, (next) =>
+                          setWorkspaceTab(next.id),
+                        )
+                      }
+                      onClick={() => setWorkspaceTab(tab.id)}
+                      className={`min-h-[44px] px-3 py-1.5 rounded-lg border font-orbitron text-xs font-bold flex items-center gap-1.5 cursor-pointer transition flex-1 justify-center ${
+                        selected
+                          ? 'bg-amber-950/85 border-amber-400 text-amber-100 shadow-xs'
+                          : 'bg-slate-900/70 border-transparent text-[var(--text-secondary)] hover:bg-slate-800/80 hover:border-[var(--border-default)]'
+                      }`}
+                    >
+                      <span aria-hidden="true">{tab.icon}</span>
+                      <span>{tab.label}</span>
+                      {tab.badge && (
+                        <span className="px-1.5 py-0.5 rounded bg-slate-950/90 border border-slate-700 text-[10px] text-cyan-200 sh-tabular">
+                          {tab.badge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Onglet Vivier & Recrues (débloqué au contrat #5) */}
+            {navUnlocks.squadIndividuals && (
+              <div
+                id="squad-panel-vivier"
+                role="tabpanel"
+                aria-labelledby="squad-tab-vivier"
+                hidden={effectiveTab !== 'vivier'}
+              >
+                <SquadIndividualsPanel
+                  activeCode={activeCode}
+                  activeLoadoutId={activeLoadoutId}
+                  individualsState={individualsState}
+                  veteranState={veteranState}
+                  comparedRecruit={comparedRecruit}
+                  onSelectRecruit={(id) => setComparedRecruitId(id)}
+                  onRotatePool={rotateIndividualsPool}
+                  onAssignRecruit={(recruit) => {
+                    const recruitedName = sanitizeSalvagerName(recruit.name, activeSlot.name);
+                    assignIndividualToSlot(activeCode, recruit.id);
+                    handleNameChange(recruitedName);
+                    setNameInput(recruitedName);
+                  }}
+                />
+              </div>
+            )}
+
+            {/* Onglet Équipement (actif par défaut) */}
+            <div
+              id="squad-panel-equipement"
+              role="tabpanel"
+              aria-labelledby="squad-tab-equipement"
+              hidden={effectiveTab !== 'equipement'}
+              className="space-y-3"
+            >
+              <SquadArmorySection
+                salvagerCode={activeSlot.code}
+                salvagerName={displayedSalvagerName}
+                activeLoadoutId={activeLoadoutId}
+                activeArmorId={activeArmorId}
+                activeIndividual={activeIndividual}
+                individualsState={individualsState}
+                progression={progression}
+                purchasedLoadouts={purchasedLoadouts}
+                completedLevels={completedLevels}
+                mandatoryIds={mandatoryIds}
+                kitStock={kitStock}
+                kitsEnforced={kitsEnforced}
+                armorStock={armorStock}
+                armorsEnforced={armorsEnforced}
+                activeConsortium={activeConsortium}
+                showArmors={navUnlocks.squadArmors}
+                onOpenWorkshop={openWorkshop}
+                onEquipArmor={handleSelectArmor}
+                onEquipLoadout={handleEquipLoadout}
+                onOpenArmorShop={openArmorShop}
+              />
+
+              {!navUnlocks.squadArmors && (
+                <div className="p-2.5 rounded-xl bg-slate-950/60 border border-dashed border-[var(--border-subtle)] text-xs text-[var(--text-muted)] space-y-1">
+                  <div className="font-orbitron font-bold text-[var(--text-secondary)]">
+                    🔒 Systèmes d&apos;escouade à débloquer
+                  </div>
+                  <p className="leading-snug">
+                    Armures &amp; Ravitaillement ({NAV_UNLOCK_HINTS.squadArmors}) · Vivier de
+                    recrues ({NAV_UNLOCK_HINTS.squadIndividuals}) · Modèles d&apos;escouade (
+                    {NAV_UNLOCK_HINTS.squadPresets}).
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Onglet Modèles (débloqué au contrat #6) */}
+            {navUnlocks.squadPresets && (
+              <div
+                id="squad-panel-modeles"
+                role="tabpanel"
+                aria-labelledby="squad-tab-modeles"
+                hidden={effectiveTab !== 'modeles'}
+              >
+                <SquadPresetsPanel
+                  presets={presets}
+                  feedback={presetFeedback}
+                  onSave={handleSavePreset}
+                  onApply={handleApplyPreset}
+                  onDelete={handleDeletePreset}
+                />
+              </div>
+            )}
+
+            {/* Onglet Ravitaillement (débloqué au contrat #4) */}
+            {navUnlocks.squadArmors && (
+              <div
+                id="squad-panel-ravitaillement"
+                role="tabpanel"
+                aria-labelledby="squad-tab-ravitaillement"
+                hidden={effectiveTab !== 'ravitaillement'}
+              >
+                <SquadSupplySection tab={supplyTab} onTabChange={setSupplyTab} />
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Pied fixe / collant : Annuler / Appliquer */}
+      {/* Barre d'action collante en bas : coût total en direct, conséquences et validation */}
       <div
-        className={`${inModal ? '' : 'sticky bottom-0 z-10'} p-3 sm:p-4 bg-slate-950/95 backdrop-blur-sm border-t border-[var(--border-default)] space-y-2 shrink-0`}
+        data-sticky-action-bar="true"
+        className={`${
+          inModal ? '' : 'sticky bottom-0 z-20 rounded-b-2xl'
+        } px-3 py-2.5 sm:px-4 sm:py-3 bg-slate-950/95 backdrop-blur-md border-t border-[var(--border-default)] shadow-[0_-6px_20px_rgba(0,0,0,0.45)] space-y-2 shrink-0`}
       >
-        {hasUnsavedEdits && (
-          <p role="status" className="text-xs font-semibold text-amber-300 text-center">
-            Modifications en attente — validez pour enregistrer l&apos;équipe.
-          </p>
-        )}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span
+              data-live-cost="true"
+              className="px-2 py-0.5 rounded-lg bg-slate-900 border border-[var(--border-default)] font-orbitron font-bold text-[var(--amber-300)] sh-tabular"
+            >
+              {liveSummary.missingTotalCost > 0
+                ? `À acheter : ${formatCurrencyAmount(liveSummary.missingTotalCost)}`
+                : `Engagé : ${formatCurrencyAmount(liveSummary.engagedTotalCost)}`}
+            </span>
+            <span className="text-[var(--text-muted)] font-semibold sh-tabular">
+              Solde :{' '}
+              <strong className="text-[var(--text-primary)]">
+                {formatCurrencyAmount(liveSummary.balance)}
+              </strong>
+            </span>
+            <span
+              role={liveSummary.tone === 'error' ? 'alert' : 'status'}
+              aria-live="polite"
+              data-live-consequence="true"
+              className={`font-semibold leading-snug ${
+                liveSummary.tone === 'error'
+                  ? 'text-orange-200'
+                  : liveSummary.tone === 'warn'
+                    ? 'text-amber-200'
+                    : 'text-cyan-200'
+              }`}
+            >
+              {liveSummary.consequenceText}
+            </span>
+          </div>
+
+          {hasUnsavedEdits && (
+            <span className="px-2 py-0.5 rounded bg-amber-950/85 border border-amber-500/70 text-[11px] font-semibold text-amber-200 shrink-0">
+              Non enregistré
+            </span>
+          )}
+        </div>
+
         <div className="grid grid-cols-2 gap-2">
-          <ActionButton variant="neutre" size="lg" onClick={closePaint} className="font-orbitron">
+          <ActionButton variant="neutre" size="md" onClick={closePaint} className="font-orbitron">
             {inModal ? 'ANNULER' : '← RETOUR'}
           </ActionButton>
           <ActionButton
             variant="valider"
-            size="lg"
+            size="md"
             disabled={!validation.valid}
             onClick={handleApply}
             className="font-orbitron tracking-wider"
