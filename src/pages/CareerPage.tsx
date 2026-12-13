@@ -1,6 +1,6 @@
 import { ArchivesTabs } from '../components/ArchivesTabs';
 import { LOOT_CATALOG, LOOT_KINDS } from '../game/lootCatalog';
-import { getProceduralMission } from '../game/missions';
+import { formatSeedLabel, getProceduralMission } from '../game/missions';
 import { RARITY_DEFS, RARITY_ORDER, totalsByRarity } from '../game/resources';
 import { CURRENCY_NAME } from '../game/shop';
 import { TUTORIAL_MISSIONS } from '../game/tutorial';
@@ -186,7 +186,10 @@ export function CareerPage({ inModal = false }: CareerPageProps) {
                 >
                   <div className="min-w-0">
                     <div className="font-orbitron font-bold text-[var(--text-primary)] break-words">
-                      {mission.code} — {mission.title}
+                      {mission.title}{' '}
+                      <span className="text-[11px] font-normal text-[var(--text-muted)]">
+                        ({formatSeedLabel(missionNumber)})
+                      </span>
                     </div>
                     <div className="text-[11px] text-[var(--text-muted)] sh-tabular">
                       {record.completions}× · {formatCompletionDate(record.lastCompletedAt)}

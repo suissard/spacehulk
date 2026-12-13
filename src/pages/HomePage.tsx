@@ -9,8 +9,10 @@ import { groupTimelineMilestones } from '../components/unlockTimelineRailLayout'
 import { buildUnlockTimeline } from '../economy/unlockTimeline';
 import {
   DEFAULT_CAMPAIGN_LENGTH,
+  formatCampaignCardLabel,
   generateCampaignSequence,
   getCampaignNominalLength,
+  resolveCampaignCardMission,
 } from '../game/campaign';
 import { computeDifficultyProfile } from '../game/generator';
 import { getProceduralMission } from '../game/missions';
@@ -95,11 +97,21 @@ export function HomePage() {
     progression.completed,
   ]);
 
-  const nextMissionNum = useMemo(
-    () => (campaignCard ? campaignCard.seed : getNextUncompletedMission(progression)),
+  const nextCardNumber = useMemo(
+    () => (campaignCard ? campaignCard.cardNumber : getNextUncompletedMission(progression)),
     [campaignCard, progression],
   );
-  const nextMission = useMemo(() => getProceduralMission(nextMissionNum), [nextMissionNum]);
+  const nextMissionNum = useMemo(
+    () => (campaignCard ? campaignCard.seed : nextCardNumber),
+    [campaignCard, nextCardNumber],
+  );
+  const nextMission = useMemo(
+    () =>
+      campaignCard
+        ? resolveCampaignCardMission(campaignCard)
+        : getProceduralMission(nextCardNumber, { cardNumber: nextCardNumber }),
+    [campaignCard, nextCardNumber],
+  );
   const nextProfile = useMemo(() => computeDifficultyProfile(nextMissionNum), [nextMissionNum]);
   const estimatedReward = useMemo(
     () => estimateNextMissionReward(nextMission, progression),
@@ -221,7 +233,7 @@ export function HomePage() {
           <div className="min-w-0 space-y-1">
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="px-2 py-0.5 rounded bg-amber-950/90 border border-amber-500/70 font-orbitron text-[11px] font-bold text-amber-200 uppercase">
-                {campaignCard ? `Carte #${campaignCard.cardNumber}` : 'Prochain contrat'}
+                Prochain contrat · {campaignCard ? campaignCard.label : formatCampaignCardLabel(nextCardNumber)}
               </span>
               {campaignCard ? (
                 <>

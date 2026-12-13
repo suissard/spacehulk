@@ -22,6 +22,7 @@ import {
   DEFAULT_CAMPAIGN_LENGTH,
   generateCampaignSequence,
   getCampaignNominalLength,
+  resolveCampaignCardMission,
 } from '../game/campaign';
 import { createInitialState } from '../game/engine';
 import { buildAffinitiesByCode } from '../game/individuals';
@@ -534,8 +535,13 @@ export function GameSessionProvider({
         });
         if (seq.source === 'catalog') {
           const card = seq.cards[curIdx];
-          if (card && card.seed === store.game.mission.missionNumber) {
-            setCampaignIndex(curIdx + 1);
+          const playedCardNumber = store.game.mission.campaignCardNumber;
+          const playedSeed = store.game.mission.seed ?? store.game.mission.missionNumber;
+          if (
+            card &&
+            (playedCardNumber === card.cardNumber || card.seed === playedSeed)
+          ) {
+            setCampaignIndex(Math.max(curIdx + 1, card.index + 1));
           }
         }
       }
@@ -801,9 +807,33 @@ export function GameSessionProvider({
       startSelectedMission(0, false, nextTuto, game.turnTimeLimit);
       return;
     }
-    const firstProc = getProceduralMission(1);
+    if (useSeedCatalog && campaignCatalog) {
+      const seq = generateCampaignSequence(campaignCatalog, DEFAULT_CAMPAIGN_LENGTH, {
+        curve: campaignCurveConfig,
+        ladder: difficultyLadder,
+      });
+      if (seq.source === 'catalog' && seq.cards[0]) {
+        setCampaignIndex(0);
+        startSelectedMission(
+          seq.cards[0].seed - 1,
+          timerEnabled,
+          resolveCampaignCardMission(seq.cards[0]),
+          game.turnTimeLimit,
+        );
+        return;
+      }
+    }
+    const firstProc = getProceduralMission(1, { cardNumber: 1 });
     startSelectedMission(0, timerEnabled, firstProc, game.turnTimeLimit);
-  }, [startSelectedMission, timerEnabled]);
+  }, [
+    startSelectedMission,
+    timerEnabled,
+    useSeedCatalog,
+    campaignCatalog,
+    campaignCurveConfig,
+    difficultyLadder,
+    setCampaignIndex,
+  ]);
 
   const startNextProceduralMission = useCallback(() => {
     const game = gameRef.current;
@@ -820,14 +850,18 @@ export function GameSessionProvider({
       });
       if (seq.source === 'catalog' && seq.cards.length > 0) {
         const curCard = seq.cards[baseIdx];
+        const playedSeed = game.mission.seed ?? game.mission.missionNumber;
+        const playedCardNum = game.mission.campaignCardNumber;
         const nextIdx =
-          curCard && curCard.seed === game.mission.missionNumber
+          curCard && (playedCardNum === curCard.cardNumber || curCard.seed === playedSeed)
             ? Math.min(seq.cards.length - 1, baseIdx + 1)
-            : Math.min(seq.cards.length - 1, baseIdx);
+            : typeof playedCardNum === 'number'
+              ? Math.min(seq.cards.length - 1, Math.max(0, playedCardNum))
+              : Math.min(seq.cards.length - 1, baseIdx);
         const nextCard = seq.cards[nextIdx];
         if (nextCard) {
           setCampaignIndex(nextCard.index);
-          const nextMission = getProceduralMission(nextCard.seed);
+          const nextMission = resolveCampaignCardMission(nextCard);
           startSelectedMission(
             nextCard.seed - 1,
             game.timerEnabled,
@@ -839,10 +873,14 @@ export function GameSessionProvider({
       }
     }
     const nextNumber =
-      game.mission.isProcedural && typeof game.mission.missionNumber === 'number'
-        ? game.mission.missionNumber + 1
+      game.mission.isProcedural
+        ? typeof game.mission.campaignCardNumber === 'number'
+          ? game.mission.campaignCardNumber + 1
+          : typeof game.mission.missionNumber === 'number'
+            ? game.mission.missionNumber + 1
+            : 1
         : 1;
-    const nextMission = getProceduralMission(nextNumber);
+    const nextMission = getProceduralMission(nextNumber, { cardNumber: nextNumber });
     startSelectedMission(nextNumber - 1, game.timerEnabled, nextMission, game.turnTimeLimit);
   }, [
     startSelectedMission,

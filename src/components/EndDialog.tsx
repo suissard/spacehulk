@@ -1,6 +1,7 @@
 import { useEffect, useRef, type CSSProperties } from 'react';
 import { ResourceGainList } from './ResourceStockStrip';
 import { getSystemUnlocksAtContract } from '../domain/navUnlocks';
+import { formatCampaignCardLabel } from '../game/missions';
 import { LOADOUT_CATALOG } from '../game/squad';
 import { getNextTutorialMission } from '../game/tutorial';
 import { getNextRoleUnlock } from '../game/unlocks';
@@ -45,8 +46,12 @@ export function EndDialog() {
   const isTutorial = Boolean(state.mission.isTutorial);
   const nextTutorial = isTutorial ? getNextTutorialMission(state.mission.id) : null;
   const nextMissionNum =
-    state.mission.isProcedural && typeof state.mission.missionNumber === 'number'
-      ? state.mission.missionNumber + 1
+    state.mission.isProcedural
+      ? typeof state.mission.campaignCardNumber === 'number'
+        ? state.mission.campaignCardNumber + 1
+        : typeof state.mission.missionNumber === 'number'
+          ? state.mission.missionNumber + 1
+          : null
       : null;
   const nextRoleUnlock = getNextRoleUnlock(progression, purchasedLoadouts);
   const open = Boolean(showEndModal && gameOver);
@@ -309,7 +314,7 @@ export function EndDialog() {
             >
               {nextTutorial
                 ? `🎓 ${nextTutorial.code} : ${nextTutorial.title} →`
-                : '⚒️ LANCER CONTRAT #1 →'}
+                : '⚒️ LANCER CARTE 1 →'}
             </ActionButton>
           )}
 
@@ -318,11 +323,11 @@ export function EndDialog() {
               variant="valider"
               size="lg"
               fullWidth
-              data-tooltip={`Déployer immédiatement l'équipe sur le contrat aléatoire #${nextMissionNum}`}
+              data-tooltip={`Déployer immédiatement l'équipe sur ${formatCampaignCardLabel(nextMissionNum)}`}
               onClick={startNextProceduralMission}
               className="font-orbitron tracking-wide"
             >
-              CONTRAT #{nextMissionNum} →
+              {formatCampaignCardLabel(nextMissionNum)} →
             </ActionButton>
           )}
 

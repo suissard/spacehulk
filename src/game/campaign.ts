@@ -27,7 +27,13 @@ import {
   type DifficultyTierStep,
 } from './difficultyLadder';
 import { ALL_PROCEDURAL_WIN_TYPES, type ProceduralWinType } from './generator/naming';
+import {
+  formatCampaignCardLabel,
+  formatSeedLabel,
+  getProceduralMission,
+} from './missions';
 import { mixSeed } from './rng';
+import type { MissionDef } from './types';
 import {
   countEntriesByMissionType,
   validateSeedCatalog,
@@ -108,6 +114,8 @@ export interface CampaignCurvePoint {
 export interface CampaignCard {
   index: number;
   cardNumber: number;
+  /** Libellé canonique 1-based (`Carte 1`, `Carte 12`, …), indépendant de `seed`. */
+  label: string;
   seed: number;
   entry: SeedCatalogEntry;
   curve: CampaignCurvePoint;
@@ -119,6 +127,15 @@ export interface CampaignCard {
   spikeKind: CampaignSpikeKind;
   recycled: boolean;
   relaxedVariety: boolean;
+}
+
+export { formatCampaignCardLabel, formatSeedLabel };
+
+/** Construit la `MissionDef` d'une carte de campagne en préservant `Carte N` comme `code`. */
+export function resolveCampaignCardMission(
+  card: Pick<CampaignCard, 'cardNumber' | 'seed'>,
+): MissionDef {
+  return getProceduralMission(card.seed, { cardNumber: card.cardNumber });
 }
 
 export interface CampaignSequenceStats {
@@ -662,6 +679,7 @@ export function generateCampaignSequence(
     cards.push({
       index: i,
       cardNumber: i + 1,
+      label: formatCampaignCardLabel(i + 1),
       seed: chosenEntry.seed,
       entry: chosenEntry,
       curve: resolvedCurve,

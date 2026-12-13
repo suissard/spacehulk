@@ -367,6 +367,8 @@ export interface MissionDef {
   /** Métadonnées optionnelles (renseignées sur les contrats procéduraux). */
   seed?: number;
   missionNumber?: number;
+  /** Position 1-based de la carte dans la campagne (distincte de `seed`). */
+  campaignCardNumber?: number;
   isProcedural?: boolean;
   /** Origine d'une carte des outils admin (générateur à tronçons, éditeur) : jamais récompensée. */
   generator?: 'segments' | 'editor';

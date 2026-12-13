@@ -19,6 +19,7 @@ import {
   DEFAULT_CAMPAIGN_LENGTH,
   generateCampaignSequence,
   getCampaignNominalLength,
+  resolveCampaignCardMission,
   type CampaignCard,
 } from '../game/campaign';
 import { computeDifficultyProfile, type ProceduralWinType } from '../game/generator';
@@ -241,8 +242,13 @@ export function MissionsPage({ inModal = false, initialCatalog }: MissionsPagePr
     return campaignResult.cards[idx] ?? null;
   }, [campaignActive, campaignResult, filtersActive, campaignPageCards, selectedCampaignIdx]);
 
-  const activeSeed = selectedCampaignCard ? selectedCampaignCard.seed : missionsProcNumber;
-  const curMission: MissionDef = useMemo(() => getProceduralMission(activeSeed), [activeSeed]);
+  const curMission: MissionDef = useMemo(
+    () =>
+      selectedCampaignCard
+        ? resolveCampaignCardMission(selectedCampaignCard)
+        : getProceduralMission(missionsProcNumber, { cardNumber: missionsProcNumber }),
+    [selectedCampaignCard, missionsProcNumber],
+  );
 
   const levelsCompletedCount = getCompletedLevelsCount(progression);
   const tutorialsCompletedCount = getCompletedTutorialsCount(progression);
@@ -303,7 +309,7 @@ export function MissionsPage({ inModal = false, initialCatalog }: MissionsPagePr
       setMissionsProcNumber(clamped);
       setSeedInput(String(clamped));
       setPageStart(Math.floor((clamped - 1) / PAGE_SIZE) * PAGE_SIZE + 1);
-      previewIfNotStarted(clamped - 1, getProceduralMission(clamped));
+      previewIfNotStarted(clamped - 1, getProceduralMission(clamped, { cardNumber: clamped }));
     },
     [previewIfNotStarted, setMissionsProcNumber, setMissionsTab],
   );
@@ -323,7 +329,7 @@ export function MissionsPage({ inModal = false, initialCatalog }: MissionsPagePr
       if (card) {
         setMissionsProcNumber(card.seed);
         setSeedInput(String(card.seed));
-        previewIfNotStarted(card.seed - 1, getProceduralMission(card.seed));
+        previewIfNotStarted(card.seed - 1, resolveCampaignCardMission(card));
       }
     },
     [
@@ -343,7 +349,7 @@ export function MissionsPage({ inModal = false, initialCatalog }: MissionsPagePr
       setCampaignIndex(card.index);
       setMissionsProcNumber(card.seed);
       rememberPlayedSeed(card.seed);
-      const mission = getProceduralMission(card.seed);
+      const mission = resolveCampaignCardMission(card);
       startSelectedMission(card.seed - 1, timerEnabled, mission, timerSeconds);
     },
     [
@@ -363,7 +369,7 @@ export function MissionsPage({ inModal = false, initialCatalog }: MissionsPagePr
       setMissionsTab('procedural');
       setMissionsProcNumber(clamped);
       rememberPlayedSeed(clamped);
-      const mission = getProceduralMission(clamped);
+      const mission = getProceduralMission(clamped, { cardNumber: clamped });
       startSelectedMission(clamped - 1, timerEnabled, mission, timerSeconds);
     },
     [rememberPlayedSeed, setMissionsProcNumber, setMissionsTab, startSelectedMission, timerEnabled, timerSeconds],

@@ -13,17 +13,48 @@ import type {
 
 const proceduralCache = new Map<number, MissionDef>();
 
+/** Libellé canonique 1-based d'une carte de campagne (jamais la seed). */
+export function formatCampaignCardLabel(cardNumber: number): string {
+  const n = Number.isFinite(cardNumber) ? Math.max(1, Math.floor(cardNumber)) : 1;
+  return `Carte ${n}`;
+}
+
+/** Libellé explicite d'une seed technique (URL, débogage, archive). */
+export function formatSeedLabel(seed: number): string {
+  const n = Number.isFinite(seed) ? Math.max(1, Math.floor(seed)) : 1;
+  return `seed ${n}`;
+}
+
+/** Associe une position de campagne 1-based (`Carte N`) à une mission sans altérer sa seed. */
+export function withCampaignCardIdentity(mission: MissionDef, cardNumber: number): MissionDef {
+  const n = Number.isFinite(cardNumber) ? Math.max(1, Math.floor(cardNumber)) : 1;
+  return {
+    ...mission,
+    code: formatCampaignCardLabel(n),
+    campaignCardNumber: n,
+  };
+}
+
 /**
- * Retourne le contrat procédural déterministe pour un numéro (>= 1) — carte à tronçons de
- * niveau `n` — avec mise en cache en mémoire pour éviter toute régénération répétée en UI.
+ * Retourne le contrat procédural déterministe pour une graine (`>= 1`) — carte à tronçons —
+ * avec mise en cache en mémoire pour éviter toute régénération répétée en UI.
+ * Si `options.cardNumber` est fourni, le libellé (`code`) porte l'index de campagne (`Carte N`)
+ * plutôt que la graine.
  */
-export function getProceduralMission(missionNumber: number): MissionDef {
+export function getProceduralMission(
+  missionNumber: number,
+  options?: { cardNumber?: number },
+): MissionDef {
   const n = Math.max(1, Math.floor(missionNumber));
-  const cached = proceduralCache.get(n);
-  if (cached) return cached;
-  const generated = buildProceduralMission(n);
-  proceduralCache.set(n, generated);
-  return generated;
+  let base = proceduralCache.get(n);
+  if (!base) {
+    base = buildProceduralMission(n);
+    proceduralCache.set(n, base);
+  }
+  if (typeof options?.cardNumber === 'number') {
+    return withCampaignCardIdentity(base, options.cardNumber);
+  }
+  return base;
 }
 
 /** Résout un contrat par index 0-based : contrat procédural `index + 1`. */

@@ -3,7 +3,7 @@ import {
   generateSegmentMap,
   withProceduralSquad,
 } from '../game/generator';
-import { getProceduralMission } from '../game/missions';
+import { formatSeedLabel, getProceduralMission } from '../game/missions';
 import type { MissionDef, WinType } from '../game/types';
 
 export interface UrlSeedParams {
@@ -102,7 +102,7 @@ export function resolveUrlSeedMission(params: UrlSeedParams): {
     {
       ...generated.mission,
       id: `url-${params.seed}-${params.level}-${generated.mission.winType}-${generated.mission.isExtractionAtEntry === false ? 'ext' : 'ent'}`,
-      code: `GRAINE #${params.seed}`,
+      code: formatSeedLabel(params.seed),
       seed: params.seed,
       missionNumber: params.seed,
     },
