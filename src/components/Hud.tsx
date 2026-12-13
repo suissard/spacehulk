@@ -26,7 +26,6 @@ export function Hud() {
   const { audioEnabled, toggleAudio, aiSpeed, cycleAiSpeed } = useUiPreferences();
   const {
     goHome,
-    openWorkshop,
     openMissions,
     openPaint,
     openRules,
@@ -382,16 +381,6 @@ export function Hud() {
                 <ActionButton
                   variant="neutre"
                   size="icon"
-                  onClick={openWorkshop}
-                  aria-label="Ouvrir l'Atelier des livrées"
-                  data-tooltip="Atelier : finitions d'outils et livrées de consortium (apparence uniquement)"
-                >
-                  <span aria-hidden="true">🎨</span>
-                </ActionButton>
-
-                <ActionButton
-                  variant="neutre"
-                  size="icon"
                   onClick={() => openPaint(null)}
                   aria-label="Ouvrir l'Escouade (recrues, armement et ravitaillement)"
                   data-tooltip="Escouade : composer les rôles/armes, acheter armures et dotations, noms et livrées"
@@ -572,18 +561,6 @@ export function Hud() {
                         }`}
                       >
                         {state.showEnemyRange ? 'Affiché' : 'Masqué'}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => runAndCloseMenu(openWorkshop)}
-                      className={MENU_ITEM_CLS}
-                    >
-                      <span className="flex items-center gap-2">
-                        <span aria-hidden="true" className="w-5 text-center">🎨</span>
-                        <span>Atelier des livrées</span>
                       </span>
                     </button>
 

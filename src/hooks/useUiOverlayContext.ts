@@ -243,7 +243,7 @@ export function UiOverlayProvider({
   const goHome = useCallback(() => navigate(ROUTES.home), [navigate]);
   const resumeGame = useCallback(() => navigate(ROUTES.game), [navigate]);
   const openWorkshop = useCallback(
-    () => navigate(inGameRouteRef.current ? ROUTES.gameWorkshop : ROUTES.workshop),
+    () => navigate(inGameRouteRef.current ? ROUTES.gameSquad : ROUTES.squad),
     [navigate],
   );
   const closeWorkshop = useCallback(
@@ -275,7 +275,7 @@ export function UiOverlayProvider({
       return;
     }
     if (target === 'workshop') {
-      navigate(inGame ? ROUTES.gameWorkshop : ROUTES.workshop);
+      navigate(inGame ? ROUTES.gameSquad : ROUTES.squad);
       return;
     }
     navigate(inGame ? ROUTES.game : ROUTES.home);

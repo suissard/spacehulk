@@ -210,7 +210,7 @@ describe('Non-régression : aucun bloc existant inatteignable via un stockage al
     expect(squadHtml).toContain('1. L’équipe (5 emplacements)');
 
     const workshopHtml = await renderRoute(ROUTES.workshop, {});
-    expect(workshopHtml).toContain('ATELIER DES LIVRÉES');
+    expect(workshopHtml).toContain('ESCOUADE');
 
     const timelineHtml = await renderRoute(ROUTES.timeline, {});
     expect(timelineHtml).toContain('CHRONOLOGIE DE DÉBLOCAGE');

@@ -14,7 +14,7 @@ import {
 } from '../game/campaign';
 import { computeDifficultyProfile } from '../game/generator';
 import { getProceduralMission } from '../game/missions';
-import { estimateNextMissionReward, selectBuyableCount } from '../game/shop';
+import { estimateNextMissionReward } from '../game/shop';
 import { TUTORIAL_MISSIONS } from '../game/tutorial';
 import { ROLE_UNLOCK_SCHEDULE } from '../game/unlocks';
 import {
@@ -49,7 +49,7 @@ export function HomePage() {
     campaignIndex,
     setCampaignIndex,
   } = useUiPreferences();
-  const { shopProgression, economy, economyMode, unlockedLoadouts } = useEconomy();
+  const { economy, unlockedLoadouts } = useEconomy();
   const { startSelectedMission, startTutorialMission } = useGameDispatch();
   const { resumeGame } = useUiOverlay();
   const [confirmOverwriteOpen, setConfirmOverwriteOpen] = useState(false);
@@ -116,11 +116,6 @@ export function HomePage() {
   const completedLevels = getCompletedLevelsCount(progression);
   const hasActiveGame = state.started && state.phase !== 'GAMEOVER';
 
-  const buyableCount = useMemo(
-    () => selectBuyableCount(economy, shopProgression, economyMode),
-    [economy, shopProgression, economyMode],
-  );
-
   const timelineMilestones = useMemo(() => {
     const items = buildUnlockTimeline({
       completedContracts: completedLevels,
@@ -148,21 +143,25 @@ export function HomePage() {
     /** Raison du verrouillage (dévoilement progressif), sinon `null`. */
     lockedHint: string | null;
   }[] = [
-    {
-      to: ROUTES.camp,
-      icon: '🎓',
-      title: 'Formation',
-      subtitle: `Formation ${formatTabularCounter(completedTutorials, TUTORIAL_MISSIONS.length)}`,
-      tooltip: 'Apprendre les manœuvres pas à pas en 5 modules',
-      badge: 0,
-      lockedHint: null,
-    },
+    ...(completedTutorials < TUTORIAL_MISSIONS.length
+      ? [
+          {
+            to: ROUTES.camp,
+            icon: '🎓',
+            title: 'Formation',
+            subtitle: `Formation ${formatTabularCounter(completedTutorials, TUTORIAL_MISSIONS.length)}`,
+            tooltip: 'Apprendre les manœuvres pas à pas en 5 modules',
+            badge: 0,
+            lockedHint: null,
+          },
+        ]
+      : []),
     {
       to: ROUTES.missions,
       icon: '🗺️',
       title: 'Contrats',
-      subtitle: 'Épaves & records',
-      tooltip: 'Choisir un contrat procédural ou en rejouer un pour le record',
+      subtitle: 'Chronologie & récompenses',
+      tooltip: 'Parcourir la chronologie de campagne ou rejouer une carte terminée',
       badge: 0,
       lockedHint: null,
     },
@@ -170,20 +169,10 @@ export function HomePage() {
       to: ROUTES.squad,
       icon: '⚒️',
       title: 'Escouade',
-      subtitle: `Équipements ${formatTabularCounter(unlockedLoadouts.length, ROLE_UNLOCK_SCHEDULE.length)} & Ravitaillement`,
-      tooltip: 'Recruter, équiper et acheter armures et dotations pour le prochain contrat',
+      subtitle: `Équipements ${formatTabularCounter(unlockedLoadouts.length, ROLE_UNLOCK_SCHEDULE.length)} & Armures`,
+      tooltip: 'Équiper chaque Ferrailleur (Arme / Armure), recruter et gérer les modèles',
       badge: 0,
       lockedHint: navUnlocks.squad ? null : NAV_UNLOCK_HINTS.squad,
-    },
-    {
-      to: ROUTES.workshop,
-      icon: '🎨',
-      title: 'Atelier',
-      subtitle: 'Finitions & livrées',
-      tooltip:
-        "Acheter et appliquer finitions d'outils et livrées de consortium (apparence uniquement)",
-      badge: buyableCount,
-      lockedHint: navUnlocks.workshop ? null : NAV_UNLOCK_HINTS.workshop,
     },
     {
       to: ROUTES.archives,

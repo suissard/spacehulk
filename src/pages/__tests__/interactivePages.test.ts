@@ -23,7 +23,7 @@ async function renderPage(route: string): Promise<string> {
 }
 
 describe('pages interactives : contrôles, textes critiques et accessibilité (M9/M11)', () => {
-  it('HomePage affiche le déploiement rapide, les 4 indicateurs et les 5 cartes de navigation', async () => {
+  it('HomePage affiche le déploiement rapide, les indicateurs et les accès principaux sans Atelier ni Comptoir', async () => {
     const html = await renderPage(ROUTES.home);
     expect(html).toContain('Prochain contrat');
     expect(html).toContain('JOUER');
@@ -32,24 +32,20 @@ describe('pages interactives : contrôles, textes critiques et accessibilité (M
     expect(html).toContain('Contrats remplis');
     expect(html).toContain('Crédits de Salvage');
     expect(html).toContain('Escouade');
-    expect(html).toContain('Atelier');
+    expect(html).not.toContain('Atelier');
     expect(html).not.toContain('Comptoir');
     // M11 : le h1 ne doit pas être tronqué
     expect(html).not.toMatch(/id="home-next-mission-title"[^>]*truncate/);
   });
 
-  it('WorkshopPage (Atelier) ne propose que l’apparence : finitions et consortiums, sans armures ni dotations', async () => {
+  it('les anciennes routes /atelier et /jeu/atelier redirigent proprement vers l’Escouade (pas de 404)', async () => {
     const html = await renderPage(ROUTES.workshop);
-    expect(html).toContain('ATELIER DES LIVRÉES');
-    expect(html).toContain('Finitions');
-    expect(html).toContain('Consortiums');
-    expect(html).not.toContain('<span>Armures</span>');
-    expect(html).not.toContain('<span>Dotations</span>');
-    expect(html).not.toContain('data-kit-card=');
-    expect(html).not.toContain('data-armor-shop-card=');
-    expect(html).toContain('role="status"');
-    expect(html).toContain('dans l’Escouade');
-    expect(html).toContain('Livrée par Ferrailleur');
+    expect(html).not.toContain('SECTEUR HORS CARTE TÉLÉMÉTRIQUE');
+    expect(html).toContain('ESCOUADE');
+
+    const modalHtml = await renderPage(ROUTES.gameWorkshop);
+    expect(modalHtml).toContain('data-layout="modal"');
+    expect(modalHtml).toContain('ESCOUADE');
   });
 
   it('CampPage et MissionsPage présentent les chapitres de tutoriel et les modes de contrat', async () => {

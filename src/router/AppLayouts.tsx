@@ -9,7 +9,6 @@ import { MobileControls } from '../components/MobileControls';
 import { ServerStatusBadge } from '../components/ServerStatusBadge';
 import { SquadBar } from '../components/SquadBar';
 import { SalvagerLocatorOverlay } from '../components/SalvagerLocatorOverlay';
-import { selectBuyableCount } from '../game/shop';
 import { CurrencyCounter } from '../components/CurrencyCounter';
 import {
   useEconomy,
@@ -25,7 +24,7 @@ import { usePwa } from '../pwa/usePwa';
 import { ROUTES, resolveRouteMeta, withAdminNavItems } from './routes';
 
 export function AppRootLayout() {
-  const { economy, economyMode, shopProgression } = useEconomy();
+  const { economy } = useEconomy();
   const { notify } = useUiOverlay();
   const {
     isStandalone,
@@ -37,11 +36,6 @@ export function AppRootLayout() {
     promptInstall,
   } = usePwa();
 
-  const buyableCount = useMemo(
-    () => selectBuyableCount(economy, shopProgression, economyMode),
-    [economy, shopProgression, economyMode],
-  );
-
   const isAdmin = useAdminAccess() === 'granted';
   const navUnlocks = useNavUnlocks();
   const navItems: readonly RootNavItem[] = useMemo(
@@ -49,13 +43,9 @@ export function AppRootLayout() {
       withAdminNavItems<RootNavItem>(
         [
           { to: ROUTES.home, label: 'Accueil', icon: '🏠', end: true },
-          { to: ROUTES.camp, label: 'Formation', icon: '🎓' },
           { to: ROUTES.missions, label: 'Contrats', icon: '🗺️' },
-          // Dévoilement progressif : Escouade puis Atelier apparaissent quand ils servent.
+          // Dévoilement progressif : Escouade apparaît dès qu'elle sert.
           ...(navUnlocks.squad ? [{ to: ROUTES.squad, label: 'Escouade', icon: '⚒️' }] : []),
-          ...(navUnlocks.workshop
-            ? [{ to: ROUTES.workshop, label: 'Atelier', icon: '🎨', badgeCount: buyableCount }]
-            : []),
           {
             to: ROUTES.archives,
             label: 'Archives',
@@ -67,7 +57,7 @@ export function AppRootLayout() {
         isAdmin,
         (item) => ({ ...item, mobileNav: false, iconOnly: true }),
       ),
-    [buyableCount, isAdmin, navUnlocks.squad, navUnlocks.workshop],
+    [isAdmin, navUnlocks.squad],
   );
 
   const handleInstall = async () => {
@@ -167,23 +157,16 @@ export function AppPageLayout() {
   const meta = resolveRouteMeta(location.pathname, { isAdmin });
   const hasActiveGame = state.started && state.phase !== 'GAMEOVER';
 
-  const actions = (
-    <>
-      {hasActiveGame && (
-        <ActionButton
-          variant="valider"
-          size="sm"
-          onClick={resumeGame}
-          className="font-orbitron"
-        >
-          ▶ Reprendre ({state.mission.code})
-        </ActionButton>
-      )}
-      <Link to={ROUTES.home} className="sh-btn sh-btn--neutre sh-btn--sm font-orbitron">
-        ← Accueil
-      </Link>
-    </>
-  );
+  const actions = hasActiveGame ? (
+    <ActionButton
+      variant="valider"
+      size="sm"
+      onClick={resumeGame}
+      className="font-orbitron"
+    >
+      ▶ Reprendre ({state.mission.code})
+    </ActionButton>
+  ) : undefined;
 
   return (
     <PageLayout

@@ -16,9 +16,6 @@ const LazyCampPage = lazy(() =>
 const LazyMissionsPage = lazy(() =>
   import('../pages/MissionsPage').then((m) => ({ default: m.MissionsPage })),
 );
-const LazyWorkshopPage = lazy(() =>
-  import('../pages/WorkshopPage').then((m) => ({ default: m.WorkshopPage })),
-);
 const LazySquadPage = lazy(() =>
   import('../pages/SquadPage').then((m) => ({ default: m.SquadPage })),
 );
@@ -78,9 +75,9 @@ export function createAppRouteObjects(): RouteObject[] {
           children: [
             { path: 'camp', element: withSuspense(createElement(LazyCampPage)) },
             { path: 'missions', element: withSuspense(createElement(LazyMissionsPage)) },
-            { path: 'atelier', element: withSuspense(createElement(LazyWorkshopPage)) },
-            // Ancienne adresse du Comptoir (favoris, PWA installée) : redirigée vers l'Atelier.
-            { path: 'boutique', element: createElement(Navigate, { to: ROUTES.workshop, replace: true }) },
+            // L'Atelier en page entière est remplacé par les boutons Arme / Armure sur chaque Ferrailleur.
+            { path: 'atelier', element: createElement(Navigate, { to: ROUTES.squad, replace: true }) },
+            { path: 'boutique', element: createElement(Navigate, { to: ROUTES.squad, replace: true }) },
             { path: 'escouade', element: withSuspense(createElement(LazySquadPage)) },
             { path: 'archives', element: withSuspense(createElement(LazyCareerPage)) },
             { path: 'codex', element: withSuspense(createElement(LazyCodexPage)) },
@@ -121,8 +118,8 @@ export function createAppRouteObjects(): RouteObject[] {
           children: [
             { path: 'camp', element: withSuspense(createElement(LazyCampPage, { inModal: true })) },
             { path: 'missions', element: withSuspense(createElement(LazyMissionsPage, { inModal: true })) },
-            { path: 'atelier', element: withSuspense(createElement(LazyWorkshopPage, { inModal: true })) },
-            { path: 'boutique', element: createElement(Navigate, { to: ROUTES.gameWorkshop, replace: true }) },
+            { path: 'atelier', element: createElement(Navigate, { to: ROUTES.gameSquad, replace: true }) },
+            { path: 'boutique', element: createElement(Navigate, { to: ROUTES.gameSquad, replace: true }) },
             { path: 'escouade', element: withSuspense(createElement(LazySquadPage, { inModal: true })) },
             { path: 'archives', element: withSuspense(createElement(LazyCareerPage, { inModal: true })) },
             { path: 'codex', element: withSuspense(createElement(LazyCodexPage, { inModal: true })) },

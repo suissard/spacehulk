@@ -63,9 +63,11 @@ describe('router basename & route resolution', () => {
     expect(unknownMatch).not.toBeNull();
     expect(unknownMatch!.at(-1)?.route.path).toBe('*');
 
-    expect(resolveRouteMeta('/atelier').pageId).toBe('WorkshopPage');
-    expect(resolveRouteMeta('/atelier/').pageId).toBe('WorkshopPage');
-    // L'ancienne adresse du Comptoir reste routée (redirection vers l'Atelier).
+    expect(resolveRouteMeta('/atelier').pageId).toBe('SquadPage');
+    expect(resolveRouteMeta('/atelier/').pageId).toBe('SquadPage');
+    // Les anciennes adresses (/atelier, /boutique) restent routées (redirection vers l'Escouade).
+    expect(matchRoutes(routes, '/atelier')?.at(-1)?.route.path).toBe('atelier');
+    expect(matchRoutes(routes, '/jeu/atelier')?.at(-1)?.route.path).toBe('atelier');
     expect(matchRoutes(routes, '/boutique')?.at(-1)?.route.path).toBe('boutique');
     expect(matchRoutes(routes, '/jeu/boutique')?.at(-1)?.route.path).toBe('boutique');
     expect(resolveRouteMeta('/inexistant').pageId).toBe('NotFoundPage');
@@ -81,26 +83,38 @@ describe('composable layouts mounted per route', () => {
     expect(html).toContain('Prochain contrat');
   });
 
-  it('mounts RootLayout + PageLayout with breadcrumbs on content pages', async () => {
-    const cases = [
+  it('mounts RootLayout + PageLayout without redundant home header on top-level pages, and keeps sub-page breadcrumbs', async () => {
+    const topLevelCases = [
       { path: ROUTES.camp, marker: 'FORMATION' },
       { path: ROUTES.missions, marker: 'CONTRATS &amp; ÉPAVES' },
-      { path: ROUTES.workshop, marker: 'ATELIER DES LIVRÉES' },
       { path: ROUTES.squad, marker: 'ESCOUADE' },
       { path: ROUTES.archives, marker: 'ARCHIVES — CARRIÈRE' },
-      { path: ROUTES.encyclopedia, marker: 'ENCYCLOPÉDIE DU SECTEUR' },
-      { path: ROUTES.timeline, marker: 'CHRONOLOGIE DE DÉBLOCAGE' },
-      { path: ROUTES.codex, marker: 'MANUEL — RÈGLES STRICTES' },
       { path: ROUTES.settings, marker: 'PARAMÈTRES' },
     ];
 
-    for (const { path, marker } of cases) {
+    for (const { path, marker } of topLevelCases) {
       const html = await renderRouteAsync(path);
       expect(html).toContain('data-layout="root"');
       expect(html).toContain('data-layout="page"');
-      expect(html).toContain("Fil d&#x27;Ariane");
+      expect(html).not.toContain('← Accueil');
+      expect(html).not.toContain("Fil d&#x27;Ariane");
       expect(html).toContain(marker);
       expect(html).not.toContain('data-layout="game"');
+    }
+
+    const subPageCases = [
+      { path: ROUTES.encyclopedia, marker: 'ENCYCLOPÉDIE DU SECTEUR', parentCrumb: 'Archives' },
+      { path: ROUTES.timeline, marker: 'CHRONOLOGIE DE DÉBLOCAGE', parentCrumb: 'Archives' },
+      { path: ROUTES.codex, marker: 'MANUEL — RÈGLES STRICTES', parentCrumb: 'Archives' },
+    ];
+
+    for (const { path, marker, parentCrumb } of subPageCases) {
+      const html = await renderRouteAsync(path);
+      expect(html).toContain('data-layout="page"');
+      expect(html).toContain("Fil d&#x27;Ariane");
+      expect(html).toContain(parentCrumb);
+      expect(html).not.toContain('← Accueil');
+      expect(html).toContain(marker);
     }
   });
 
@@ -137,7 +151,6 @@ describe('composable layouts mounted per route', () => {
       'HomePage',
       'CampPage',
       'MissionsPage',
-      'WorkshopPage',
       'SquadPage',
       'EncyclopediaPage',
       'TimelinePage',
@@ -149,14 +162,14 @@ describe('composable layouts mounted per route', () => {
     }
 
     vi.resetModules();
-    vi.doMock('../../pages/WorkshopPage', () => new Promise(() => {}));
+    vi.doMock('../../pages/SquadPage', () => new Promise(() => {}));
     const { AppRouter: FreshRouter } = await import('../AppRouter');
     const { GameProvider: FreshGameProvider } = await import('../../hooks/useGame');
     const { PwaProvider: FreshPwaProvider } = await import('../../pwa/usePwa');
     const fallbackHtml = renderToStaticMarkup(
       createElement(
         MemoryRouter,
-        { initialEntries: [ROUTES.workshop] },
+        { initialEntries: [ROUTES.squad] },
         createElement(
           FreshPwaProvider,
           null,
@@ -164,7 +177,7 @@ describe('composable layouts mounted per route', () => {
         ),
       ),
     );
-    vi.doUnmock('../../pages/WorkshopPage');
+    vi.doUnmock('../../pages/SquadPage');
     vi.resetModules();
 
     expect(fallbackHtml).toContain('data-route-fallback="true"');
