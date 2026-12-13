@@ -364,3 +364,34 @@ export function resolveTimelineKeyboardAction(
 export function isTimelineNodePlayable(node: MissionTimelineNode): node is PlayableTimelineNode {
   return node.state === 'current' || node.state === 'past';
 }
+
+export interface TimelineCenterMetrics {
+  /** Position gauche (px) de la carte cible dans le repère défilable de la piste. */
+  cardLeft: number;
+  /** Largeur (px) de la carte cible. */
+  cardWidth: number;
+  /** Largeur visible (px) du conteneur (`clientWidth`). */
+  viewportWidth: number;
+  /** Largeur totale défilable (px) du conteneur (`scrollWidth`). */
+  scrollWidth: number;
+}
+
+/**
+ * Calcule le `scrollLeft` optimal pour centrer horizontalement la carte cible dans la
+ * chronologie, borné à `[0, max(0, scrollWidth - viewportWidth)]` (début, milieu, 150e carte, mobile).
+ */
+export function computeCenteredTimelineScrollLeft(metrics: TimelineCenterMetrics): number {
+  const { cardLeft, cardWidth, viewportWidth, scrollWidth } = metrics;
+  if (
+    !Number.isFinite(cardLeft) ||
+    !Number.isFinite(cardWidth) ||
+    !Number.isFinite(viewportWidth) ||
+    !Number.isFinite(scrollWidth)
+  ) {
+    return 0;
+  }
+  const maxScroll = Math.max(0, scrollWidth - viewportWidth);
+  if (maxScroll <= 0 || cardWidth <= 0 || viewportWidth <= 0) return 0;
+  const desired = cardLeft + cardWidth / 2 - viewportWidth / 2;
+  return Math.max(0, Math.min(maxScroll, Math.round(desired)));
+}

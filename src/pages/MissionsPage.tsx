@@ -47,6 +47,7 @@ import { getObjectiveIcon } from '../utils/uxHelpers';
 import {
   TIMELINE_PAST_RADIUS,
   buildMissionTimelineWindow,
+  computeCenteredTimelineScrollLeft,
   isTimelineNodePlayable,
   resolveCurrentCampaignIndex,
   resolveTimelineKeyboardAction,
@@ -224,6 +225,8 @@ export function MissionsPage({ inModal = false, initialCatalog }: MissionsPagePr
     return [...acquired.slice(-2), ...upcoming.slice(0, 5)];
   }, [levelsCompletedCount, unlockedLoadouts, economy.purchasedIds]);
 
+  const timelineTrackRef = useRef<HTMLDivElement | null>(null);
+  const lastTrackWidthRef = useRef<number>(-1);
   const cardRefs = useRef<Map<number, HTMLElement>>(new Map());
   const registerCardRef = useCallback(
     (index: number) => (el: HTMLElement | null) => {
@@ -232,6 +235,57 @@ export function MissionsPage({ inModal = false, initialCatalog }: MissionsPagePr
     },
     [],
   );
+
+  const centerTrackOnIndex = useCallback((targetIdx: number) => {
+    const track = timelineTrackRef.current;
+    const cardEl = cardRefs.current.get(targetIdx);
+    if (!track || !cardEl) return;
+    const trackRect = track.getBoundingClientRect();
+    const cardRect = cardEl.getBoundingClientRect();
+    const hasLayout = cardRect.width > 0 && track.clientWidth > 0;
+    const cardLeft = hasLayout
+      ? track.scrollLeft + (cardRect.left - trackRect.left)
+      : cardEl.offsetLeft;
+    const cardWidth = hasLayout ? cardRect.width : cardEl.offsetWidth;
+    const nextScrollLeft = computeCenteredTimelineScrollLeft({
+      cardLeft,
+      cardWidth,
+      viewportWidth: track.clientWidth,
+      scrollWidth: track.scrollWidth,
+    });
+    if (track.scrollLeft !== nextScrollLeft) {
+      track.scrollLeft = nextScrollLeft;
+    }
+  }, []);
+
+  useEffect(() => {
+    const targetIdx = timeline.viewCenterIndex;
+    centerTrackOnIndex(targetIdx);
+    if (typeof window === 'undefined') return;
+    const rafId = window.requestAnimationFrame(() => centerTrackOnIndex(targetIdx));
+    return () => window.cancelAnimationFrame(rafId);
+  }, [
+    centerTrackOnIndex,
+    timeline.viewCenterIndex,
+    timeline.currentIndex,
+    timeline.nodes.length,
+    campaignCards?.length,
+  ]);
+
+  useEffect(() => {
+    const track = timelineTrackRef.current;
+    if (!track || typeof ResizeObserver === 'undefined') return;
+    lastTrackWidthRef.current = track.clientWidth;
+    const observer = new ResizeObserver(() => {
+      const nextWidth = track.clientWidth;
+      if (nextWidth > 0 && nextWidth !== lastTrackWidthRef.current) {
+        lastTrackWidthRef.current = nextWidth;
+        centerTrackOnIndex(timeline.viewCenterIndex);
+      }
+    });
+    observer.observe(track);
+    return () => observer.disconnect();
+  }, [centerTrackOnIndex, timeline.viewCenterIndex]);
 
   const rememberPlayedSeed = useCallback((seed: number) => {
     setPlayedCatalogSeeds((prev) => {
@@ -565,10 +619,11 @@ export function MissionsPage({ inModal = false, initialCatalog }: MissionsPagePr
 
         {/* Frise horizontale glissante des missions (historique → en cours → horizon difficulté → verrouillées) */}
         <div
+          ref={timelineTrackRef}
           role="list"
           aria-label="Frise chronologique des missions"
           data-timeline-track="true"
-          className="flex items-stretch gap-2 overflow-x-auto pb-1.5 snap-x snap-mandatory"
+          className="relative flex items-stretch gap-2 overflow-x-auto pb-1.5 snap-x snap-mandatory max-sm:px-[calc(50%-92px)] sm:px-1"
         >
           {timeline.nodes.map((node) => {
             const isFocused = focusedIndex === node.index;
@@ -585,7 +640,7 @@ export function MissionsPage({ inModal = false, initialCatalog }: MissionsPagePr
                   data-timeline-card={node.cardNumber}
                   data-timeline-state="locked"
                   onFocus={() => setFocusedIndex(node.index)}
-                  className="snap-center shrink-0 w-[144px] sm:w-[156px] p-2.5 rounded-xl border border-dashed border-slate-700/80 bg-slate-950/60 opacity-50 flex flex-col items-center justify-between gap-2 text-center select-none focus-visible:outline-2 focus-visible:outline-[var(--border-focus)]"
+                  className="snap-center first:ml-auto last:mr-auto shrink-0 w-[144px] sm:w-[156px] p-2.5 rounded-xl border border-dashed border-slate-700/80 bg-slate-950/60 opacity-50 flex flex-col items-center justify-between gap-2 text-center select-none focus-visible:outline-2 focus-visible:outline-[var(--border-focus)]"
                 >
                   <span className="font-orbitron text-xs font-bold text-[var(--text-muted)] sh-tabular">
                     {node.label}
@@ -619,7 +674,7 @@ export function MissionsPage({ inModal = false, initialCatalog }: MissionsPagePr
                   data-timeline-state="upcoming"
                   data-spike-kind={node.spikeKind}
                   onFocus={() => setFocusedIndex(node.index)}
-                  className={`snap-center shrink-0 w-[156px] sm:w-[168px] p-2.5 rounded-xl border flex flex-col justify-between gap-2 opacity-85 focus-visible:outline-2 focus-visible:outline-[var(--border-focus)] ${
+                  className={`snap-center first:ml-auto last:mr-auto shrink-0 w-[156px] sm:w-[168px] p-2.5 rounded-xl border flex flex-col justify-between gap-2 opacity-85 focus-visible:outline-2 focus-visible:outline-[var(--border-focus)] ${
                     spikeVisual.kind !== 'none'
                       ? spikeVisual.cardClass
                       : 'bg-slate-900/75 border-[var(--border-default)]'
@@ -683,7 +738,7 @@ export function MissionsPage({ inModal = false, initialCatalog }: MissionsPagePr
                   setFocusedIndex(node.index);
                   previewNodeIfNotStarted(node);
                 }}
-                className={`snap-center shrink-0 w-[184px] sm:w-[200px] p-2.5 rounded-xl border transition flex flex-col justify-between gap-2 focus-visible:outline-2 focus-visible:outline-[var(--border-focus)] ${
+                className={`snap-center first:ml-auto last:mr-auto shrink-0 w-[184px] sm:w-[200px] p-2.5 rounded-xl border transition flex flex-col justify-between gap-2 focus-visible:outline-2 focus-visible:outline-[var(--border-focus)] ${
                   isCurrent
                     ? 'bg-amber-950/75 border-[var(--amber-400)] shadow-[var(--shadow-glow-amber)]'
                     : node.completed
