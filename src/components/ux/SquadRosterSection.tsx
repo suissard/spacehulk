@@ -52,9 +52,13 @@ export interface SquadRosterListProps {
   /** Disposition verticale pour la colonne gauche de la page Escouade. */
   stacked?: boolean;
   onSelectSalvager: (code: string) => void;
+  /** Ouvre le sélecteur d'arme filtré pour ce Ferrailleur. */
+  onOpenWeaponPicker?: (code: string) => void;
+  /** Ouvre le sélecteur d'armure filtré pour ce Ferrailleur. */
+  onOpenArmorPicker?: (code: string) => void;
 }
 
-/** Liste sélectionnable des 5 Ferrailleurs de l'escouade (colonne gauche sur desktop). */
+/** Liste sélectionnable des 3 Ferrailleurs de l'escouade, chacun muni de ses boutons Arme et Armure. */
 export function SquadRosterList({
   paintDraft,
   loadoutDraft,
@@ -66,12 +70,14 @@ export function SquadRosterList({
   purchasedLoadouts,
   stacked = false,
   onSelectSalvager,
+  onOpenWeaponPicker,
+  onOpenArmorPicker,
 }: SquadRosterListProps) {
   return (
     <section aria-label="Membres de l'escouade" className="space-y-2">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <h2 className="font-orbitron text-xs sm:text-sm font-bold uppercase tracking-wider text-[var(--amber-300)]">
-          1. L’équipe ({SQUAD_SLOTS.length} emplacements)
+          Escouade ({SQUAD_SLOTS.length} Ferrailleurs)
         </h2>
       </div>
 
@@ -82,8 +88,8 @@ export function SquadRosterList({
         data-squad-roster-list="true"
         className={
           stacked
-            ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-1.5'
-            : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2'
+            ? 'grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-2'
+            : 'grid grid-cols-1 md:grid-cols-3 gap-2.5'
         }
       >
         {SQUAD_SLOTS.map((slot) => {
@@ -109,79 +115,108 @@ export function SquadRosterList({
           const affNegative = slotBonus.rangedHitMod < 0 || slotBonus.meleeMod < 0;
 
           return (
-            <button
+            <div
               key={slot.code}
-              type="button"
-              role="tab"
-              aria-selected={isSelected}
-              aria-label={`${labelName} (${slot.code}), ${meta.roleLabel}, ${assignedArmor.shortName}`}
               data-salvager-slot={slot.code}
-              onClick={() => onSelectSalvager(slot.code)}
-              className={`min-h-[54px] p-2 rounded-xl border text-left flex ${
-                stacked ? 'items-center gap-2' : 'lg:flex-col items-center lg:items-stretch gap-2.5 lg:gap-1.5'
-              } justify-between transition cursor-pointer ${
+              className={`rounded-xl border transition flex flex-col justify-between gap-2 p-2.5 ${
                 isSelected
-                  ? 'bg-amber-950/85 border-[var(--amber-400)] shadow-[var(--shadow-glow-amber)]'
+                  ? 'bg-amber-950/80 border-[var(--amber-400)] shadow-[var(--shadow-glow-amber)]'
                   : 'bg-slate-900/85 border-[var(--border-default)] hover:border-[var(--border-strong)]'
               }`}
             >
-              <div
-                className={`flex items-center gap-1.5 shrink-0 ${stacked ? '' : 'lg:justify-between'}`}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                aria-label={`${labelName} (${slot.code}), ${meta.roleLabel}, ${assignedArmor.shortName}`}
+                onClick={() => onSelectSalvager(slot.code)}
+                className="w-full min-h-[48px] text-left flex items-center gap-2.5 cursor-pointer bg-transparent border-0 p-0 focus-visible:outline-2 focus-visible:outline-[var(--border-focus)] rounded-lg"
               >
-                <span
-                  aria-hidden="true"
-                  className="w-7 h-7 rounded-lg font-orbitron text-xs font-bold flex items-center justify-center border-2 shadow-xs shrink-0"
-                  style={{
-                    backgroundColor: troncColor,
-                    borderColor: trimColor,
-                    color:
-                      troncColor === '#e5dcc5' ||
-                      troncColor === '#eab308' ||
-                      troncColor === '#94a3b8'
-                        ? '#0f172a'
-                        : '#ffffff',
-                  }}
-                >
-                  {slot.code}
-                </span>
-                <span className={`shrink-0 ${ROLE_WEAPON_ACCENT[assignedId]}`}>
-                  <RoleWeaponIcon loadout={assignedId} className="w-4 h-4" />
-                </span>
-              </div>
-
-              <div className="min-w-0 flex-1 space-y-0.5">
-                <div className="flex items-center justify-between gap-1 flex-wrap">
-                  <span className="font-orbitron text-xs font-bold text-[var(--text-primary)] leading-tight break-words">
-                    {labelName}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span
+                    aria-hidden="true"
+                    className="w-8 h-8 rounded-lg font-orbitron text-xs font-bold flex items-center justify-center border-2 shadow-xs shrink-0"
+                    style={{
+                      backgroundColor: troncColor,
+                      borderColor: trimColor,
+                      color:
+                        troncColor === '#e5dcc5' ||
+                        troncColor === '#eab308' ||
+                        troncColor === '#94a3b8'
+                          ? '#0f172a'
+                          : '#ffffff',
+                    }}
+                  >
+                    {slot.code}
                   </span>
-                  {(isReq || isLoan) && (
-                    <span className="px-1.5 py-0.5 rounded bg-orange-950 border border-orange-500/80 text-[10px] font-bold text-orange-200 uppercase">
-                      {isLoan ? 'Prêt' : 'Requis'}
-                    </span>
-                  )}
+                  <span className={`shrink-0 ${ROLE_WEAPON_ACCENT[assignedId]}`}>
+                    <RoleWeaponIcon loadout={assignedId} className="w-4 h-4" />
+                  </span>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1 text-[11px] leading-snug">
-                  <span className="font-semibold text-[var(--text-secondary)]">
-                    {meta.shortLabel}
-                  </span>
-                  <span className="px-1 py-0.5 rounded bg-slate-950/80 border border-slate-700 text-slate-200 font-semibold">
-                    {assignedArmor.icon} {assignedArmor.shortName}
-                  </span>
-                  {(affPositive || affNegative) && (
-                    <span
-                      className={`px-1 py-0.5 rounded border font-bold sh-tabular ${
-                        affPositive
-                          ? 'bg-emerald-950/80 border-emerald-500/60 text-emerald-200'
-                          : 'bg-orange-950/80 border-orange-500/60 text-orange-200'
-                      }`}
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex items-center justify-between gap-1 flex-wrap">
+                    <span className="font-orbitron text-xs font-bold text-[var(--text-primary)] leading-tight break-words">
+                      {labelName}
+                    </span>
+                    {(isReq || isLoan) && (
+                      <span className="px-1.5 py-0.5 rounded bg-orange-950 border border-orange-500/80 text-[10px] font-bold text-orange-200 uppercase">
+                        {isLoan ? 'Prêt' : 'Requis'}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1 text-[11px] leading-snug">
+                    <span className="font-semibold text-[var(--text-secondary)]">
+                      {meta.shortLabel}
+                    </span>
+                    <span className="px-1 py-0.5 rounded bg-slate-950/80 border border-slate-700 text-slate-200 font-semibold">
+                      {assignedArmor.icon} {assignedArmor.shortName}
+                    </span>
+                    {(affPositive || affNegative) && (
+                      <span
+                        className={`px-1 py-0.5 rounded border font-bold sh-tabular ${
+                          affPositive
+                            ? 'bg-emerald-950/80 border-emerald-500/60 text-emerald-200'
+                            : 'bg-orange-950/80 border-orange-500/60 text-orange-200'
+                        }`}
+                      >
+                        {slotAffText}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </button>
+
+              {(onOpenWeaponPicker || onOpenArmorPicker) && (
+                <div className="grid grid-cols-2 gap-1.5 pt-1.5 border-t border-[var(--border-subtle)]">
+                  {onOpenWeaponPicker && (
+                    <button
+                      type="button"
+                      data-member-weapon-btn={slot.code}
+                      aria-label={`Arme de ${labelName} (${meta.shortLabel})`}
+                      onClick={() => onOpenWeaponPicker(slot.code)}
+                      className="min-h-[44px] px-2 rounded-lg bg-slate-950/90 hover:bg-amber-950/80 border border-[var(--border-default)] hover:border-amber-400/80 text-xs font-orbitron font-bold text-[var(--amber-200)] flex items-center justify-center gap-1 cursor-pointer transition focus-visible:outline-2 focus-visible:outline-[var(--border-focus)]"
                     >
-                      {slotAffText}
-                    </span>
+                      <span aria-hidden="true">⚔️</span>
+                      <span>Arme</span>
+                    </button>
+                  )}
+                  {onOpenArmorPicker && (
+                    <button
+                      type="button"
+                      data-member-armor-btn={slot.code}
+                      aria-label={`Armure de ${labelName} (${assignedArmor.shortName})`}
+                      onClick={() => onOpenArmorPicker(slot.code)}
+                      className="min-h-[44px] px-2 rounded-lg bg-slate-950/90 hover:bg-cyan-950/80 border border-[var(--border-default)] hover:border-cyan-400/80 text-xs font-orbitron font-bold text-cyan-200 flex items-center justify-center gap-1 cursor-pointer transition focus-visible:outline-2 focus-visible:outline-[var(--border-focus)]"
+                    >
+                      <span aria-hidden="true">🛡️</span>
+                      <span>Armure</span>
+                    </button>
                   )}
                 </div>
-              </div>
-            </button>
+              )}
+            </div>
           );
         })}
       </div>
