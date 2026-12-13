@@ -3,7 +3,6 @@ import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { progressionFromKeys } from '../../economy/rules';
-import type { SeedCatalog } from '../../game/seedCatalog';
 import { GameProvider } from '../../hooks/useGame';
 import { PwaProvider } from '../../pwa/usePwa';
 import { CAMPAIGN_INDEX_KEY } from '../../utils/preferences';
@@ -16,27 +15,6 @@ import {
 } from '../missionsTimeline';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
-function buildSyntheticCatalog(count: number): SeedCatalog {
-  return {
-    version: 1,
-    balanceHash: 'test-hash',
-    generatorVersion: '2.0.0',
-    generatedAt: '2026-12-15T00:00:00.000Z',
-    cards: Array.from({ length: count }, (_, idx) => ({
-      index: idx,
-      cardNumber: idx + 1,
-      seed: 1000 + idx,
-      tier: Math.min(5, Math.floor(idx / 30) + 1) as 1 | 2 | 3 | 4 | 5,
-      winType: 'KILL_COUNT' as const,
-      dangerScore: 30,
-      spikeKind: 'none' as const,
-      spikeLabel: '',
-      salvagerCount: 3,
-    })),
-    ladder: [],
-  };
-}
 
 function installTimelineDom(viewportWidth: number) {
   class MiniNode {
@@ -382,7 +360,6 @@ describe('Chronologie des missions centrée sur la carte en cours', () => {
 
   it('monte MissionsPage centrée à la position courante (desktop & mobile, 150e carte), conserve clavier et retour historique', () => {
     const keys = Array.from({ length: 149 }, (_, i) => `proc:${1000 + i}`);
-    const catalog = buildSyntheticCatalog(200);
 
     // Desktop (viewport 900px, carte 150 à left=580, w=200 => scrollLeft=230)
     const { doc, findNode } = installTimelineDom(900);
@@ -404,7 +381,7 @@ describe('Chronologie des missions centrée sur la carte en cours', () => {
             createElement(
               GameProvider,
               null,
-              createElement(MissionsPage, { initialCatalog: catalog }),
+              createElement(MissionsPage, { initialCatalog: null }),
             ),
           ),
         ),
@@ -462,7 +439,7 @@ describe('Chronologie des missions centrée sur la carte en cours', () => {
             createElement(
               GameProvider,
               null,
-              createElement(MissionsPage, { initialCatalog: catalog }),
+              createElement(MissionsPage, { initialCatalog: null }),
             ),
           ),
         ),
@@ -476,7 +453,7 @@ describe('Chronologie des missions centrée sur la carte en cours', () => {
 
     // Navigation clavier préservée autour de la 150e carte
     const win = buildMissionTimelineWindow({
-      campaignCards: buildSyntheticCatalog(200).cards,
+      campaignCards: null,
       totalCards: 200,
       currentIndex: 149,
       progression: progressionFromKeys(keys),

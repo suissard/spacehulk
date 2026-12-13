@@ -11,6 +11,7 @@ import { MemberEquipmentPickerModal } from '../../components/ux/MemberEquipmentP
 import { ARMOR_ORDER } from '../../game/armors';
 import { createEmptyEconomy, purchaseShopItem, SHOP_CATALOG } from '../../game/shop';
 import { LOADOUT_ORDER } from '../../game/squad';
+import type { LoadoutId } from '../../game/types';
 import * as economyContextModule from '../../hooks/useEconomyContext';
 import { UiPreferencesProvider } from '../../hooks/useUiPreferencesContext';
 import { ARMOR_LIMITS, evaluateArmorPurchase, isConsumableArmor } from '../armors';
@@ -203,8 +204,8 @@ describe('Unification déblocage / affichage / achat (fix(deblocage))', () => {
       currentLoadoutId: 'HEAVY_RIVETER',
       individual: null,
       progression: progressionFromKeys([]),
-      purchasedLoadouts: ['role:TORCH_PURGER'],
-      mandatoryIds: new Set(),
+      purchasedLoadouts: ['TORCH_PURGER'],
+      mandatoryIds: new Set<LoadoutId>(),
       kitStock: {},
       kitsEnforced: true,
       balance: 1000,
@@ -260,7 +261,7 @@ describe('Unification déblocage / affichage / achat (fix(deblocage))', () => {
           individual: null,
           progression: prog2,
           completedLevels: 2,
-          mandatoryIds: new Set(),
+          mandatoryIds: new Set<LoadoutId>(),
           armorsSystemUnlocked: true,
           onEquipWeapon: vi.fn(),
           onEquipArmor: vi.fn(),

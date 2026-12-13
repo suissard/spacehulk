@@ -652,7 +652,6 @@ export function getSalvagerPrecisionSummary(
     | 'loadout'
     | 'ranged'
     | 'melee'
-    | 'guard'
     | 'isTorch'
     | 'affinityHitMod'
     | 'affinityMeleeMod'
@@ -661,7 +660,7 @@ export function getSalvagerPrecisionSummary(
     | 'meleeBonus'
     | 'd100'
     | 'duelModifiers'
-  >,
+  > & { guard?: boolean },
 ): SalvagerPrecisionSummary {
   const fullSalvager: Salvager = {
     id: 'precision-preview',
@@ -674,12 +673,12 @@ export function getSalvagerPrecisionSummary(
     alive: true,
     overwatch: false,
     jammed: false,
-    guard: false,
     hasBlackBox: false,
     ammo: 0,
     sustainedTarget: null,
     weapon: '',
     ...salvager,
+    guard: salvager.guard ?? false,
   };
   const attacker = buildSalvagerSnapshot(fullSalvager);
   const defender = buildSporedSnapshot({});
