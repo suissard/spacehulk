@@ -19,10 +19,12 @@ import {
   survivingKitsOf,
 } from '../economy/deployment';
 import {
-  DEFAULT_CAMPAIGN_LENGTH,
-  generateCampaignSequence,
-  getCampaignNominalLength,
+  buildCampaignSequenceForContext,
+  normalizeCampaignIndex,
+  resolveCampaignAdvanceOnVictory,
   resolveCampaignCardMission,
+  resolveCurrentCampaignIndex,
+  resolvePlayedCampaignCardIndex,
 } from '../game/campaign';
 import { createInitialState } from '../game/engine';
 import { buildAffinitiesByCode } from '../game/individuals';
@@ -44,7 +46,7 @@ import type { VisualTimeline } from '../render/effects';
 import type { KillDecal } from '../render/killDecals';
 import { makeSalvagerLoadoutVariantKey } from '../render/sprites';
 import { parseGameSeedParams, resolveUrlSeedMission } from '../utils/gameUrlSeed';
-import { getMissionProgressKey } from '../utils/progression';
+import { createEmptyProgression, getMissionProgressKey } from '../utils/progression';
 import { clearSavedGame, saveGame } from '../utils/savegame';
 import { loadSeedCatalogCached } from '../utils/seedCatalogClient';
 import {
@@ -167,6 +169,7 @@ export function GameSessionProvider({
     squadLoadouts,
     squadArmors,
     individualsState,
+    progressionRef,
     registerSessionBridge,
     recordMissionCombatData,
     resetCombatDataReport,
@@ -206,6 +209,8 @@ export function GameSessionProvider({
   const [doorPickerChoices, setDoorPickerChoices] = useState<ActionableDoor[] | null>(null);
   const endTurnConfirmUntilRef = useRef(0);
   const victoryRecordedRef = useRef(false);
+  const campaignAdvancedRef = useRef(false);
+  const preVictoryProgressionRef = useRef(createEmptyProgression());
   const prevSelectedSalvagerRef = useRef<string>(store.game.selectedSalvagerId);
   const prevPhaseRef = useRef<string>(store.game.phase);
   const prevTurnRef = useRef<number>(store.game.turn);
@@ -256,6 +261,7 @@ export function GameSessionProvider({
       }
       const targetMission = mission ?? getMissionByIndex(missionIndex);
       victoryRecordedRef.current = false;
+      campaignAdvancedRef.current = false;
       resetVictoryState();
       resetCombatDataReport?.();
       const unlockedLoadouts = getUnlockedLoadoutList(
@@ -485,11 +491,18 @@ export function GameSessionProvider({
   }, [visibleSpored, reducedMotion, updateAmbientTension]);
 
   const [campaignCatalog, setCampaignCatalog] = useState<unknown | null>(null);
+  const [campaignCatalogLoaded, setCampaignCatalogLoaded] = useState<boolean>(() => !useSeedCatalog);
   useEffect(() => {
-    if (!useSeedCatalog) return;
+    if (!useSeedCatalog) {
+      setCampaignCatalogLoaded(true);
+      return;
+    }
     let cancelled = false;
     void loadSeedCatalogCached().then((data) => {
-      if (!cancelled) setCampaignCatalog(data);
+      if (!cancelled) {
+        setCampaignCatalog(data);
+        setCampaignCatalogLoaded(true);
+      }
     });
     return () => {
       cancelled = true;
@@ -500,68 +513,90 @@ export function GameSessionProvider({
   useEffect(() => {
     if (store.game.phase !== 'GAMEOVER') {
       victoryRecordedRef.current = false;
+      campaignAdvancedRef.current = false;
       return;
     }
-    if (!store.game.gameOver || victoryRecordedRef.current) return;
-    victoryRecordedRef.current = true;
+    if (!store.game.gameOver) return;
     const victory = Boolean(store.game.gameOver.victory);
-    const params = {
-      mission: store.game.mission,
-      turns: store.game.turn,
-      kills: store.game.kills,
-      salvagersAlive: store.game.salvagers.filter((m) => m.alive).length,
-      squadTotal: store.game.salvagers.length || SQUAD_SLOTS.length,
-      survivingKits: survivingKitsOf(store.game.salvagers, lentCodesRef.current),
-      survivingArmors: survivingArmorsOf(store.game.salvagers, lentArmorCodesRef.current),
-      loot: victory ? getExtractedLoot(store.game).kinds : [],
-    };
-    if (victory) {
-      recordVictory(params);
-      if (
-        useSeedCatalog &&
-        campaignCatalog &&
-        store.game.mission.isProcedural &&
-        typeof store.game.mission.missionNumber === 'number'
-      ) {
-        const curIdx = campaignIndex ?? 0;
-        const seqLen = Math.max(
-          DEFAULT_CAMPAIGN_LENGTH,
-          getCampaignNominalLength(campaignCurveConfig, difficultyLadder),
-          Math.ceil((curIdx + 40) / 40) * 40,
-        );
-        const seq = generateCampaignSequence(campaignCatalog, seqLen, {
-          curve: campaignCurveConfig,
-          ladder: difficultyLadder,
-        });
-        if (seq.source === 'catalog') {
-          const card = seq.cards[curIdx];
-          const playedCardNumber = store.game.mission.campaignCardNumber;
-          const playedSeed = store.game.mission.seed ?? store.game.mission.missionNumber;
-          if (
-            card &&
-            (playedCardNumber === card.cardNumber || card.seed === playedSeed)
-          ) {
-            setCampaignIndex(Math.max(curIdx + 1, card.index + 1));
-          }
+
+    if (!victoryRecordedRef.current) {
+      victoryRecordedRef.current = true;
+      preVictoryProgressionRef.current = progressionRef?.current ?? createEmptyProgression();
+      const params = {
+        mission: store.game.mission,
+        turns: store.game.turn,
+        kills: store.game.kills,
+        salvagersAlive: store.game.salvagers.filter((m) => m.alive).length,
+        squadTotal: store.game.salvagers.length || SQUAD_SLOTS.length,
+        survivingKits: survivingKitsOf(store.game.salvagers, lentCodesRef.current),
+        survivingArmors: survivingArmorsOf(store.game.salvagers, lentArmorCodesRef.current),
+        loot: victory ? getExtractedLoot(store.game).kinds : [],
+      };
+      if (victory) {
+        recordVictory(params);
+        // Ressources durables : seuls les objets ramenés par des survivants comptent.
+        recordExtractedResources?.(getExtractedLoot(store.game).items);
+        const combatData = computeMissionCombatData(store.game);
+        if (combatData.totalData > 0) {
+          recordMissionCombatData?.(combatData.totalData, combatData.entries);
         }
+      } else {
+        recordDefeat(params);
       }
-      // Ressources durables : seuls les objets ramenés par des survivants comptent.
-      recordExtractedResources?.(getExtractedLoot(store.game).items);
-      const combatData = computeMissionCombatData(store.game);
-      if (combatData.totalData > 0) {
-        recordMissionCombatData?.(combatData.totalData, combatData.entries);
-      }
-    } else {
-      recordDefeat(params);
+    }
+
+    if (campaignAdvancedRef.current) return;
+    if (!victory || !store.game.mission.isProcedural || store.game.mission.isTutorial) {
+      campaignAdvancedRef.current = true;
+      return;
+    }
+
+    // Sans campaignCardNumber explicite, attendre la résolution du catalogue si son chargement est actif
+    // afin de ne pas confondre un catalogue encore en vol avec un catalogue absent.
+    const hasExplicitCardNumber = typeof store.game.mission.campaignCardNumber === 'number';
+    if (!hasExplicitCardNumber && useSeedCatalog && !campaignCatalogLoaded) {
+      return;
+    }
+
+    campaignAdvancedRef.current = true;
+    const { sequence, length } = buildCampaignSequenceForContext({
+      catalog: campaignCatalog,
+      useSeedCatalog,
+      curve: campaignCurveConfig,
+      ladder: difficultyLadder,
+      campaignIndex,
+    });
+    const campaignCards =
+      useSeedCatalog && sequence.source === 'catalog' && sequence.cards.length > 0
+        ? sequence.cards
+        : null;
+    const currentFrontierIndex = resolveCurrentCampaignIndex(
+      campaignCards,
+      preVictoryProgressionRef.current,
+      campaignIndex ?? null,
+      length,
+    );
+    const resolution = resolveCampaignAdvanceOnVictory({
+      mission: store.game.mission,
+      currentCampaignIndex: currentFrontierIndex,
+      sequence,
+      sequenceLength: length,
+    });
+    if (resolution.advance) {
+      setCampaignIndex?.(resolution.nextIndex);
+    } else if (resolution.reason === 'UNIDENTIFIABLE' && resolution.warning) {
+      console.warn(resolution.warning);
     }
   }, [
     store.game,
+    progressionRef,
     recordVictory,
     recordDefeat,
     recordMissionCombatData,
     recordExtractedResources,
     useSeedCatalog,
     campaignCatalog,
+    campaignCatalogLoaded,
     campaignIndex,
     campaignCurveConfig,
     difficultyLadder,
@@ -807,21 +842,24 @@ export function GameSessionProvider({
       startSelectedMission(0, false, nextTuto, game.turnTimeLimit);
       return;
     }
-    if (useSeedCatalog && campaignCatalog) {
-      const seq = generateCampaignSequence(campaignCatalog, DEFAULT_CAMPAIGN_LENGTH, {
-        curve: campaignCurveConfig,
-        ladder: difficultyLadder,
-      });
-      if (seq.source === 'catalog' && seq.cards[0]) {
-        setCampaignIndex(0);
-        startSelectedMission(
-          seq.cards[0].seed - 1,
-          timerEnabled,
-          resolveCampaignCardMission(seq.cards[0]),
-          game.turnTimeLimit,
-        );
-        return;
-      }
+    const { sequence } = buildCampaignSequenceForContext({
+      catalog: campaignCatalog,
+      useSeedCatalog,
+      curve: campaignCurveConfig,
+      ladder: difficultyLadder,
+      campaignIndex: 0,
+    });
+    if (campaignIndex == null) {
+      setCampaignIndex?.(0);
+    }
+    if (useSeedCatalog && sequence.source === 'catalog' && sequence.cards[0]) {
+      startSelectedMission(
+        sequence.cards[0].seed - 1,
+        timerEnabled,
+        resolveCampaignCardMission(sequence.cards[0]),
+        game.turnTimeLimit,
+      );
+      return;
     }
     const firstProc = getProceduralMission(1, { cardNumber: 1 });
     startSelectedMission(0, timerEnabled, firstProc, game.turnTimeLimit);
@@ -830,6 +868,7 @@ export function GameSessionProvider({
     timerEnabled,
     useSeedCatalog,
     campaignCatalog,
+    campaignIndex,
     campaignCurveConfig,
     difficultyLadder,
     setCampaignIndex,
@@ -837,49 +876,44 @@ export function GameSessionProvider({
 
   const startNextProceduralMission = useCallback(() => {
     const game = gameRef.current;
-    if (useSeedCatalog && campaignCatalog) {
-      const baseIdx = campaignIndex ?? 0;
-      const seqLen = Math.max(
-        DEFAULT_CAMPAIGN_LENGTH,
-        getCampaignNominalLength(campaignCurveConfig, difficultyLadder),
-        Math.ceil((baseIdx + 40) / 40) * 40,
-      );
-      const seq = generateCampaignSequence(campaignCatalog, seqLen, {
-        curve: campaignCurveConfig,
-        ladder: difficultyLadder,
-      });
-      if (seq.source === 'catalog' && seq.cards.length > 0) {
-        const curCard = seq.cards[baseIdx];
-        const playedSeed = game.mission.seed ?? game.mission.missionNumber;
-        const playedCardNum = game.mission.campaignCardNumber;
-        const nextIdx =
-          curCard && (playedCardNum === curCard.cardNumber || curCard.seed === playedSeed)
-            ? Math.min(seq.cards.length - 1, baseIdx + 1)
-            : typeof playedCardNum === 'number'
-              ? Math.min(seq.cards.length - 1, Math.max(0, playedCardNum))
-              : Math.min(seq.cards.length - 1, baseIdx);
-        const nextCard = seq.cards[nextIdx];
-        if (nextCard) {
-          setCampaignIndex(nextCard.index);
-          const nextMission = resolveCampaignCardMission(nextCard);
-          startSelectedMission(
-            nextCard.seed - 1,
-            game.timerEnabled,
-            nextMission,
-            game.turnTimeLimit,
-          );
-          return;
-        }
+    const { sequence, length } = buildCampaignSequenceForContext({
+      catalog: campaignCatalog,
+      useSeedCatalog,
+      curve: campaignCurveConfig,
+      ladder: difficultyLadder,
+      campaignIndex,
+    });
+    const baseIdx = normalizeCampaignIndex(campaignIndex);
+    const played = resolvePlayedCampaignCardIndex({
+      mission: game.mission,
+      currentCampaignIndex: baseIdx,
+      sequence,
+      sequenceLength: length,
+    });
+    const targetIdx = game.mission.isProcedural
+      ? played.playedIndex !== null
+        ? played.playedIndex + 1
+        : baseIdx
+      : 0;
+
+    if (useSeedCatalog && sequence.source === 'catalog' && sequence.cards.length > 0) {
+      const clampedIdx = Math.min(sequence.cards.length - 1, Math.max(0, targetIdx));
+      const nextCard = sequence.cards[clampedIdx];
+      if (nextCard) {
+        setCampaignIndex?.(Math.max(baseIdx, nextCard.index));
+        const nextMission = resolveCampaignCardMission(nextCard);
+        startSelectedMission(
+          nextCard.seed - 1,
+          game.timerEnabled,
+          nextMission,
+          game.turnTimeLimit,
+        );
+        return;
       }
     }
-    const nextNumber =
-      game.mission.isProcedural
-        ? typeof game.mission.campaignCardNumber === 'number'
-          ? game.mission.campaignCardNumber + 1
-          : typeof game.mission.missionNumber === 'number'
-            ? game.mission.missionNumber + 1
-            : 1
-        : 1;
+
+    const nextNumber = Math.max(1, targetIdx + 1);
+    setCampaignIndex?.(Math.max(baseIdx, nextNumber - 1));
     const nextMission = getProceduralMission(nextNumber, { cardNumber: nextNumber });
     startSelectedMission(nextNumber - 1, game.timerEnabled, nextMission, game.turnTimeLimit);
   }, [

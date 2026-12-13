@@ -18,6 +18,7 @@
  *    de repli si le score est absent). Si le palier visé est vide, repli vers le palier
  *    peuplé le plus proche.
  */
+import { getProceduralProgressKey, type ProgressionData } from '../domain/progression';
 import {
   DEFAULT_DIFFICULTY_LADDER,
   getDifficultyLadderLabel,
@@ -714,5 +715,236 @@ export function generateCampaignSequence(
     ladder: activeLadder,
     cards,
     stats,
+  };
+}
+
+export interface BuildCampaignSequenceOptions {
+  catalog: SeedCatalog | unknown | null;
+  useSeedCatalog?: boolean;
+  curve?: Partial<CampaignCurveConfig> | null;
+  ladder?: DifficultyLadder | null;
+  campaignIndex?: number | null;
+}
+
+/** Normalise un index 0-based de campagne (entier >= 0, défaut `0`). */
+export function normalizeCampaignIndex(index: number | null | undefined): number {
+  return typeof index === 'number' && Number.isFinite(index)
+    ? Math.max(0, Math.floor(index))
+    : 0;
+}
+
+/**
+ * Calcule la longueur logique (multiple de 40) de la séquence de campagne.
+ * Partagée entre `useGameSession`, `MissionsPage` et `HomePage` pour garantir
+ * l'égalité stricte des séquences utilisées lors de la navigation et de l'avancement.
+ */
+export function computeCampaignSequenceLength(
+  curve?: Partial<CampaignCurveConfig> | null,
+  ladder?: DifficultyLadder | null,
+  campaignIndex?: number | null,
+): number {
+  const nominalLength = getCampaignNominalLength(curve, ladder);
+  const currentIdx = normalizeCampaignIndex(campaignIndex);
+  const needed = Math.max(DEFAULT_CAMPAIGN_LENGTH, nominalLength, currentIdx + 40);
+  return Math.ceil(needed / 40) * 40;
+}
+
+/**
+ * Génère la séquence de campagne avec les paramètres unifiés (`curve`, `ladder`, `length`).
+ * Lorsque `useSeedCatalog` est `false`, le catalogue est ignoré (`null`) pour produire
+ * le repli générateur sans empêcher la progression de campagne.
+ */
+export function buildCampaignSequenceForContext(
+  options: BuildCampaignSequenceOptions,
+): { sequence: CampaignSequenceResult; length: number } {
+  const length = computeCampaignSequenceLength(
+    options.curve,
+    options.ladder,
+    options.campaignIndex,
+  );
+  const catalogInput = options.useSeedCatalog === false ? null : options.catalog;
+  const sequence = generateCampaignSequence(catalogInput, length, {
+    curve: options.curve,
+    ladder: options.ladder,
+  });
+  return { sequence, length };
+}
+
+/**
+ * Détermine l'index 0-based de la carte en cours :
+ * - si `savedCampaignIndex` est défini, il est utilisé comme frontière (permet de reprendre au point sauvegardé),
+ * - sinon la première carte non complétée de la campagne.
+ */
+export function resolveCurrentCampaignIndex(
+  campaignCards: readonly CampaignCard[] | null,
+  progression: ProgressionData,
+  savedCampaignIndex: number | null,
+  totalCards: number,
+): number {
+  const limit = Math.max(1, Math.floor(totalCards));
+  if (savedCampaignIndex !== null && Number.isFinite(savedCampaignIndex)) {
+    return Math.max(0, Math.min(limit - 1, Math.floor(savedCampaignIndex)));
+  }
+  if (campaignCards && campaignCards.length > 0) {
+    const firstUncompleted = campaignCards.findIndex(
+      (c) => !progression.completed[getProceduralProgressKey(c.seed)],
+    );
+    return firstUncompleted >= 0 ? firstUncompleted : campaignCards.length - 1;
+  }
+  // Mode repli générateur : premier numéro non complété (1-based -> 0-based).
+  let n = 1;
+  while (n < limit && progression.completed[getProceduralProgressKey(n)]) {
+    n += 1;
+  }
+  return Math.max(0, Math.min(limit - 1, n - 1));
+}
+
+export interface PlayedCardResolution {
+  playedIndex: number | null;
+  identifiedBy: 'cardNumber' | 'seed' | null;
+  warning?: string;
+}
+
+/**
+ * Identifie la position 0-based d'une mission procédurale dans la campagne :
+ * 1. `campaignCardNumber` (index 1-based explicite) fait foi en priorité absolue.
+ * 2. À défaut, appariement par `seed` (`mission.seed ?? mission.missionNumber`) sur la
+ *    séquence générée (catalogue ou repli générateur `1..sequenceLength`).
+ */
+export function resolvePlayedCampaignCardIndex(params: {
+  mission: Pick<
+    MissionDef,
+    'isProcedural' | 'isTutorial' | 'campaignCardNumber' | 'seed' | 'missionNumber'
+  >;
+  currentCampaignIndex: number;
+  sequence: CampaignSequenceResult;
+  sequenceLength: number;
+}): PlayedCardResolution {
+  const { mission, currentCampaignIndex, sequence, sequenceLength } = params;
+  if (!mission.isProcedural || mission.isTutorial) {
+    return { playedIndex: null, identifiedBy: null };
+  }
+
+  if (typeof mission.campaignCardNumber === 'number') {
+    if (Number.isInteger(mission.campaignCardNumber) && mission.campaignCardNumber >= 1) {
+      return {
+        playedIndex: mission.campaignCardNumber - 1,
+        identifiedBy: 'cardNumber',
+      };
+    }
+    return {
+      playedIndex: null,
+      identifiedBy: null,
+      warning: `[campagne] campaignCardNumber invalide (${String(mission.campaignCardNumber)}) : progression figée.`,
+    };
+  }
+
+  const playedSeed = mission.seed ?? mission.missionNumber;
+  if (typeof playedSeed !== 'number' || !Number.isInteger(playedSeed) || playedSeed < 1) {
+    return {
+      playedIndex: null,
+      identifiedBy: null,
+      warning:
+        '[campagne] Mission procédurale sans campaignCardNumber ni seed valide : progression figée.',
+    };
+  }
+
+  if (sequence.source === 'catalog' && sequence.cards.length > 0) {
+    const curCard = sequence.cards[currentCampaignIndex];
+    if (curCard && curCard.seed === playedSeed) {
+      return { playedIndex: curCard.index, identifiedBy: 'seed' };
+    }
+    const matches = sequence.cards.filter((c) => c.seed === playedSeed);
+    if (matches.length === 1) {
+      return { playedIndex: matches[0].index, identifiedBy: 'seed' };
+    }
+    return {
+      playedIndex: null,
+      identifiedBy: null,
+      warning:
+        matches.length === 0
+          ? `[campagne] Seed ${playedSeed} introuvable dans la séquence catalogue (len=${sequence.cards.length}) : progression figée.`
+          : `[campagne] Seed ${playedSeed} ambiguë (${matches.length} occurrences) hors index courant ${currentCampaignIndex} : progression figée.`,
+    };
+  }
+
+  if (playedSeed <= sequenceLength) {
+    return { playedIndex: playedSeed - 1, identifiedBy: 'seed' };
+  }
+  return {
+    playedIndex: null,
+    identifiedBy: null,
+    warning: `[campagne] Seed ${playedSeed} hors séquence générateur (1..${sequenceLength}) sans campaignCardNumber : progression figée.`,
+  };
+}
+
+export interface CampaignAdvanceInput {
+  mission: Pick<
+    MissionDef,
+    'isProcedural' | 'isTutorial' | 'campaignCardNumber' | 'seed' | 'missionNumber'
+  >;
+  currentCampaignIndex: number | null;
+  sequence: CampaignSequenceResult;
+  sequenceLength: number;
+}
+
+export type CampaignAdvanceResolution =
+  | {
+      advance: true;
+      playedIndex: number;
+      nextIndex: number;
+      identifiedBy: 'cardNumber' | 'seed';
+    }
+  | {
+      advance: false;
+      reason: 'NOT_PROCEDURAL' | 'REPLAY_PAST_CARD' | 'UNIDENTIFIABLE';
+      playedIndex: number | null;
+      warning?: string;
+    };
+
+/**
+ * Résout l'avancement de l'index de campagne après une victoire.
+ * - Indépendant de `useSeedCatalog`, de la présence du catalogue et de `sequence.source`.
+ * - Ne recule jamais et ne saute jamais la carte courante en cas de rejeu d'une carte passée.
+ * - N'avance pas (avec avertissement) si la carte jouée n'est pas identifiable avec certitude.
+ */
+export function resolveCampaignAdvanceOnVictory(
+  input: CampaignAdvanceInput,
+): CampaignAdvanceResolution {
+  const { mission, currentCampaignIndex, sequence, sequenceLength } = input;
+  if (!mission.isProcedural || mission.isTutorial) {
+    return { advance: false, reason: 'NOT_PROCEDURAL', playedIndex: null };
+  }
+
+  const curIdx = normalizeCampaignIndex(currentCampaignIndex);
+  const resolved = resolvePlayedCampaignCardIndex({
+    mission,
+    currentCampaignIndex: curIdx,
+    sequence,
+    sequenceLength,
+  });
+
+  if (resolved.playedIndex === null || resolved.identifiedBy === null) {
+    return {
+      advance: false,
+      reason: 'UNIDENTIFIABLE',
+      playedIndex: null,
+      warning: resolved.warning,
+    };
+  }
+
+  if (resolved.playedIndex < curIdx) {
+    return {
+      advance: false,
+      reason: 'REPLAY_PAST_CARD',
+      playedIndex: resolved.playedIndex,
+    };
+  }
+
+  return {
+    advance: true,
+    playedIndex: resolved.playedIndex,
+    nextIndex: Math.max(curIdx + 1, resolved.playedIndex + 1),
+    identifiedBy: resolved.identifiedBy,
   };
 }

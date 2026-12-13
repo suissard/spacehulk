@@ -18,9 +18,8 @@ import { groupTimelineMilestones } from '../components/unlockTimelineRailLayout'
 import { ROUTES } from '../domain/routes';
 import { buildUnlockTimeline } from '../economy/unlockTimeline';
 import {
-  DEFAULT_CAMPAIGN_LENGTH,
-  generateCampaignSequence,
-  getCampaignNominalLength,
+  buildCampaignSequenceForContext,
+  resolveCurrentCampaignIndex,
 } from '../game/campaign';
 import { loadPlayedCatalogSeeds, savePlayedCatalogSeeds } from '../game/missionSelector';
 import { getProceduralMission } from '../game/missions';
@@ -49,7 +48,6 @@ import {
   buildMissionTimelineWindow,
   computeCenteredTimelineScrollLeft,
   isTimelineNodePlayable,
-  resolveCurrentCampaignIndex,
   resolveTimelineKeyboardAction,
   type PlayableTimelineNode,
 } from './missionsTimeline';
@@ -106,39 +104,33 @@ export function MissionsPage({ inModal = false, initialCatalog }: MissionsPagePr
     };
   }, [initialCatalog, useSeedCatalog]);
 
-  const sequenceLength = useMemo(() => {
-    const nominalLength = getCampaignNominalLength(campaignCurveConfig, difficultyLadder);
-    const needed = Math.max(
-      DEFAULT_CAMPAIGN_LENGTH,
-      nominalLength,
-      (campaignIndex ?? 0) + 40,
-    );
-    return Math.ceil(needed / 40) * 40;
-  }, [campaignCurveConfig, difficultyLadder, campaignIndex]);
-
-  const campaignResult = useMemo(() => {
-    if (!useSeedCatalog || !catalogLoaded) return null;
-    return generateCampaignSequence(catalogPayload, sequenceLength, {
-      curve: campaignCurveConfig,
-      ladder: difficultyLadder,
-    });
-  }, [
-    useSeedCatalog,
-    catalogLoaded,
-    catalogPayload,
-    sequenceLength,
-    campaignCurveConfig,
-    difficultyLadder,
-  ]);
+  const { sequence: campaignResult, length: sequenceLength } = useMemo(
+    () =>
+      buildCampaignSequenceForContext({
+        catalog: catalogLoaded ? catalogPayload : null,
+        useSeedCatalog,
+        curve: campaignCurveConfig,
+        ladder: difficultyLadder,
+        campaignIndex,
+      }),
+    [
+      useSeedCatalog,
+      catalogLoaded,
+      catalogPayload,
+      campaignIndex,
+      campaignCurveConfig,
+      difficultyLadder,
+    ],
+  );
 
   const campaignActive = Boolean(
     useSeedCatalog &&
-      campaignResult &&
+      catalogLoaded &&
       campaignResult.source === 'catalog' &&
       campaignResult.cards.length > 0,
   );
 
-  const campaignCards = campaignActive && campaignResult ? campaignResult.cards : null;
+  const campaignCards = campaignActive ? campaignResult.cards : null;
 
   const currentIndex = useMemo(
     () =>

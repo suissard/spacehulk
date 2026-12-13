@@ -8,14 +8,14 @@ import { UnlockTimelineRail } from '../components/UnlockTimelineRail';
 import { groupTimelineMilestones } from '../components/unlockTimelineRailLayout';
 import { buildUnlockTimeline } from '../economy/unlockTimeline';
 import {
-  DEFAULT_CAMPAIGN_LENGTH,
+  buildCampaignSequenceForContext,
   formatCampaignCardLabel,
-  generateCampaignSequence,
-  getCampaignNominalLength,
   resolveCampaignCardMission,
+  resolveCurrentCampaignIndex,
 } from '../game/campaign';
 import { computeDifficultyProfile } from '../game/generator';
 import { getProceduralMission } from '../game/missions';
+import type { SeedCatalog } from '../game/seedCatalog';
 import { estimateNextMissionReward } from '../game/shop';
 import { TUTORIAL_MISSIONS } from '../game/tutorial';
 import { ROLE_UNLOCK_SCHEDULE } from '../game/unlocks';
@@ -34,12 +34,15 @@ import { formatCurrencyAmount, formatTabularCounter } from '../utils/layoutStabi
 import {
   getCompletedLevelsCount,
   getCompletedTutorialsCount,
-  getNextUncompletedMission,
-  getProceduralProgressKey,
 } from '../utils/progression';
 import { loadSeedCatalogCached } from '../utils/seedCatalogClient';
 
-export function HomePage() {
+export interface HomePageProps {
+  /** Optionnel : injecte un catalogue déjà chargé (utile pour les tests SSR/unitaires). */
+  initialCatalog?: SeedCatalog | unknown | null;
+}
+
+export function HomePage({ initialCatalog }: HomePageProps) {
   const { state } = useGameState();
   const { progression, resourceState } = usePlayerProfile();
   const {
@@ -55,56 +58,66 @@ export function HomePage() {
   const { startSelectedMission, startTutorialMission } = useGameDispatch();
   const { resumeGame } = useUiOverlay();
   const [confirmOverwriteOpen, setConfirmOverwriteOpen] = useState(false);
-  const [catalogPayload, setCatalogPayload] = useState<unknown | null>(null);
+  const [catalogPayload, setCatalogPayload] = useState<unknown | null>(() =>
+    initialCatalog === undefined ? null : initialCatalog,
+  );
+  const [catalogLoaded, setCatalogLoaded] = useState(() => initialCatalog !== undefined);
 
   useEffect(() => {
-    if (!useSeedCatalog) return;
+    if (initialCatalog !== undefined || !useSeedCatalog) return;
     let cancelled = false;
     void loadSeedCatalogCached().then((data) => {
-      if (!cancelled) setCatalogPayload(data);
+      if (!cancelled) {
+        setCatalogPayload(data);
+        setCatalogLoaded(true);
+      }
     });
     return () => {
       cancelled = true;
     };
-  }, [useSeedCatalog]);
+  }, [initialCatalog, useSeedCatalog]);
 
-  const campaignCard = useMemo(() => {
-    if (!useSeedCatalog || !catalogPayload) return null;
-    const nominal = getCampaignNominalLength(campaignCurveConfig, difficultyLadder);
-    const needed = Math.max(
-      DEFAULT_CAMPAIGN_LENGTH,
-      nominal,
-      Math.ceil(((campaignIndex ?? 0) + 40) / 40) * 40,
-    );
-    const seq = generateCampaignSequence(catalogPayload, needed, {
-      curve: campaignCurveConfig,
-      ladder: difficultyLadder,
-    });
-    if (seq.source !== 'catalog' || seq.cards.length === 0) return null;
-    if (campaignIndex !== null) {
-      return seq.cards[Math.min(campaignIndex, seq.cards.length - 1)] ?? seq.cards[0];
-    }
-    const firstUncompleted = seq.cards.find(
-      (c) => !progression.completed[getProceduralProgressKey(c.seed)],
-    );
-    return firstUncompleted ?? seq.cards[0];
-  }, [
-    useSeedCatalog,
-    catalogPayload,
-    campaignIndex,
-    campaignCurveConfig,
-    difficultyLadder,
-    progression.completed,
-  ]);
+  const { sequence: campaignResult, length: sequenceLength } = useMemo(
+    () =>
+      buildCampaignSequenceForContext({
+        catalog: catalogLoaded ? catalogPayload : null,
+        useSeedCatalog,
+        curve: campaignCurveConfig,
+        ladder: difficultyLadder,
+        campaignIndex,
+      }),
+    [
+      catalogLoaded,
+      catalogPayload,
+      useSeedCatalog,
+      campaignCurveConfig,
+      difficultyLadder,
+      campaignIndex,
+    ],
+  );
 
-  const nextCardNumber = useMemo(
-    () => (campaignCard ? campaignCard.cardNumber : getNextUncompletedMission(progression)),
-    [campaignCard, progression],
+  const campaignCards =
+    useSeedCatalog &&
+    catalogLoaded &&
+    campaignResult.source === 'catalog' &&
+    campaignResult.cards.length > 0
+      ? campaignResult.cards
+      : null;
+
+  const currentIndex = useMemo(
+    () =>
+      resolveCurrentCampaignIndex(
+        campaignCards,
+        progression,
+        campaignIndex,
+        sequenceLength,
+      ),
+    [campaignCards, progression, campaignIndex, sequenceLength],
   );
-  const nextMissionNum = useMemo(
-    () => (campaignCard ? campaignCard.seed : nextCardNumber),
-    [campaignCard, nextCardNumber],
-  );
+
+  const campaignCard = campaignCards ? (campaignCards[currentIndex] ?? campaignCards[0] ?? null) : null;
+  const nextCardNumber = campaignCard ? campaignCard.cardNumber : currentIndex + 1;
+  const nextMissionNum = campaignCard ? campaignCard.seed : nextCardNumber;
   const nextMission = useMemo(
     () =>
       campaignCard
@@ -118,9 +131,7 @@ export function HomePage() {
     [nextMission, progression],
   );
   const launchNextMission = () => {
-    if (campaignCard) {
-      setCampaignIndex(campaignCard.index);
-    }
+    setCampaignIndex(campaignCard ? campaignCard.index : currentIndex);
     startSelectedMission(nextMissionNum - 1, timerEnabled, nextMission, timerSeconds);
   };
 
