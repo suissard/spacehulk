@@ -4,7 +4,7 @@ import { LOADOUTS } from '../../game/missions';
 import { RULES } from '../../game/rules';
 import { LOADOUT_CATALOG, LOADOUT_ORDER } from '../../game/squad';
 import type { ArmorId, LoadoutId, MeleeWeapon } from '../../game/types';
-import { RANGED_WEAPONS, type JamRule } from '../../game/weapons';
+import { RANGED_WEAPONS, isAutoMoveFireWeapon, type JamRule } from '../../game/weapons';
 import { DEFAULT_SALVAGE_PALETTE, type PaintPalette } from '../../paint/palette';
 import { composeSalvagerSvg } from '../../paint/salvagerSvg';
 
@@ -105,6 +105,15 @@ export function getLoadoutStatRows(loadoutId: LoadoutId): StatRow[] {
     { label: 'Tir', value: rangedValue },
     { label: 'Portée', value: rangeValue },
     { label: 'Munitions', value: ammoValue },
+    ...(ranged && isAutoMoveFireWeapon(ranged.id)
+      ? [
+          {
+            label: 'Tir en avançant',
+            value: `Automatique (arme lourde à munitions · 1×/déplacement, 0 PA, -1 mun., préc. ×${RULES.moveAndShoot.accuracyMultiplier})`,
+            highlight: 'accent' as const,
+          },
+        ]
+      : []),
     { label: 'État d’Alerte', value: overwatchValue },
     { label: 'Corps-à-corps', value: MELEE_LABELS[loadout.melee] },
     {
@@ -155,11 +164,15 @@ export function getLoadoutCardBadges(loadoutId: LoadoutId): string[] {
     ];
   }
   const burst = launcher && launcher.burstCount > 1 ? ` ×${launcher.burstCount}` : '';
-  return [
+  const badges = [
     `${dmgBadge}${burst}`,
     ranged.range === null ? 'Portée ∞' : `Portée ${ranged.range}`,
     ranged.overwatch ? 'Alerte' : 'Sans Alerte',
   ];
+  if (isAutoMoveFireWeapon(ranged.id)) {
+    badges.push('Lourde · Tir auto');
+  }
+  return badges;
 }
 
 /** Retourne les lignes de statistiques complètes d'une armure. */

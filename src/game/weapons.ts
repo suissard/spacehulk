@@ -460,6 +460,11 @@ export function describeWeaponRules(def: RangedWeaponDef): string[] {
       ? 'Munitions illimitées.'
       : `${def.ammo} charges${def.reloadAmmo !== null ? ` + 1 rechargement de ${def.reloadAmmo}` : ', non rechargeable'}.`,
   );
+  if (isAutoMoveFireWeapon(def.id)) {
+    lines.push(
+      `Arme lourde à munitions : tir automatique en avançant vers l’avant ou en diagonale (1×/déplacement, 0 PA, -1 munition, précision ×${RULES.moveAndShoot.accuracyMultiplier}) si un ennemi est en vue.`,
+    );
+  }
   lines.push(
     def.overwatch
       ? `État d'Alerte autorisé${def.jam ? ` ; ${JAM_TEXT[def.jam]}` : ", sans risque d'enrayage"}.`

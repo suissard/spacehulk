@@ -639,7 +639,6 @@ export type VisibleControlId =
   | 'guard'
   | 'reroll-cp'
   | 'shoot-melee'
-  | 'shoot-and-move'
   | 'melee-alt'
   | 'reload'
   | 'recharge-energy'
@@ -722,9 +721,6 @@ export function getVisibleControlIds(
     }
 
     const weapon = getRangedWeapon(m);
-    if (checkSalvagerAction(state, m, 'SHOOT_AND_MOVE').ok) {
-      visible.add('shoot-and-move');
-    }
     const meleeTarget = getMeleeTargetForSalvager(state, m);
     if (meleeTarget && weapon !== null) {
       if (fireMode === 'MELEE') {

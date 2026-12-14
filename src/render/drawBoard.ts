@@ -1188,6 +1188,25 @@ export function drawBoardLayers(
           py + tileSize - 3.5,
         );
       }
+
+      if (opt.triggersAutoShot && tileSize >= 18) {
+        const mx = px + Math.max(7, tileSize * 0.22);
+        const my = py + Math.max(7, tileSize * 0.22);
+        const r = Math.max(3, tileSize * 0.11);
+        ctx.strokeStyle = '#fbbf24';
+        ctx.fillStyle = 'rgba(120, 53, 15, 0.9)';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.arc(mx, my, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(mx - r * 0.55, my);
+        ctx.lineTo(mx + r * 0.55, my);
+        ctx.moveTo(mx, my - r * 0.55);
+        ctx.lineTo(mx, my + r * 0.55);
+        ctx.stroke();
+      }
     }
     ctx.restore();
   }
@@ -1565,23 +1584,94 @@ function drawMovePreviewPath(
     ctx.strokeRect(px + 2.5, py + 2.5, tileSize - 5, tileSize - 5);
   }
 
+  // Annonce du tir automatique : ligne de visée depuis le pas déclencheur + réticule sur la cible
+  if (valid && preview.autoShot) {
+    const { from, targetPos, hitThreshold } = preview.autoShot;
+    const fx = (from.x + 0.5) * tileSize;
+    const fy = (from.y + 0.5) * tileSize;
+    const tx = (targetPos.x + 0.5) * tileSize;
+    const ty = (targetPos.y + 0.5) * tileSize;
+
+    // Ligne de tir ambrée entre le pas de déclenchement et la cible
+    ctx.beginPath();
+    ctx.moveTo(fx, fy);
+    ctx.lineTo(tx, ty);
+    ctx.strokeStyle = `rgba(251, 191, 36, ${0.9 * pulse})`;
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([6, 4]);
+    ctx.lineDashOffset = reducedMotion ? 0 : -(now / 35);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Marqueur sur la case de déclenchement du tir si distincte de la destination
+    if (from.x !== preview.target.x || from.y !== preview.target.y) {
+      const fr = Math.max(4, tileSize * 0.16);
+      ctx.fillStyle = 'rgba(120, 53, 15, 0.94)';
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(fx, fy, fr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Réticule de visée sur l'ennemi ciblé
+    const rr = Math.max(8, tileSize * 0.34);
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(tx, ty, rr, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(tx - rr * 1.25, ty);
+    ctx.lineTo(tx - rr * 0.5, ty);
+    ctx.moveTo(tx + rr * 0.5, ty);
+    ctx.lineTo(tx + rr * 1.25, ty);
+    ctx.moveTo(tx, ty - rr * 1.25);
+    ctx.lineTo(tx, ty - rr * 0.5);
+    ctx.moveTo(tx, ty + rr * 0.5);
+    ctx.lineTo(tx, ty + rr * 1.25);
+    ctx.stroke();
+
+    if (tileSize >= 20) {
+      const tag = `🎯 ${hitThreshold}%`;
+      const fSize = Math.max(8, Math.floor(tileSize * 0.24));
+      ctx.font = `bold ${fSize}px Orbitron`;
+      const tagW = ctx.measureText(tag).width + 8;
+      const tagH = fSize + 5;
+      const tagY = Math.max(tagH / 2 + 2, ty - rr - tagH * 0.6);
+      ctx.fillStyle = 'rgba(69, 26, 3, 0.94)';
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      roundRectPath(ctx, tx - tagW / 2, tagY - tagH / 2, tagW, tagH, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fef3c7';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(tag, tx, tagY + 0.5);
+    }
+  }
+
   // Pastille coût en PA ou refus sur la case de destination
   if (!cleanMode && tileSize >= 18 && inBounds(state, preview.target.x, preview.target.y)) {
     const cx = (preview.target.x + 0.5) * tileSize;
     const cy = (preview.target.y + 0.5) * tileSize;
-    const label = valid
+    const baseLabel = valid
       ? preview.crossesFire
         ? `${preview.cost}!`
         : `${preview.cost} PA`
       : preview.cost !== null
         ? `${preview.cost} PA`
         : '✕';
+    const label = valid && preview.autoShot ? `${baseLabel} · 🎯` : baseLabel;
     const fontSize = Math.max(8, Math.floor(tileSize * 0.28));
     ctx.font = `bold ${fontSize}px Orbitron`;
     const tw = ctx.measureText(label).width + 8;
     const th = fontSize + 5;
     ctx.fillStyle = valid ? 'rgba(5, 46, 22, 0.92)' : 'rgba(69, 10, 10, 0.92)';
-    ctx.strokeStyle = valid ? '#4ade80' : '#f87171';
+    ctx.strokeStyle = valid ? (preview.autoShot ? '#fbbf24' : '#4ade80') : '#f87171';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.roundRect(cx - tw / 2, cy - th / 2, tw, th, 4);

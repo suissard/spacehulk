@@ -18,6 +18,7 @@ import {
   RANGED_WEAPONS,
   describeWeaponRules,
   describeWeaponSummary,
+  isAutoMoveFireWeapon,
   type JamRule,
   type MeleeWeaponMeta,
   type RangedWeaponDef,
@@ -195,6 +196,12 @@ function buildRangedWeaponEntry(def: RangedWeaponDef, sortOrder: number): Encycl
     tacticalStats.push({
       label: 'Feu persistant',
       value: def.persistentFire === false ? 'Non (arc froid)' : 'Oui (fin du tour)',
+    });
+  }
+  if (isAutoMoveFireWeapon(def.id)) {
+    tacticalStats.push({
+      label: 'Tir en avançant',
+      value: `Automatique (arme lourde à munitions · 0 PA · -1 mun. · préc. ×${RULES.moveAndShoot.accuracyMultiplier})`,
     });
   }
 

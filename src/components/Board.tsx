@@ -1224,6 +1224,11 @@ export function Board() {
                         : 'cliquez à nouveau ou Entrée pour confirmer'
                     }`
                   : `Trajet prévu : ${movePreviewBanner.preview.cost} PA — cliquez ou Entrée pour valider`}
+              {movePreviewBanner.preview.autoShot && (
+                <span className="text-amber-300">
+                  {` · 🎯 Tir auto ${movePreviewBanner.preview.autoShot.weaponShortName} → ${movePreviewBanner.preview.autoShot.targetName} (${movePreviewBanner.preview.autoShot.hitThreshold} %, -1 mun.)`}
+                </span>
+              )}
             </span>
           ) : (
             <span>

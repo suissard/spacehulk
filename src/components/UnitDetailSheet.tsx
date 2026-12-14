@@ -11,7 +11,8 @@ import {
   resolveRangedPairForSalvager,
 } from '../game/d100';
 import type { GameState, Salvager } from '../game/types';
-import { getWeaponDef, weaponRangeLabel } from '../game/weapons';
+import { getWeaponDef, isAutoMoveFireWeapon, weaponRangeLabel } from '../game/weapons';
+import { RULES } from '../game/rules';
 import { getSalvagerContextualPreview, getSalvagerStatusInfo } from '../utils/uxHelpers';
 import { D100TargetPreview } from './D100TargetPreview';
 import { ModalDialog } from './ModalDialog';
@@ -227,6 +228,11 @@ export function UnitDetailSheet({ state, salvager, onClose }: UnitDetailSheetPro
                     ? 'Munitions illimitées'
                     : `Munitions : ${salvager.ammo} / ${rangedDef.ammo}`}
                 </div>
+                {isAutoMoveFireWeapon(rangedDef.id) && (
+                  <div className="text-[11px] font-semibold text-amber-300">
+                    Arme lourde · Tir auto en avançant (0 PA, ×{RULES.moveAndShoot.accuracyMultiplier} préc.)
+                  </div>
+                )}
               </>
             ) : (
               <div className="text-[var(--text-muted)]">Aucune arme à distance (corps-à-corps)</div>

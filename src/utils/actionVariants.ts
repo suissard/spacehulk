@@ -14,7 +14,6 @@ export type GameSemanticAction =
   | 'fire-melee'
   | 'fire-attack-door'
   | 'shoot-melee'
-  | 'shoot-and-move'
   | 'melee-alt'
   | 'attack-door'
   | 'shoot-door'
@@ -86,7 +85,6 @@ export const ACTION_VARIANT_MAP: Readonly<Record<GameSemanticAction, ActionVaria
   'fire-melee': 'combat',
   'fire-attack-door': 'combat',
   'shoot-melee': 'combat',
-  'shoot-and-move': 'combat',
   'melee-alt': 'combat',
   'attack-door': 'combat',
   'shoot-door': 'combat',
