@@ -269,9 +269,7 @@ export function Hud() {
               </div>
             </div>
 
-            {state.started && (
-              <NoiseGauge noise={state.noise} creaturePool={state.creaturePool} />
-            )}
+            {state.started && <NoiseGauge noise={state.noise} />}
 
             {state.started && lootCounters.total > 0 && (
               <div

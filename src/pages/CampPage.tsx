@@ -99,7 +99,7 @@ export function CampPage({ inModal = false }: CampPageProps) {
                     {tuto.tutorialStep === 2 && 'Échos spores, Tir Soutenu & CàC'}
                     {tuto.tutorialStep === 3 && "État d'Alerte, enrayage & Réactions"}
                     {tuto.tutorialStep === 4 && 'Brèche & Chalumeau Purgeur (débloque 🔥)'}
-                    {tuto.tutorialStep === 5 && 'Bruit, Vivier, Soudure de sas & Butin'}
+                    {tuto.tutorialStep === 5 && 'Bruit, Soudure de sas & Butin'}
                   </p>
                 </div>
               </button>

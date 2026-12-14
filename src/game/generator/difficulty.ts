@@ -156,9 +156,9 @@ export interface PurgeMultiSectorPacingTier {
 export const PURGE_MULTI_SECTOR_PACING: Readonly<Record<number, PurgeMultiSectorPacingTier>> = {
   1: { rampBase: null, rampPerExtraSector: 1, maxActiveBase: null, poolCap2: null, poolCapStep: 0 },
   2: { rampBase: null, rampPerExtraSector: 1, maxActiveBase: null, poolCap2: null, poolCapStep: 0 },
-  3: { rampBase: null, rampPerExtraSector: 1, maxActiveBase: 12, poolCap2: 40, poolCapStep: 4 },
-  4: { rampBase: 6, rampPerExtraSector: 2, maxActiveBase: 11, poolCap2: 30, poolCapStep: 3 },
-  5: { rampBase: 8, rampPerExtraSector: 3, maxActiveBase: 9, poolCap2: 24, poolCapStep: 2 },
+  3: { rampBase: null, rampPerExtraSector: 1, maxActiveBase: 12, poolCap2: null, poolCapStep: 0 },
+  4: { rampBase: 6, rampPerExtraSector: 2, maxActiveBase: 11, poolCap2: null, poolCapStep: 0 },
+  5: { rampBase: 8, rampPerExtraSector: 3, maxActiveBase: 9, poolCap2: null, poolCapStep: 0 },
 };
 
 export interface ResolvedReinforceBalance {
@@ -210,16 +210,13 @@ export function resolveMissionReinforceBalance(
 }
 
 /**
- * Plafond de vivier (`creaturePool.total`) pour `PURGE_ROOM` multi-secteurs, ou `null`
- * lorsqu'aucun écrêtage spécifique ne s'applique (1 secteur, palier 1–2, ou autre type).
+ * @deprecated Le système de vivier est retiré : aucun plafond de vivier ne contrôle plus
+ * la génération de mission (retourne toujours `null`).
  */
-export function resolvePurgeMultiSectorPoolCap(tier: number, sectorCount: number): number | null {
-  const extraSectors = Math.max(0, Math.floor(sectorCount) - 1);
-  if (extraSectors === 0) return null;
-  const clampedTier = Math.min(5, Math.max(1, Math.round(tier)));
-  const pacing = PURGE_MULTI_SECTOR_PACING[clampedTier] ?? PURGE_MULTI_SECTOR_PACING[5];
-  if (pacing.poolCap2 === null) return null;
-  return Math.max(12, pacing.poolCap2 - pacing.poolCapStep * (extraSectors - 1));
+export function resolvePurgeMultiSectorPoolCap(_tier: number, _sectorCount: number): number | null {
+  void _tier;
+  void _sectorCount;
+  return null;
 }
 
 /**

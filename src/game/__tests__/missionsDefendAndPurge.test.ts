@@ -852,7 +852,8 @@ describe('Jalon 3b — Missions DEFEND et PURGE multi-secteurs', () => {
         expect(m.balance?.reinforcePerTurn).toBe(prof5.reinforcePerTurn);
         expect(m.balance?.reinforceRampTurn).toBe(prof5.reinforceRampTurn);
         expect(m.balance?.maxActiveSpored).toBe(prof5.maxActiveSpored);
-        expect(computeMissionCreaturePoolSpec(m).total).toBe(m.creaturePool!.total);
+        expect(m.creaturePool).toBeUndefined();
+        expect(computeMissionCreaturePoolSpec(m).total).toBe(0);
       }
 
       // Contrat #1 (PURGE_ROOM palier 1, 1 secteur) strictement inchangé
@@ -865,7 +866,7 @@ describe('Jalon 3b — Missions DEFEND et PURGE multi-secteurs', () => {
       expect(m1.balance?.maxActiveSpored).toBe(prof1.maxActiveSpored);
     }, 30_000);
 
-    it('ralentit la montée en puissance et plafonne le vivier proportionnellement aux secteurs et au palier', () => {
+    it('ralentit la montée en puissance proportionnellement aux secteurs et au palier (sans contrôle de vivier)', () => {
       for (const level of [6, 15, 25, 47]) {
         const profile = computeDifficultyProfile(level);
         const r1 = resolveMissionReinforceBalance(profile, 'PURGE_ROOM', 1);
@@ -880,17 +881,9 @@ describe('Jalon 3b — Missions DEFEND et PURGE multi-secteurs', () => {
         expect(r3.maxActiveSpored).toBeLessThanOrEqual(r2.maxActiveSpored);
         expect(r3.maxActiveSpored).toBeGreaterThanOrEqual(6);
 
-        const cap2 = resolvePurgeMultiSectorPoolCap(profile.tier, 2);
-        const cap3 = resolvePurgeMultiSectorPoolCap(profile.tier, 3);
-        if (profile.tier <= 2) {
-          expect(cap2).toBeNull();
-          expect(cap3).toBeNull();
-        } else {
-          expect(cap2).not.toBeNull();
-          expect(cap3).not.toBeNull();
-          expect(cap3!).toBeLessThan(cap2!);
-          expect(cap3!).toBeGreaterThanOrEqual(12);
-        }
+        // Le plafond de vivier est neutralisé : retourne toujours null
+        expect(resolvePurgeMultiSectorPoolCap(profile.tier, 2)).toBeNull();
+        expect(resolvePurgeMultiSectorPoolCap(profile.tier, 3)).toBeNull();
       }
 
       // Vérifie les contrats cibles et témoins réels + fallback multi-secteurs
@@ -904,18 +897,14 @@ describe('Jalon 3b — Missions DEFEND et PURGE multi-secteurs', () => {
         expect(m.balance?.reinforcePerTurn).toBe(expected.reinforcePerTurn);
         expect(m.balance?.reinforceRampTurn).toBe(expected.reinforceRampTurn);
         expect(m.balance?.maxActiveSpored).toBe(expected.maxActiveSpored);
-        expect(computeMissionCreaturePoolSpec(m).total).toBe(m.creaturePool!.total);
-        const cap = resolvePurgeMultiSectorPoolCap(prof.tier, sectors);
-        if (cap !== null) {
-          expect(m.creaturePool!.total).toBeLessThanOrEqual(cap);
-        }
+        expect(m.creaturePool).toBeUndefined();
       }
 
       const fb5 = buildGuaranteedFallbackMission(47, computeDifficultyProfile(47), 'PURGE_ROOM');
       expect(fb5.infestedSectors).toHaveLength(2);
       expect(fb5.balance?.reinforcePerTurn).toBe(1);
       expect(fb5.balance?.reinforceRampTurn).toBe(11);
-      expect(fb5.creaturePool!.total).toBeLessThanOrEqual(24);
+      expect(fb5.creaturePool).toBeUndefined();
     }, 30_000);
 
     it('limite effectivement les renforts en phase REINFORCE sur PURGE_ROOM palier 5 sans freiner ASSASSINATION palier 5', () => {

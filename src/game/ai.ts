@@ -59,7 +59,7 @@ import {
   addNoise,
   computeSpawnProbability,
   decayNoise,
-  drawCreaturesFromPool,
+  drawReinforcementPresets,
 } from './noise';
 import {
   DEFAULT_ENEMY_PRESET_ID,
@@ -938,9 +938,10 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
     return stepAiTurn({ ...current, ai }, deps);
   }
 
-  // 1. Renforts : nouveaux Échos en réserve devant les brèches d'entrée (bruit + vivier)
+  // 1. Renforts : nouveaux Échos en réserve devant les brèches d'entrée (bruit + cadence par tour, sans vivier)
   if (ai.stage === 'REINFORCE') {
     const balance = current.mission.balance;
+    const isDuel = current.mission.id.startsWith('duel_');
     const reserveCount = (i: number) => current.blipReserve.filter((r) => r.entryIndex === i).length;
     const openEntries = current.entryPoints
       .map((p, i) => ({ p, i }))
@@ -949,7 +950,9 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
           !isEntrySealed(current, p.x, p.y) && reserveCount(i) < RULES.entryReserveMax,
       );
     let desiredReinforce: number;
-    if (balance) {
+    if (isDuel) {
+      desiredReinforce = 0;
+    } else if (balance) {
       const activeEnemies =
         current.spored.filter((s) => s.alive).length +
         current.blips.filter((b) => b.alive).reduce((acc, b) => acc + b.count, 0) +
@@ -968,34 +971,45 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
     const pool = [...openEntries];
     const added: ReserveBlip[] = [];
     let locked = 0;
-    const initialPoolRemaining = current.creaturePool?.remaining ?? 0;
+    const bossIsMother =
+      current.mission.winType === 'ASSASSINATION' &&
+      current.mission.boss?.presetId === MOTHER_ENEMY_PRESET_ID;
+    let motherQueued =
+      current.motherDeployed ||
+      current.blipReserve.some((r) => r.presets?.[0] === MOTHER_ENEMY_PRESET_ID) ||
+      current.blips.some((b) => b.alive && b.presets?.[0] === MOTHER_ENEMY_PRESET_ID);
 
-    if (initialPoolRemaining > 0 && desiredReinforce > 0 && pool.length > 0) {
-      for (let i = 0; i < desiredReinforce && pool.length > 0 && current.creaturePool.remaining > 0; i++) {
-        const spawnProb = computeSpawnProbability(current.noise ?? 0, current.creaturePool);
+    if (desiredReinforce > 0 && pool.length > 0) {
+      for (let i = 0; i < desiredReinforce && pool.length > 0; i++) {
+        const spawnProb = computeSpawnProbability(current.noise ?? 0);
         if (spawnProb <= 0 || rng() >= spawnProb) continue;
 
         const { p, i: entryIndex } = pool.splice(Math.floor(rng() * pool.length), 1)[0];
         const draw = drawBlipValue(current, rng);
         current = draw.state;
         const allowMother =
-          Boolean(current.mission.myceliumMother) && !current.motherDeployed && draw.value === 3;
-        const drawn = drawCreaturesFromPool(current.creaturePool, draw.value, rng, allowMother);
-        if (drawn.presets.length === 0) break;
-        current = { ...current, creaturePool: drawn.pool };
+          Boolean(current.mission.myceliumMother) &&
+          !bossIsMother &&
+          !motherQueued &&
+          draw.value === 3;
+        const presets = drawReinforcementPresets(current.mission, draw.value, rng, allowMother);
+        if (presets.length === 0) break;
+        if (presets[0] === MOTHER_ENEMY_PRESET_ID) {
+          motherQueued = true;
+        }
 
         const near = current.salvagers.some(
           (m) => m.alive && chebyshev(m.x, m.y, p.x, p.y) <= RULES.entryLockDistance,
         );
         if (near) locked++;
         const blipCount =
-          drawn.presets[0] === MOTHER_ENEMY_PRESET_ID ? 3 : drawn.presets.length;
+          presets[0] === MOTHER_ENEMY_PRESET_ID ? 3 : presets.length;
         added.push({
           id: 'b' + current.nextEntityId,
           count: blipCount,
           entryIndex,
           availableTurn: near ? current.turn + 1 : current.turn,
-          presets: drawn.presets,
+          presets,
         });
         current = { ...current, nextEntityId: current.nextEntityId + 1 };
         current = appendEffect(current, { type: 'RADAR_PING', x: p.x, y: p.y, color: '#84cc16' }, 600);
@@ -1010,13 +1024,6 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
         `📡 Lidar : ${added.length} signal(aux) de spores aux brèches d'entrée${
           locked ? ` (${locked} retardé(s) par la proximité d'un Ferrailleur)` : ''
         }.`,
-        'radar',
-      );
-    }
-    if (initialPoolRemaining > 0 && current.creaturePool.remaining === 0) {
-      current = appendLog(
-        current,
-        '🔇 Le vivier fongique de ce secteur est épuisé : plus aucun renfort.',
         'radar',
       );
     }

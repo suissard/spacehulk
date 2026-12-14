@@ -1,5 +1,4 @@
 import { LOOT_CATALOG } from '../lootCatalog';
-import { computeMissionCreaturePoolSpec } from '../noise';
 import type { LootItem, MissionDef } from '../types';
 import type { LevelBlueprint } from './blueprint';
 
@@ -106,7 +105,6 @@ export function adaptBlueprintToMissionDef(
   return {
     ...missionBase,
     ...(loot ? { loot } : {}),
-    creaturePool: computeMissionCreaturePoolSpec(missionBase),
   };
 }
 

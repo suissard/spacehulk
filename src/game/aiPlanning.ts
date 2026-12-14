@@ -25,6 +25,7 @@ import {
   inBounds,
   isDoorGroupAdjacentToFire,
   isDoorClosedBetween,
+  isEntrySealed,
   isOccupied,
   isWalkableTile,
 } from './board';
@@ -181,15 +182,19 @@ export function countAlphaRalliedAllies(
   return count;
 }
 
-/** Vrai si la carte contient encore d'autres créatures, échos ou réserves susceptibles de rallier l'Alpha. */
+/** Vrai si la carte contient encore d'autres créatures, échos, réserves ou brèches de renfort ouvertes. */
 export function canAlphaExpectAllies(
-  state: Pick<GameState, 'spored' | 'blips' | 'blipReserve' | 'entryPoints' | 'creaturePool'>,
+  state: Pick<GameState, 'spored' | 'blips' | 'blipReserve' | 'entryPoints'> &
+    Partial<Pick<GameState, 'sealedEntries' | 'mission' | 'creaturePool'>>,
   alphaId: string,
 ): boolean {
   if (state.spored.some((s) => s.alive && s.id !== alphaId)) return true;
   if (state.blips.some((b) => b.alive)) return true;
   if (state.blipReserve.length > 0) return true;
-  return state.entryPoints.length > 0 && (state.creaturePool?.remaining ?? 0) > 0;
+  if (state.mission?.id.startsWith('duel_') || state.mission?.balance?.reinforcePerTurn === 0) {
+    return false;
+  }
+  return state.entryPoints.some((p) => !isEntrySealed(state, p.x, p.y));
 }
 
 /**
@@ -197,7 +202,8 @@ export function canAlphaExpectAllies(
  * ralliés atteint, plafond d'attente atteint (anti-blocage) ou aucun allié possible.
  */
 export function isAlphaReadyToCharge(
-  state: Pick<GameState, 'spored' | 'blips' | 'blipReserve' | 'entryPoints' | 'creaturePool'>,
+  state: Pick<GameState, 'spored' | 'blips' | 'blipReserve' | 'entryPoints'> &
+    Partial<Pick<GameState, 'sealedEntries' | 'mission' | 'creaturePool'>>,
   alpha: Pick<Spored, 'id' | 'x' | 'y' | 'alphaWaitTurns' | 'alphaCommitted' | 'idleTurns'>,
 ): boolean {
   if (alpha.alphaCommitted) return true;
@@ -209,7 +215,8 @@ export function isAlphaReadyToCharge(
 
 /** Retourne l'Alpha en cours de temporisation la plus proche de `unit` dans le rayon d'attraction. */
 export function findNearestTemporizingAlpha(
-  state: Pick<GameState, 'spored' | 'blips' | 'blipReserve' | 'entryPoints' | 'creaturePool'>,
+  state: Pick<GameState, 'spored' | 'blips' | 'blipReserve' | 'entryPoints'> &
+    Partial<Pick<GameState, 'sealedEntries' | 'mission' | 'creaturePool'>>,
   unit: Pick<Spored, 'id' | 'x' | 'y'>,
 ): Spored | null {
   let best: Spored | null = null;

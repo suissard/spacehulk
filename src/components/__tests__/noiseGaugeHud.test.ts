@@ -66,7 +66,11 @@ describe('Jauge de bruit dans le HUD', () => {
     expect(deafHtml).toContain('data-noise-tier="DEAFENING"');
     expect(deafHtml).toContain('Assourdissant');
     expect(deafHtml).toContain('rose');
-    expect(deafHtml).toContain('Vivier épuisé');
+    // Le vivier est retiré de l'interface : aucune mention ni attribut de vivier ne doit apparaître
+    expect(deafHtml).not.toContain('Vivier');
+    expect(deafHtml).not.toContain('data-pool-remaining');
+    expect(calmHtml).not.toContain('Vivier');
+    expect(noisyHtml).not.toContain('Vivier');
   });
 
   it('est visible dans le HUD en mission et réagit aux actions bruyantes', () => {

@@ -1,4 +1,3 @@
-import { computeMissionCreaturePoolSpec } from '../noise';
 import { createRng, deriveSeed } from '../rng';
 import type {
   InfestedSectorSpec,
@@ -299,8 +298,5 @@ export function buildGuaranteedFallbackMission(
     ...(infestedSectors ? { infestedSectors } : {}),
     myceliumMother: profile.tier >= 3,
   };
-  return {
-    ...fallbackMission,
-    creaturePool: computeMissionCreaturePoolSpec(fallbackMission),
-  };
+  return fallbackMission;
 }

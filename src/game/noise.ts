@@ -1,11 +1,13 @@
 /**
- * Modèle de bruit, jauge qualitative, vivier limité de créatures par carte et courbe
- * d'apparition en cloche. Module pur, déterministe et sans effet de bord.
+ * Modèle de bruit, jauge qualitative et courbe d'apparition en cloche.
+ * Module pur, déterministe et sans effet de bord.
  *
- * Voir `docs/bruit-et-vivier.md` pour la justification mathématique et les paramètres.
+ * Le système de vivier global (`creaturePool`) est retiré : les renforts restent pilotés par
+ * la courbe acoustique et la cadence par tour (`reinforcePerTurn`). Les types et utilitaires
+ * historiques liés au vivier sont conservés neutralisés pour la compatibilité des sauvegardes.
  */
 import { DEFAULT_ENEMY_PRESET_ID, MOTHER_ENEMY_PRESET_ID } from './enemyProfile';
-import { ENEMY_ROSTER_WEIGHTS, resolvePurgeMultiSectorPoolCap } from './generator/difficulty';
+import { ENEMY_ROSTER_WEIGHTS } from './generator/difficulty';
 import type {
   ArmorId,
   CreaturePoolSpec,
@@ -14,7 +16,6 @@ import type {
   MissionDef,
   NoiseTierId,
   RangedWeapon,
-  TileType,
 } from './types';
 import { getWeaponDef } from './weapons';
 
@@ -137,74 +138,84 @@ export function computeBellCurveFactor(
   return Math.max(0, Math.min(1, raw));
 }
 
-/** Facteur d'épuisement du vivier dans `[0, 1]` (strictement 0 lorsque `remaining <= 0`). */
+/**
+ * @deprecated Le système de vivier est retiré : ce facteur est neutralisé et vaut toujours `1`.
+ */
 export function computePoolDepletionFactor(
-  remaining: number,
-  total: number,
-  exponent: number = NOISE_SPAWN_PARAMS.depletionExponent,
+  _remaining: number,
+  _total: number,
+  _exponent: number = NOISE_SPAWN_PARAMS.depletionExponent,
 ): number {
-  if (!Number.isFinite(remaining) || !Number.isFinite(total) || total <= 0 || remaining <= 0) {
-    return 0;
-  }
-  const ratio = Math.max(0, Math.min(1, remaining / total));
-  return Math.max(0, Math.min(1, ratio ** Math.max(0.05, exponent)));
+  void _remaining;
+  void _total;
+  void _exponent;
+  return 1;
 }
 
 /**
  * Probabilité explicite d'apparition par emplacement et par tour en fonction du bruit
- * courant et du vivier restant. Monte jusqu'au pic (`peakNoise`), redescend à bruit
- * extrême (saturation acoustique) et s'annule quand le vivier est épuisé.
+ * courant uniquement. Monte jusqu'au pic (`peakNoise`), redescend à bruit extrême
+ * (saturation acoustique). Le paramètre historique `pool` est conservé pour compatibilité
+ * de signature mais n'a plus aucun effet.
  */
 export function computeSpawnProbability(
   noise: number,
-  pool: Pick<CreaturePoolState, 'remaining' | 'total'>,
+  _pool?: Pick<CreaturePoolState, 'remaining' | 'total'> | null,
   params: NoiseSpawnParams = NOISE_SPAWN_PARAMS,
 ): number {
-  const depletion = computePoolDepletionFactor(
-    pool.remaining,
-    pool.total,
-    params.depletionExponent,
-  );
-  if (depletion <= 0) return 0;
-  const bell = computeBellCurveFactor(noise, params);
-  return Math.max(0, Math.min(1, bell * depletion));
-}
-
-function distributeByLargestRemainder(
-  total: number,
-  weights: Readonly<Record<string, number>>,
-): Record<string, number> {
-  const entries = Object.entries(weights).filter(([, w]) => w > 0);
-  if (total <= 0 || entries.length === 0) return {};
-  const weightSum = entries.reduce((acc, [, w]) => acc + w, 0);
-  if (weightSum <= 0) return { [DEFAULT_ENEMY_PRESET_ID]: total };
-
-  const counts: Record<string, number> = {};
-  const remainders: { id: string; rem: number }[] = [];
-  let assigned = 0;
-
-  for (const [id, w] of entries) {
-    const exact = (total * w) / weightSum;
-    const base = Math.floor(exact);
-    if (base > 0) counts[id] = base;
-    assigned += base;
-    remainders.push({ id, rem: exact - base });
-  }
-
-  remainders.sort((a, b) => b.rem - a.rem || a.id.localeCompare(b.id));
-  for (let i = 0; i < total - assigned; i++) {
-    const id = remainders[i % remainders.length].id;
-    counts[id] = (counts[id] ?? 0) + 1;
-  }
-  return counts;
+  void _pool;
+  return computeBellCurveFactor(noise, params);
 }
 
 /**
- * Calcule un vivier cohérent avec la taille de la carte (`walkableTiles`), le palier
- * et le type de contrat. Les tutoriels sans renfort et les arènes de duel ont un vivier nul.
+ * Tire `count` presets d'ennemis pour un Écho de renfort de manière déterministe via `rng`
+ * à partir des poids du palier du contrat (sans aucun vivier ni réserve globale).
+ */
+export function drawReinforcementPresets(
+  mission: Pick<MissionDef, 'id' | 'balance' | 'isTutorial'>,
+  count: number,
+  rng: () => number,
+  allowMother: boolean,
+): string[] {
+  if (count <= 0 || mission.id.startsWith('duel_')) return [];
+  if (allowMother) return [MOTHER_ENEMY_PRESET_ID];
+
+  const tier = mission.balance?.tier ?? 1;
+  const clampedTier = Math.min(5, Math.max(1, Math.round(tier)));
+  const weights: Readonly<Record<string, number>> = mission.isTutorial
+    ? { [DEFAULT_ENEMY_PRESET_ID]: 1 }
+    : ENEMY_ROSTER_WEIGHTS[clampedTier] ?? { [DEFAULT_ENEMY_PRESET_ID]: 1 };
+
+  const entries = Object.entries(weights)
+    .filter(([id, w]) => id !== MOTHER_ENEMY_PRESET_ID && w > 0)
+    .sort(([a], [b]) => a.localeCompare(b));
+  const totalWeight = entries.reduce((acc, [, w]) => acc + w, 0);
+  if (entries.length === 0 || totalWeight <= 0) {
+    return Array.from({ length: count }, () => DEFAULT_ENEMY_PRESET_ID);
+  }
+
+  const presets: string[] = [];
+  for (let i = 0; i < count; i++) {
+    let roll = Math.min(totalWeight - 1e-9, Math.max(0, rng()) * totalWeight);
+    let chosen = entries[entries.length - 1][0];
+    for (const [id, w] of entries) {
+      if (roll < w) {
+        chosen = id;
+        break;
+      }
+      roll -= w;
+    }
+    presets.push(chosen);
+  }
+  return presets;
+}
+
+/**
+ * @deprecated Le système de vivier est retiré : retourne toujours une spécification vide
+ * neutralisée (`total: 0`, `counts: {}`) sans contrôle sur la génération de mission.
  */
 export function computeMissionCreaturePoolSpec(
-  mission: Pick<
+  _mission?: Pick<
     MissionDef,
     | 'id'
     | 'map'
@@ -217,89 +228,30 @@ export function computeMissionCreaturePoolSpec(
     | 'infestedSectors'
   >,
 ): CreaturePoolSpec {
-  if (mission.id.startsWith('duel_')) return { total: 0, counts: {} };
-  if (mission.isTutorial && mission.balance?.reinforcePerTurn === 0) {
-    return { total: 0, counts: {} };
-  }
-
-  let walkableTiles = 0;
-  let entryCount = 0;
-  for (const row of mission.map) {
-    for (const tile of row) {
-      if (tile !== 0) walkableTiles++;
-      if ((tile as TileType) === 5) entryCount++;
-    }
-  }
-  if (entryCount === 0) return { total: 0, counts: {} };
-
-  const tier = mission.balance?.tier ?? 1;
-  const clampedTier = Math.min(5, Math.max(1, Math.round(tier)));
-  let total = Math.round(walkableTiles * 0.24) + (clampedTier - 1) * 2;
-
-  if (mission.winType === 'PURGE_ROOM') {
-    const sectorCount = Math.max(1, mission.infestedSectors?.length ?? 1);
-    total += 4 + (sectorCount - 1) * 2;
-    const poolCap = resolvePurgeMultiSectorPoolCap(clampedTier, sectorCount);
-    if (poolCap !== null) {
-      total = Math.min(total, poolCap);
-    }
-  } else if (mission.winType === 'BOX_RETRIEVAL') {
-    total += 4;
-  } else if (mission.winType === 'ASSASSINATION') {
-    total += 2;
-  } else if (mission.winType === 'SECURE') {
-    total += 4;
-  } else if (mission.winType === 'DEFEND') {
-    total += Math.round(mission.winTarget * 1.2) + 2;
-  } else if (mission.winType === 'SURVIVE_TURNS') {
-    total += Math.round(mission.winTarget * 0.8);
-  } else if (mission.winType === 'KILL_COUNT') {
-    total = Math.max(total, mission.winTarget + 6);
-  }
-
-  const floor = mission.isTutorial ? 6 : 12;
-  total = Math.max(floor, total);
-
-  const bossIsMother =
-    mission.winType === 'ASSASSINATION' && mission.boss?.presetId === MOTHER_ENEMY_PRESET_ID;
-  const motherSlot = mission.myceliumMother && !bossIsMother && total >= 2 ? 1 : 0;
-  const weights = mission.isTutorial
-    ? { [DEFAULT_ENEMY_PRESET_ID]: 1 }
-    : ENEMY_ROSTER_WEIGHTS[clampedTier] ?? { [DEFAULT_ENEMY_PRESET_ID]: 1 };
-
-  const counts = distributeByLargestRemainder(total - motherSlot, weights);
-  if (motherSlot > 0) {
-    counts[MOTHER_ENEMY_PRESET_ID] = motherSlot;
-  }
-
-  return { total, counts };
+  void _mission;
+  return { total: 0, counts: {} };
 }
 
-/** Construit l'état initial du vivier pour un contrat (utilise la spec déclarée ou la dérive). */
-export function buildCreaturePoolForMission(mission: MissionDef): CreaturePoolState {
-  const spec = mission.creaturePool ?? computeMissionCreaturePoolSpec(mission);
-  const counts: Record<string, number> = {};
-  let total = 0;
-  for (const [id, rawCount] of Object.entries(spec.counts)) {
-    const n = Number.isFinite(rawCount) ? Math.max(0, Math.floor(rawCount)) : 0;
-    if (n > 0) {
-      counts[id] = n;
-      total += n;
-    }
-  }
-  return { total, remaining: total, counts };
+/**
+ * @deprecated Le système de vivier est retiré : retourne un état neutralisé vide
+ * conservé sur `GameState.creaturePool` uniquement pour la compatibilité des sauvegardes.
+ */
+export function buildCreaturePoolForMission(_mission?: MissionDef): CreaturePoolState {
+  void _mission;
+  return { total: 0, remaining: 0, counts: {} };
 }
 
 /**
  * Normalise un `CreaturePoolState` provenant d'une sauvegarde potentiellement partielle
- * ou ancienne, en garantissant la cohérence `remaining === sum(counts)`.
+ * ou ancienne, afin d'assurer la rétrocompatibilité sans jamais influencer le gameplay.
  */
 export function normalizeCreaturePoolState(
   raw: Partial<CreaturePoolState> | undefined,
-  mission: MissionDef,
+  _mission?: MissionDef,
 ): CreaturePoolState {
+  void _mission;
   if (!raw || typeof raw.total !== 'number' || !raw.counts || typeof raw.counts !== 'object') {
-    return buildCreaturePoolForMission(mission);
+    return { total: 0, remaining: 0, counts: {} };
   }
   const counts: Record<string, number> = {};
   let remaining = 0;
@@ -315,69 +267,20 @@ export function normalizeCreaturePoolState(
 }
 
 /**
- * Tire jusqu'à `count` créatures du vivier de manière déterministe via `rng`.
- * Si `allowMother` est vrai et qu'un `mycelium_mother` est disponible, déploie l'Alpha
- * comme entité unique (consommant 1 emplacement dans le vivier).
+ * @deprecated Le système de vivier est retiré : conservé neutralisé pour compatibilité
+ * d'import uniquement (ne consomme plus le vivier).
  */
 export function drawCreaturesFromPool(
   pool: CreaturePoolState,
   count: number,
-  rng: () => number,
+  _rng: () => number,
   allowMother: boolean,
 ): { pool: CreaturePoolState; presets: string[] } {
-  if (pool.remaining <= 0 || count <= 0) {
-    return { pool, presets: [] };
-  }
-
-  const nextCounts = { ...pool.counts };
-  let remaining = pool.remaining;
-
-  if (allowMother && (nextCounts[MOTHER_ENEMY_PRESET_ID] ?? 0) > 0) {
-    nextCounts[MOTHER_ENEMY_PRESET_ID] -= 1;
-    if (nextCounts[MOTHER_ENEMY_PRESET_ID] <= 0) delete nextCounts[MOTHER_ENEMY_PRESET_ID];
-    remaining -= 1;
-    return {
-      pool: { total: pool.total, remaining, counts: nextCounts },
-      presets: [MOTHER_ENEMY_PRESET_ID],
-    };
-  }
-
-  const targetCount = Math.min(count, remaining);
-  const presets: string[] = [];
-
-  for (let i = 0; i < targetCount; i++) {
-    const nonMotherEntries = Object.entries(nextCounts)
-      .filter(([id, n]) => id !== MOTHER_ENEMY_PRESET_ID && n > 0)
-      .sort(([a], [b]) => a.localeCompare(b));
-
-    if (nonMotherEntries.length === 0) {
-      if ((nextCounts[MOTHER_ENEMY_PRESET_ID] ?? 0) > 0) {
-        nextCounts[MOTHER_ENEMY_PRESET_ID] -= 1;
-        if (nextCounts[MOTHER_ENEMY_PRESET_ID] <= 0) delete nextCounts[MOTHER_ENEMY_PRESET_ID];
-        remaining -= 1;
-        presets.push(DEFAULT_ENEMY_PRESET_ID);
-      }
-      break;
-    }
-
-    const totalAvail = nonMotherEntries.reduce((acc, [, n]) => acc + n, 0);
-    let roll = Math.min(totalAvail - 1e-9, Math.max(0, rng()) * totalAvail);
-    let chosen = nonMotherEntries[nonMotherEntries.length - 1][0];
-    for (const [id, n] of nonMotherEntries) {
-      if (roll < n) {
-        chosen = id;
-        break;
-      }
-      roll -= n;
-    }
-    nextCounts[chosen] -= 1;
-    if (nextCounts[chosen] <= 0) delete nextCounts[chosen];
-    remaining -= 1;
-    presets.push(chosen);
-  }
-
+  void _rng;
+  if (count <= 0) return { pool, presets: [] };
+  if (allowMother) return { pool, presets: [MOTHER_ENEMY_PRESET_ID] };
   return {
-    pool: { total: pool.total, remaining, counts: nextCounts },
-    presets,
+    pool,
+    presets: Array.from({ length: count }, () => DEFAULT_ENEMY_PRESET_ID),
   };
 }

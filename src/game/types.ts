@@ -327,13 +327,19 @@ export interface MissionBalanceConfig {
 /** Palier qualitatif de la jauge de bruit en mission. */
 export type NoiseTierId = 'CALM' | 'NOISY' | 'DEAFENING';
 
-/** Vivier initial déclaré par une carte (effectif maximal et composition par preset). */
+/**
+ * @deprecated Ancien vivier de créatures par carte — neutralisé (conservé dans les types pour
+ * compatibilité des sauvegardes v2–v4 ; n'influence plus les renforts ni la génération).
+ */
 export interface CreaturePoolSpec {
   total: number;
   counts: Record<string, number>;
 }
 
-/** État courant du vivier de créatures sensibles au bruit pendant un contrat. */
+/**
+ * @deprecated Ancien état de vivier de créatures — neutralisé (conservé pour compatibilité des
+ * sauvegardes ; ne plafonne plus les apparitions et n'est plus consommé).
+ */
 export interface CreaturePoolState {
   total: number;
   remaining: number;
@@ -388,7 +394,10 @@ export interface MissionDef {
   /** Contrat d'apprentissage guidé pas-à-pas (1..4). */
   isTutorial?: boolean;
   tutorialStep?: number;
-  /** Vivier limité de créatures sensibles au bruit propres à cette carte. */
+  /**
+   * @deprecated Champ historique neutralisé (système de vivier retiré ; conservé pour
+   * compatibilité des sauvegardes et définitions existantes).
+   */
   creaturePool?: CreaturePoolSpec;
   /** Butin prédéfini sur la carte (tests / scénarios fixes). */
   loot?: readonly LootItem[];
@@ -762,7 +771,10 @@ export interface GameState {
   blipReserve: ReserveBlip[];
   /** Niveau de bruit global de mission dans [0, 100]. */
   noise: number;
-  /** Vivier limité de créatures sensibles au bruit restant sur la carte. */
+  /**
+   * @deprecated Champ historique neutralisé (système de vivier retiré ; conservé pour
+   * compatibilité des sauvegardes v2–v4, sans effet sur les renforts).
+   */
   creaturePool: CreaturePoolState;
   /** Phase de Commandement : PC tirés mais pas encore validés (le chrono n'a pas démarré). */
   commandPhase: boolean;

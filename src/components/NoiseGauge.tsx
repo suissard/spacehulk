@@ -28,24 +28,17 @@ const NOISE_TIER_VISUALS: Readonly<Record<NoiseTierId, NoiseTierVisual>> = {
 
 export interface NoiseGaugeProps {
   noise: number;
+  /** @deprecated Le vivier est retiré ; cette prop est ignorée et conservée pour compatibilité. */
   creaturePool?: Pick<CreaturePoolState, 'remaining' | 'total'>;
 }
 
-/** Jauge acoustique du HUD : valeur tabulaire, barre de niveau, palier qualitatif et vivier. */
-export function NoiseGauge({ noise, creaturePool }: NoiseGaugeProps) {
+/** Jauge acoustique du HUD : valeur tabulaire, barre de niveau et palier qualitatif. */
+export function NoiseGauge({ noise }: NoiseGaugeProps) {
   const value = clampNoise(noise);
   const tier = getNoiseTier(value);
   const visual = NOISE_TIER_VISUALS[tier.id];
-  const remaining = creaturePool?.remaining ?? 0;
-  const total = creaturePool?.total ?? 0;
-  const poolText =
-    total > 0
-      ? remaining > 0
-        ? `Vivier : ${remaining}/${total} créatures`
-        : 'Vivier épuisé (0 renfort)'
-      : 'Secteur sans vivier de renforts';
-  const ariaLabel = `Bruit ${value} sur 100 — ${tier.label}. ${poolText}`;
-  const tooltip = `Niveau de bruit : ${value}/100 (${tier.label}) — ${poolText}`;
+  const ariaLabel = `Bruit ${value} sur 100 — ${tier.label}`;
+  const tooltip = `Niveau de bruit : ${value}/100 (${tier.label}) — influence la probabilité de renforts par tour`;
 
   return (
     <div
@@ -56,8 +49,6 @@ export function NoiseGauge({ noise, creaturePool }: NoiseGaugeProps) {
       data-noise-gauge="true"
       data-noise-tier={tier.id}
       data-noise-value={value}
-      data-pool-remaining={remaining}
-      data-pool-total={total}
       className={`min-h-[40px] px-2 py-1 rounded-md border min-w-[96px] whitespace-nowrap flex flex-col justify-center gap-0.5 ${visual.containerCls}`}
     >
       <div className="flex items-center justify-between gap-2 leading-none">
@@ -82,14 +73,6 @@ export function NoiseGauge({ noise, creaturePool }: NoiseGaugeProps) {
         <span className={`font-orbitron text-xs font-bold leading-none sh-tabular ${visual.labelCls}`}>
           {formatTabularCounter(value)}
         </span>
-        {total > 0 && (
-          <span
-            aria-hidden="true"
-            className="text-[11px] font-semibold text-[var(--text-muted)] leading-none sh-tabular"
-          >
-            · {remaining}/{total}
-          </span>
-        )}
       </div>
     </div>
   );

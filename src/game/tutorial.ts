@@ -1,6 +1,5 @@
 import { getEdgeKey } from './board';
 import { LOOT_CATALOG } from './lootCatalog';
-import { computeMissionCreaturePoolSpec } from './noise';
 import { getVisibleSporedForSalvager } from './pathfinding';
 import type { GameState, MissionDef } from './types';
 
@@ -199,7 +198,7 @@ const RAW_TUTORIAL_MISSIONS: readonly MissionDef[] = [
     code: 'TUTO V',
     title: 'Bruit, Soudure & Butin',
     shortObj: "Extraire le butin vers l'Objectif",
-    desc: "Module 5/5 : surveillez la jauge de Bruit et le vivier de renforts, soudez un sas pour verrouiller un couloir latéral et ramassez une caisse de butin avant de rejoindre la sortie.",
+    desc: "Module 5/5 : surveillez la jauge de Bruit et les renforts par tour, soudez un sas pour verrouiller un couloir latéral et ramassez une caisse de butin avant de rejoindre la sortie.",
     winType: 'REACH_EXIT',
     winTarget: 1,
     blackBoxPos: null,
@@ -246,10 +245,7 @@ const RAW_TUTORIAL_MISSIONS: readonly MissionDef[] = [
   },
 ];
 
-export const TUTORIAL_MISSIONS: readonly MissionDef[] = RAW_TUTORIAL_MISSIONS.map((mission) => ({
-  ...mission,
-  creaturePool: computeMissionCreaturePoolSpec(mission),
-}));
+export const TUTORIAL_MISSIONS: readonly MissionDef[] = RAW_TUTORIAL_MISSIONS;
 
 export function getTutorialMissionByStep(step: number): MissionDef | undefined {
   return TUTORIAL_MISSIONS.find((m) => m.tutorialStep === step);
@@ -498,9 +494,9 @@ export function getTutorialCoachTip(state: GameState): TutorialCoachTip | null {
         totalChapters,
         stepNumber: 2,
         totalSteps: 3,
-        title: 'Bruit, Vivier & Soudure de sas',
+        title: 'Bruit & Soudure de sas',
         instruction:
-          "Surveillez la jauge de Bruit en haut : tirs et déplacements attirent des renforts du vivier par la baie Nord. Placez un Ferrailleur en (5, 2) face au sas Nord puis cliquez sur « 🔩 Souder » (2 PA, touche B) pour verrouiller ce flanc.",
+          "Surveillez la jauge de Bruit en haut : tirs et déplacements attirent des renforts par la baie Nord. Placez un Ferrailleur en (5, 2) face au sas Nord puis cliquez sur « 🔩 Souder » (2 PA, touche B) pour verrouiller ce flanc.",
         actionHint: 'Soudez le sas Nord [B] (2 PA)',
       };
     }

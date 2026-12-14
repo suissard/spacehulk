@@ -141,8 +141,8 @@ describe('Bruit — génération, décroissance, bornes et seuils qualitatifs', 
   });
 });
 
-describe('Courbe d’apparition en cloche et vivier de créatures', () => {
-  it('suit une courbe en cloche croissante puis décroissante, toujours dans [0, 1], et nulle si vivier vide', () => {
+describe('Courbe d’apparition en cloche et neutralisation du vivier', () => {
+  it('suit une courbe en cloche croissante puis décroissante, toujours dans [0, 1], sans effet du vivier', () => {
     const fullPool = { total: 20, remaining: 20 };
     const samples = [0, 15, 30, 45, NOISE_SPAWN_PARAMS.peakNoise, 70, 85, 100];
     const probs = samples.map((n) => computeSpawnProbability(n, fullPool));
@@ -160,44 +160,40 @@ describe('Courbe d’apparition en cloche et vivier de créatures', () => {
       expect(probs[i]).toBeLessThan(probs[i - 1]);
     }
 
-    // Décroissance progressive quand le vivier se vide
+    // Le vivier est retiré : différentes valeurs de remaining/total produisent exactement la même probabilité
     const pFull = computeSpawnProbability(55, { total: 20, remaining: 20 });
     const pHalf = computeSpawnProbability(55, { total: 20, remaining: 10 });
     const pLow = computeSpawnProbability(55, { total: 20, remaining: 2 });
     const pEmpty = computeSpawnProbability(55, { total: 20, remaining: 0 });
-    expect(pFull).toBeGreaterThan(pHalf);
-    expect(pHalf).toBeGreaterThan(pLow);
-    expect(pEmpty).toBe(0);
-    expect(computeSpawnProbability(100, { total: 20, remaining: 0 })).toBe(0);
+    expect(pFull).toBe(pHalf);
+    expect(pHalf).toBe(pLow);
+    expect(pEmpty).toBe(pFull);
+    expect(computeSpawnProbability(100, { total: 20, remaining: 0 })).toBe(
+      computeSpawnProbability(100, { total: 20, remaining: 20 }),
+    );
   });
 
-  it('chaque carte fixe et générée déclare un vivier cohérent avec sa taille et son contrat', () => {
+  it('les cartes fixes et générées ne déclarent plus de contrôle de vivier', () => {
     for (const m of REFERENCE_MISSIONS) {
-      expect(m.creaturePool).toBeDefined();
+      expect(m.creaturePool).toBeUndefined();
       const pool = buildCreaturePoolForMission(m);
-      expect(pool.total).toBeGreaterThanOrEqual(12);
-      const sum = Object.values(pool.counts).reduce((a, b) => a + b, 0);
-      expect(sum).toBe(pool.total);
+      expect(pool).toEqual({ total: 0, remaining: 0, counts: {} });
     }
 
     const small = generateSegmentMission({ seed: 1, level: 1 });
     const big = generateSegmentMission({ seed: 1, level: 30, cells: { cols: 4, rows: 3 } });
-    expect(small.creaturePool).toBeDefined();
-    expect(big.creaturePool).toBeDefined();
-    expect(big.creaturePool!.total).toBeGreaterThan(small.creaturePool!.total);
-    expect(big.creaturePool!.total).toBeGreaterThanOrEqual(24);
-    expect(big.creaturePool!.counts.mycelium_mother).toBe(1);
+    expect(small.creaturePool).toBeUndefined();
+    expect(big.creaturePool).toBeUndefined();
 
     const fb = buildGuaranteedFallbackMission(10, computeDifficultyProfile(10));
-    expect(fb.creaturePool).toBeDefined();
-    expect(fb.creaturePool!.total).toBeGreaterThanOrEqual(12);
+    expect(fb.creaturePool).toBeUndefined();
 
     const proc = getProceduralMission(4);
-    expect(proc.creaturePool).toBeDefined();
-    expect(computeMissionCreaturePoolSpec(proc).total).toBe(proc.creaturePool!.total);
+    expect(proc.creaturePool).toBeUndefined();
+    expect(computeMissionCreaturePoolSpec(proc)).toEqual({ total: 0, counts: {} });
   });
 
-  it('diminue le vivier à chaque apparition et bloque toute apparition à zéro', () => {
+  it('n’altère plus le vivier à l’apparition et continue les renforts même avec creaturePool à zéro', () => {
     const base = started(1, 77);
     const smallPool: GameState = {
       ...base,
@@ -207,9 +203,9 @@ describe('Courbe d’apparition en cloche et vivier de créatures', () => {
       blipReserve: [],
       creaturePool: { total: 20, remaining: 2, counts: { spored: 2 } },
     };
-    // rng = 0.01 < P(55, 2/20) ≈ 0.30 : déclenche une apparition qui consomme le reste du vivier
     const afterSpawn = stepAiTurn(initAiTurn(smallPool), { rng: () => 0.01 }).state;
-    expect(afterSpawn.creaturePool.remaining).toBeLessThan(2);
+    // Le champ hérité n'est plus décrémenté
+    expect(afterSpawn.creaturePool).toEqual(smallPool.creaturePool);
     expect(afterSpawn.blipReserve.length).toBeGreaterThanOrEqual(1);
 
     const emptyPool: GameState = {
@@ -221,10 +217,11 @@ describe('Courbe d’apparition en cloche et vivier de créatures', () => {
       creaturePool: { total: 20, remaining: 0, counts: {} },
     };
     const afterEmpty = stepAiTurn(initAiTurn(emptyPool), { rng: () => 0.01 }).state;
-    expect(afterEmpty.blipReserve).toHaveLength(0);
+    // Même avec creaturePool.remaining === 0, les renforts par tour fonctionnent à l'identique
+    expect(afterEmpty.blipReserve.length).toBe(afterSpawn.blipReserve.length);
     expect(afterEmpty.creaturePool.remaining).toBe(0);
 
-    // Cohérence de drawCreaturesFromPool
+    // drawCreaturesFromPool (déprécié) ne consomme plus le vivier
     const drawn = drawCreaturesFromPool(
       { total: 5, remaining: 3, counts: { spored: 2, spored_creeper: 1 } },
       3,
@@ -232,11 +229,10 @@ describe('Courbe d’apparition en cloche et vivier de créatures', () => {
       false,
     );
     expect(drawn.presets).toHaveLength(3);
-    expect(drawn.pool.remaining).toBe(0);
-    expect(drawn.pool.counts).toEqual({});
+    expect(drawn.pool.remaining).toBe(3);
   });
 
-  it('permet à une partie normale bruyante d’épuiser réellement le vivier', () => {
+  it('maintient les renforts par tour sur une partie longue bruyante sans épuisement de vivier', () => {
     const mission = {
       ...getProceduralMission(1),
       winType: 'SURVIVE_TURNS' as const,
@@ -251,18 +247,18 @@ describe('Courbe d’apparition en cloche et vivier de créatures', () => {
     });
     expect(res.outcome).not.toBe('ABORTED');
 
-    // Vérification directe sur une boucle bruyante (tirs répétés) : le vivier se vide en <= 18 tours
+    // Sur 18 tours bruyants, les renforts continuent d'arriver sans aucun message d'épuisement de vivier
     let s = started(0, 12);
-    s = { ...s, blips: [], spored: [], blipReserve: [] };
-    const initialTotal = s.creaturePool.total;
-    for (let t = 0; t < 18 && s.creaturePool.remaining > 0; t++) {
+    let totalReinforced = 0;
+    for (let t = 0; t < 18; t++) {
       s = addNoise(s, 55);
       s = { ...s, blips: [], spored: [], blipReserve: [] };
       const step = stepAiTurn(initAiTurn(s), { rng: () => 0.05 }).state;
+      totalReinforced += step.blipReserve.length;
+      expect(step.logs.some((l) => l.msg.includes('vivier'))).toBe(false);
       s = { ...step, phase: 'SALVAGERS', ai: null, turn: step.turn + 1, noise: decayNoise(step.noise) };
     }
-    expect(initialTotal).toBeGreaterThan(10);
-    expect(s.creaturePool.remaining).toBe(0);
+    expect(totalReinforced).toBeGreaterThanOrEqual(18);
   });
 
   it('migre sans perte les sauvegardes antérieures sans noise/creaturePool et préserve v4', () => {
@@ -278,7 +274,6 @@ describe('Courbe d’apparition en cloche et vivier de créatures', () => {
     legacyObj.version = 3;
     const migrated = parseSavedSession(JSON.stringify(legacyObj));
     expect(migrated?.game.noise).toBe(0);
-    expect(migrated?.game.creaturePool.total).toBe(active.creaturePool.total);
-    expect(migrated?.game.creaturePool.remaining).toBe(active.creaturePool.total);
+    expect(migrated?.game.creaturePool).toEqual({ total: 0, remaining: 0, counts: {} });
   });
 });

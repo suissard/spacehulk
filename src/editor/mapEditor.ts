@@ -3,7 +3,6 @@
  * outils, sélection d'arête, historique, conversion en `MissionDef` et validation.
  */
 import { getEdgeKey, getWideDoorTwinEdge } from '../game/board';
-import { computeMissionCreaturePoolSpec } from '../game/noise';
 import {
   computeDifficultyProfile,
   SEGMENT_SIZE,
@@ -275,10 +274,7 @@ export function toMission(m: EditorMap, id = 'editeur'): MissionDef {
     },
     myceliumMother: profile.tier >= 3,
   };
-  return {
-    ...base,
-    creaturePool: computeMissionCreaturePoolSpec(base),
-  };
+  return base;
 }
 
 /** Reprend un contrat existant (classique, campagne, tronçons, carte enregistrée) pour l'éditer. */

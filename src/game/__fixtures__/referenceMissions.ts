@@ -6,7 +6,6 @@
  * (géométrie connue : portes, brèches, Baie des Réacteurs…). Ne pas importer depuis le code
  * de l'application.
  */
-import { computeMissionCreaturePoolSpec } from '../noise';
 import type { MissionDef } from '../types';
 
 // Tuiles : 0=Cloison/Vide, 1=Coursive/Baie, 3=Baie des Réacteurs, 4=Sas/Extraction, 5=Brèche Sporulée
@@ -201,8 +200,5 @@ const RAW_REFERENCE_MISSIONS: readonly MissionDef[] = [
   },
 ];
 
-export const REFERENCE_MISSIONS: readonly MissionDef[] = RAW_REFERENCE_MISSIONS.map((mission) => ({
-  ...mission,
-  creaturePool: computeMissionCreaturePoolSpec(mission),
-}));
+export const REFERENCE_MISSIONS: readonly MissionDef[] = RAW_REFERENCE_MISSIONS;
 
