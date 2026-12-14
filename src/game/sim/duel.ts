@@ -428,7 +428,13 @@ function playDuelSalvagerTurn(
 
   if (current.phase === 'SALVAGERS') {
     if (current.placement) current = applyGameAction(current, { type: 'AUTO_PLACE_SPORED' }).state;
-    if (current.targetMode) current = { ...current, targetMode: null };
+    if (current.targetMode) {
+      const cancelAction: GameAction =
+        current.targetMode === 'TORCH'
+          ? { type: 'SHOOT_BUTTON' }
+          : { type: 'CEM_TARGET', mode: current.targetMode };
+      current = applyGameAction(current, cancelAction).state;
+    }
     const res = applyGameAction(current, { type: 'END_SALVAGER_TURN' });
     events.push(...res.events);
     current = res.state;

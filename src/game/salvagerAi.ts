@@ -13,8 +13,10 @@ import {
   canSalvagerUseFreeTurn,
   checkSalvagerAction,
   getActionCost,
+  getActionCostForSalvager,
   getFrontAlly,
   getSalvagerTurnCost,
+  type ActionContext,
 } from './actions';
 import {
   DIR_DX,
@@ -23,7 +25,6 @@ import {
   chebyshev,
   getEdgeKey,
   getLadderPartner,
-  getSealableEntriesForSalvager,
   getSectionTiles,
   isDoorAdjacentToFire,
   isDoorClosedBetween,
@@ -34,6 +35,7 @@ import {
   isWalkableTile,
   sameSection,
 } from './board';
+import { checkTorchTarget } from './combat';
 import {
   buildD100TargetPreview,
   buildSalvagerSnapshot,
@@ -209,6 +211,51 @@ interface Candidate {
 
 const key = (x: number, y: number) => `${x},${y}`;
 
+/**
+ * Projette l'état du jeu sur la vue strictement visible par un joueur humain :
+ * - Échos (`blips`) : position radar `?` uniquement — masque `count`, `presets`, `dir`, `idleTurns` ;
+ * - Réserve hors plateau (`blipReserve`) : masque `count`, `presets` et échéance exacte (seul
+ *   l'état prêt vs verrouillé est affiché sur les pastilles de brèche) ;
+ * - Sporulés révélés (`spored`) : masque l'état interne de l'IA adverse (`idleTurns`,
+ *   `alphaWaitTurns`, `alphaCommitted`, `spawnOrigin`) ;
+ * - Pioche d'échos (`blipDeck`), état interne IA (`ai`), graine PRNG et vivier neutralisés.
+ */
+export function projectPlayerVisibleState(state: GameState): GameState {
+  return {
+    ...state,
+    ai: null,
+    blipDeck: [],
+    enemySeed: 0,
+    rngState: 0,
+    creaturePool: { total: 0, remaining: 0, counts: {} },
+    blips: state.blips.map((b) => ({
+      id: b.id,
+      x: b.x,
+      y: b.y,
+      count: 1,
+      alive: b.alive,
+    })),
+    blipReserve: state.blipReserve.map((r) => ({
+      id: r.id,
+      count: 1,
+      entryIndex: r.entryIndex,
+      availableTurn: r.availableTurn > state.turn ? state.turn + 1 : state.turn,
+    })),
+    spored: state.spored.map((s) => ({
+      id: s.id,
+      x: s.x,
+      y: s.y,
+      dir: s.dir,
+      ap: s.ap,
+      actedThisTurn: s.actedThisTurn,
+      alive: s.alive,
+      ...(s.composition ? { composition: s.composition } : {}),
+      ...(s.d100 ? { d100: s.d100 } : {}),
+      ...(s.duelModifiers ? { duelModifiers: s.duelModifiers } : {}),
+    })),
+  };
+}
+
 function isExtractingAfterObjective(state: GameState): boolean {
   return Boolean(state.objectiveComplete) && requiresPostObjectiveExtraction(state.mission);
 }
@@ -308,9 +355,9 @@ function tilesWithinSteps(state: GameState, c: Point, r: number): Set<string> {
 }
 
 /**
- * Zones couvertes par la Verdure lors de sa prochaine phase : portée des Sporulés
- * (`computeAllEnemyThreats`), étendue d'une case pour les Échos (leurs hôtes révélés se placent
- * autour d'eux avant de charger) et des brèches où des renforts attendent.
+ * Zones couvertes par la Verdure lors de sa prochaine phase : portée des Sporulés révélés
+ * (`computeAllEnemyThreats`), étendue d'une case pour les Échos radar (`?`) et pour les brèches
+ * affichant un signal prêt (non verrouillé) au tour en cours.
  */
 function computeThreats(state: GameState): AllEnemyThreats {
   const base = computeAllEnemyThreats(state);
@@ -318,7 +365,7 @@ function computeThreats(state: GameState): AllEnemyThreats {
   const sources: Point[] = state.blips.filter((b) => b.alive);
   for (const r of state.blipReserve) {
     const entry = state.entryPoints[r.entryIndex];
-    if (entry && !isEntrySealed(state, entry.x, entry.y) && r.availableTurn <= state.turn + 1) {
+    if (entry && !isEntrySealed(state, entry.x, entry.y) && r.availableTurn <= state.turn) {
       sources.push(entry);
     }
   }
@@ -1047,8 +1094,9 @@ function bestTorch(ctx: Ctx, m: Salvager): TorchShot | null {
     }
     for (const b of state.blips) {
       if (!b.alive || !inSec(b.x, b.y)) continue;
-      enemies += b.count;
-      score += p * policy.weights.kill * b.count * 0.8;
+      // Un écho radar (`?`) a un effectif caché au joueur : compté comme 1 contact inconnu.
+      enemies += 1;
+      score += p * policy.weights.kill * 0.8;
     }
     const allies = ctx.alive.filter((u) => u.id !== m.id && inSec(u.x, u.y)).length;
     score -= allies * p * policy.weights.death;
@@ -1356,9 +1404,17 @@ function ok(
   kind: Parameters<typeof checkSalvagerAction>[2],
   budget: number,
   doorKey?: string,
+  extraCtx?: Omit<ActionContext, 'doorKey'>,
 ): boolean {
-  const probe: Salvager = { ...m, ap: budget };
-  return checkSalvagerAction(state, probe, kind, { doorKey }).ok;
+  const ctx: ActionContext = { ...(extraCtx ?? {}), ...(doorKey ? { doorKey } : {}) };
+  const cost = getActionCostForSalvager(state, m, kind);
+  if (cost <= m.ap) {
+    return checkSalvagerAction(state, m, kind, ctx).ok;
+  }
+  if (budget < cost) return false;
+  if (!checkSalvagerAction(state, m, 'SPEND_CP').ok) return false;
+  // Planification d'une action financée par PC : vérifie les règles métier après achat des PA.
+  return checkSalvagerAction(state, { ...m, ap: cost }, kind, ctx).ok;
 }
 
 /**
@@ -1582,12 +1638,22 @@ function bestCandidate(ctx: Ctx, m: Salvager, budget: number): Candidate | null 
 
   // 7b. Scellement d'une brèche fongique (SECURE)
   if (state.mission.winType === 'SECURE' && !state.objectiveComplete) {
-    const probe = { ...m, ap: budget };
-    const sealable = getSealableEntriesForSalvager(
-      { ...state, cp: budget >= m.ap ? state.cp : 0 },
-      probe,
-    );
-    if (sealable.length > 0 && ok(state, m, 'SEAL_SPAWN', budget)) {
+    const sealable = state.entryPoints
+      .filter(
+        (ep) =>
+          !isEntrySealed(state, ep.x, ep.y) &&
+          isEntryInSealRange(state, m, ep) &&
+          ok(state, m, 'SEAL_SPAWN', budget, undefined, { entryPos: ep }),
+      )
+      .sort(
+        (a, b) =>
+          Math.abs(a.x - m.x) +
+            Math.abs(a.y - m.y) -
+            (Math.abs(b.x - m.x) + Math.abs(b.y - m.y)) ||
+          a.y - b.y ||
+          a.x - b.x,
+      );
+    if (sealable.length > 0) {
       const target = sealable[0];
       const sealedAfter = (state.sealedEntries?.length ?? 0) + 1;
       const wins =
@@ -1767,9 +1833,10 @@ function isSprinter(ctx: Ctx, m: Salvager): boolean {
  * d'une purge), ou null pour les autres contrats. Il peut dépenser tous les PC pour avancer.
  */
 export function getObjectiveRunnerId(state: GameState): string | null {
-  const winType = state.mission.winType;
-  const extracting = isRetreatingToExtraction(state);
-  const enteringHoldZone = winType === 'DEFEND' && !state.objectiveComplete && !isHoldZoneOccupied(state);
+  const view = projectPlayerVisibleState(state);
+  const winType = view.mission.winType;
+  const extracting = isRetreatingToExtraction(view);
+  const enteringHoldZone = winType === 'DEFEND' && !view.objectiveComplete && !isHoldZoneOccupied(view);
   if (
     !extracting &&
     !enteringHoldZone &&
@@ -1780,25 +1847,25 @@ export function getObjectiveRunnerId(state: GameState): string | null {
   ) {
     return null;
   }
-  const alive = state.salvagers.filter((m) => m.alive);
+  const alive = view.salvagers.filter((m) => m.alive);
   const boxDist =
-    winType === 'BOX_RETRIEVAL' && state.blackBoxPos
-      ? distanceField(state, [state.blackBoxPos])
+    winType === 'BOX_RETRIEVAL' && view.blackBoxPos
+      ? distanceField(view, [view.blackBoxPos])
       : null;
-  const extDist = extracting ? distanceField(state, getEffectiveExtractionZone(state)) : null;
+  const extDist = extracting ? distanceField(view, getEffectiveExtractionZone(view)) : null;
   let objDist: Map<string, number> | null = null;
   if (winType === 'ASSASSINATION') {
-    const boss = state.bossId ? state.spored.find((s) => s.id === state.bossId && s.alive) : null;
-    const targets = boss ? [boss] : (state.mission.bossRoomTiles ?? []);
-    if (targets.length > 0) objDist = distanceField(state, targets);
+    const boss = view.bossId ? view.spored.find((s) => s.id === view.bossId && s.alive) : null;
+    const targets = boss ? [boss] : (view.mission.bossRoomTiles ?? []);
+    if (targets.length > 0) objDist = distanceField(view, targets);
   } else if (winType === 'SECURE') {
-    const unsealed = state.entryPoints.filter((ep) => !isEntrySealed(state, ep.x, ep.y));
-    if (unsealed.length > 0) objDist = distanceField(state, unsealed);
+    const unsealed = view.entryPoints.filter((ep) => !isEntrySealed(view, ep.x, ep.y));
+    if (unsealed.length > 0) objDist = distanceField(view, unsealed);
   } else if (enteringHoldZone) {
-    const holdTiles = getEffectiveHoldZone(state);
-    if (holdTiles.length > 0) objDist = distanceField(state, holdTiles);
+    const holdTiles = getEffectiveHoldZone(view);
+    if (holdTiles.length > 0) objDist = distanceField(view, holdTiles);
   }
-  return pickPrimary(state, alive, boxDist, extDist, objDist);
+  return pickPrimary(view, alive, boxDist, extDist, objDist);
 }
 
 /**
@@ -1865,9 +1932,12 @@ function withSelection(state: GameState, m: Salvager, action: GameAction): GameA
   return state.selectedSalvagerId === m.id ? action : { type: 'SELECT_SALVAGER', salvagerId: m.id };
 }
 
-/** Action à émettre pour exécuter `c` : achat de PA si nécessaire, puis l'action. */
+/** Action à émettre pour exécuter `c` : achat de PA validé si nécessaire, puis l'action. */
 function emit(state: GameState, m: Salvager, c: Candidate): GameAction {
-  if (c.cost > m.ap) return withSelection(state, m, { type: 'SPEND_CP' });
+  if (c.cost > m.ap) {
+    if (!checkSalvagerAction(state, m, 'SPEND_CP').ok) return { type: 'END_SALVAGER_TURN' };
+    return withSelection(state, m, { type: 'SPEND_CP' });
+  }
   return withSelection(state, m, c.action);
 }
 
@@ -1887,38 +1957,46 @@ export function chooseSalvagerAction(
   if (state.placement) return { type: 'AUTO_PLACE_SPORED' };
   if (state.isAnimating) return null;
 
-  // Mode de ciblage en cours (chalumeau) : on vise, ou on annule.
-  if (state.targetMode) {
-    if (state.targetMode !== 'TORCH') return { type: 'CEM_TARGET', mode: state.targetMode };
-    const m = state.salvagers.find((u) => u.id === state.selectedSalvagerId && u.alive);
-    const torch = m ? bestTorch(buildCtx(state, policy, options), m) : null;
-    return torch ? { type: 'CANVAS_CLICK', x: torch.x, y: torch.y } : { type: 'SHOOT_BUTTON' };
+  const view = projectPlayerVisibleState(state);
+
+  // Mode de ciblage en cours (chalumeau) : on vise après validation, ou on annule.
+  if (view.targetMode) {
+    if (view.targetMode !== 'TORCH') return { type: 'CEM_TARGET', mode: view.targetMode };
+    const m = view.salvagers.find((u) => u.id === view.selectedSalvagerId && u.alive);
+    const torch =
+      m && checkSalvagerAction(view, m, 'TORCH').ok
+        ? bestTorch(buildCtx(view, policy, options), m)
+        : null;
+    if (m && torch && checkTorchTarget(view, m, torch.x, torch.y) === null) {
+      return { type: 'CANVAS_CLICK', x: torch.x, y: torch.y };
+    }
+    return { type: 'SHOOT_BUTTON' };
   }
 
-  if (state.commandPhase) return { type: 'CONFIRM_CP' };
+  if (view.commandPhase) return { type: 'CONFIRM_CP' };
   if (
-    state.cpRerollAvailable &&
-    state.cp <= policy.rerollCpAtOrBelow &&
-    state.salvagers.some((m) => m.alive && m.role === 'FOREMAN')
+    view.cpRerollAvailable &&
+    view.cp <= policy.rerollCpAtOrBelow &&
+    view.salvagers.some((m) => m.alive && m.role === 'FOREMAN')
   ) {
     return { type: 'REROLL_CP' };
   }
 
-  const ctx = buildCtx(state, policy, options);
+  const ctx = buildCtx(view, policy, options);
   const winCp = cpFor(ctx, true);
   const spareCp = cpFor(ctx, false);
 
   // 1. Victoire immédiate à portée (PA + PC), quel que soit le Ferrailleur.
   for (const m of ctx.alive) {
     const c = bestCandidate(ctx, m, m.ap + winCp);
-    if (c?.category === 'WIN' && c.cost <= m.ap + winCp) return emit(state, m, c);
+    if (c?.category === 'WIN' && c.cost <= m.ap + winCp) return emit(view, m, c);
   }
 
   // 2. Le Ferrailleur en cours d'activation continue tant qu'il a quelque chose d'utile.
   const active = ctx.alive.find((m) => m.activation === 'ACTIVE');
   if (active) {
     const c = bestCandidate(ctx, active, active.ap + cpFor(ctx, false, active));
-    if (c) return emit(state, active, c);
+    if (c) return emit(view, active, c);
   }
 
   // 3. Prochain Ferrailleur à activer : attaques d'abord, puis le plus proche de l'objectif.
@@ -1938,8 +2016,8 @@ export function chooseSalvagerAction(
         const order = (u: Salvager) => {
           if (u.id !== ctx.primaryId) return 0;
           if (ctx.extractingAfterObjective || ctx.emergencyRetreating) return -100;
-          if (state.mission.winType === 'PURGE_ROOM') return 100;
-          return state.mission.winType === 'BOX_RETRIEVAL' ? -100 : 0;
+          if (view.mission.winType === 'PURGE_ROOM') return 100;
+          return view.mission.winType === 'BOX_RETRIEVAL' ? -100 : 0;
         };
         const pa = order(a.m);
         const pb = order(b.m);
@@ -1947,7 +2025,7 @@ export function chooseSalvagerAction(
       }
       return b.c.score - a.c.score;
     });
-    return emit(state, fresh[0].m, fresh[0].c);
+    return emit(view, fresh[0].m, fresh[0].c);
   }
 
   // 4. PC restants : action décisive d'un Ferrailleur déjà activé (menace au contact).
@@ -1955,7 +2033,7 @@ export function chooseSalvagerAction(
     for (const m of ctx.alive) {
       if (m.activation !== 'DONE') continue;
       const c = bestCandidate(ctx, m, m.ap + spareCp);
-      if (c && c.decisive) return emit(state, m, c);
+      if (c && c.decisive) return emit(view, m, c);
     }
   }
 
@@ -1979,8 +2057,13 @@ export function chooseReaction(
   const r = state.reaction;
   if (!r) return null;
 
+  const view = projectPlayerVisibleState(state);
+
   if (r.stage === 'UNJAM') {
-    return state.cp >= RULES.salvagerCosts.unjam
+    const jammedSalvager = r.unjamSalvagerId
+      ? view.salvagers.find((u) => u.id === r.unjamSalvagerId && u.alive)
+      : null;
+    return jammedSalvager && checkSalvagerAction(view, jammedSalvager, 'UNJAM').ok
       ? { type: 'REACTION_UNJAM' }
       : { type: 'REACTION_PASS' };
   }
@@ -1989,7 +2072,7 @@ export function chooseReaction(
     // Un Autocanon déjà rechargé risque d'exploser sur un triple : on l'écarte s'il n'est pas seul.
     if (r.selectedIds.length > 1) {
       for (const id of r.selectedIds) {
-        const m = state.salvagers.find((u) => u.id === id);
+        const m = view.salvagers.find((u) => u.id === id);
         const def = getWeaponDef(m ? getRangedWeapon(m) : null);
         if (m && def?.explodesOnReloadedTriple && m.reloaded) {
           return { type: 'REACTION_TOGGLE_SHOOTER', salvagerId: id };
@@ -2000,24 +2083,35 @@ export function chooseReaction(
   }
 
   // Étape PC : un tir (ou un assaut) sur le Sporulé qui vient d'agir, s'il menace l'équipe.
-  const target = state.spored.find((s) => s.id === r.sporedId && s.alive);
-  if (!target || state.cp <= 0) return { type: 'REACTION_PASS' };
-  const ctx = buildCtx(state, policy);
+  const target = view.spored.find((s) => s.id === r.sporedId && s.alive);
+  if (!target || view.cp <= 0) return { type: 'REACTION_PASS' };
+  const ctx = buildCtx(view, policy);
   const dist = nearestSalvagerDist(ctx, target.x, target.y);
-  const pendingVictimId = state.ai?.pendingMeleeSalvagerId ?? null;
-  if (dist > policy.reactionRange && !pendingVictimId) return { type: 'REACTION_PASS' };
+  // Menace de mêlée imminente inférée uniquement depuis la géométrie visible (jamais depuis `state.ai`).
+  const threatenedFrontSalvagers = new Set(
+    ctx.alive
+      .filter(
+        (u) =>
+          isDirectlyInFront(view, target.x, target.y, target.dir, u.x, u.y) &&
+          !isDoorClosedBetween(view, target.x, target.y, u.x, u.y),
+      )
+      .map((u) => u.id),
+  );
+  if (dist > policy.reactionRange && threatenedFrontSalvagers.size === 0) {
+    return { type: 'REACTION_PASS' };
+  }
 
   let best: { m: Salvager; action: GameAction; score: number } | null = null;
   for (const m of ctx.alive) {
     // Un tireur en Alerte tirera gratuitement : payer son tir lui ferait perdre l'Alerte.
     if (m.overwatch && !m.jammed) continue;
     const weapon = getRangedWeapon(m);
-    if (isDirectWeapon(weapon) && checkSalvagerAction(state, m, 'SHOOT').ok) {
-      const visible = getVisibleSporedForSalvager(state, m);
+    if (isDirectWeapon(weapon) && checkSalvagerAction(view, m, 'SHOOT').ok) {
+      const visible = getVisibleSporedForSalvager(view, m);
       const i = visible.findIndex((s) => s.id === target.id);
-      const front = isDirectlyInFront(state, m.x, m.y, m.dir, target.x, target.y);
+      const front = isDirectlyInFront(view, m.x, m.y, m.dir, target.x, target.y);
       if (i >= 0 && (i === 0 || !front)) {
-        const preview = buildD100TargetPreview(m, target, 'RANGED', { board: state }).preview;
+        const preview = buildD100TargetPreview(m, target, 'RANGED', { board: view }).preview;
         const hit = attackEffectiveness(preview, target.d100?.hp ?? 28);
         if (hit >= policy.reactionMinHit && (!best || hit > best.score)) {
           best = {
@@ -2031,10 +2125,10 @@ export function chooseReaction(
         }
       }
     }
-    // Assaut préventif si le Sporulé s'apprête à frapper ce Ferrailleur et que l'attaque vaut mieux.
-    if (pendingVictimId === m.id && getMeleeTargetForSalvager(state, m)?.id === target.id) {
-      if (checkSalvagerAction(state, m, 'MELEE').ok) {
-        const sporedFront = isDirectlyInFront(state, target.x, target.y, target.dir, m.x, m.y);
+    // Assaut préventif si le Sporulé fait directement face à ce Ferrailleur au contact.
+    if (threatenedFrontSalvagers.has(m.id) && getMeleeTargetForSalvager(view, m)?.id === target.id) {
+      if (checkSalvagerAction(view, m, 'MELEE').ok) {
+        const sporedFront = isDirectlyInFront(view, target.x, target.y, target.dir, m.x, m.y);
         const mSnap = buildSalvagerSnapshot(m);
         const sSnap = buildSporedSnapshot(target);
         const mWeapon = resolveMeleeWeaponForSalvager(m, { guarding: m.guard });
@@ -2055,7 +2149,7 @@ export function chooseReaction(
     }
   }
   if (!best) return { type: 'REACTION_PASS' };
-  return withSelection(state, best.m, best.action);
+  return withSelection(view, best.m, best.action);
 }
 
 // ---------------------------------------------------------------------------
@@ -2109,7 +2203,13 @@ export function playSalvagerTurn(
   if (current.phase === 'SALVAGERS') {
     forcedEnd = true;
     if (current.placement) current = applyGameAction(current, { type: 'AUTO_PLACE_SPORED' }).state;
-    if (current.targetMode) current = { ...current, targetMode: null };
+    if (current.targetMode) {
+      const cancelAction: GameAction =
+        current.targetMode === 'TORCH'
+          ? { type: 'SHOOT_BUTTON' }
+          : { type: 'CEM_TARGET', mode: current.targetMode };
+      current = applyGameAction(current, cancelAction).state;
+    }
     const res = applyGameAction(current, { type: 'END_SALVAGER_TURN' });
     events.push(...res.events);
     actions.push({ type: 'END_SALVAGER_TURN' });

@@ -2,10 +2,11 @@ import {
   canSalvagerAct,
   checkSalvagerAction,
   getActionCost,
-  getSalvagerTurnCost,
   getFireMode,
   getFrontAlly,
   getFrontClosedDoor,
+  type ActionCheck,
+  type ActionContext,
   type SalvagerActionKind,
 } from './actions';
 import {
@@ -485,14 +486,61 @@ export function selectSalvager(state: GameState, salvagerId: string): ActionResu
 }
 
 // ---------------------------------------------------------------------------
-// Paiement des actions
+// Paiement des actions & instrumentation du pipeline
 // ---------------------------------------------------------------------------
+
+export interface ActionPipelineTraceEntry {
+  readonly stage: 'check' | 'pay';
+  readonly salvagerId: string;
+  readonly kind: SalvagerActionKind;
+  readonly cost: number;
+  readonly ok?: boolean;
+}
+
+export type ActionPipelineObserver = (entry: ActionPipelineTraceEntry) => void;
+
+let actionPipelineObserver: ActionPipelineObserver | null = null;
+
+/**
+ * Instrumentation purement observatrice permettant de vérifier en test que toute action
+ * coûteuse passe par `checkSalvagerAction` puis `payAction`. N'altère jamais l'état.
+ */
+export function withActionPipelineObserver<T>(
+  observer: ActionPipelineObserver,
+  fn: () => T,
+): T {
+  const prev = actionPipelineObserver;
+  actionPipelineObserver = observer;
+  try {
+    return fn();
+  } finally {
+    actionPipelineObserver = prev;
+  }
+}
+
+function validateSalvagerAction(
+  state: GameState,
+  salvager: Salvager,
+  kind: SalvagerActionKind,
+  ctx?: ActionContext,
+): ActionCheck {
+  const check = checkSalvagerAction(state, salvager, kind, ctx);
+  actionPipelineObserver?.({
+    stage: 'check',
+    salvagerId: salvager.id,
+    kind,
+    cost: check.cost,
+    ok: check.ok,
+  });
+  return check;
+}
 
 /** Actions qui ne font pas perdre l'État d'Alerte ni la Position de Garde. */
 const STANCE_SAFE: readonly SalvagerActionKind[] = ['OVERWATCH', 'GUARD', 'UNJAM', 'SPEND_CP'];
 
 /**
  * Paie `cost` pour l'action `kind` de `salvagerId` et applique les règles d'activation :
+ *  - pour `SPEND_CP`, convertit 1 PC en `+RULES.apPerCommandPoint` PA sans clore l'activation ;
  *  - en réaction (phase Sporulée), l'action est payée en Points de Commandement ;
  *  - sinon, agir avec un Ferrailleur pas encore activé clôt l'activation du Ferrailleur
  *    précédent (ses PA restants sont perdus) ; un Ferrailleur déjà clos peut encore agir
@@ -500,16 +548,33 @@ const STANCE_SAFE: readonly SalvagerActionKind[] = ['OVERWATCH', 'GUARD', 'UNJAM
  *  - toute autre action fait perdre l'Alerte, la Garde et le Tir Soutenu.
  * Valide aussi implicitement les PC (fin de la Phase de Coordination, le chrono démarre).
  */
-function payAction(
+export function payAction(
   state: GameState,
   salvagerId: string,
   kind: SalvagerActionKind,
   cost: number,
 ): GameState {
+  actionPipelineObserver?.({
+    stage: 'pay',
+    salvagerId,
+    kind,
+    cost,
+  });
   let next: GameState = { ...state, commandPhase: false, cpRerollAvailable: false };
   const target = state.salvagers.find((u) => u.id === salvagerId)!;
   const breaksStance = !STANCE_SAFE.includes(kind);
   const keepsSustained = kind === 'SHOOT';
+
+  if (kind === 'SPEND_CP') {
+    return {
+      ...next,
+      cp: state.cp - 1,
+      cpSpent: state.cpSpent + 1,
+      salvagers: state.salvagers.map((u) =>
+        u.id === salvagerId ? { ...u, ap: u.ap + RULES.apPerCommandPoint } : u,
+      ),
+    };
+  }
 
   if (state.reaction) {
     next = { ...next, cp: state.cp - cost, cpSpent: state.cpSpent + cost };
@@ -598,7 +663,7 @@ function begin(
   if (blocked) return blocked;
   const m = getSelectedSalvager(state);
   if (!m) return ok(state);
-  const check = checkSalvagerAction(state, m, kind, { doorKey });
+  const check = validateSalvagerAction(state, m, kind, { doorKey });
   if (!check.ok) return ok(state, [], check.reason);
   return { salvager: m, state: payAction({ ...state, targetMode: null }, m.id, kind, check.cost) };
 }
@@ -804,8 +869,14 @@ export function salvagerMoveToTile(
     if (!active || cur.phase === 'GAMEOVER') break;
 
     if (step.kind === 'TURN') {
-      const turnCost = getSalvagerTurnCost(cur, active);
-      cur = payAction(cur, active.id, 'TURN', turnCost);
+      const turnCheck = validateSalvagerAction(cur, active, 'TURN');
+      if (!turnCheck.ok) {
+        cur = appendLog(cur, `⚠️ ${active.name} interrompt son déplacement (${turnCheck.reason}).`, 'warning');
+        lastToast = turnCheck.reason;
+        lastToastTone = 'warning';
+        break;
+      }
+      cur = payAction(cur, active.id, 'TURN', turnCheck.cost);
       const newDir = ((active.dir + step.deltaDir + 4) % 4) as Direction;
       cur = {
         ...cur,
@@ -821,14 +892,14 @@ export function salvagerMoveToTile(
     }
 
     if (step.kind === 'OPEN_DOOR') {
-      const doorCheck = checkSalvagerAction(cur, active, 'DOOR', { doorKey: step.doorKey });
+      const doorCheck = validateSalvagerAction(cur, active, 'DOOR', { doorKey: step.doorKey });
       if (!doorCheck.ok) {
         cur = appendLog(cur, `⚠️ ${active.name} interrompt son déplacement (${doorCheck.reason}).`, 'warning');
         lastToast = doorCheck.reason;
         lastToastTone = 'warning';
         break;
       }
-      cur = payAction(cur, active.id, 'DOOR', step.cost);
+      cur = payAction(cur, active.id, 'DOOR', doorCheck.cost);
       cur = addNoise(
         {
           ...cur,
@@ -847,6 +918,8 @@ export function salvagerMoveToTile(
       continue;
     }
 
+    const transitsAlly =
+      step.moveType !== 'LADDER' && canSalvagerCrossAlly(cur, active, step.x, step.y);
     const stepValid =
       step.moveType === 'LADDER'
         ? (() => {
@@ -868,7 +941,24 @@ export function salvagerMoveToTile(
       break;
     }
 
-    const paid = payAction(cur, active.id, step.moveType, step.cost);
+    let stepCost = step.cost;
+    if (!transitsAlly) {
+      const moveCheck = validateSalvagerAction(cur, active, step.moveType);
+      if (!moveCheck.ok) {
+        cur = appendLog(cur, `⚠️ ${active.name} interrompt son déplacement (${moveCheck.reason}).`, 'warning');
+        lastToast = moveCheck.reason;
+        lastToastTone = 'warning';
+        break;
+      }
+      stepCost = moveCheck.cost;
+    } else if (getSpendableAp(cur, active) < step.cost) {
+      cur = appendLog(cur, `⚠️ ${active.name} interrompt son déplacement (PA insuffisants).`, 'warning');
+      lastToast = 'Déplacement interrompu : PA insuffisants.';
+      lastToastTone = 'warning';
+      break;
+    }
+
+    const paid = payAction(cur, active.id, step.moveType, stepCost);
     const outcome = applyPaidStepOutcome(paid, active, step.x, step.y, deps);
     cur = outcome.state;
     executedMoveSteps++;
@@ -1090,7 +1180,7 @@ export function salvagerPickupLoot(state: GameState, lootId?: string | null): Ac
   if (blocked) return blocked;
   const m = getSelectedSalvager(state);
   if (!m) return ok(state);
-  const check = checkSalvagerAction(state, m, 'PICKUP_LOOT', { lootId });
+  const check = validateSalvagerAction(state, m, 'PICKUP_LOOT', { lootId });
   if (!check.ok) return ok(state, [], check.reason);
   const paid = payAction({ ...state, targetMode: null }, m.id, 'PICKUP_LOOT', check.cost);
   const pickup = collectLootAction(paid, m.id, lootId);
@@ -1102,7 +1192,7 @@ export function salvagerSealSpawn(state: GameState, entryPos?: Point | null): Ac
   if (blocked) return blocked;
   const m = getSelectedSalvager(state);
   if (!m) return ok(state);
-  const check = checkSalvagerAction(state, m, 'SEAL_SPAWN', { entryPos });
+  const check = validateSalvagerAction(state, m, 'SEAL_SPAWN', { entryPos });
   if (!check.ok) return ok(state, [], check.reason);
 
   const target = entryPos
@@ -1152,19 +1242,10 @@ export function spendCommandPoint(state: GameState): ActionResult {
   if (blocked) return blocked;
   const m = getSelectedSalvager(state);
   if (!m) return ok(state);
-  const check = checkSalvagerAction(state, m, 'SPEND_CP');
+  const check = validateSalvagerAction(state, m, 'SPEND_CP');
   if (!check.ok) return ok(state, [], check.reason);
 
-  let next: GameState = {
-    ...state,
-    commandPhase: false,
-    cpRerollAvailable: false,
-    cp: state.cp - 1,
-    cpSpent: state.cpSpent + 1,
-    salvagers: state.salvagers.map((u) =>
-      u.id === m.id ? { ...u, ap: u.ap + RULES.apPerCommandPoint } : u,
-    ),
-  };
+  let next = payAction(state, m.id, 'SPEND_CP', check.cost);
   next = appendLog(next, `+${RULES.apPerCommandPoint} PA attribué à ${m.name} (1 PC).`, 'command');
   return ok(next, ['PING']);
 }
@@ -1211,24 +1292,26 @@ function salvagerShoot(state: GameState, sporedId: string, deps: EngineDeps): Ac
 export function acceptReactionUnjam(state: GameState): ActionResult {
   const r = state.reaction;
   if (!r || r.stage !== 'UNJAM' || !r.unjamSalvagerId) return ok(state);
-  const cost = RULES.salvagerCosts.unjam;
   const salvager = state.salvagers.find((u) => u.id === r.unjamSalvagerId && u.alive);
-  if (!salvager || !salvager.jammed || state.cp < cost) {
+  if (!salvager) {
+    return ok({ ...state, reaction: null });
+  }
+  const check = validateSalvagerAction(state, salvager, 'UNJAM');
+  if (!check.ok) {
     return ok({ ...state, reaction: null });
   }
   const def = getWeaponDef(getRangedWeapon(salvager));
+  const paid = payAction(state, salvager.id, 'UNJAM', check.cost);
   let next: GameState = {
-    ...state,
-    cp: state.cp - cost,
-    cpSpent: state.cpSpent + cost,
+    ...paid,
     reaction: null,
-    salvagers: state.salvagers.map((u) =>
+    salvagers: paid.salvagers.map((u) =>
       u.id === salvager.id ? { ...u, jammed: false } : u,
     ),
   };
   next = appendLog(
     next,
-    `🔧 ${salvager.name} débloque son ${def?.name ?? 'Rivetier'} (${cost} PC)${salvager.overwatch ? ' — Alerte conservée' : ''}.`,
+    `🔧 ${salvager.name} débloque son ${def?.name ?? 'Rivetier'} (${check.cost} PC)${salvager.overwatch ? ' — Alerte conservée' : ''}.`,
     'repair',
   );
   return ok(next, ['DOOR']);
@@ -1272,7 +1355,7 @@ function salvagerTorch(state: GameState, tx: number, ty: number, deps: EngineDep
 
 function toggleTorchTargetMode(state: GameState, m: Salvager): ActionResult {
   if (state.targetMode === 'TORCH') return ok({ ...state, targetMode: null });
-  const check = checkSalvagerAction(state, m, 'TORCH');
+  const check = validateSalvagerAction(state, m, 'TORCH');
   if (!check.ok) return ok(state, [], check.reason);
   return ok(
     { ...state, targetMode: 'TORCH' },
@@ -1301,7 +1384,7 @@ export function salvagerFireButton(state: GameState, deps: EngineDeps = {}): Act
     case 'TORCH':
       return toggleTorchTargetMode(state, m);
     case 'SHOOT': {
-      const check = checkSalvagerAction(state, m, 'SHOOT');
+      const check = validateSalvagerAction(state, m, 'SHOOT');
       if (!check.ok) return ok(state, [], check.reason);
       return salvagerShoot(state, getVisibleSporedForSalvager(state, m)[0].id, deps);
     }
@@ -1322,7 +1405,7 @@ export function salvagerShootButton(state: GameState, deps: EngineDeps = {}): Ac
   if (isAreaWeapon(weapon)) {
     return toggleTorchTargetMode(state, m);
   }
-  const check = checkSalvagerAction(state, m, 'SHOOT');
+  const check = validateSalvagerAction(state, m, 'SHOOT');
   if (!check.ok) return ok(state, [], check.reason);
   return salvagerShoot(state, getVisibleSporedForSalvager(state, m)[0].id, deps);
 }
@@ -1332,7 +1415,7 @@ export function salvagerShootButton(state: GameState, deps: EngineDeps = {}): Ac
  * 1. Avance d'une case tout droit (`FWD`, sans pivot ni pas de côté).
  * 2. Tire avec l'arme directe sur le Sporulé visible le plus proche depuis la nouvelle case,
  *    avec une précision réduite (`RULES.moveAndShoot.accuracyMultiplier`).
- * Le pas peut être interrompu (feu mortel, Écho révélé à placer) : le tir est alors annulé.
+ * Le pas peut être interrompu (feu mortel) : le tir est alors annulé.
  */
 export function salvagerShootAndMove(state: GameState, deps: EngineDeps = {}): ActionResult {
   const blocked = phaseBlock(state);
@@ -1340,7 +1423,7 @@ export function salvagerShootAndMove(state: GameState, deps: EngineDeps = {}): A
   const m = getSelectedSalvager(state);
   if (!m) return ok(state);
 
-  const check = checkSalvagerAction(state, m, 'SHOOT_AND_MOVE');
+  const check = validateSalvagerAction(state, m, 'SHOOT_AND_MOVE');
   if (!check.ok) return ok(state, [], check.reason);
 
   const fwdOpt = getSalvagerMoveOptions(state, m).find((o) => o.type === 'FWD');
@@ -1396,7 +1479,7 @@ export function salvagerMeleeButton(state: GameState, deps: EngineDeps = {}): Ac
   const m = getSelectedSalvager(state);
   if (!m) return ok(state);
 
-  const check = checkSalvagerAction(state, m, 'MELEE');
+  const check = validateSalvagerAction(state, m, 'MELEE');
   if (!check.ok) return ok(state, [], check.reason);
   return salvagerMelee(state, getMeleeTargetForSalvager(state, m)!.id, deps);
 }
