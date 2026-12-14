@@ -48,6 +48,7 @@ import {
   appendFloatingText,
   appendLog,
   attackDoor,
+  canSalvagerAutoFireOnMove,
   checkTorchTarget,
   fireDoorAt,
   fireRiveterAt,
@@ -56,6 +57,7 @@ import {
   resolveCemSurge,
   resolveCloseAssault,
   resolveSalvagerFireStep,
+  selectAutoMoveTarget,
 } from './combat';
 import {
   RANGED_WEAPONS,
@@ -673,6 +675,49 @@ function applyPaidStepOutcome(
   };
 }
 
+const AUTO_FIRE_MOVE_TYPES: ReadonlySet<MoveType> = new Set(['FWD', 'DIAG_L', 'DIAG_R']);
+
+/**
+ * Déclenche un tir automatique gratuit en PA (consomme 1 munition, précision ×0,5)
+ * si le pas est vers l'avant ou en diagonale, l'arme est éligible et un ennemi est visible.
+ */
+function tryAutoFireAfterMoveStep(
+  state: GameState,
+  salvagerId: string,
+  moveType: MoveType,
+  deps: EngineDeps,
+): {
+  state: GameState;
+  sounds: SoundId[];
+  fired: boolean;
+  toast: string | null;
+} {
+  if (!AUTO_FIRE_MOVE_TYPES.has(moveType) || state.phase === 'GAMEOVER' || state.placement) {
+    return { state, sounds: [], fired: false, toast: null };
+  }
+  const shooter = state.salvagers.find((u) => u.id === salvagerId && u.alive);
+  if (!shooter || !canSalvagerAutoFireOnMove(shooter)) {
+    return { state, sounds: [], fired: false, toast: null };
+  }
+  const chosen = selectAutoMoveTarget(state, shooter);
+  if (!chosen) {
+    return { state, sounds: [], fired: false, toast: null };
+  }
+  const def = getWeaponDef(getRangedWeapon(shooter));
+  const shotRes = fireRiveterAt(state, shooter.id, chosen.target.id, false, deps, {
+    accuracyMultiplier: RULES.moveAndShoot.accuracyMultiplier,
+    autoMove: true,
+  });
+  const targetProfile = getEnemyProfile(chosen.target);
+  const toast = `🔫 Tir automatique — ${def?.shortName ?? 'Arme lourde'} sur ${targetProfile.definite} (${Math.round(chosen.hitThreshold)} %)`;
+  return {
+    state: shotRes.state,
+    sounds: shotRes.sounds,
+    fired: true,
+    toast,
+  };
+}
+
 export function salvagerMove(
   state: GameState,
   moveType: MoveType,
@@ -683,7 +728,7 @@ export function salvagerMove(
   const m = b.salvager;
   const opt = getSalvagerMoveOptions(state, m).find((o) => o.type === moveType)!;
   const outcome = applyPaidStepOutcome(b.state, m, opt.x, opt.y, deps);
-  const withPath = appendEffect(
+  let nextState = appendEffect(
     outcome.state,
     {
       type: 'MOVE_PATH',
@@ -695,12 +740,33 @@ export function salvagerMove(
     },
     0,
   );
+  const allSounds: SoundId[] = [...outcome.sounds];
+  let toast = outcome.toast;
+  let toastTone = outcome.toastTone;
+
+  if (!outcome.stopped && nextState.phase !== 'GAMEOVER') {
+    const reveal = checkSalvagerRevealBlips(nextState);
+    nextState = reveal.state;
+    allSounds.push(...reveal.sounds);
+    if (!nextState.placement) {
+      const autoRes = tryAutoFireAfterMoveStep(nextState, m.id, moveType, deps);
+      if (autoRes.fired) {
+        nextState = autoRes.state;
+        allSounds.push(...autoRes.sounds);
+        if (!toast && autoRes.toast) {
+          toast = autoRes.toast;
+          toastTone = 'info';
+        }
+      }
+    }
+  }
+
   return finishAction(
     state,
-    withPath,
-    outcome.sounds,
-    outcome.toast,
-    outcome.toastTone,
+    nextState,
+    allSounds,
+    toast,
+    toastTone,
   );
 }
 
@@ -729,6 +795,7 @@ export function salvagerMoveToTile(
   let lastToast: string | null = null;
   let lastToastTone: ToastTone = 'info';
   let executedMoveSteps = 0;
+  let hasAutoFired = false;
   const waypoints: { x: number; y: number; dir?: Direction }[] = [
     { x: m.x, y: m.y, dir: m.dir },
   ];
@@ -826,6 +893,20 @@ export function salvagerMoveToTile(
       lastToast = '📡 Écho révélé en chemin — placez les Sporulés.';
       lastToastTone = 'info';
       break;
+    }
+
+    if (!hasAutoFired) {
+      const autoRes = tryAutoFireAfterMoveStep(cur, active.id, step.moveType, deps);
+      if (autoRes.fired) {
+        hasAutoFired = true;
+        cur = autoRes.state;
+        allSounds.push(...autoRes.sounds);
+        if (!lastToast && autoRes.toast) {
+          lastToast = autoRes.toast;
+          lastToastTone = 'info';
+        }
+        if (cur.phase === 'GAMEOVER') break;
+      }
     }
   }
 

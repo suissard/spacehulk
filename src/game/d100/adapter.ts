@@ -424,6 +424,7 @@ export function buildD100TargetPreview(
     readonly board?: CoverBoardState;
     readonly coverPenalty?: number;
     readonly isArea?: boolean;
+    readonly accuracyMultiplier?: number;
   },
 ): D100TargetPreviewInfo {
   const attacker = buildSalvagerSnapshot(salvager);
@@ -478,6 +479,7 @@ export function buildD100TargetPreview(
     ammo,
     distance,
     coverPenalty: cover.penalty,
+    accuracyMultiplier: options?.accuracyMultiplier,
   });
   return {
     mode: 'RANGED',

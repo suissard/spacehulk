@@ -349,6 +349,16 @@ export function weaponHasLimitedAmmo(weapon: RangedWeapon | undefined): boolean 
   return getWeaponDef(weapon)?.ammo != null;
 }
 
+/**
+ * Arme éligible au tir automatique lors d'un déplacement vers l'avant ou en diagonale :
+ * arme à tir direct dotée de munitions limitées (`ammo !== null`).
+ * Les armes de zone (Chalumeau, Arc-Bleu) et les armes à munitions illimitées en sont exclues.
+ */
+export function isAutoMoveFireWeapon(weapon: RangedWeapon | undefined): boolean {
+  const def = getWeaponDef(weapon);
+  return Boolean(def && def.mode === 'DIRECT' && def.ammo !== null);
+}
+
 /** Nombre de touches simultanées nécessaires pour abattre la cible (`hitsToKill` du profil ennemi). */
 export function hitsNeeded(weapon: RangedWeapon | undefined, hitsToKill: number): number {
   if (hitsToKill <= 1) return 1;

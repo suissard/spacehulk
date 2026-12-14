@@ -25,11 +25,12 @@ import {
   getRangedWeapon,
   getWeaponDef,
   isAreaWeapon,
+  isAutoMoveFireWeapon,
   isDirectWeapon,
   weaponRange,
 } from './weapons';
 import { evaluateEndConditions } from './victory';
-import { enemyStatId, getEnemyProfile } from './enemyProfile';
+import { enemyStatId, getEnemyProfile, targetRangeAgainst } from './enemyProfile';
 import {
   D100_AMMUNITIONS,
   D100_ARMORS,
@@ -38,6 +39,7 @@ import {
   D100_LAUNCHERS,
   STATUS_DEFINITIONS,
   applyStatusEffects,
+  buildD100TargetPreview,
   buildDoorSnapshot,
   buildSalvagerSnapshot,
   buildSporedSnapshot,
@@ -1377,13 +1379,82 @@ function resolveWeaponSpecialD100(
   return { state: next, sounds, kills, damage };
 }
 
+export interface AutoMoveTargetCandidate {
+  readonly target: Spored;
+  readonly distance: number;
+  readonly hitThreshold: number;
+  readonly hpRatio: number;
+  readonly hp: number;
+}
+
+/**
+ * Vrai si `salvager` remplit les prérequis matériels du tir automatique en avançant :
+ * arme directe à munitions (`ammo !== null`), non enrayée, et au moins 1 munition restante.
+ */
+export function canSalvagerAutoFireOnMove(salvager: Salvager | null | undefined): boolean {
+  if (!salvager || !salvager.alive) return false;
+  if (!isAutoMoveFireWeapon(getRangedWeapon(salvager))) return false;
+  if (salvager.jammed) return false;
+  return salvager.ammo > 0;
+}
+
+/**
+ * Sélectionne de manière déterministe la cible d'un tir automatique en avançant :
+ * 1. ennemi visible le plus proche (distance de Chebyshev) ;
+ * 2. à distance égale, meilleure chance de toucher (`hitThreshold` à `accuracyMultiplier: 0.5`) ;
+ * 3. à égalité, le plus blessé (`hp / maxHp` puis `hp` croissants) ;
+ * 4. repli déterministe par identifiant (`id`).
+ */
+export function selectAutoMoveTarget(
+  state: GameState,
+  salvager: Salvager,
+): AutoMoveTargetCandidate | null {
+  if (!canSalvagerAutoFireOnMove(salvager)) return null;
+  const maxRange = weaponRange(getRangedWeapon(salvager));
+  // Un déplacement rompt le Tir Soutenu : l'aperçu comme la résolution s'évaluent sans Tir Soutenu.
+  const probe: Salvager = salvager.sustainedTarget ? { ...salvager, sustainedTarget: null } : salvager;
+  const candidates: AutoMoveTargetCandidate[] = [];
+
+  for (const s of state.spored) {
+    if (!s.alive) continue;
+    if (!hasLineOfSight(state, probe.x, probe.y, probe.dir, s.x, s.y, targetRangeAgainst(s, maxRange))) {
+      continue;
+    }
+    const distance = chebyshev(probe.x, probe.y, s.x, s.y);
+    const hitThreshold = buildD100TargetPreview(probe, s, 'RANGED', {
+      board: state,
+      accuracyMultiplier: RULES.moveAndShoot.accuracyMultiplier,
+    }).preview.hitThreshold;
+    const hp = s.d100?.hp ?? 28;
+    const maxHp = Math.max(1, s.d100?.maxHp ?? hp);
+    candidates.push({
+      target: s,
+      distance,
+      hitThreshold,
+      hpRatio: hp / maxHp,
+      hp,
+    });
+  }
+
+  if (candidates.length === 0) return null;
+  candidates.sort(
+    (a, b) =>
+      a.distance - b.distance ||
+      b.hitThreshold - a.hitThreshold ||
+      a.hpRatio - b.hpRatio ||
+      a.hp - b.hp ||
+      a.target.id.localeCompare(b.target.id),
+  );
+  return candidates[0];
+}
+
 export function fireRiveterAt(
   state: GameState,
   salvagerId: string,
   targetId: string,
   isOverwatch: boolean,
   deps: EngineDeps = {},
-  opts: { accuracyMultiplier?: number } = {},
+  opts: { accuracyMultiplier?: number; autoMove?: boolean } = {},
 ): { state: GameState; sounds: SoundId[] } {
   const rng = deps.rng ?? Math.random;
   const salvager = state.salvagers.find((u) => u.id === salvagerId && u.alive);
@@ -1477,9 +1548,18 @@ export function fireRiveterAt(
   if (profile.shake > 0) {
     next = withShake(next, profile.shake, Math.min(260, shotDurationMs(profile)));
   }
+  if (opts.autoMove) {
+    next = appendEffect(next, { type: 'RADAR_PING', x: target.x, y: target.y, color: profile.color }, 480);
+  }
   if (hits === 0 && burst.some((b) => b.hitWall)) sounds.push('RICOCHET');
 
-  const tag = isOverwatch ? ' (Alerte)' : sustained ? ' (Tir Soutenu)' : '';
+  const tag = opts.autoMove
+    ? ` (Tir auto — ${def.shortName})`
+    : isOverwatch
+      ? ' (Alerte)'
+      : sustained
+        ? ' (Tir Soutenu)'
+        : '';
   const coverTag = cover.penalty > 0 ? `, couvert -${cover.penalty}%` : '';
   const dmgRounded = Math.round(result.totalHpDamage);
   let targetKilled = killed;

@@ -13,8 +13,11 @@ import {
   isDoorOpenableByAction,
   isFireTile,
   isWalkableTile,
+  setDoorState,
 } from './board';
+import { canSalvagerAutoFireOnMove, getRangedWeapon, selectAutoMoveTarget } from './combat';
 import { getEnemyProfile } from './enemyProfile';
+import { getWeaponDef } from './weapons';
 import {
   canSalvagerCrossAlly,
   getGrapplingSpored,
@@ -45,6 +48,22 @@ export interface ReachableMoveTile {
   cost: number;
   crossesFire: boolean;
   usesDoor: boolean;
+  triggersAutoShot?: boolean;
+}
+
+export interface MovePreviewAutoShot {
+  /** Case depuis laquelle le tir automatique part (premier pas avant/diag. avec ennemi en vue). */
+  from: Point;
+  /** Identifiant de la cible qui sera engagée. */
+  targetId: string;
+  /** Position de la cible engagée. */
+  targetPos: Point;
+  /** Nom lisible de la cible. */
+  targetName: string;
+  /** Probabilité de touche (%) avec `accuracyMultiplier: 0.5`. */
+  hitThreshold: number;
+  /** Nom court de l'arme qui tire automatiquement. */
+  weaponShortName: string;
 }
 
 export interface MovePreviewResult {
@@ -68,6 +87,8 @@ export interface MovePreviewResult {
   isImmediateAdjacentStep: boolean;
   /** Vrai si la case visée est celle du Ferrailleur lui-même. */
   isSelf?: boolean;
+  /** Tir automatique annoncé (armes directes à munitions) au premier pas avec ennemi en vue. */
+  autoShot: MovePreviewAutoShot | null;
 }
 
 const DIRECTIONAL_MOVES: readonly MoveType[] = ['FWD', 'DIAG_L', 'DIAG_R', 'BACK', 'BACK_L', 'BACK_R'];
@@ -504,6 +525,98 @@ function diagnoseUnreachableReason(
   return 'Chemin bloqué (cloison ou passage inaccessible).';
 }
 
+const AUTO_FIRE_MOVES: ReadonlySet<MoveType> = new Set(['FWD', 'DIAG_L', 'DIAG_R']);
+
+function reconstructStepsFromGraph(
+  nodes: (SearchNode | undefined)[],
+  startIdx: number,
+  targetIdx: number,
+  doorCost: number,
+): { steps: PlannedMoveStep[]; tiles: Point[] } {
+  const steps: PlannedMoveStep[] = [];
+  const tiles: Point[] = [];
+  let cursor = targetIdx;
+  while (cursor !== -1 && cursor !== startIdx) {
+    const node = nodes[cursor]!;
+    if (node.step) {
+      steps.push(node.step);
+      if (node.step.kind === 'MOVE') {
+        tiles.push({ x: node.step.x, y: node.step.y });
+      }
+    }
+    if (node.openDoors.length > 0 && node.step && node.step.kind === 'MOVE') {
+      for (let i = node.openDoors.length - 1; i >= 0; i--) {
+        steps.push({
+          kind: 'OPEN_DOOR',
+          doorKey: node.openDoors[i],
+          x: node.step.fromX,
+          y: node.step.fromY,
+          dir: node.step.dir,
+          cost: doorCost,
+        });
+      }
+    }
+    cursor = node.prevIdx;
+  }
+  steps.reverse();
+  tiles.reverse();
+  return { steps, tiles };
+}
+
+/**
+ * Simule le trajet planifié pour déterminer si un tir automatique partira au premier pas
+ * vers l'avant ou en diagonale où un ennemi est visible (sans consommer le PRNG).
+ */
+export function predictAutoMoveShotOnSteps(
+  state: GameState,
+  salvager: Salvager,
+  steps: readonly PlannedMoveStep[],
+): MovePreviewAutoShot | null {
+  if (!canSalvagerAutoFireOnMove(salvager)) return null;
+  if (!state.spored.some((s) => s.alive)) return null;
+
+  let simDoors = state.doors;
+  let simDir = salvager.dir;
+  const weaponDef = getWeaponDef(getRangedWeapon(salvager));
+
+  for (const step of steps) {
+    if (step.kind === 'TURN') {
+      simDir = ((simDir + step.deltaDir + 4) % 4) as Direction;
+      continue;
+    }
+    if (step.kind === 'OPEN_DOOR') {
+      simDoors = setDoorState(simDoors, step.doorKey, { open: true });
+      continue;
+    }
+    if (!AUTO_FIRE_MOVES.has(step.moveType)) continue;
+    const simSalvager: Salvager = {
+      ...salvager,
+      x: step.x,
+      y: step.y,
+      dir: simDir,
+      sustainedTarget: null,
+    };
+    const simState: GameState = {
+      ...state,
+      doors: simDoors,
+      salvagers: state.salvagers.map((u) => (u.id === salvager.id ? simSalvager : u)),
+    };
+    if (canSalvagerCrossAlly(simState, simSalvager, step.x, step.y)) continue;
+    const chosen = selectAutoMoveTarget(simState, simSalvager);
+    if (chosen) {
+      return {
+        from: { x: step.x, y: step.y },
+        targetId: chosen.target.id,
+        targetPos: { x: chosen.target.x, y: chosen.target.y },
+        targetName: getEnemyProfile(chosen.target).name,
+        hitThreshold: Math.round(chosen.hitThreshold),
+        weaponShortName: weaponDef?.shortName ?? 'Arme lourde',
+      };
+    }
+  }
+  return null;
+}
+
 /**
  * Retourne toutes les cases atteignables par `salvager` avec son budget actuel de PA/PC,
  * en incluant l'ouverture des sas fermés (non soudés, non bloqués par le feu) le long du trajet.
@@ -516,9 +629,12 @@ export function computeSalvagerReachableTiles(
   const budget = Math.min(MAX_SEARCH_AP, Math.max(0, getSpendableAp(state, salvager)));
   if (budget <= 0) return [];
 
-  const { nodes, cols, rows } = exploreSalvagerGraph(state, salvager, budget);
+  const { nodes, startIdx, cols, rows } = exploreSalvagerGraph(state, salvager, budget);
   const doorFlags = new Uint8Array(nodes.length);
   const out: ReachableMoveTile[] = [];
+  const checkAutoShot =
+    canSalvagerAutoFireOnMove(salvager) && state.spored.some((s) => s.alive);
+  const doorCost = getActionCost('DOOR');
 
   // Calcul rapide de l'indicateur `usesDoor` par case/état visité
   for (let i = 0; i < nodes.length; i++) {
@@ -556,12 +672,18 @@ export function computeSalvagerReachableTiles(
       if (bestIdx !== -1) {
         const best = nodes[bestIdx]!;
         if (best.ap > 0 && best.ap <= budget) {
+          let triggersAutoShot = false;
+          if (checkAutoShot) {
+            const { steps } = reconstructStepsFromGraph(nodes, startIdx, bestIdx, doorCost);
+            triggersAutoShot = predictAutoMoveShotOnSteps(state, salvager, steps) !== null;
+          }
           out.push({
             x,
             y,
             cost: best.ap,
             crossesFire: best.fire > 0,
             usesDoor: doorFlags[bestIdx] === 1,
+            ...(triggersAutoShot ? { triggersAutoShot: true } : {}),
           });
         }
       }
@@ -595,6 +717,7 @@ export function planSalvagerMove(
     reason,
     crossesFire: false,
     isImmediateAdjacentStep: false,
+    autoShot: null,
     ...extras,
   });
 
@@ -632,6 +755,7 @@ export function planSalvagerMove(
       y: immediateOpt.y,
       cost: immediateOpt.cost,
     };
+    const autoShot = predictAutoMoveShotOnSteps(state, salvager, [step]);
     return {
       target,
       possible: true,
@@ -642,6 +766,7 @@ export function planSalvagerMove(
       reason: null,
       crossesFire: isFireTile(state, immediateOpt.x, immediateOpt.y),
       isImmediateAdjacentStep: true,
+      autoShot,
     };
   }
 
@@ -651,38 +776,13 @@ export function planSalvagerMove(
     return emptyFail(diagnoseUnreachableReason(state, salvager, tx, ty), { tiles: [target] });
   }
 
-  const steps: PlannedMoveStep[] = [];
-  const tiles: Point[] = [];
   const doorCost = getActionCost('DOOR');
-  let cursor = bestTargetIdx;
-  while (cursor !== -1 && cursor !== startIdx) {
-    const node = nodes[cursor]!;
-    if (node.step) {
-      steps.push(node.step);
-      if (node.step.kind === 'MOVE') {
-        tiles.push({ x: node.step.x, y: node.step.y });
-      }
-    }
-    if (node.openDoors.length > 0 && node.step && node.step.kind === 'MOVE') {
-      for (let i = node.openDoors.length - 1; i >= 0; i--) {
-        steps.push({
-          kind: 'OPEN_DOOR',
-          doorKey: node.openDoors[i],
-          x: node.step.fromX,
-          y: node.step.fromY,
-          dir: node.step.dir,
-          cost: doorCost,
-        });
-      }
-    }
-    cursor = node.prevIdx;
-  }
-  steps.reverse();
-  tiles.reverse();
+  const { steps, tiles } = reconstructStepsFromGraph(nodes, startIdx, bestTargetIdx, doorCost);
 
   const totalCost = nodes[bestTargetIdx]!.ap;
   const crossesFire = nodes[bestTargetIdx]!.fire > 0;
   const possible = totalCost <= budget;
+  const autoShot = possible ? predictAutoMoveShotOnSteps(state, salvager, steps) : null;
 
   return {
     target,
@@ -694,6 +794,7 @@ export function planSalvagerMove(
     reason: possible ? null : formatInsufficientApReason(state, salvager, totalCost, budget),
     crossesFire,
     isImmediateAdjacentStep: false,
+    autoShot,
   };
 }
 
