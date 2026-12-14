@@ -83,6 +83,7 @@ import {
   getWeaponDef,
   isAreaWeapon,
   isDirectWeapon,
+  weaponOverwatchRange,
   weaponRange,
 } from './weapons';
 
@@ -1090,7 +1091,9 @@ function bestTorch(ctx: Ctx, m: Salvager): TorchShot | null {
       if (!inSec(st.x, st.y) || getEnemyProfile(st).immuneFire) continue;
       enemies++;
       score += p * sporedValue(ctx, st);
-      if (nearestSalvagerDist(ctx, st.x, st.y) <= 2) close = true;
+      // Hors purge (où chaque cartouche est vitale), un Sporulé à <= 4 cases atteint le contact
+      // au tour suivant (6 PA) : le déni de couloir au feu est rentable dès 4 cases.
+      if (nearestSalvagerDist(ctx, st.x, st.y) <= (purge ? 2 : 4)) close = true;
     }
     for (const b of state.blips) {
       if (!b.alive || !inSec(b.x, b.y)) continue;
@@ -1184,34 +1187,56 @@ function threatDirection(ctx: Ctx, m: Salvager): Direction | null {
 
 const WATCH_RANGE = 10;
 
+/** Vrai si `m` porte une arme directe capable d'État d'Alerte, non enrayée et approvisionnée. */
+function canUseOverwatchWeapon(m: Salvager): boolean {
+  const weapon = getRangedWeapon(m);
+  const def = getWeaponDef(weapon);
+  if (!def || !def.overwatch || m.jammed) return false;
+  if (def.ammo !== null && m.ammo <= 0) return false;
+  return true;
+}
+
+/** Vrai si au moins un Sporulé révélé ou un Écho radar se trouve à distance `radius` de `(x, y)`. */
+function hasNearbyEnemyOrBlip(state: GameState, x: number, y: number, radius: number): boolean {
+  for (const s of state.spored) {
+    if (s.alive && chebyshev(s.x, s.y, x, y) <= radius) return true;
+  }
+  for (const b of state.blips) {
+    if (b.alive && chebyshev(b.x, b.y, x, y) <= radius) return true;
+  }
+  return false;
+}
+
 /** Intérêt de surveiller l'arc frontal `dir` depuis la position de `m` (cases menacées visibles). */
 function watchValue(ctx: Ctx, m: Salvager, dir: Direction): number {
   const { state, threats } = ctx;
-  const enemyAt = new Set([
-    ...aliveSpored(state).map((s) => key(s.x, s.y)),
-    ...state.blips.filter((b) => b.alive).map((b) => key(b.x, b.y)),
-  ]);
+  const weapon = getRangedWeapon(m);
+  const range = canUseOverwatchWeapon(m) ? weaponOverwatchRange(weapon) : WATCH_RANGE;
+  const sporedAt = new Set(aliveSpored(state).map((s) => key(s.x, s.y)));
+  const blipAt = new Set(state.blips.filter((b) => b.alive).map((b) => key(b.x, b.y)));
   let value = 0;
   for (
-    let y = Math.max(0, m.y - WATCH_RANGE);
-    y <= Math.min(state.rows - 1, m.y + WATCH_RANGE);
+    let y = Math.max(0, m.y - range);
+    y <= Math.min(state.rows - 1, m.y + range);
     y++
   ) {
     for (
-      let x = Math.max(0, m.x - WATCH_RANGE);
-      x <= Math.min(state.cols - 1, m.x + WATCH_RANGE);
+      let x = Math.max(0, m.x - range);
+      x <= Math.min(state.cols - 1, m.x + range);
       x++
     ) {
       if (state.grid[y][x] === 0 || !isInFrontArc(m.x, m.y, dir, x, y)) continue;
       const k = key(x, y);
-      const w = enemyAt.has(k)
-        ? 6
-        : threats.sporedTiles.has(k)
-          ? 3
-          : threats.blipTiles.has(k)
-            ? 2
-            : 0.1;
-      if (hasLineOfSight(state, m.x, m.y, dir, x, y, WATCH_RANGE)) value += w;
+      const w = sporedAt.has(k)
+        ? 8
+        : blipAt.has(k)
+          ? 5
+          : threats.sporedTiles.has(k)
+            ? 3.5
+            : threats.blipTiles.has(k)
+              ? 2.2
+              : 0.1;
+      if (hasLineOfSight(state, m.x, m.y, dir, x, y, range)) value += w;
     }
   }
   return value;
@@ -1479,7 +1504,17 @@ function bestCandidate(ctx: Ctx, m: Salvager, budget: number): Candidate | null 
             : pressure > 1.25
               ? 0
               : policy.stanceApReserve;
-      const reserveOk = !destCovered || (sprint ? budget : m.ap) - lead.ap >= reserve;
+      const owCapable = canUseOverwatchWeapon(m);
+      const isBoxEscort = state.mission.winType === 'BOX_RETRIEVAL' && !sprint;
+      const needsOverwatchReserve =
+        destCovered ||
+        (!sprint &&
+          !isBoxEscort &&
+          owCapable &&
+          policy.id === 'prudent' &&
+          enemiesExist(state) &&
+          hasNearbyEnemyOrBlip(state, lead.x, lead.y, 10));
+      const reserveOk = !needsOverwatchReserve || (sprint ? budget : m.ap) - lead.ap >= reserve;
       if (winsNow || reserveOk) {
         moveCand = {
           action: planFirstToAction(first),
@@ -1507,24 +1542,63 @@ function bestCandidate(ctx: Ctx, m: Salvager, budget: number): Candidate | null 
     });
   }
 
-  // 2. Tir direct (en repli d'urgence, rompre le combat tant qu'un pas de repli est possible)
+  // 2. Tir direct (en repli d'urgence, rompre le combat tant qu'un pas de repli est possible).
+  // Avec exactement 2 PA (coût de l'État d'Alerte) face à des cibles à distance (>= 2 cases)
+  // couvertes par l'arc d'Alerte, préférer le véritable État d'Alerte qui tirera sur chaque pas
+  // ennemi plutôt que de consommer ses derniers PA en un ou deux tirs actifs ou d'avancer à découvert.
   const shot = bestShot(ctx, sel);
+  const owCost = getActionCost('OVERWATCH');
+  const canEnterOverwatchNow =
+    canUseOverwatchWeapon(m) &&
+    !m.overwatch &&
+    enemiesExist(state) &&
+    (def?.ammo === null || m.ammo >= 2) &&
+    ok(state, m, 'OVERWATCH', budget);
   if (shot && ok(state, m, 'SHOOT', budget)) {
     const targetDist = chebyshev(m.x, m.y, shot.target.x, shot.target.y);
-    const keepAttackPriority = ctx.emergencyRetreating
-      ? !moveCand
-      : !ctx.extractingAfterObjective || !moveCand || targetDist <= 3;
-    cands.push({
-      action: shot.viaButton
-        ? { type: 'SHOOT_BUTTON' }
-        : { type: 'CANVAS_CLICK', x: shot.target.x, y: shot.target.y },
-      cost: getActionCost('SHOOT'),
-      score: keepAttackPriority ? shot.score : 0.3,
-      category: keepAttackPriority ? 'ATTACK' : 'STANCE',
-      decisive:
-        nearestSalvagerDist(ctx, shot.target.x, shot.target.y) <= 1 &&
-        shot.score >= policy.weights.kill * 0.5,
-    });
+    const nearestAllyToTarget = nearestSalvagerDist(ctx, shot.target.x, shot.target.y);
+    const isImmediateKillWin =
+      state.mission.winType === 'KILL_COUNT' &&
+      !requiresPostObjectiveExtraction(state.mission) &&
+      state.kills + 1 >= state.mission.winTarget;
+    const isAssassinationBoss = Boolean(state.bossId && shot.target.id === state.bossId);
+    const runnerAdvancing =
+      (state.mission.winType === 'BOX_RETRIEVAL' || ctx.extractingAfterObjective) &&
+      isSprinter(ctx, m) &&
+      moveCand !== null;
+    const preferOverwatchOverLastShot =
+      canEnterOverwatchNow &&
+      m.ap === owCost &&
+      !ctx.emergencyRetreating &&
+      !m.hasBlackBox &&
+      !runnerAdvancing &&
+      !isImmediateKillWin &&
+      !isAssassinationBoss &&
+      nearestAllyToTarget >= 2 &&
+      targetDist <= weaponOverwatchRange(weapon);
+    if (preferOverwatchOverLastShot) {
+      cands.push({
+        action: { type: 'OVERWATCH' },
+        cost: owCost,
+        score: Math.max(policy.weights.objective + 2, shot.score * 1.15),
+        category: 'ATTACK',
+      });
+    } else {
+      const keepAttackPriority = ctx.emergencyRetreating
+        ? !moveCand
+        : !ctx.extractingAfterObjective || !moveCand || targetDist <= 3;
+      cands.push({
+        action: shot.viaButton
+          ? { type: 'SHOOT_BUTTON' }
+          : { type: 'CANVAS_CLICK', x: shot.target.x, y: shot.target.y },
+        cost: getActionCost('SHOOT'),
+        score: keepAttackPriority ? shot.score : 0.3,
+        category: keepAttackPriority ? 'ATTACK' : 'STANCE',
+        decisive:
+          nearestAllyToTarget <= 1 &&
+          shot.score >= policy.weights.kill * 0.5,
+      });
+    }
   }
 
   // 3. Corps-à-corps (ignoré en repli d'urgence si un pas de fuite existe ; forcé si bloqué sans tir)
@@ -1620,13 +1694,15 @@ function bestCandidate(ctx: Ctx, m: Salvager, budget: number): Candidate | null 
     def.ammo !== null &&
     m.ammo <= 0 &&
     !threatened &&
+    !ctx.emergencyRetreating &&
+    !m.hasBlackBox &&
     ok(state, m, 'RELOAD', budget)
   ) {
     cands.push({
       action: { type: 'RELOAD' },
       cost: getActionCost('RELOAD'),
-      score: 2.5,
-      category: 'STANCE',
+      score: policy.weights.objective * 1.5,
+      category: m.ap >= getActionCost('RELOAD') ? 'MOVE' : 'STANCE',
     });
   }
 
@@ -1751,12 +1827,48 @@ function bestCandidate(ctx: Ctx, m: Salvager, budget: number): Candidate | null 
   // 9. Posture défensive (seulement s'il n'y a rien de mieux) : face à la menace, Alerte ou Garde.
   const stance: Candidate[] = cands.filter((c) => c.category === 'STANCE');
   const aim = bestWatchDirection(ctx, m);
+  const canOw = canUseOverwatchWeapon(m) && !m.overwatch && enemiesExist(state);
+  const curWatch = watchValue(ctx, m, m.dir);
+  const aimWatch = aim !== null ? watchValue(ctx, m, aim) : 0;
+  // Ne pas prélever les PC destinés au coureur Boîte Noire / extraction avant la fin de son activation.
+  const primaryUnit = ctx.primaryId ? ctx.alive.find((u) => u.id === ctx.primaryId) : null;
+  const primaryNeedsCp = Boolean(
+    primaryUnit &&
+      primaryUnit.id !== m.id &&
+      primaryUnit.activation !== 'DONE' &&
+      (state.mission.winType === 'BOX_RETRIEVAL' || ctx.extractingAfterObjective) &&
+      isSprinter(ctx, primaryUnit),
+  );
+  const allowCpForOverwatch = !primaryNeedsCp;
+  let choseTurnForStance = false;
+
   if (aim !== null && aim !== m.dir && ok(state, m, 'TURN', budget)) {
     const delta = turnDelta(m.dir, aim);
     const turnsNeeded = (aim - m.dir + 4) % 4 === 2 ? 2 : 1;
     const firstTurnCost = getSalvagerTurnCost(state, m);
-    const afterTurns = m.ap - (firstTurnCost + (turnsNeeded - 1) * getActionCost('TURN'));
-    if (afterTurns >= getActionCost('OVERWATCH') || threatened || m.ap <= turnsNeeded) {
+    const totalTurnCost = firstTurnCost + (turnsNeeded - 1) * getActionCost('TURN');
+    const apAfterTurns = m.ap - totalTurnCost;
+    const budgetAfterTurns = budget - totalTurnCost;
+    const canTurnThenOwOwnAp = canOw && apAfterTurns >= owCost;
+    const canTurnThenOwWithCp =
+      canOw &&
+      allowCpForOverwatch &&
+      budgetAfterTurns >= owCost &&
+      (threatened || aimWatch >= 2.5) &&
+      aimWatch > curWatch + 1.0;
+    const keepCurrentOwInstead = canOw && m.ap >= owCost && curWatch >= 1.5;
+
+    if (canTurnThenOwOwnAp || canTurnThenOwWithCp) {
+      choseTurnForStance = true;
+      stance.push({
+        action: { type: 'TURN_SALVAGER', deltaDir: delta },
+        cost: firstTurnCost,
+        score: threatened ? 1.5 : 1.1,
+        category: 'STANCE',
+        decisive: canTurnThenOwWithCp,
+      });
+    } else if (!keepCurrentOwInstead && (threatened || m.ap <= turnsNeeded)) {
+      choseTurnForStance = true;
       stance.push({
         action: { type: 'TURN_SALVAGER', deltaDir: delta },
         cost: firstTurnCost,
@@ -1765,13 +1877,16 @@ function bestCandidate(ctx: Ctx, m: Salvager, budget: number): Candidate | null 
       });
     }
   }
-  const watching = aim === null || aim === m.dir;
-  if (enemiesExist(state) && watching && ok(state, m, 'OVERWATCH', budget)) {
+
+  const watching = aim === null || aim === m.dir || (!choseTurnForStance && curWatch >= 1.5);
+  if (canOw && watching && ok(state, m, 'OVERWATCH', budget)) {
+    const worthwhileCpOw = allowCpForOverwatch && (threatened || curWatch >= 2.5);
     stance.push({
       action: { type: 'OVERWATCH' },
-      cost: getActionCost('OVERWATCH'),
-      score: 0.5,
+      cost: owCost,
+      score: curWatch >= 2.5 || threatened ? 1.0 : 0.5,
       category: 'STANCE',
+      decisive: worthwhileCpOw,
     });
   } else if (threatened && watching && !m.overwatch && ok(state, m, 'GUARD', budget)) {
     stance.push({
@@ -1819,13 +1934,7 @@ function isSprinter(ctx: Ctx, m: Salvager): boolean {
   if (winType === 'DEFEND' && !isHoldZoneOccupied(ctx.state)) {
     return m.id === ctx.primaryId;
   }
-  return (
-    m.id === ctx.primaryId &&
-    (winType === 'BOX_RETRIEVAL' ||
-      winType === 'PURGE_ROOM' ||
-      winType === 'ASSASSINATION' ||
-      winType === 'SECURE')
-  );
+  return m.id === ctx.primaryId && (winType === 'BOX_RETRIEVAL' || winType === 'PURGE_ROOM');
 }
 
 /**
@@ -1841,9 +1950,7 @@ export function getObjectiveRunnerId(state: GameState): string | null {
     !extracting &&
     !enteringHoldZone &&
     winType !== 'BOX_RETRIEVAL' &&
-    winType !== 'PURGE_ROOM' &&
-    winType !== 'ASSASSINATION' &&
-    winType !== 'SECURE'
+    winType !== 'PURGE_ROOM'
   ) {
     return null;
   }
@@ -2028,13 +2135,12 @@ export function chooseSalvagerAction(
     return emit(view, fresh[0].m, fresh[0].c);
   }
 
-  // 4. PC restants : action décisive d'un Ferrailleur déjà activé (menace au contact).
-  if (spareCp > 0) {
-    for (const m of ctx.alive) {
-      if (m.activation !== 'DONE') continue;
-      const c = bestCandidate(ctx, m, m.ap + spareCp);
-      if (c && c.decisive) return emit(view, m, c);
-    }
+  // 4. PA déjà achetés sur un Ferrailleur clos ou PC restants pour une action décisive (tir au contact, Alerte).
+  for (const m of ctx.alive) {
+    if (m.activation !== 'DONE') continue;
+    if (m.ap <= 0 && spareCp <= 0) continue;
+    const c = bestCandidate(ctx, m, m.ap + spareCp);
+    if (c && (c.cost <= m.ap || c.decisive)) return emit(view, m, c);
   }
 
   return { type: 'END_SALVAGER_TURN' };

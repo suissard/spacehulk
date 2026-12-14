@@ -709,6 +709,22 @@ function sortByDistance(state: GameState, units: (Point & { id: string })[]): st
     .map((u) => u.id);
 }
 
+/**
+ * Ordonne l'activation des Sporulés révélés : les unités ordinaires avancent en avant-garde
+ * avant les Alphas afin que ces dernières s'engagent avec leur groupe plutôt qu'en éclaireur
+ * sacrifiable. (En couloir étroit d'une case, le différé `deferredIds` évite tout blocage.)
+ */
+function sortSporedActivationOrder(state: GameState, units: Spored[]): string[] {
+  const field = computeSalvagerDistanceField(state);
+  return [...units]
+    .sort(
+      (a, b) =>
+        Number(getEnemyProfile(a).alpha) - Number(getEnemyProfile(b).alpha) ||
+        fieldAt(field, a.x, a.y) - fieldAt(field, b.x, b.y),
+    )
+    .map((u) => u.id);
+}
+
 // ---------------------------------------------------------------------------
 // Fenêtre de réaction (PC et Alertes croisées)
 // ---------------------------------------------------------------------------
@@ -1090,7 +1106,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
               }
             }
           }
-          ai.sporedQueue = sortByDistance(
+          ai.sporedQueue = sortSporedActivationOrder(
             current,
             current.spored.filter((s) => s.alive && !s.actedThisTurn),
           );
@@ -1273,7 +1289,9 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
       const st = current.spored.find((s) => s.id === id && s.alive);
       if (!id || !st) return;
       const deferred = ai.deferredIds ?? [];
+      const isTemporizingAlpha = getEnemyProfile(st).alpha && !st.alphaCommitted;
       if (
+        !isTemporizingAlpha &&
         !ai.activeHasActed &&
         st.ap === getEnemyProfile(st).ap &&
         !deferred.includes(id) &&
@@ -1361,7 +1379,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
       const field = computeSalvagerDistanceField(current, {
         includeWeldedDoors: enemyProfile.canBreakDoors,
       });
-      const temporize = enemyProfile.alpha && !isAlphaReadyToCharge(current, st);
+      const temporize = enemyProfile.alpha && !st.alphaCommitted;
       const rallyAlpha = !enemyProfile.alpha ? findNearestTemporizingAlpha(current, st) : null;
       const plan = planSpored(current, st, st.ap, {
         field,
@@ -1369,6 +1387,7 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
         aggressive: !temporize,
         enemy: enemyProfile,
         temporize,
+        unitId: st.id,
         ...(rallyAlpha
           ? {
               rallyTarget: { x: rallyAlpha.x, y: rallyAlpha.y },

@@ -85,6 +85,8 @@ export const AI_WEIGHTS = {
   grapplePin: 25,
   /** Facteur appliqué au risque des tirs d'Alerte pour une unité exigeant plusieurs touches. */
   toughExposure: 0.35,
+  /** Bonus de cohésion de meute pour une Alpha engagée à proximité de ses alliés (max 2 alliés). */
+  alphaPackCohesion: 6,
 } as const;
 
 type BoardState = Pick<
@@ -223,7 +225,7 @@ export function findNearestTemporizingAlpha(
   let bestDist = Infinity;
   for (const s of state.spored) {
     if (!s.alive || s.id === unit.id) continue;
-    if (!getEnemyProfile(s).alpha || isAlphaReadyToCharge(state, s)) continue;
+    if (!getEnemyProfile(s).alpha || s.alphaCommitted || isAlphaReadyToCharge(state, s)) continue;
     const d = chebyshev(s.x, s.y, unit.x, unit.y);
     if (d <= ALPHA_RALLY_PARAMS.attractionRadius && (d < bestDist || (d === bestDist && s.id < best!.id))) {
       best = s;
@@ -509,6 +511,8 @@ export interface PlanContext {
   enemy?: EnemyProfile;
   /** Alpha en temporisation : ne charge pas seule tant que son seuil n'est pas atteint. */
   temporize?: boolean;
+  /** Identifiant de l'unité planifiée (pour exclure l'unité elle-même de la cohésion de meute). */
+  unitId?: string;
   /** Cible de ralliement (position de l'Alpha) pour regrouper les créatures proches. */
   rallyTarget?: Point | null;
   /** Champ de distance vers `rallyTarget`. */
@@ -628,10 +632,19 @@ export function planSpored(
   const temporize = Boolean(ctx.temporize);
   const rallyTarget = !temporize ? (ctx.rallyTarget ?? null) : null;
   const rallyField = rallyTarget ? (ctx.rallyField ?? computeDistanceFieldFromTargets(state, [rallyTarget])) : null;
-  // Les monstres standards avancent et engagent directement ; l'Alpha seule temporise.
+  // Les monstres standards avancent et engagent directement ; l'Alpha seule temporise puis
+  // conserve une prudence accrue face aux lignes d'Alerte en restant au contact de son groupe.
   const tough = enemy.hitsToKill > 1 ? AI_WEIGHTS.toughExposure : 1;
-  const expW = (temporize ? AI_WEIGHTS.exposureCautious : AI_WEIGHTS.exposureOffensive) * tough;
-  const endW = (temporize ? AI_WEIGHTS.endWatchedCautious : AI_WEIGHTS.endWatchedOffensive) * tough;
+  const expW = temporize
+    ? AI_WEIGHTS.exposureCautious * tough
+    : enemy.alpha
+      ? AI_WEIGHTS.exposureAggressive
+      : AI_WEIGHTS.exposureOffensive * tough;
+  const endW = temporize
+    ? AI_WEIGHTS.endWatchedCautious * tough
+    : enemy.alpha
+      ? AI_WEIGHTS.endWatchedAggressive
+      : AI_WEIGHTS.endWatchedOffensive * tough;
   const distW = temporize ? AI_WEIGHTS.distance : AI_WEIGHTS.distanceOffensive;
   const startDir = from.dir ?? facingTowardSalvagers(state, from, ctx.field) ?? 2;
   const nodes = computeSporedReach(state, { x: from.x, y: from.y, dir: startDir }, ap, true, {
@@ -759,6 +772,19 @@ export function planSpored(
 
     const watchers = watchersAt(node.x, node.y);
     const pin = enemy.grapple && pinsSalvager(state, node) ? AI_WEIGHTS.grapplePin : 0;
+    let packBonus = 0;
+    if (enemy.alpha) {
+      let nearbyAllies = 0;
+      for (const ally of state.spored) {
+        if (!ally.alive || ally.id === ctx.unitId) continue;
+        if (ally.x === from.x && ally.y === from.y && !ctx.unitId) continue;
+        if (chebyshev(ally.x, ally.y, node.x, node.y) <= 2) {
+          nearbyAllies++;
+          if (nearbyAllies >= 2) break;
+        }
+      }
+      packBonus = nearbyAllies * AI_WEIGHTS.alphaPackCohesion;
+    }
     const faceAdjacentBonus =
       node.x === from.x &&
       node.y === from.y &&
@@ -774,6 +800,7 @@ export function planSpored(
       node.exposure * expW -
       watchers * endW +
       pin +
+      packBonus +
       faceAdjacentBonus -
       node.ap * 0.1 +
       keep;
