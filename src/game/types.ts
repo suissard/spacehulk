@@ -719,6 +719,8 @@ export interface AiTurnState {
   freeTurnUsed?: boolean;
   /** Une fenêtre de réaction a déjà été proposée pour l'action en cours. */
   reactionDone?: boolean;
+  /** L'invite unique de dépense de PC a déjà été proposée pendant ce tour Sporulé. */
+  cpPromptOfferedThisTurn?: boolean;
 }
 
 export interface GameState {

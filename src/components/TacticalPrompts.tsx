@@ -100,18 +100,19 @@ export function TacticalPrompts() {
     return (
       <div role="status" aria-live="polite" className={`${PANEL} bg-amber-950/55 border-amber-400 text-amber-50`}>
         <span className="text-xs sm:text-sm font-bold leading-tight">
-          ⚡ Réaction : un Sporulé agit en vue. Dépensez des PC ({state.cp} dispo) pour UNE
-          action de n&apos;importe quel Ferrailleur : sélectionnez-le puis agissez (1 PC = 1 PA).
+          ⚡ Moment critique : un Sporulé est à portée d&apos;attaque. Dépensez des PC ({state.cp}{' '}
+          dispo) pour UNE action de n&apos;importe quel Ferrailleur, ou ignorez pour poursuivre (1
+          PC = 1 PA).
         </span>
         <div className="flex gap-2 justify-end">
           <ActionButton
             variant="neutre"
             size="md"
             onClick={() => dispatch({ type: 'REACTION_PASS' })}
-            data-tooltip="Ne pas dépenser de PC en réaction et poursuivre la phase Sporulée [Espace]"
+            data-tooltip="Ignorer l'invite de réaction et poursuivre la phase Sporulée [Espace]"
             className="font-orbitron shrink-0"
           >
-            Passer [Espace]
+            Ignorer [Espace]
           </ActionButton>
         </div>
       </div>

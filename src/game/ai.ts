@@ -4,6 +4,7 @@ import {
   chebyshev,
   getDoorEdgeCenter,
   getEdgeKey,
+  getLadderPartner,
   isDoorGroupAdjacentToFire,
   isDoorClosedBetween,
   isEntrySealed,
@@ -640,6 +641,7 @@ export function initAiTurn(state: GameState): GameState {
       deferredIds: [],
       activeTarget: null,
       activeHasActed: false,
+      cpPromptOfferedThisTurn: false,
     },
   };
 
@@ -710,6 +712,31 @@ function sortByDistance(state: GameState, units: (Point & { id: string })[]): st
 // ---------------------------------------------------------------------------
 // Fenêtre de réaction (PC et Alertes croisées)
 // ---------------------------------------------------------------------------
+
+/**
+ * Détermine si un Sporulé menace directement un Ferrailleur à portée d'attaque réelle :
+ * - assaut au corps-à-corps explicitement déclaré (`meleeSalvagerId`), ou
+ * - case adjacente (distance de Chebyshev <= 1) sans sas fermé entre eux, ou
+ * - liaison directe par échelle vers un Ferrailleur vivant.
+ */
+export function isSporedInAttackRange(
+  state: Pick<GameState, 'salvagers' | 'doors' | 'ladders'>,
+  spored: Pick<Spored, 'x' | 'y'>,
+  meleeSalvagerId?: string | null,
+): boolean {
+  if (meleeSalvagerId && state.salvagers.some((m) => m.id === meleeSalvagerId && m.alive)) {
+    return true;
+  }
+  const ladder = getLadderPartner(state, spored.x, spored.y);
+  return state.salvagers.some((m) => {
+    if (!m.alive) return false;
+    if (ladder && ladder.x === m.x && ladder.y === m.y) return true;
+    return (
+      chebyshev(spored.x, spored.y, m.x, m.y) <= 1 &&
+      !isDoorClosedBetween(state, spored.x, spored.y, m.x, m.y)
+    );
+  });
+}
 
 /** Clôt la phase PC de la réaction : tous les tireurs en Alerte éligibles tirent automatiquement. */
 export function endCpReaction(state: GameState): GameState {
@@ -798,7 +825,8 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
 
   /**
    * Après chaque action d'un Sporulé : conversions involontaires (ligne de vue dégagée),
-   * perte du Tir Soutenu, puis fenêtre de réaction si un Ferrailleur voit l'action.
+   * perte du Tir Soutenu, tirs d'Alerte automatiques si observé, et invite PC unique par tour
+   * uniquement lorsqu'un Sporulé arrive à portée d'attaque d'un Ferrailleur.
    */
   const afterSporedAction = (
     sporedId: string,
@@ -818,10 +846,16 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
         m.sustainedTarget && m.sustainedTarget !== sporedId ? { ...m, sustainedTarget: null } : m,
       ),
     };
-    const watched = current.salvagers.some(
-      (m) => m.alive && hasLineOfSight(current, m.x, m.y, m.dir, st.x, st.y, RULES.riveterRange),
-    );
-    if (!watched) {
+
+    const ow = getEligibleOverwatchSalvagers(current, st);
+    const inAttackRange = isSporedInAttackRange(current, st, meleeSalvagerId);
+    const shouldOfferCp =
+      current.reactionsEnabled &&
+      current.cp > 0 &&
+      inAttackRange &&
+      !ai.cpPromptOfferedThisTurn;
+
+    if (!shouldOfferCp && ow.length === 0) {
       if (meleeSalvagerId) {
         const res = resolvePendingMelee(sporedId, meleeSalvagerId);
         return { ...res, sounds: [...sounds, ...res.sounds] };
@@ -829,11 +863,11 @@ export function stepAiTurn(state: GameState, deps: EngineDeps = {}): AiStepResul
       return out(current, sounds, delayMs);
     }
 
-    const ow = getEligibleOverwatchSalvagers(current, st);
     ai.overwatchTargetId = sporedId;
     ai.pendingMeleeSalvagerId = meleeSalvagerId;
     ai.overwatchQueue = ow;
-    if (current.reactionsEnabled && current.cp > 0) {
+    if (shouldOfferCp) {
+      ai.cpPromptOfferedThisTurn = true;
       current = {
         ...current,
         reaction: {
