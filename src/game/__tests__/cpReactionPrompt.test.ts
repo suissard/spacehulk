@@ -73,7 +73,6 @@ describe('Invite de points de commandement (moment critique uniquement)', () => 
       doors: {
         ...base.doors,
         [doorKey]: {
-          key: doorKey,
           x1: 5,
           y1: 8,
           x2: 6,
@@ -115,7 +114,7 @@ describe('Invite de points de commandement (moment critique uniquement)', () => 
     expect(canSalvagerAct(cur)).toBe(true);
 
     // Le joueur peut dépenser 1 PC pour tirer en réaction
-    const shot = applyGameAction({ ...cur, selectedSalvagerId: 'm1' }, { type: 'FIRE_BUTTON' }, { rng: () => 0.1 }).state;
+    const shot = applyGameAction({ ...cur, selectedSalvagerId: 'm1' }, { type: 'FIRE_BUTTON' }).state;
     expect(shot.cp).toBe(2);
     expect(shot.reaction).toBeNull();
   });

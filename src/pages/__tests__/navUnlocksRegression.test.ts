@@ -167,7 +167,7 @@ describe('Non-régression : aucun bloc existant inatteignable via un stockage al
     expect(squadHtml).toContain('data-picker-armor="HEAVY"');
   });
 
-  it('ne débloque pas prématurément les armures quand un rôle lourd utilise simplement son armure par défaut', () => {
+  it('ne débloque pas prématurément l’armure SUPER_HEAVY (contrat 2) quand un rôle lourd utilise simplement son armure par défaut', () => {
     stubStorage({
       [SQUAD_LOADOUT_STORAGE_KEY]: JSON.stringify({ Z: 'TORCH_PURGER' }),
       [SQUAD_ARMOR_STORAGE_KEY]: JSON.stringify({ Z: 'HEAVY' }),
@@ -177,8 +177,11 @@ describe('Non-régression : aucun bloc existant inatteignable via un stockage al
       createElement(SquadPage, { inModal: false, initialPicker: { code: 'L', mode: 'armor' } }),
       ROUTES.squad,
     );
-    expect(squadHtml).not.toContain('data-picker-armor="LIGHT"');
-    expect(squadHtml).not.toContain('data-picker-armor="HEAVY"');
+    // À 0 contrat : SUPER_HEAVY (contrat 2) reste verrouillée, tandis que MEDIUM est toujours disponible
+    // et le bandeau de dévoilement progressif des systèmes avancés reste présent.
+    expect(squadHtml).toContain('data-picker-armor="MEDIUM"');
+    expect(squadHtml).not.toContain('data-picker-armor="SUPER_HEAVY"');
+    expect(squadHtml).toContain('Armures avancées');
   });
 
   it('conserve l’accès au vivier de Ferrailleurs si le joueur a déjà renouvelé le vivier ou recruté un profil', () => {
