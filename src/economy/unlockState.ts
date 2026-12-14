@@ -1,3 +1,4 @@
+import { ARMOR_CATALOG, ARMOR_ORDER } from '../game/armors';
 import type { ArmorId, LoadoutId } from '../game/types';
 import { describeLoadoutUnlockRequirement, isLoadoutUnlocked } from '../game/unlocks';
 import { getCompletedLevelsCount, type ProgressionData } from '../utils/progression';
@@ -289,4 +290,13 @@ export function getArmorUnlockReqLabel(armorId: ArmorId, completedLevels: number
 
 export function getShopLoadoutRoleLabel(loadoutId: LoadoutId): string {
   return getLoadoutRoleLabel(loadoutId);
+}
+
+/**
+ * Liste canonique des armures débloquées pour une progression donnée
+ * (source unique partagée entre la chronologie des récompenses, l'Escouade et l'Armurerie).
+ */
+export function getUnlockedArmorList(progression: ProgressionData): ArmorId[] {
+  const completedLevels = getCompletedLevelsCount(progression);
+  return ARMOR_ORDER.filter((id) => completedLevels >= ARMOR_CATALOG[id].requiredLevels);
 }

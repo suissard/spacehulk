@@ -41,6 +41,7 @@ import {
 } from '../game/shop';
 import type { ArmorId, LoadoutId, LootKind, MissionDef } from '../game/types';
 import { getNewlyUnlockedLoadouts, getUnlockedLoadoutList } from '../game/unlocks';
+import { getUnlockedArmorList } from '../economy/unlockState';
 import { computeDifficultyProfile } from '../game/generator';
 import type { BoosterResult } from '../net/economyApi';
 import {
@@ -75,6 +76,7 @@ export interface EconomyContextValue {
   lastVictoryReward: MissionRewardBreakdown | null;
   lastLootReward: LootRewardBreakdown | null;
   unlockedLoadouts: readonly LoadoutId[];
+  unlockedArmors: readonly ArmorId[];
   newlyUnlockedLoadouts: readonly LoadoutId[];
   serverEconomyRef: MutableRefObject<ServerEconomyApi>;
   buyShopItem: (itemId: string) => Promise<{ ok: boolean; message: string }>;
@@ -190,13 +192,14 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
   }, [economyMode, serverState, localEconomy]);
 
   const economyRef = useRef(economy);
+  economyRef.current = economy;
 
   const shopProgression = useMemo<ProgressionData>(() => {
-    if (economyMode === 'local') return progression;
+    if (economyMode === 'local' || economyMode === 'guest') return progression;
     if ((economyMode === 'online' || economyMode === 'offline') && serverState) {
       return progressionFromKeys(serverState.validatedMissions);
     }
-    return { version: progression.version, completed: {} };
+    return progression;
   }, [economyMode, serverState, progression]);
 
   const kitsEnforced = economyMode === 'online' && serverState !== null;
@@ -237,18 +240,17 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const roleProgression =
-    economyMode === 'online' || economyMode === 'offline' ? shopProgression : progression;
+  const roleProgression = shopProgression;
   const roleProgressionRef = useRef(roleProgression);
-
-  useEffect(() => {
-    economyRef.current = economy;
-    roleProgressionRef.current = roleProgression;
-  }, [economy, roleProgression]);
+  roleProgressionRef.current = roleProgression;
 
   const purchasedLoadouts = useMemo(() => getPurchasedLoadoutIds(economy), [economy]);
   const unlockedLoadouts = useMemo(
     () => getUnlockedLoadoutList(shopProgression),
+    [shopProgression],
+  );
+  const unlockedArmors = useMemo(
+    () => getUnlockedArmorList(shopProgression),
     [shopProgression],
   );
 
@@ -519,7 +521,7 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
       const result: PurchaseResult = purchaseShopItem(
         economyRef.current,
         itemId,
-        progressionRef.current,
+        roleProgressionRef.current,
       );
       if (result.ok) {
         const withLedger = appendLocalLedger(result.economy, {
@@ -537,7 +539,7 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
       }
       return { ok: result.ok, message: result.message };
     },
-    [notify, progressionRef],
+    [notify],
   );
 
   const openBooster = useCallback(
@@ -568,6 +570,7 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
       lastVictoryReward,
       lastLootReward,
       unlockedLoadouts,
+      unlockedArmors,
       newlyUnlockedLoadouts,
       serverEconomyRef,
       buyShopItem,
@@ -597,6 +600,7 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
       lastVictoryReward,
       lastLootReward,
       unlockedLoadouts,
+      unlockedArmors,
       newlyUnlockedLoadouts,
       buyShopItem,
       openBooster,

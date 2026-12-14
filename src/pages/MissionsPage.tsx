@@ -16,7 +16,8 @@ import {
 import { UnlockTimelineRail } from '../components/UnlockTimelineRail';
 import { groupTimelineMilestones } from '../components/unlockTimelineRailLayout';
 import { ROUTES } from '../domain/routes';
-import { buildUnlockTimeline } from '../economy/unlockTimeline';
+import { buildUnlockTimeline, formatContractsLabel } from '../economy/unlockTimeline';
+import { ARMOR_ORDER } from '../game/armors';
 import {
   buildCampaignSequenceForContext,
   resolveCurrentCampaignIndex,
@@ -78,7 +79,7 @@ export function MissionsPage({ inModal = false, initialCatalog }: MissionsPagePr
     campaignIndex,
     setCampaignIndex,
   } = useUiPreferences();
-  const { economy, unlockedLoadouts } = useEconomy();
+  const { economy, shopProgression, unlockedLoadouts, unlockedArmors } = useEconomy();
   const { openOnboarding, openPaint, setMissionsTab, setMissionsProcNumber } = useUiOverlay();
   const { dispatch, startSelectedMission, startTutorialMission } = useGameDispatch();
 
@@ -194,7 +195,7 @@ export function MissionsPage({ inModal = false, initialCatalog }: MissionsPagePr
     [currentNode],
   );
 
-  const levelsCompletedCount = getCompletedLevelsCount(progression);
+  const levelsCompletedCount = getCompletedLevelsCount(shopProgression);
   const tutorialsCompletedCount = getCompletedTutorialsCount(progression);
   const showTrainingInvite = tutorialsCompletedCount < TUTORIAL_MISSIONS.length;
   const nextTutorial = useMemo(
@@ -204,18 +205,28 @@ export function MissionsPage({ inModal = false, initialCatalog }: MissionsPagePr
     [progression.completed],
   );
 
-  // Chronologie des récompenses à débloquer (fenêtre glissante centrée sur la position actuelle)
+  // Chronologie des récompenses à débloquer (source unique : shopProgression, armes + armures)
+  const rewardTimelineItems = useMemo(
+    () =>
+      buildUnlockTimeline({
+        completedContracts: levelsCompletedCount,
+        unlockedLoadouts: new Set(unlockedLoadouts),
+        purchasedShopIds: new Set(economy.purchasedIds),
+      }),
+    [levelsCompletedCount, unlockedLoadouts, economy.purchasedIds],
+  );
+
   const rewardMilestones = useMemo(() => {
-    const items = buildUnlockTimeline({
-      completedContracts: levelsCompletedCount,
-      unlockedLoadouts: new Set(unlockedLoadouts),
-      purchasedShopIds: new Set(economy.purchasedIds),
-    });
-    const grouped = groupTimelineMilestones(items);
+    const grouped = groupTimelineMilestones(rewardTimelineItems);
     const acquired = grouped.filter((m) => m.requiredContracts <= levelsCompletedCount);
     const upcoming = grouped.filter((m) => m.requiredContracts > levelsCompletedCount);
     return [...acquired.slice(-2), ...upcoming.slice(0, 5)];
-  }, [levelsCompletedCount, unlockedLoadouts, economy.purchasedIds]);
+  }, [rewardTimelineItems, levelsCompletedCount]);
+
+  const rewardArmors = useMemo(
+    () => rewardTimelineItems.filter((item) => item.category === 'armor'),
+    [rewardTimelineItems],
+  );
 
   const timelineTrackRef = useRef<HTMLDivElement | null>(null);
   const lastTrackWidthRef = useRef<number>(-1);
@@ -454,6 +465,9 @@ export function MissionsPage({ inModal = false, initialCatalog }: MissionsPagePr
             <span className="font-orbitron font-bold text-[var(--amber-200)] sh-tabular text-[11px]">
               🔓 {unlockedLoadouts.length}/{ROLE_UNLOCK_SCHEDULE.length} équipements
             </span>
+            <span className="font-orbitron font-bold text-indigo-200 sh-tabular text-[11px]">
+              🛡️ {unlockedArmors.length}/{ARMOR_ORDER.length} armures
+            </span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <Link
@@ -478,6 +492,34 @@ export function MissionsPage({ inModal = false, initialCatalog }: MissionsPagePr
           completedContracts={levelsCompletedCount}
           ariaLabel="Chronologie des récompenses à débloquer"
         />
+
+        <div
+          data-rewards-armors="true"
+          aria-label="Armures dans la chronologie des récompenses"
+          className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[var(--border-subtle)] text-[11px]"
+        >
+          <span className="font-semibold text-[var(--text-muted)] uppercase tracking-wide">
+            Armures :
+          </span>
+          {rewardArmors.map((armor) => {
+            const acquired = armor.status === 'acquired';
+            return (
+              <span
+                key={armor.id}
+                data-timeline-armor={armor.armorId}
+                data-timeline-armor-status={armor.status}
+                className={`px-1.5 py-0.5 rounded border font-semibold sh-tabular ${
+                  acquired
+                    ? 'bg-emerald-950/50 border-emerald-500/50 text-emerald-200'
+                    : 'bg-slate-900/80 border-slate-700 text-slate-300'
+                }`}
+              >
+                {acquired ? '✓' : '🔒'} {armor.shortName} ·{' '}
+                {formatContractsLabel(armor.requiredContracts)}
+              </span>
+            );
+          })}
+        </div>
       </section>
 
       {!campaignActive &&

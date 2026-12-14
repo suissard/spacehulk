@@ -122,6 +122,29 @@ export function SquadPage({ inModal = false, initialPicker = null }: SquadPagePr
     return out;
   });
   const [isCustomLoadout, setIsCustomLoadout] = useState<boolean>(() => squadLoadouts !== null);
+
+  // Resynchronise les brouillons en temps réel après retour de mission, victoire ou mise à jour
+  // des déblocages, tant que le joueur n'a pas de modifications locales en cours.
+  useEffect(() => {
+    if (hasUnsavedEdits) return;
+    const syncedLoadouts = enforceMissionSquadRequirements(
+      squadLoadouts,
+      targetMission,
+      unlockedLoadouts,
+    );
+    const syncedArmors: Record<string, ArmorId> = {};
+    for (const slot of SQUAD_SLOTS) {
+      const lid = syncedLoadouts[slot.code] ?? 'HEAVY_RIVETER';
+      const saved = squadArmors?.[slot.code];
+      syncedArmors[slot.code] =
+        saved && isLoadoutCompatibleWithArmor(lid, saved)
+          ? saved
+          : resolveDefaultArmorForLoadout(lid);
+    }
+    setLoadoutDraft(syncedLoadouts);
+    setArmorDraft(syncedArmors);
+    setIsCustomLoadout(squadLoadouts !== null);
+  }, [hasUnsavedEdits, squadLoadouts, squadArmors, targetMission, unlockedLoadouts]);
   const [activeCode, setActiveCode] = useState<string>(
     () => initialPicker?.code ?? SQUAD_SLOTS[0].code,
   );
@@ -739,7 +762,7 @@ export function SquadPage({ inModal = false, initialPicker = null }: SquadPagePr
           progression={shopProgression}
           completedLevels={completedLevels}
           mandatoryIds={mandatoryIds}
-          armorsSystemUnlocked={navUnlocks.squadArmors}
+          armorsSystemUnlocked={true}
           onEquipWeapon={(id, overrideArmor) =>
             handleEquipLoadoutForCode(pickerSlot.code, id, overrideArmor)
           }

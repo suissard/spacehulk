@@ -7,6 +7,7 @@ import { ResourceStockStrip } from '../components/ResourceStockStrip';
 import { UnlockTimelineRail } from '../components/UnlockTimelineRail';
 import { groupTimelineMilestones } from '../components/unlockTimelineRailLayout';
 import { buildUnlockTimeline } from '../economy/unlockTimeline';
+import { ARMOR_ORDER } from '../game/armors';
 import {
   buildCampaignSequenceForContext,
   formatCampaignCardLabel,
@@ -54,7 +55,7 @@ export function HomePage({ initialCatalog }: HomePageProps) {
     campaignIndex,
     setCampaignIndex,
   } = useUiPreferences();
-  const { economy, unlockedLoadouts } = useEconomy();
+  const { economy, shopProgression, unlockedLoadouts, unlockedArmors } = useEconomy();
   const { startSelectedMission, startTutorialMission } = useGameDispatch();
   const { resumeGame } = useUiOverlay();
   const [confirmOverwriteOpen, setConfirmOverwriteOpen] = useState(false);
@@ -136,7 +137,7 @@ export function HomePage({ initialCatalog }: HomePageProps) {
   };
 
   const completedTutorials = getCompletedTutorialsCount(progression);
-  const completedLevels = getCompletedLevelsCount(progression);
+  const completedLevels = getCompletedLevelsCount(shopProgression);
   const hasActiveGame = state.started && state.phase !== 'GAMEOVER';
 
   const timelineMilestones = useMemo(() => {
@@ -192,7 +193,7 @@ export function HomePage({ initialCatalog }: HomePageProps) {
       to: ROUTES.squad,
       icon: '⚒️',
       title: 'Escouade',
-      subtitle: `Équipements ${formatTabularCounter(unlockedLoadouts.length, ROLE_UNLOCK_SCHEDULE.length)} & Armures`,
+      subtitle: `Équipements ${formatTabularCounter(unlockedLoadouts.length, ROLE_UNLOCK_SCHEDULE.length)} · Armures ${formatTabularCounter(unlockedArmors.length, ARMOR_ORDER.length)}`,
       tooltip: 'Équiper chaque Ferrailleur (Arme / Armure), recruter et gérer les modèles',
       badge: 0,
       lockedHint: navUnlocks.squad ? null : NAV_UNLOCK_HINTS.squad,

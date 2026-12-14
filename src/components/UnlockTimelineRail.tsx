@@ -124,6 +124,16 @@ export function UnlockTimelineRailTrack({
                     className={`relative mt-[2px] w-[30px] h-[30px] rounded-full border flex items-center justify-center transition-colors group-hover:border-cyan-300/80 ${NODE_RING_CLASS[state]}`}
                   >
                     <MilestoneItemIcon item={milestone.representative} sizeClass="w-5 h-5" />
+                    {milestone.hasArmor && (
+                      <span
+                        aria-hidden="true"
+                        data-milestone-armor-badge={milestone.requiredContracts}
+                        title={milestone.armorItems.map((a) => a.name).join(', ')}
+                        className="absolute -bottom-1 -left-1 w-4 h-4 rounded-full bg-indigo-950 border border-indigo-400/80 text-[9px] leading-none flex items-center justify-center"
+                      >
+                        🛡️
+                      </span>
+                    )}
                     {isAcquired && (
                       <span
                         aria-hidden="true"

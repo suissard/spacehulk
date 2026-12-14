@@ -10,6 +10,10 @@ export interface TimelineMilestone {
   items: UnlockTimelineItem[];
   representative: UnlockTimelineItem;
   remainingContracts: number;
+  /** Armures débloquées à ce palier (pour mise en évidence explicite sur la frise). */
+  armorItems: UnlockTimelineItem[];
+  /** Vrai si ce palier débloque au moins une armure. */
+  hasArmor: boolean;
 }
 
 export interface RailNodeLayout {
@@ -36,11 +40,15 @@ function buildMilestoneAriaLabel(
   state: RailNodeState,
 ): string {
   const threshold = formatContractsLabel(milestone.requiredContracts).toLowerCase();
-  const previewNames = milestone.items
+  const previewSource = [
+    ...milestone.items.filter((i) => i.category === 'role' || i.category === 'armor'),
+    ...milestone.items.filter((i) => i.category !== 'role' && i.category !== 'armor'),
+  ];
+  const previewNames = previewSource
     .slice(0, 3)
     .map((item) => item.name)
     .join(', ');
-  const extraCount = milestone.items.length - 3;
+  const extraCount = previewSource.length - 3;
   const extraSuffix =
     extraCount > 0 ? `, et ${extraCount} autre${extraCount > 1 ? 's' : ''}` : '';
   const stateLabel =
@@ -76,11 +84,14 @@ export function groupTimelineMilestones(
       (maxRem, item) => Math.max(maxRem, item.remainingContracts),
       0,
     );
+    const armorItems = group.filter((item) => item.category === 'armor');
     return {
       requiredContracts,
       items: group,
       representative: group[0],
       remainingContracts,
+      armorItems,
+      hasArmor: armorItems.length > 0,
     };
   });
 }
