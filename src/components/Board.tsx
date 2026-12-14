@@ -19,6 +19,8 @@ import { LOOT_CATALOG } from '../game/lootCatalog';
 import { RARITY_DEFS, getLootRarity } from '../game/resources';
 import { RULES } from '../game/rules';
 import { resolveClickIntent } from '../game/engine';
+import { formatMovePreviewAutoShotLabel } from '../game/movePreview';
+import { getRangedWeapon, isAutoMoveFireWeapon } from '../game/weapons';
 import { getEffectiveExtractionZone } from '../game/victory/boxRetrieval';
 import type { Point } from '../game/types';
 import {
@@ -1224,11 +1226,26 @@ export function Board() {
                         : 'cliquez à nouveau ou Entrée pour confirmer'
                     }`
                   : `Trajet prévu : ${movePreviewBanner.preview.cost} PA — cliquez ou Entrée pour valider`}
-              {movePreviewBanner.preview.autoShot && (
-                <span className="text-amber-300">
-                  {` · 🎯 Tir auto ${movePreviewBanner.preview.autoShot.weaponShortName} → ${movePreviewBanner.preview.autoShot.targetName} (${movePreviewBanner.preview.autoShot.hitThreshold} %, -1 mun.)`}
-                </span>
-              )}
+              {(() => {
+                const sel = getSelectedSalvager(state);
+                const isAuto = Boolean(sel && isAutoMoveFireWeapon(getRangedWeapon(sel)));
+                const autoLabel = formatMovePreviewAutoShotLabel(
+                  movePreviewBanner.preview,
+                  isAuto,
+                );
+                if (!autoLabel) return null;
+                return (
+                  <span
+                    className={
+                      movePreviewBanner.preview.autoShotCount > 0
+                        ? 'text-amber-300'
+                        : 'text-slate-300'
+                    }
+                  >
+                    {autoLabel}
+                  </span>
+                );
+              })()}
             </span>
           ) : (
             <span>

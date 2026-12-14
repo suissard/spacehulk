@@ -462,7 +462,7 @@ export function describeWeaponRules(def: RangedWeaponDef): string[] {
   );
   if (isAutoMoveFireWeapon(def.id)) {
     lines.push(
-      `Arme lourde à munitions : tir automatique en avançant vers l’avant ou en diagonale (1×/déplacement, 0 PA, -1 munition, précision ×${RULES.moveAndShoot.accuracyMultiplier}) si un ennemi est en vue.`,
+      `Arme lourde à munitions : tir automatique en avançant vers l’avant ou en diagonale (1 tir/case, 0 PA, -1 munition/tir, précision ×${RULES.moveAndShoot.accuracyMultiplier}) si un ennemi est en vue.`,
     );
   }
   lines.push(

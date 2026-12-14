@@ -564,7 +564,7 @@ describe('combat resolution d100 (riveter, torch, close assault)', () => {
     expect(noApRes.toast).toContain('1 PA requis');
   });
 
-  it('le tir en mouvement divise par deux le seuil de touche', () => {
+  it('le tir en mouvement applique le multiplicateur réduit RULES.moveAndShoot.accuracyMultiplier', () => {
     const attacker = { body: D100_BODIES.salvager_standard, armor: D100_ARMORS.MEDIUM };
     const defender = { body: D100_BODIES.spored_host, armor: D100_ENEMY_ARMORS.spored_host };
     const launcher = D100_LAUNCHERS.heavy_riveter;
@@ -574,7 +574,9 @@ describe('combat resolution d100 (riveter, torch, close assault)', () => {
     const input = { kind: 'RANGED' as const, attacker, defender, launcher, ammo, distance: 3 };
     const full = getHitPreview(input);
     const moving = getHitPreview({ ...input, accuracyMultiplier: RULES.moveAndShoot.accuracyMultiplier });
-    expect(moving.rawHitThreshold).toBeCloseTo(full.rawHitThreshold / 2);
+    expect(moving.rawHitThreshold).toBeCloseTo(
+      full.rawHitThreshold * RULES.moveAndShoot.accuracyMultiplier,
+    );
   });
 });
 

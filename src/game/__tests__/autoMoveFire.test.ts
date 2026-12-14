@@ -76,7 +76,7 @@ function makeArmedCorridorState(
 }
 
 describe('Tir automatique en avançant (armes lourdes à munitions)', () => {
-  it('1. arme à munitions + ennemi en vue + déplacement avant → 1 tir, -1 munition, 0 PA supplémentaires, précision ×0,5', () => {
+  it('1. arme à munitions + ennemi en vue + déplacement avant → 1 tir, -1 munition, 0 PA supplémentaires, précision réduite', () => {
     const state = makeArmedCorridorState('ROTARY_AUTOCANNON', {
       x: 4,
       y: 8,
@@ -97,14 +97,17 @@ describe('Tir automatique en avançant (armes lourdes à munitions)', () => {
     expect(res.state.spored.find((s) => s.id === 's1')!.alive).toBe(false);
     expect(res.state.logs.some((l) => l.msg.includes('Tir auto — Autocanon'))).toBe(true);
 
-    // Vérifie que la précision conserve bien accuracyMultiplier = 0.5
+    // Vérifie que la précision réduite (<= 0.35) est appliquée
+    expect(RULES.moveAndShoot.accuracyMultiplier).toBeLessThanOrEqual(0.35);
     const movedProbe = { ...state.salvagers[0], x: 5, y: 8 };
     const full = buildD100TargetPreview(movedProbe, state.spored[0], 'RANGED', { board: state });
     const moving = buildD100TargetPreview(movedProbe, state.spored[0], 'RANGED', {
       board: state,
       accuracyMultiplier: RULES.moveAndShoot.accuracyMultiplier,
     });
-    expect(moving.preview.rawHitThreshold).toBeCloseTo(full.preview.rawHitThreshold * 0.5);
+    expect(moving.preview.rawHitThreshold).toBeCloseTo(
+      full.preview.rawHitThreshold * RULES.moveAndShoot.accuracyMultiplier,
+    );
   });
 
   it('2. déplacement diagonal (DIAG_L / DIAG_R) → même déclenchement automatique', () => {
@@ -233,8 +236,8 @@ describe('Tir automatique en avançant (armes lourdes à munitions)', () => {
     expect((resJammed.state.events ?? []).filter((e) => e.kind === 'SHOT')).toHaveLength(0);
   });
 
-  it('7. déplacement de 3 cases avec ennemis visibles → UN SEUL tir au total (au 1er pas visible)', () => {
-    // s_survive en (9,8) survit au 1er tir (jet 0.99 = échec) ; s2 en (9,7) est aussi visible tout le trajet.
+  it('7. déplacement de 3 cases avec ennemis visibles → jusqu’à 3 tirs (un par case), bornés par les munitions', () => {
+    // jet 0.90 = échec (sans enrayage ni kill) : les 3 pas (5,8), (6,8), (7,8) déclenchent chacun 1 tir.
     const state = makeArmedCorridorState('ROTARY_AUTOCANNON', {
       x: 4,
       y: 8,
@@ -244,20 +247,35 @@ describe('Tir automatique en avançant (armes lourdes à munitions)', () => {
     });
     const ammoBefore = state.salvagers[0].ammo;
 
-    const res = dispatchGameAction(state, { type: 'MOVE_TO_TILE', x: 7, y: 8 }, { rng: () => 0.99 });
+    const res = dispatchGameAction(state, { type: 'MOVE_TO_TILE', x: 7, y: 8 }, { rng: () => 0.9 });
     const after = res.state.salvagers[0];
 
     expect([after.x, after.y]).toEqual([7, 8]);
-    expect(after.ap).toBe(4 - 3); // 3 PA pour les 3 pas, 0 PA pour le tir
-    expect(after.ammo).toBe(ammoBefore - 1); // 1 seule munition consommée
-    expect((res.state.events ?? []).filter((e) => e.kind === 'SHOT')).toHaveLength(1);
-    // Vérifie que le tir s'est bien déclenché au 1er pas (5,8) et non à l'arrivée (7,8)
-    const laserFx = res.state.fx.find((f) => f.kind === 'EFFECT' && f.effect.type === 'LASER');
-    expect(laserFx).toBeDefined();
-    if (laserFx && laserFx.kind === 'EFFECT' && laserFx.effect.type === 'LASER') {
-      expect(laserFx.effect.x1).toBe(5);
-      expect(laserFx.effect.y1).toBe(8);
-    }
+    expect(after.ap).toBe(4 - 3); // 3 PA pour les 3 pas, 0 PA pour les tirs
+    expect(after.ammo).toBe(ammoBefore - 3); // 3 munitions consommées (1 par case)
+    expect((res.state.events ?? []).filter((e) => e.kind === 'SHOT')).toHaveLength(3);
+    const laserOrigins = res.state.fx
+      .filter((f) => f.kind === 'EFFECT' && f.effect.type === 'LASER')
+      .map((f) => (f.kind === 'EFFECT' && f.effect.type === 'LASER' ? [f.effect.x1, f.effect.y1] : null));
+    expect(laserOrigins).toEqual([
+      [5, 8],
+      [6, 8],
+      [7, 8],
+    ]);
+
+    // Borné par les munitions restantes : 2 munitions sur un trajet de 3 cases → exactement 2 tirs, mouvement complet
+    const lowAmmo = makeArmedCorridorState('ROTARY_AUTOCANNON', {
+      x: 4,
+      y: 8,
+      dir: 1,
+      ap: 4,
+      ammo: 2,
+      spored: [makeSpored('s1', 9, 8)],
+    });
+    const resLow = dispatchGameAction(lowAmmo, { type: 'MOVE_TO_TILE', x: 7, y: 8 }, { rng: () => 0.9 });
+    expect([resLow.state.salvagers[0].x, resLow.state.salvagers[0].y]).toEqual([7, 8]);
+    expect(resLow.state.salvagers[0].ammo).toBe(0);
+    expect((resLow.state.events ?? []).filter((e) => e.kind === 'SHOT')).toHaveLength(2);
   });
 
   it('8. choix de cible déterministe : plus proche → meilleure chance de toucher → plus blessé (sans aléatoire)', () => {

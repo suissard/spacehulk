@@ -35,12 +35,12 @@ export const RULES = {
   /** Plafond de Points de Commandement par tour (garde-fou, au-delà de toute escouade). */
   maxCommandPoints: 12,
   /**
-   * Tir en mouvement (« Avancer et tirer ») : coût total en PA et multiplicateur appliqué
-   * au seuil de touche (0.5 = précision divisée par deux).
+   * Tir en mouvement (tir automatique par case avancée) : coût historique en PA et multiplicateur
+   * appliqué au seuil de touche (`0.3` = précision fortement réduite pour compenser la cadence par pas).
    */
   moveAndShoot: {
     cost: 1,
-    accuracyMultiplier: 0.5,
+    accuracyMultiplier: 0.3,
   },
   /**
    * Masquage de la ligne de vue. Chaque case traversée par le rayon ajoute son score de

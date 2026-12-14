@@ -109,7 +109,7 @@ export function getLoadoutStatRows(loadoutId: LoadoutId): StatRow[] {
       ? [
           {
             label: 'Tir en avançant',
-            value: `Automatique (arme lourde à munitions · 1×/déplacement, 0 PA, -1 mun., préc. ×${RULES.moveAndShoot.accuracyMultiplier})`,
+            value: `Automatique (arme lourde à munitions · 1 tir/case, 0 PA, -1 mun./tir, préc. ×${RULES.moveAndShoot.accuracyMultiplier})`,
             highlight: 'accent' as const,
           },
         ]

@@ -795,7 +795,8 @@ export function salvagerMoveToTile(
   let lastToast: string | null = null;
   let lastToastTone: ToastTone = 'info';
   let executedMoveSteps = 0;
-  let hasAutoFired = false;
+  let autoShotCount = 0;
+  let autoShotWeaponShortName: string | null = null;
   const waypoints: { x: number; y: number; dir?: Direction }[] = [
     { x: m.x, y: m.y, dir: m.dir },
   ];
@@ -895,18 +896,19 @@ export function salvagerMoveToTile(
       break;
     }
 
-    if (!hasAutoFired) {
-      const autoRes = tryAutoFireAfterMoveStep(cur, active.id, step.moveType, deps);
-      if (autoRes.fired) {
-        hasAutoFired = true;
-        cur = autoRes.state;
-        allSounds.push(...autoRes.sounds);
-        if (!lastToast && autoRes.toast) {
-          lastToast = autoRes.toast;
-          lastToastTone = 'info';
-        }
-        if (cur.phase === 'GAMEOVER') break;
+    const autoRes = tryAutoFireAfterMoveStep(cur, active.id, step.moveType, deps);
+    if (autoRes.fired) {
+      autoShotCount += 1;
+      autoShotWeaponShortName ??= getWeaponDef(getRangedWeapon(active))?.shortName ?? 'Arme lourde';
+      cur = autoRes.state;
+      allSounds.push(...autoRes.sounds);
+      if (autoShotCount === 1 && !lastToast && autoRes.toast) {
+        lastToast = autoRes.toast;
+        lastToastTone = 'info';
+      } else if (autoShotCount > 1 && lastToastTone === 'info') {
+        lastToast = `🔫 ${autoShotCount} tirs automatiques — ${autoShotWeaponShortName} (-${autoShotCount} mun.)`;
       }
+      if (cur.phase === 'GAMEOVER') break;
     }
   }
 

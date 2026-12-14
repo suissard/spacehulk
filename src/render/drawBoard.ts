@@ -1206,6 +1206,14 @@ export function drawBoardLayers(
         ctx.moveTo(mx, my - r * 0.55);
         ctx.lineTo(mx, my + r * 0.55);
         ctx.stroke();
+        if ((opt.autoShotCount ?? 1) > 1 && tileSize >= 22) {
+          const countFont = Math.max(7, Math.floor(tileSize * 0.2));
+          ctx.font = `bold ${countFont}px Orbitron`;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#fde68a';
+          ctx.fillText(`×${opt.autoShotCount}`, mx + r + 2, my + 0.5);
+        }
       }
     }
     ctx.restore();
@@ -1584,36 +1592,41 @@ function drawMovePreviewPath(
     ctx.strokeRect(px + 2.5, py + 2.5, tileSize - 5, tileSize - 5);
   }
 
-  // Annonce du tir automatique : ligne de visée depuis le pas déclencheur + réticule sur la cible
-  if (valid && preview.autoShot) {
-    const { from, targetPos, hitThreshold } = preview.autoShot;
-    const fx = (from.x + 0.5) * tileSize;
-    const fy = (from.y + 0.5) * tileSize;
-    const tx = (targetPos.x + 0.5) * tileSize;
-    const ty = (targetPos.y + 0.5) * tileSize;
+  // Annonce des tirs automatiques : lignes de visée depuis chaque pas déclencheur + réticule sur la cible
+  if (valid && preview.autoShots.length > 0) {
+    const first = preview.autoShots[0];
+    for (const shot of preview.autoShots) {
+      const fx = (shot.from.x + 0.5) * tileSize;
+      const fy = (shot.from.y + 0.5) * tileSize;
+      const tx = (shot.targetPos.x + 0.5) * tileSize;
+      const ty = (shot.targetPos.y + 0.5) * tileSize;
 
-    // Ligne de tir ambrée entre le pas de déclenchement et la cible
-    ctx.beginPath();
-    ctx.moveTo(fx, fy);
-    ctx.lineTo(tx, ty);
-    ctx.strokeStyle = `rgba(251, 191, 36, ${0.9 * pulse})`;
-    ctx.lineWidth = 2.4;
-    ctx.setLineDash([6, 4]);
-    ctx.lineDashOffset = reducedMotion ? 0 : -(now / 35);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    // Marqueur sur la case de déclenchement du tir si distincte de la destination
-    if (from.x !== preview.target.x || from.y !== preview.target.y) {
-      const fr = Math.max(4, tileSize * 0.16);
-      ctx.fillStyle = 'rgba(120, 53, 15, 0.94)';
-      ctx.strokeStyle = '#fbbf24';
-      ctx.lineWidth = 1.6;
+      // Ligne de tir ambrée entre le pas de déclenchement et la cible
       ctx.beginPath();
-      ctx.arc(fx, fy, fr, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.moveTo(fx, fy);
+      ctx.lineTo(tx, ty);
+      ctx.strokeStyle = `rgba(251, 191, 36, ${0.85 * pulse})`;
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([6, 4]);
+      ctx.lineDashOffset = reducedMotion ? 0 : -(now / 35);
       ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Marqueur sur chaque case de déclenchement du tir si distincte de la destination
+      if (shot.from.x !== preview.target.x || shot.from.y !== preview.target.y) {
+        const fr = Math.max(4, tileSize * 0.16);
+        ctx.fillStyle = 'rgba(120, 53, 15, 0.94)';
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(fx, fy, fr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
     }
+
+    const tx = (first.targetPos.x + 0.5) * tileSize;
+    const ty = (first.targetPos.y + 0.5) * tileSize;
 
     // Réticule de visée sur l'ennemi ciblé
     const rr = Math.max(8, tileSize * 0.34);
@@ -1634,7 +1647,10 @@ function drawMovePreviewPath(
     ctx.stroke();
 
     if (tileSize >= 20) {
-      const tag = `🎯 ${hitThreshold}%`;
+      const tag =
+        preview.autoShotCount > 1
+          ? `🎯×${preview.autoShotCount} (${first.hitThreshold}%)`
+          : `🎯 ${first.hitThreshold}%`;
       const fSize = Math.max(8, Math.floor(tileSize * 0.24));
       ctx.font = `bold ${fSize}px Orbitron`;
       const tagW = ctx.measureText(tag).width + 8;
@@ -1665,7 +1681,10 @@ function drawMovePreviewPath(
       : preview.cost !== null
         ? `${preview.cost} PA`
         : '✕';
-    const label = valid && preview.autoShot ? `${baseLabel} · 🎯` : baseLabel;
+    const label =
+      valid && preview.autoShotCount > 0
+        ? `${baseLabel} · 🎯×${preview.autoShotCount}`
+        : baseLabel;
     const fontSize = Math.max(8, Math.floor(tileSize * 0.28));
     ctx.font = `bold ${fontSize}px Orbitron`;
     const tw = ctx.measureText(label).width + 8;

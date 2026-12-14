@@ -94,7 +94,7 @@ export const LOADOUT_CATALOG: Record<LoadoutId, LoadoutMetadata> = {
     mechanicSummary: `Arme lourde · Tir auto en avançant · ${RULES.cannonAmmo} tirs + 1 recharge`,
     mechanics: [
       `Rafale lourde : longue portée, forte pénétration d'armure et précision accrue en Tir Soutenu pour ${RULES.salvagerCosts.shoot} PA.`,
-      `Arme lourde à munitions : tire automatiquement en avançant vers l’avant ou en diagonale (1×/déplacement, 0 PA, -1 munition, précision ×${RULES.moveAndShoot.accuracyMultiplier}) si un ennemi est en vue.`,
+      `Arme lourde à munitions : tire automatiquement en avançant vers l’avant ou en diagonale (1 tir/case, 0 PA, -1 munition/tir, précision ×${RULES.moveAndShoot.accuracyMultiplier}) si un ennemi est en vue.`,
       `Alerte sûre : ne s'enraye pas. Dotation : ${RULES.cannonAmmo} munitions + 1 rechargement de ${RULES.cannonReloadAmmo} tirs (${RULES.salvagerCosts.reload} PA).`,
       `Risque mécanique : après rechargement, un double échec critique déclenche une surcharge sur la section.`,
     ],

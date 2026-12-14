@@ -62,9 +62,9 @@ export function CodexPage({ inModal = false }: CodexPageProps) {
           de tir, l&apos;arme, la portée, le couvert et l&apos;esquive de la cible). Tirer de
           nouveau sur la même cible active le <strong>Tir Soutenu</strong> (+10 % de précision).{' '}
           <strong>Tir automatique en avançant :</strong> toute arme directe à munitions limitées
-          (Autocanon, Plasma, Frelon…) tire automatiquement une fois par déplacement vers
-          l&apos;avant ou en diagonale dès qu&apos;un ennemi est en vue (0 PA supplémentaires,
-          -1 munition, précision ×{RULES.moveAndShoot.accuracyMultiplier}).
+          (Autocanon, Plasma, Frelon…) tire automatiquement à chaque case avancée vers
+          l&apos;avant ou en diagonale dès qu&apos;un ennemi est en vue (jusqu&apos;à 1 tir/case,
+          0 PA supplémentaires, -1 munition/tir, précision ×{RULES.moveAndShoot.accuracyMultiplier}).
         </p>
         <p>
           <strong className="text-[var(--text-primary)]">Ligne de vue &amp; passages :</strong>{' '}

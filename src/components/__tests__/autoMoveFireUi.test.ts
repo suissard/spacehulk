@@ -6,7 +6,11 @@ import { createInitialSporedD100State } from '../../game/d100';
 import { applyGameAction, createInitialState, startMission } from '../../game/engine';
 import type { Spored } from '../../game/types';
 import { buildSalvagerTemplate } from '../../game/missions';
-import { planSalvagerMove, computeSalvagerReachableTiles } from '../../game/movePreview';
+import {
+  computeSalvagerReachableTiles,
+  formatMovePreviewAutoShotLabel,
+  planSalvagerMove,
+} from '../../game/movePreview';
 import { LOADOUT_CATALOG } from '../../game/squad';
 import { RANGED_WEAPONS, describeWeaponRules, isAutoMoveFireWeapon, weaponStartingAmmo } from '../../game/weapons';
 import { REFERENCE_MISSIONS } from '../../game/__fixtures__/referenceMissions';
@@ -104,23 +108,48 @@ describe('Interface — tir automatique en avançant (test 9)', () => {
     };
     const m = state.salvagers[0];
 
-    // Avancer de 3 cases → annonce le tir dès le 1er pas (5,8) vers s1 (8,8)
+    // Avancer de 1, 2, 3 cases → annonce respectivement 1, 2 et 3 tirs auto
+    const preview1 = planSalvagerMove(state, m, 5, 8);
+    expect(preview1.possible).toBe(true);
+    expect(preview1.autoShotCount).toBe(1);
+    expect(preview1.autoShots).toHaveLength(1);
+    expect(formatMovePreviewAutoShotLabel(preview1, true)).toContain('1 tir auto');
+
+    const preview2 = planSalvagerMove(state, m, 6, 8);
+    expect(preview2.possible).toBe(true);
+    expect(preview2.autoShotCount).toBe(2);
+    expect(preview2.autoShots).toHaveLength(2);
+    expect(formatMovePreviewAutoShotLabel(preview2, true)).toContain('2 tirs auto');
+
     const preview3 = planSalvagerMove(state, m, 7, 8);
     expect(preview3.possible).toBe(true);
     expect(preview3.autoShot).not.toBeNull();
+    expect(preview3.autoShotCount).toBe(3);
+    expect(preview3.autoShots.map((s) => s.from)).toEqual([
+      { x: 5, y: 8 },
+      { x: 6, y: 8 },
+      { x: 7, y: 8 },
+    ]);
     expect(preview3.autoShot!.from).toEqual({ x: 5, y: 8 });
     expect(preview3.autoShot!.targetId).toBe('s1');
     expect(preview3.autoShot!.weaponShortName).toBe('Autocanon');
     expect(preview3.autoShot!.hitThreshold).toBeGreaterThanOrEqual(5);
+    expect(formatMovePreviewAutoShotLabel(preview3, true)).toContain('3 tirs auto');
 
-    // Reculer vers (3,8) → aucun tir annoncé
+    // Reculer vers (3,8) → 0 tir annoncé explicitement pour une arme lourde
     const previewBack = planSalvagerMove(state, m, 3, 8);
     expect(previewBack.possible).toBe(true);
     expect(previewBack.autoShot).toBeNull();
+    expect(previewBack.autoShotCount).toBe(0);
+    expect(formatMovePreviewAutoShotLabel(previewBack, true)).toContain('0 tir auto');
 
-    // Cases atteignables signalent triggersAutoShot sur l'avant mais pas sur l'arrière
+    // Cases atteignables signalent triggersAutoShot + autoShotCount sur l'avant mais pas sur l'arrière
     const reachable = computeSalvagerReachableTiles(state, m);
     expect(reachable.find((r) => r.x === 5 && r.y === 8)?.triggersAutoShot).toBe(true);
+    expect(reachable.find((r) => r.x === 5 && r.y === 8)?.autoShotCount).toBe(1);
+    expect(reachable.find((r) => r.x === 6 && r.y === 8)?.autoShotCount).toBe(2);
+    expect(reachable.find((r) => r.x === 7 && r.y === 8)?.autoShotCount).toBe(3);
     expect(reachable.find((r) => r.x === 3 && r.y === 8)?.triggersAutoShot).toBeUndefined();
+    expect(reachable.find((r) => r.x === 3 && r.y === 8)?.autoShotCount).toBeUndefined();
   });
 });

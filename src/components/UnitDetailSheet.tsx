@@ -230,7 +230,7 @@ export function UnitDetailSheet({ state, salvager, onClose }: UnitDetailSheetPro
                 </div>
                 {isAutoMoveFireWeapon(rangedDef.id) && (
                   <div className="text-[11px] font-semibold text-amber-300">
-                    Arme lourde · Tir auto en avançant (0 PA, ×{RULES.moveAndShoot.accuracyMultiplier} préc.)
+                    Arme lourde · Tir auto en avançant (1 tir/case, 0 PA, ×{RULES.moveAndShoot.accuracyMultiplier} préc.)
                   </div>
                 )}
               </>
