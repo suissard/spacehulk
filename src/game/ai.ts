@@ -253,8 +253,9 @@ export function resolveSporedFireStep(
 /** Révèle un Écho en Sporulés.
  *  - `chooser = 'SPORED'` (conversion volontaire) : l'IA place les hôtes supplémentaires
  *    sur les cases adjacentes hors ligne de vue, au plus près des Ferrailleurs ;
- *  - `chooser = 'SALVAGER'` (conversion involontaire) : le joueur choisit les cases via
- *    `state.placement`, l'IA choisit l'orientation.
+ *  - `chooser = 'SALVAGER'` (conversion involontaire) : placement automatique déterministe
+ *    (hors ligne de vue en priorité, puis le plus loin des Ferrailleurs), sans interrompre
+ *    le déplacement en cours.
  * Le premier Sporulé apparaît sur la case de l'Écho. Sans place (ou en feu), les
  * excédentaires sont perdus sans compter comme abattus. Un Écho de valeur 3 peut révéler le
  * Mycète-Mère (une fois par contrat, si le contrat le prévoit).
@@ -419,7 +420,6 @@ export function checkSalvagerRevealBlips(state: GameState): { state: GameState; 
   let current = state;
   const sounds: SoundId[] = [];
   for (const blip of state.blips) {
-    if (current.placement) break;
     const liveBlip = current.blips.find((b) => b.id === blip.id && b.alive);
     if (!liveBlip || !isBlipSpotted(current, liveBlip)) continue;
     const res = convertBlipToSpored(current, liveBlip.id, blipCanStillAct(current.ai, liveBlip.id), 'SALVAGER');

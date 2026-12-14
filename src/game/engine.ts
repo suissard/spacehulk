@@ -692,7 +692,7 @@ function tryAutoFireAfterMoveStep(
   fired: boolean;
   toast: string | null;
 } {
-  if (!AUTO_FIRE_MOVE_TYPES.has(moveType) || state.phase === 'GAMEOVER' || state.placement) {
+  if (!AUTO_FIRE_MOVE_TYPES.has(moveType) || state.phase === 'GAMEOVER') {
     return { state, sounds: [], fired: false, toast: null };
   }
   const shooter = state.salvagers.find((u) => u.id === salvagerId && u.alive);
@@ -748,15 +748,13 @@ export function salvagerMove(
     const reveal = checkSalvagerRevealBlips(nextState);
     nextState = reveal.state;
     allSounds.push(...reveal.sounds);
-    if (!nextState.placement) {
-      const autoRes = tryAutoFireAfterMoveStep(nextState, m.id, moveType, deps);
-      if (autoRes.fired) {
-        nextState = autoRes.state;
-        allSounds.push(...autoRes.sounds);
-        if (!toast && autoRes.toast) {
-          toast = autoRes.toast;
-          toastTone = 'info';
-        }
+    const autoRes = tryAutoFireAfterMoveStep(nextState, m.id, moveType, deps);
+    if (autoRes.fired) {
+      nextState = autoRes.state;
+      allSounds.push(...autoRes.sounds);
+      if (!toast && autoRes.toast) {
+        toast = autoRes.toast;
+        toastTone = 'info';
       }
     }
   }
@@ -804,9 +802,6 @@ export function salvagerMoveToTile(
   for (const step of plan.steps) {
     const active = cur.salvagers.find((u) => u.id === m.id && u.alive);
     if (!active || cur.phase === 'GAMEOVER') break;
-    // Sur la case d'un allié traversé, le Ferrailleur doit poursuivre jusqu'à une case libre.
-    const crossingAlly = canSalvagerCrossAlly(cur, active, active.x, active.y);
-    if (cur.placement && !crossingAlly) break;
 
     if (step.kind === 'TURN') {
       const turnCost = getSalvagerTurnCost(cur, active);
@@ -818,6 +813,10 @@ export function salvagerMoveToTile(
       };
       allSounds.push(getStepSound(active));
       waypoints.push({ x: active.x, y: active.y, dir: newDir });
+      // La révélation d'écho est purement informative : elle n'interrompt pas le trajet.
+      const turnReveal = checkSalvagerRevealBlips(cur);
+      cur = turnReveal.state;
+      allSounds.push(...turnReveal.sounds);
       continue;
     }
 
@@ -840,14 +839,11 @@ export function salvagerMoveToTile(
       cur = appendLog(cur, `${active.name} ouvre un sas étanche.`, 'door');
       allSounds.push('DOOR');
 
+      // La révélation d'un écho derrière le sas n'interrompt pas l'élan du déplacement
+      // (seul un contact physique réel sur la case suivante bloquera via `stepValid`).
       const doorReveal = checkSalvagerRevealBlips(cur);
       cur = doorReveal.state;
       allSounds.push(...doorReveal.sounds);
-      if (cur.placement) {
-        lastToast = '📡 Écho révélé derrière le sas — placez les Sporulés.';
-        lastToastTone = 'info';
-        break;
-      }
       continue;
     }
 
@@ -887,14 +883,11 @@ export function salvagerMoveToTile(
     // Révélations différées tant que le Ferrailleur est sur la case d'un allié.
     if (canSalvagerCrossAlly(cur, active, step.x, step.y)) continue;
 
+    // La révélation d'écho n'interrompt pas l'élan du déplacement (les cases suivantes restent
+    // validées physiquement via `stepValid`, empêchant de traverser un ennemi révélé).
     const midReveal = checkSalvagerRevealBlips(cur);
     cur = midReveal.state;
     allSounds.push(...midReveal.sounds);
-    if (cur.placement) {
-      lastToast = '📡 Écho révélé en chemin — placez les Sporulés.';
-      lastToastTone = 'info';
-      break;
-    }
 
     const autoRes = tryAutoFireAfterMoveStep(cur, active.id, step.moveType, deps);
     if (autoRes.fired) {
@@ -1378,14 +1371,8 @@ export function salvagerShootAndMove(state: GameState, deps: EngineDeps = {}): A
   after = reveal.state;
   sounds.push(...reveal.sounds);
   const shooter = after.salvagers.find((u) => u.id === m.id && u.alive);
-  if (!shooter || after.placement) {
-    return finishAction(
-      state,
-      after,
-      sounds,
-      after.placement ? '📡 Écho révélé en chemin — tir annulé, placez les Sporulés.' : toast,
-      after.placement ? 'info' : toastTone,
-    );
+  if (!shooter) {
+    return finishAction(state, after, sounds, toast, toastTone);
   }
 
   const target = getVisibleSporedForSalvager(after, shooter)[0];
